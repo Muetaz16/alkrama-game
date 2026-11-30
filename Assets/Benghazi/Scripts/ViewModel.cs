@@ -166,6 +166,8 @@ public class ViewModel : MonoBehaviour
         t.localRotation = R; t.localPosition = P + R * (magHome[w] - P) + off;
     }
 
+    static readonly Vector3 ShowPosTac = new(0.02f, 0.03f, 0.03f), ShowRotTac = new(-24f, -3f, -34f),
+        ShowPosEmpty = new(0.02f, 0.02f, 0.03f), ShowRotEmpty = new(0f, -4f, -30f);
     static float Sm(float x, float a, float b) => Mathf.SmoothStep(0, 1, Mathf.InverseLerp(a, b, x));
     // a hand never moves in a straight line: out of the pouch and round to the rifle on an arc
     static Vector3 Arc(Vector3 a, Vector3 c, Vector3 b, float t) => (1 - t) * (1 - t) * a + 2 * t * (1 - t) * c + t * t * b;
@@ -177,6 +179,11 @@ public class ViewModel : MonoBehaviour
         // small lift and roll of the magwell towards the working hand while the magazines change.
         float work = Sm(u, 0f, 0.1f) * (1 - Sm(u, tac ? 0.66f : RSeated + 0.02f, tac ? 0.86f : RUnder + 0.04f));
         pos += new Vector3(-0.012f, 0.012f, -0.03f) * work * (1 - a * 0.5f); rot += new Vector3(-3f, 2.5f, -9f) * work;
+        // The player has to SEE the magazines change. Seen from behind, a level rifle hides its own magazine
+        // and the hand on it, so while the hand works the rifle comes up a little and is canted hard: the
+        // magazine well swings out to the working side, into the picture, with the hand on the magazine.
+        float show = Sm(u, 0.04f, 0.16f) * (1 - Sm(u, tac ? 0.66f : RSeated + 0.02f, tac ? 0.86f : RUnder + 0.04f));
+        pos += (tac ? ShowPosTac : ShowPosEmpty) * show; rot += (tac ? ShowRotTac : ShowRotEmpty) * show;
         // Empty magazine, as the video from the owner shows it: the rifle does not stay level. The muzzle goes up
         // 45 degrees or so, the stock slides off the shoulder down against the chest, and the rifle rolls so
         // the magazine faces the working hand; the receiver is in front of the face and the eyes stay on the
