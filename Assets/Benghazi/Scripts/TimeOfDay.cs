@@ -30,10 +30,10 @@ public class TimeOfDay : MonoBehaviour
             sky = new Color(0.5f, 0.5f, 0.5f), skyExposure = 0.82f, skyLight = 1.0f, haze = new Color(0.7f, 0.73f, 0.8f), hazeDensity = 0.0028f, exposure = 0.05f, saturation = -4, filter = Color.white },
         new Preset { name = "AFTERNOON", clock = "16:00", elevation = 34, bearing = 0, sun = new Color(1f, 0.91f, 0.78f), sunPower = 1.35f, shadow = 0.92f,
             sky = new Color(0.53f, 0.5f, 0.46f), skyExposure = 0.85f, skyLight = 0.95f, haze = new Color(0.73f, 0.7f, 0.66f), hazeDensity = 0.0032f, exposure = 0.15f, saturation = -6, filter = new Color(1f, 0.99f, 0.97f) },
-        new Preset { name = "SUNSET", clock = "18:50", elevation = 5, bearing = 0, sun = new Color(1f, 0.56f, 0.3f), sunPower = 0.95f, shadow = 0.82f,
-            sky = new Color(0.6f, 0.43f, 0.33f), skyExposure = 0.72f, skyLight = 0.72f, haze = new Color(0.76f, 0.52f, 0.4f), hazeDensity = 0.0042f, exposure = 0.3f, saturation = -8, filter = new Color(1f, 0.95f, 0.9f) },
-        new Preset { name = "MIDNIGHT", clock = "00:10", elevation = 42, bearing = 130, sun = new Color(0.56f, 0.66f, 0.92f), sunPower = 0.42f, shadow = 0.75f,
-            sky = new Color(0.07f, 0.09f, 0.16f), skyExposure = 0.6f, skyLight = 2.2f, haze = new Color(0.04f, 0.055f, 0.09f), hazeDensity = 0.0038f, exposure = 0.9f, saturation = -30, filter = new Color(0.8f, 0.88f, 1f) },
+        new Preset { name = "SUNSET", clock = "18:50", elevation = 5, bearing = 0, sun = new Color(1f, 0.52f, 0.26f), sunPower = 1.0f, shadow = 0.82f,
+            sky = new Color(0.6f, 0.43f, 0.33f), skyExposure = 0.72f, skyLight = 1.0f, haze = new Color(0.66f, 0.43f, 0.31f), hazeDensity = 0.0028f, exposure = 0.28f, saturation = 6, filter = new Color(1f, 0.9f, 0.8f) },
+        new Preset { name = "MIDNIGHT", clock = "00:10", elevation = 42, bearing = 130, sun = new Color(0.56f, 0.66f, 0.92f), sunPower = 0.6f, shadow = 0.75f,
+            sky = new Color(0.07f, 0.09f, 0.16f), skyExposure = 0.6f, skyLight = 3.0f, haze = new Color(0.045f, 0.06f, 0.1f), hazeDensity = 0.0026f, exposure = 1.5f, saturation = -18, filter = new Color(0.8f, 0.88f, 1f) },
     };
 
     public static int Current { get; private set; } = 2;
@@ -45,7 +45,7 @@ public class TimeOfDay : MonoBehaviour
     readonly Material[] skies = new Material[5]; readonly Vector3[] lightDir = new Vector3[5]; readonly bool[] hasDir = new bool[5];
     Vector3 dirFrom, dirTo; int skyShown = -1;
     // how bright each photographed sky is shown (the night one is a real night: it needs lifting to be seen at all)
-    static readonly float[] RealSkyExposure = { 0.8f, 0.85f, 0.9f, 1.0f, 0.13f };   // the "night" photograph is a moonlit one, far brighter than the game's night: taken well down
+    static readonly float[] RealSkyExposure = { 0.8f, 0.85f, 0.9f, 0.46f, 0.2f };   // the "night" photograph is a moonlit one, far brighter than the game's night: taken well down
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     static void FullScreen()
