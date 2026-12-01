@@ -92,13 +92,13 @@ MonoBehaviour:
     m_Value: 1
   threshold:
     m_OverrideState: 1
-    m_Value: 1
+    m_Value: 0.95
   intensity:
     m_OverrideState: 1
-    m_Value: 0.2
+    m_Value: 0.34
   scatter:
     m_OverrideState: 1
-    m_Value: 0.72
+    m_Value: 0.74
   clamp:
     m_OverrideState: 0
     m_Value: 65472
@@ -118,12 +118,12 @@ MonoBehaviour:
     m_OverrideState: 1
     m_Value: 6
   dirtTexture:
-    m_OverrideState: 0
-    m_Value: {fileID: 0}
+    m_OverrideState: 1
+    m_Value: {fileID: 2800000, guid: dbda0b198cadd974d8c809a658828588, type: 3}
     dimension: 1
   dirtIntensity:
-    m_OverrideState: 0
-    m_Value: 0
+    m_OverrideState: 1
+    m_Value: 1.6
 --- !u!114 &-414109085210373694
 MonoBehaviour:
   m_ObjectHideFlags: 3
@@ -185,7 +185,7 @@ MonoBehaviour:
   active: 1
   mode:
     m_OverrideState: 1
-    m_Value: 1
+    m_Value: 0
   quality:
     m_OverrideState: 1
     m_Value: 1
@@ -236,7 +236,7 @@ MonoBehaviour:
   active: 1
   intensity:
     m_OverrideState: 1
-    m_Value: 0.04
+    m_Value: 0.09
 --- !u!114 &2489716964630273081
 MonoBehaviour:
   m_ObjectHideFlags: 3
@@ -520,10 +520,10 @@ MonoBehaviour:
   active: 1
   lift:
     m_OverrideState: 1
-    m_Value: {x: 0.98, y: 1, z: 1.03, w: 0.03}
+    m_Value: {x: 0.98, y: 1, z: 1.03, w: 0.028}
   gamma:
     m_OverrideState: 1
-    m_Value: {x: 1, y: 1, z: 1, w: 0.06}
+    m_Value: {x: 1, y: 1, z: 1, w: 0.07}
   gain:
     m_OverrideState: 1
     m_Value: {x: 1, y: 1, z: 1, w: 0}
@@ -659,7 +659,7 @@ MonoBehaviour:
     m_Value: 0.55
   contrast:
     m_OverrideState: 1
-    m_Value: 4
+    m_Value: 7
   colorFilter:
     m_OverrideState: 1
     m_Value: {r: 1, g: 0.99, b: 0.97, a: 1}
