@@ -41,7 +41,9 @@ public static class CarColliders
         int done = 0, tris = 0;
         foreach (Transform car in holder)
         {
-            var lod0 = car.Find("LOD0"); var mf = lod0 ? lod0.GetComponent<MeshFilter>() : null;
+            // RealCars leaves the mesh a round should meet on the car itself (the whole shell, glass and all, or
+            // what is left of a wreck); the drawn shell is in pieces
+            var lod0 = car.Find("LOD0"); var mf = car.GetComponent<MeshFilter>(); if (!mf || !mf.sharedMesh) mf = lod0 ? lod0.GetComponent<MeshFilter>() : null;
             if (!mf || !mf.sharedMesh) { Debug.LogWarning($"[cars] {car.name}: no LOD0 mesh, left as it was"); continue; }
             var old = car.Find(ChildName); if (old) Object.DestroyImmediate(old.gameObject);
             var go = new GameObject(ChildName); go.transform.SetParent(car, false); go.isStatic = true; go.layer = 0;

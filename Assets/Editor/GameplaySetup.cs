@@ -137,7 +137,8 @@ public static class GameplaySetup
         Debug.Log($"[gameplay] navmesh baked in {t.Elapsed.TotalSeconds:F0} s: {tri.indices.Length / 3} triangles, sea volumes {go.transform.childCount}");
     }
 
-    // random enemy soldiers: the street spots come from the map; the spawner picks among them while you play
+    // enemy soldiers: the open street spots come from the map; from them, the cars, the barriers and the buildings
+    // the spawn points are made (EnemySpawnScan); the spawner picks among those while you play
     static void Enemies(Vector3 playerPos)
     {
         var old = GameObject.Find("Enemy Spawner"); if (old) Object.DestroyImmediate(old);
@@ -158,7 +159,11 @@ public static class GameplaySetup
         }
         var sp = new GameObject("Enemy Spawner").AddComponent<EnemySpawner>();
         sp.enemyPrefab = prefab; sp.spots = spots.ToArray();
+        // where an enemy may come into the fight: behind cars, corners and barriers, and up on roof edges - worked
+        // out from the colliders and the walkable map just baked (doors register themselves while the game runs)
+        sp.points = EnemySpawnScan.Build(sp.spots, out var summary);
         Debug.Log($"[gameplay] enemy spawner with {spots.Count} street spots");
+        Debug.Log("[gameplay] " + summary);
     }
 
     static void Part(Transform parent, PrimitiveType type, Vector3 pos, Vector3 scale, Material m, bool keepCollider = true)

@@ -129,6 +129,7 @@ public class TimeOfDay : MonoBehaviour
             now = Mix(from, to, Mathf.SmoothStep(0, 1, blend)); Apply(now);
             if (Time.time - lastEnv > 0.25f || blend >= 1) Environment();
         }
+        Eye();
     }
     WeaponController weapon;
     WeaponController FindPlayerWeapon() { if (!weapon) weapon = FindFirstObjectByType<WeaponController>(); return weapon; }
@@ -171,7 +172,60 @@ public class TimeOfDay : MonoBehaviour
         RenderSettings.ambientIntensity = p.skyLight; RenderSettings.reflectionIntensity = Mathf.Clamp01(p.skyLight);
         RenderSettings.fogColor = p.haze; RenderSettings.fogDensity = p.hazeDensity * 1.25f;
         // documentary look: every time of day a little under, drained of colour, with more dust in the air
-        grade.postExposure.value = p.exposure - 0.03f; grade.saturation.value = p.saturation - 10f; grade.colorFilter.value = p.filter;
+        baseExposure = p.exposure - 0.03f;
+        grade.postExposure.value = baseExposure + eye; grade.saturation.value = p.saturation - 10f; grade.colorFilter.value = p.filter;
+        Bounce(p, toSun);
+    }
+
+    // ---------- the eye ----------
+    // A camera, like an eye, sets itself for what it is looking at. Out in the street the picture is exposed for
+    // the sunlit ground; step into a doorway and for a second the room is black, then it opens up and the street
+    // outside burns out white; come back out and you are dazzled before it settles. That is most of what makes a
+    // picture look photographed instead of drawn, and URP has none of it: this works out how much sky the camera
+    // can see (a fan of rays from the lens, a few each frame) and moves the exposure to suit - quickly towards
+    // bright, slowly towards dark.
+    float baseExposure, eye, eyeWant; int eyeRay; readonly float[] eyeOpen = new float[EyeRays]; Transform eyeCam;
+    const int EyeRays = 20;
+    void Eye()
+    {
+        if (!eyeCam) { var c = Camera.main; if (!c) return; eyeCam = c.transform; for (int i = 0; i < EyeRays; i++) eyeOpen[i] = 1; }
+        for (int n = 0; n < 4; n++)
+        {
+            int i = eyeRay = (eyeRay + 1) % EyeRays;
+            // the upper half of the view and overhead: a golden-angle spiral, biased up
+            float f = (i + 0.5f) / EyeRays, el = Mathf.Lerp(8f, 85f, f) * Mathf.Deg2Rad, az = i * 2.39996f;
+            var flat = eyeCam.forward; flat.y = 0; if (flat.sqrMagnitude < 0.01f) flat = Vector3.forward; flat.Normalize();
+            var side = Vector3.Cross(Vector3.up, flat);
+            // more of the rays ahead than behind
+            float a = Mathf.Sin(az) * 2.2f; var dir = (flat * Mathf.Cos(a) + side * Mathf.Sin(a)) * Mathf.Cos(el) + Vector3.up * Mathf.Sin(el);
+            eyeOpen[i] = Physics.Raycast(eyeCam.position, dir, 60f, ~(1 << 2), QueryTriggerInteraction.Ignore) ? 0 : 1;
+        }
+        float open = 0; foreach (var o in eyeOpen) open += o; open /= EyeRays;
+        // in the open: nothing. Under a roof with the street in view: about a stop. Shut in: nearly two.
+        eyeWant = Mathf.Lerp(2.5f, 0f, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.02f, 0.45f, open)));
+        float rate = eyeWant < eye ? 2.6f : 0.75f;                 // stops per second: fast to the light, slow to the dark
+        eye = Mathf.MoveTowards(eye, eyeWant, rate * Time.deltaTime);
+        if (grade) grade.postExposure.value = baseExposure + eye;
+    }
+    public static float EyeStops => inst ? inst.eye : 0;
+
+    // ---------- light off the ground ----------
+    // The sun on pale sand and dusty asphalt throws a great deal of warm light back up: it is why the undersides
+    // of balconies, the shaded side of a car and a man's face under a helmet are not black at noon. One weak
+    // light pointing up, the colour of the sun on the ground, without shadows.
+    Light bounce;
+    void Bounce(Preset p, Vector3 toSun)
+    {
+        if (!bounce)
+        {
+            var go = new GameObject("Ground bounce"); go.transform.SetParent(transform, false);
+            bounce = go.AddComponent<Light>(); bounce.type = LightType.Directional; bounce.shadows = LightShadows.None;
+            bounce.transform.rotation = Quaternion.LookRotation(Vector3.up);
+        }
+        float high = Mathf.Clamp01(toSun.y);                         // nothing to bounce when the sun is on the horizon
+        bounce.color = p.sun * new Color(0.95f, 0.8f, 0.62f);
+        bounce.intensity = p.sunPower * 0.2f * Mathf.Sqrt(high);
+        bounce.enabled = bounce.intensity > 0.01f;
     }
 
     // the sky's own light and the reflections are worked out from the sky: do it again when the sky has changed

@@ -225,7 +225,9 @@ public class PlayerController : MonoBehaviour
             walk = k.leftCtrlKey.isPressed || k.leftAltKey.isPressed;
             if (k.cKey.wasPressedThisFrame) { if (prone) { prone = false; crouch = true; } else crouch = !crouch; }
             if (k.zKey.wasPressedThisFrame) { prone = !prone; if (prone) crouch = false; }
-            leanInput = (k.eKey.isPressed ? 1 : 0) - (k.qKey.isPressed ? 1 : 0);
+            // E is also the door key: standing at a door it works the door and does not lean him
+            bool atDoor = BuildingDoor.Nearest(transform.position, 2.4f) != null;
+            leanInput = (k.eKey.isPressed && !atDoor ? 1 : 0) - (k.qKey.isPressed ? 1 : 0);
             if (k.spaceKey.wasPressedThisFrame) { jumpPressed = true; crouch = false; }
         }
         if (g != null)

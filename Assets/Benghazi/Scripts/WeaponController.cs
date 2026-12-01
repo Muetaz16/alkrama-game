@@ -498,7 +498,7 @@ public class WeaponController : MonoBehaviour
         {
             slingParent = g.parent; slingPos = g.localPosition; slingRot = g.localRotation; slingGun = g;
             var up = transform.up * 0.92f - transform.right * 0.38f;
-            g.SetPositionAndRotation(chest.position - transform.forward * 0.19f + transform.up * 0.02f + transform.right * 0.06f - up.normalized * 0.28f, Quaternion.LookRotation(up, -transform.forward));
+            g.SetPositionAndRotation(chest.position - transform.forward * 0.155f + transform.up * 0.02f + transform.right * 0.06f - up.normalized * 0.28f, Quaternion.LookRotation(up, -transform.forward));
             g.SetParent(chest, true);
         }
         else if (slingGun) { slingGun.SetParent(slingParent, false); slingGun.localPosition = slingPos; slingGun.localRotation = slingRot; }
@@ -600,7 +600,7 @@ public class WeaponController : MonoBehaviour
         var small = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(h * 0.021f) };
         string ammo = W.melee ? "" : reloading ? "RELOADING" : $"{W.mag} / {W.reserve}";
         Shadowed(new Rect(w - 420, h - 110, 400, 90), $"{W.name}\n{ammo}", style);
-        Shadowed(new Rect(20, h - 70, 1500, 60), "LMB fire · RMB aim · R reload · Q/E lean · X shoulder · 1/2/3 weapon · F knife · V view · Shift sprint / hold breath · C crouch · Z prone · Space jump · T time of day · F11 window" + (lastShot != "" ? $"   last: {lastShot}" : ""), small);
+        Shadowed(new Rect(20, h - 70, 1500, 60), "LMB fire · RMB aim · R reload · Q/E lean · E door · X shoulder · 1/2/3 weapon · F knife · V view · Shift sprint / hold breath · C crouch · Z prone · Space jump · T time of day · F11 window" + (lastShot != "" ? $"   last: {lastShot}" : ""), small);
     }
 
     // white text with a dark shadow so it reads on bright stone and sky

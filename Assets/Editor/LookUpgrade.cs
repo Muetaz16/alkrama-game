@@ -1,4 +1,4 @@
-﻿// Makes the Corniche look real: scanned textures (Poly Haven, CC0) on ground, roads, walls and rocks,
+// Makes the Corniche look real: scanned textures (Poly Haven, CC0) on ground, roads, walls and rocks,
 // a sea floor that slopes away from the shore, the Benghazi/Water shader, better palm fronds,
 // ambient occlusion and sky reflections.
 //   Unity.exe -batchmode -quit -projectPath <proj> -executeMethod LookUpgrade.Run
@@ -20,9 +20,11 @@ public static class LookUpgrade
         SoldierSetup.PlaceInScene(AssetDatabase.LoadAssetAtPath<GameObject>(SoldierSetup.PrefabPath));
         Run();
         var scene = EditorSceneManager.OpenScene("Assets/Scenes/Corniche.unity");
+        Interiors.Clear();
         Seafront.Build();
         CityDetail.Build();
         LookPro.Build();
+        Interiors.Apply();          // buildings you can go into: needs the facades, and must come before the walkable map is baked
         GameplaySetup.Run();
         CinematicLook.Apply();          // post-processing stored in the profile asset, soft shadows, grade (see CinematicLook.cs)
         EditorSceneManager.SaveScene(scene);
@@ -33,9 +35,11 @@ public static class LookUpgrade
     public static void War()
     {
         var scene = EditorSceneManager.OpenScene("Assets/Scenes/Corniche.unity");
+        Interiors.Clear();
         Seafront.Build();
         CityDetail.Build();
         LookPro.Build();
+        Interiors.Apply();          // buildings you can go into: needs the facades, and must come before the walkable map is baked
         GameplaySetup.Run();
         CinematicLook.Apply();
         RetintFacades();

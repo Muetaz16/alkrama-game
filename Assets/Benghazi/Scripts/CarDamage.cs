@@ -27,12 +27,26 @@ public static class CarDamage
     static Material holeMat, crackMat, shardMat, brokenMat; static Mesh quad;
     static ParticleSystem shards; static AudioClip[] glassClips; static AudioClip tyreClip; static AudioSource[] voices; static int voice;
     static readonly Dictionary<Collider, Info> cars = new();
-    internal class Pane { public Vector3 at, normal; public int hits; public bool gone; public readonly List<Transform> marks = new(); }
+    internal class Pane { public Vector3 at, normal; public int hits; public bool gone; public Transform glass; public readonly List<Transform> marks = new(); }
     internal class Info
     {
         public bool car, burnt; public Bounds local; public readonly List<Pane> panes = new();
         public readonly bool[] tyres = new bool[4]; public bool posed; public Transform carT; public Vector3 basePos; public Quaternion baseRot;
         public float roll, pitch, sink, curRoll, curPitch, curSink;
+        public Renderer[] glass;          // the car's panes, each an object of its own (RealCars): one is switched off when it is shot out
+    }
+
+    // the pane of this car that a point is on: null if it is on a pillar or the frame between panes
+    static Renderer PaneAt(Info i, Vector3 world)
+    {
+        if (i.glass == null) return null;
+        Renderer best = null; float bd = 0.09f * 0.09f;
+        foreach (var r in i.glass)
+        {
+            if (!r || !r.gameObject.activeSelf) continue;
+            float d = r.bounds.SqrDistance(world); if (d < bd) { bd = d; best = r; }
+        }
+        return best;
     }
     const float PaneReach = 0.5f;          // hits this close together on the same face are on one pane
 
@@ -47,6 +61,9 @@ public static class CarDamage
         if (c is MeshCollider mc && mc.sharedMesh && c.name == "Body collider" && holder && holder.name == "Cars")
         {
             i.car = true; i.local = mc.sharedMesh.bounds; i.burnt = t.parent.name.Contains("burnt");
+            var list = new List<Renderer>();
+            foreach (Transform ch in t.parent) if (ch.name.StartsWith("Pane ")) { var r = ch.GetComponent<Renderer>(); if (r) list.Add(r); }
+            if (list.Count > 0) i.glass = list.ToArray();
         }
         cars[c] = i; return i;
     }
@@ -60,8 +77,11 @@ public static class CarDamage
         float hy = Mathf.InverseLerp(i.local.min.y, i.local.max.y, lp.y);
         // the same shape rules the car textures were painted with (RealCars.PaintableArea)
         float ax = Mathf.Abs(lp.x - i.local.center.x) / (i.local.size.x * 0.5f), az = Mathf.Abs(lp.z - i.local.center.z) / (i.local.size.z * 0.5f);
-        if (hy < 0.38f && ax > 0.5f && az > 0.38f && az < 0.85f) return Tyre;
-        return !i.burnt && hy > 0.64f && Mathf.Abs(ln.y) < 0.7f ? Glass : Body;
+        if (hy < 0.38f && ax > 0.5f && az > 0.38f && az < 0.85f) return i.burnt ? Body : Tyre;          // a burnt car has no tyres left to burst
+        if (i.burnt || hy <= 0.6f) return Body;
+        // the car's panes are known: glass is what is on one of them (not a pillar, not a pane already shot out)
+        if (i.glass != null) return PaneAt(i, h.point) ? Glass : Body;
+        return Mathf.Abs(ln.y) < 0.7f && hy > 0.64f ? Glass : Body;
     }
 
     // ---------- building windows ----------
@@ -171,7 +191,10 @@ public static class CarDamage
         Vector3 lp = owner.InverseTransformPoint(h.point), ln = owner.InverseTransformDirection(n).normalized;
         float reach = PaneReach * size / Mathf.Max(0.05f, owner.lossyScale.x);
         Pane pane = null;
-        foreach (var pn in i.panes) if (Vector3.Dot(pn.normal, ln) > 0.6f && Vector3.Distance(pn.at, lp) < reach) { pane = pn; break; }
+        // a car whose panes are objects of their own: the pane is the one that was hit
+        var real = i.car ? PaneAt(i, h.point) : null;
+        if (real) { foreach (var pn in i.panes) if (pn.glass == real.transform) { pane = pn; break; } if (pane == null) { pane = new Pane { at = lp, normal = ln, glass = real.transform }; i.panes.Add(pane); } }
+        else foreach (var pn in i.panes) if (!pn.glass && Vector3.Dot(pn.normal, ln) > 0.6f && Vector3.Distance(pn.at, lp) < reach) { pane = pn; break; }
         if (pane == null) { pane = new Pane { at = lp, normal = ln }; i.panes.Add(pane); }
         if (pane.gone) return;                             // nothing left in that opening: the round goes through it
         pane.hits++; GlassHits++;
@@ -198,6 +221,14 @@ public static class CarDamage
             foreach (var m in pane.marks) if (m) { if (m.gameObject.activeSelf) { centre += m.position; cnt++; } m.gameObject.SetActive(false); }
             centre = cnt > 0 ? (centre + h.point) / (cnt + 1) : h.point;
             pane.marks.Clear();
+            if (pane.glass)
+            {
+                // the real thing: the pane itself goes, and what is behind it - seats, dashboard, the far windows - is seen
+                pane.glass.gameObject.SetActive(false);
+                Shards(centre, n, dir, 110, 2.2f * size);
+                Sound(centre, 1f, 0.86f);
+                return;
+            }
             var q = Take(cracks, MaxCracks, brokenMat, "Broken pane");
             q.GetComponent<MeshRenderer>().sharedMaterial = brokenMat;
             q.SetParent(null, false);

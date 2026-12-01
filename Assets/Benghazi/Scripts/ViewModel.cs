@@ -84,6 +84,7 @@ public class ViewModel : MonoBehaviour
                 butt[i] = new Vector3(0, sight[i].y - 0.105f, whole.min.z + 0.012f);
                 magFront[i] = new Vector3(b.center.x, b.max.y, b.max.z); magRear[i] = new Vector3(b.center.x, b.max.y, b.min.z);
                 if (i == AK && GunFactory.RealAK) { magFront[i] = new Vector3(0, 0.032f, 0.205f); magRear[i] = new Vector3(0, 0.032f, 0.15f); magCentre[i] = new Vector3(0, -0.07f, 0.215f); }
+                if (i == AK && GunFactory.RealAK) MagTop(mag[i], magFront[i], magRear[i]);
                 spare[i] = Instantiate(mag[i].gameObject, mag[i].parent, false).transform; spare[i].name = "Spare mag";
                 spare[i].localPosition = magHome[i]; spare[i].localRotation = Quaternion.identity; spare[i].gameObject.SetActive(false);
             }
@@ -140,7 +141,56 @@ public class ViewModel : MonoBehaviour
         string P(Transform t) => t ? $"{t.name} on {t.gameObject.activeInHierarchy} cam-local {ct.InverseTransformPoint(t.position):F2} centre {ct.InverseTransformPoint(t.TransformPoint(magCentre[w] - magHome[w])):F2} parent {(t.parent ? t.parent.name : "-")}" : "none";
         return $"u {(Playing(reloadAnim) ? U(reloadAnim) : -1):F2} home {magHome[w]:F3} centre {magCentre[w]:F3} front {magFront[w]:F3} size {magSize[w]:F3} | mag {P(mag[w])} | spare {P(spare[w])}";
     }
-    public void Reload(int w, float seconds, bool tactical) { tacReload = tactical; dropped = false; rackJolt = false; rackLag = 0; Play(reloadAnim, w, seconds); }
+    public void Reload(int w, float seconds, bool tactical)
+    {
+        tacReload = tactical; dropped = false; rackJolt = false; rackLag = 0; Play(reloadAnim, w, seconds);
+        // the magazine coming out shows its top round only if it still has rounds in it; the fresh one is full
+        if (mag[w]) { var r = mag[w].Find("Top round"); if (r) r.gameObject.SetActive(tactical); }
+        if (spare[w]) { var r = spare[w].Find("Top round"); if (r) r.gameObject.SetActive(true); }
+    }
+
+    // The magazine of the rifle model is an empty shell, open at the top and drawn from the outside only: fine
+    // while it is in the rifle, but out in the hand you look straight down into it and see through its far wall -
+    // it reads as a broken thing. It is closed here: the walls are drawn from both sides, the mouth gets its
+    // follower and feed lips, and the top round lies between them, brass case and copper bullet, as in a loaded
+    // magazine. Made once, before the spare is copied from it, so both have it.
+    static Material brassMat, copperMat, lipMat;
+    static void MagTop(Transform magT, Vector3 front, Vector3 rear)
+    {
+        foreach (var r in magT.GetComponentsInChildren<Renderer>(true)) foreach (var m in r.sharedMaterials) if (m && m.HasProperty("_Cull")) m.SetFloat("_Cull", 0f);
+        var sh = Shader.Find("Universal Render Pipeline/Lit"); if (!sh) return;
+        if (!brassMat)
+        {
+            brassMat = new Material(sh); brassMat.SetColor("_BaseColor", new Color(0.62f, 0.47f, 0.2f)); brassMat.SetFloat("_Metallic", 0.9f); brassMat.SetFloat("_Smoothness", 0.55f);
+            copperMat = new Material(sh); copperMat.SetColor("_BaseColor", new Color(0.55f, 0.3f, 0.2f)); copperMat.SetFloat("_Metallic", 0.9f); copperMat.SetFloat("_Smoothness", 0.5f);
+            lipMat = new Material(sh); lipMat.SetColor("_BaseColor", new Color(0.085f, 0.085f, 0.09f)); lipMat.SetFloat("_Metallic", 0.8f); lipMat.SetFloat("_Smoothness", 0.35f);
+        }
+        var par = magT.parent; float k = 1f / Mathf.Max(1e-4f, magT.lossyScale.x);
+        Transform Piece(PrimitiveType type, string name, Material mat, Vector3 at, Vector3 size, Vector3 euler, Transform under)
+        {
+            var go = GameObject.CreatePrimitive(type); go.name = name; Destroy(go.GetComponent<Collider>());
+            var t = go.transform; t.SetParent(under, false);
+            t.position = par.TransformPoint(at); t.rotation = par.rotation * Quaternion.Euler(euler);
+            var up = under.lossyScale.x; t.localScale = size / Mathf.Max(1e-4f, up) * par.lossyScale.x;
+            var mr = go.GetComponent<MeshRenderer>(); mr.sharedMaterial = mat; mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            go.layer = magT.gameObject.layer;
+            return t;
+        }
+        float len = Mathf.Abs(front.z - rear.z), z0 = Mathf.Min(front.z, rear.z), top = front.y;
+        Vector3 mid = new(front.x, top, z0 + len * 0.5f);
+        // the mouth: follower plate filling it, a feed lip folded in along each side, the back wall standing a little proud
+        Piece(PrimitiveType.Cube, "Mag follower", lipMat, mid + new Vector3(0, -0.009f, 0), new Vector3(0.0215f, 0.004f, len * 0.94f), Vector3.zero, magT);
+        foreach (int sx in new[] { -1, 1 })
+            Piece(PrimitiveType.Cube, "Feed lip", lipMat, mid + new Vector3(sx * 0.0095f, -0.0015f, -len * 0.14f), new Vector3(0.0045f, 0.0025f, len * 0.6f), new Vector3(0, 0, sx * 28f), magT);
+        Piece(PrimitiveType.Cube, "Mag back", lipMat, new Vector3(front.x, top - 0.004f, z0 + 0.002f), new Vector3(0.022f, 0.011f, 0.003f), Vector3.zero, magT);
+        // the top round: 7.62 x 39, case to the rear, bullet forward, lying under the lips
+        var round = new GameObject("Top round").transform; round.SetParent(magT, false); round.position = par.TransformPoint(mid); round.rotation = par.rotation;
+        float y = top - 0.0035f, zc = z0 + 0.005f;
+        Piece(PrimitiveType.Cylinder, "Case", brassMat, new Vector3(front.x, y, zc + 0.016f), new Vector3(0.0112f, 0.016f, 0.0112f), new Vector3(90, 0, 0), round);
+        Piece(PrimitiveType.Cylinder, "Neck", brassMat, new Vector3(front.x, y, zc + 0.0345f), new Vector3(0.0086f, 0.0028f, 0.0086f), new Vector3(90, 0, 0), round);
+        Piece(PrimitiveType.Cylinder, "Bullet", copperMat, new Vector3(front.x, y, zc + 0.042f), new Vector3(0.0078f, 0.006f, 0.0078f), new Vector3(90, 0, 0), round);
+        Piece(PrimitiveType.Sphere, "Bullet tip", copperMat, new Vector3(front.x, y, zc + 0.0485f), new Vector3(0.0076f, 0.0076f, 0.013f), Vector3.zero, round);
+    }
 
     static Bounds MagBox(Transform m)
     {
@@ -211,13 +261,17 @@ public class ViewModel : MonoBehaviour
         if (!mag[w] || !spare[w]) return;
         var pouchL = mag[w].parent.InverseTransformPoint(cam.transform.TransformPoint(Pouch(side)));
         Vector3 pouchOff = pouchL - magCentre[w];
-        Vector3 behind = new(0, -0.055f, -0.04f), onPaddle = new(0, -0.04f, 0.025f), lugIn = new(0, -0.012f, 0);
+        // Two magazines are never in the same place: the fresh one comes up BEHIND the one in the rifle (clear of
+        // it), its top front corner goes against the paddle, and the old one is rocked forward and gone before the
+        // fresh one moves into the well. (They used to pass through each other, and two ribbed magazines run
+        // together look like one broken one.)
+        Vector3 behind = new(0, -0.06f, -0.085f), onPaddle = new(0, -0.05f, -0.066f), lugIn = new(0, -0.012f, 0);
         var round = (pouchOff + behind) * 0.5f + new Vector3(-0.09f * side, -0.05f, -0.05f);      // out on the working side, under the rifle
         // fresh mag: out of the pouch -> round behind the old one -> sweep forward on the paddle -> front lug in -> rocked home
         spare[w].gameObject.SetActive(u >= RMagOut);
         // tactical: it comes up BESIDE the one in the rifle instead, the hand takes hold of both, the thumb
         // presses the paddle and the old one rocks out still in the hand; the hand shifts across and the fresh one goes in
-        Vector3 rel = new(-0.034f * side, -0.03f, -0.004f), beside = new Vector3(0, -0.012f, 0) - rel;
+        Vector3 rel = new(-0.036f * side, -0.03f, -0.004f), beside = new(0.036f * side, -0.04f, 0f);          // beside the seated one and wholly below the receiver
         if (tac) { behind = beside; onPaddle = beside; }
         if (u < RBehind) { float t = Sm(u, RMagOut, RBehind); spOff = Arc(pouchOff, round, behind, t); spAng = Mathf.Lerp(-22f, 0, t); }
         else if (u < RStrip) { float t = Sm(u, RBehind, RStrip); spOff = Vector3.Lerp(behind, onPaddle, t); spAng = 0; }
@@ -227,7 +281,7 @@ public class ViewModel : MonoBehaviour
         PoseMag(spare[w], w, spAng, spOff);
         // old mag: stripped out by the fresh one; dropped (empty) or kept in the hand and stowed (tactical)
         if (u < RBehind) { oldOff = Vector3.zero; oldAng = 0; }
-        else if (u < RStrip) { float t = Sm(u, RBehind, RStrip); oldOff = new Vector3(0, -0.03f, 0.01f) * t; oldAng = 24f * t; }
+        else if (u < RStrip) { float t = Sm(u, RBehind, RStrip); oldOff = (tac ? new Vector3(0, -0.03f, 0.01f) : new Vector3(0, -0.05f, 0.04f)) * t; oldAng = (tac ? 24f : 40f) * t; }
         else if (!tac)
         {
             if (!dropped) { dropped = true; DropMag(w); }
@@ -685,7 +739,7 @@ public class ViewModel : MonoBehaviour
             // reaches the trigger with its pad instead of wrapping past it
             wrist = g0 - fingers.normalized * 0.062f + rs * 0.028f + u * 0.032f - f * 0.022f, rot = Basis(fingers, across),
             pole = -ct.up + ct.right * 0.7f * s - ct.forward * 0.2f,
-            i = 0.05f, m = 0.9f, r = 0.95f, l = 1f, t = 0.55f,
+            i = 0.05f, m = 1.2f, r = 1.26f, l = 1.3f, t = 0.98f,          // a hard fist on the pistol grip: three fingers shut right round it, the thumb clamped across
             pad = Vector3.Lerp(onFrame, onTrigger, Mathf.SmoothStep(0, 1, trigT)), padW = 1
         };
     }
@@ -813,19 +867,18 @@ public class ViewModel : MonoBehaviour
             float wantRev = attacking && ReverseGrip(knifeKind) && ku < 0.8f ? 1 : 0;
             reverseT = Mathf.MoveTowards(reverseT, wantRev, dt / 0.13f);
             float rv = Mathf.SmoothStep(0, 1, reverseT), turning = Mathf.Sin(rv * Mathf.PI);
-            // a full, hard fist: the handle is locked by the last three fingers, the index closes round it under
-            // the guard; forward grip the thumb lies along the spine side, reverse grip it caps the pommel.
-            // While the knife turns the fingers open just enough to let it through.
-            float open = turning * 0.35f, sq = attacking ? 1f : 0.94f;
-            Place(0, new Grip { wrist = hf.position - kf.normalized * 0.07f, rot = Basis(kf, ka), pole = -ct.up + ct.right * 0.7f - ct.forward * 0.2f,
-                i = (1.12f - open) * sq, m = (1.2f - open) * sq, r = 1.22f * sq - open * 0.5f, l = 1.22f * sq - open * 0.3f, t = Mathf.Lerp(1.05f, 1.2f, rv) - open });
-            if (midH[0] && idxH[0] && litH[0])
+            // The fist is BUILT ROUND THE HANDLE (see KnifeFist): the hand is put where the knife animation wants it
+            // with the fingers left alone, the handle's line through the fist is worked out from the hand, each
+            // finger is wrapped round that line joint by joint, and the knife is then laid on the same line.
+            // While the knife turns in the hand (forward grip <-> reverse grip) the fist opens just enough.
+            float open = turning * 0.9f;
+            Place(0, new Grip { wrist = hf.position - kf.normalized * 0.07f, rot = Basis(kf, ka), pole = -ct.up + ct.right * 0.7f - ct.forward * 0.2f });
+            if (midH[0] && idxH[0] && litH[0] && KnifeFist(0, KnifeHandleR, open, rv, out var axisAt, out var toIndex, out var knuckles))
             {
-                var h = arm[0][2]; Vector3 aF = (midH[0].position - h.position).normalized, aA = (idxH[0].position - litH[0].position).normalized;
-                var palm = Vector3.Cross(aF, aA).normalized;
-                var centre = midH[0].position + palm * 0.021f - aF * 0.016f;          // the handle deep in the fist, against the root of the fingers
-                // blade out of the thumb side (forward grip); half a turn about the palm puts it out of the little-finger side
-                gm.SetPositionAndRotation(centre, Quaternion.AngleAxis(180f * rv, palm) * Quaternion.LookRotation(aA, -palm));
+                // blade out of the thumb side, edge towards the knuckles (forward grip); half a turn about the
+                // knuckle direction puts the blade out of the little-finger side with the edge still outwards
+                var kr = Quaternion.AngleAxis(180f * rv, knuckles) * Quaternion.LookRotation(toIndex, -knuckles);
+                gm.SetPositionAndRotation(axisAt + (kr * Vector3.forward) * KnifeSeat, kr);
             }
             return;
         }
@@ -932,6 +985,68 @@ public class ViewModel : MonoBehaviour
 
     // curl the fingers of a hand towards its palm (0 open .. 1 a closed fist); the thumb folds across them
     static readonly float[] Bend = { 62f, 78f, 55f };
+    // ---------- the fist on the knife ----------
+    // A hand holds a knife like a hammer: the handle lies across the palm at the roots of the fingers, all four
+    // fingers go round it side by side - each in its own plane square to the handle, the knuckles in a row - and
+    // the thumb comes round from the other side and locks down over the index finger. Bending every finger by
+    // the same fixed angles cannot give that (the fingers are different lengths, and the handle is where it is):
+    // fingers end up through the handle or standing off it. So each finger is laid on a circle round the handle's
+    // line - the handle's radius plus half the thickness of a gloved finger - one joint after another, each bone
+    // as far round the circle as its own length takes it.
+    const float KnifeHandleR = 0.0155f, FingerHalf = 0.0095f, KnifeSeat = 0.006f;
+    bool KnifeFist(int h, float handleR, float open, float reverse, out Vector3 axisAt, out Vector3 toIndex, out Vector3 knuckles)
+    {
+        var hand = arm[h][2]; var fs = fing[h];
+        Vector3 aF = (midH[h].position - hand.position).normalized;
+        toIndex = (idxH[h].position - litH[h].position).normalized;                               // along the roots of the fingers, towards the index finger
+        var palm = Vector3.Cross(aF, toIndex).normalized * (h == 0 ? 1 : -1);                      // out of the palm
+        var e1 = (aF - toIndex * Vector3.Dot(aF, toIndex)).normalized;                             // the way the fingers point, square to the handle
+        var e2 = (palm - toIndex * Vector3.Dot(palm, toIndex) - e1 * Vector3.Dot(palm, e1)).normalized;
+        knuckles = e1; axisAt = Vector3.zero;
+        if (e1.sqrMagnitude < 0.5f || e2.sqrMagnitude < 0.5f) return false;
+        float R = handleR + FingerHalf + open * 0.014f;
+        // the handle's line: in front of the palm by that radius, just forward of the roots of the fingers
+        Vector3 C = midH[h].position + e2 * (R * 0.78f) - e1 * 0.002f;          // sunk a little into the padding of the palm, so the fingertips come round to meet it
+        float Step(float len) => 2f * Mathf.Asin(Mathf.Clamp01(len / (2f * R)));
+        void Aim(Transform bone, Vector3 from, Vector3 to) { if (from.sqrMagnitude > 1e-9f && to.sqrMagnitude > 1e-9f) bone.rotation = Quaternion.FromToRotation(from, to) * bone.rotation; }
+        Vector3 idxMid = Vector3.zero, idxOut = Vector3.zero;
+        for (int i = 0; i < 4; i++)
+        {
+            var f = fs[i]; if (!f[0] || !f[1]) continue;
+            Vector3 M = f[0].position, Cp = C + toIndex * Vector3.Dot(M - C, toIndex), v = M - Cp;
+            float x = Vector3.Dot(v, e1), y = Vector3.Dot(v, e2), d = Mathf.Max(1e-4f, Mathf.Sqrt(x * x + y * y)), th0 = Mathf.Atan2(y, x);
+            float L1 = Vector3.Distance(f[0].position, f[1].position), L2 = f[2] ? Vector3.Distance(f[1].position, f[2].position) : L1 * 0.6f, L3 = L2 * 0.85f;
+            // the first joint: where a bone of that length from the knuckle meets the circle, going forward over the handle
+            float th1 = th0 + Mathf.Acos(Mathf.Clamp((d * d + R * R - L1 * L1) / (2f * d * R), -1f, 1f));
+            float th2 = th1 + Step(L2), th3 = th2 + Step(L3) * (1f - open * 0.5f);
+            Vector3 P(float t) => Cp + (e1 * Mathf.Cos(t) + e2 * Mathf.Sin(t)) * R;
+            Aim(f[0], f[1].position - f[0].position, P(th1) - M);
+            if (f[2])
+            {
+                Aim(f[1], f[2].position - f[1].position, P(th2) - f[1].position);
+                var tipNow = f[2].childCount > 0 ? f[2].GetChild(0).position - f[2].position : f[2].position - f[1].position;
+                Aim(f[2], tipNow, P(th3) - f[2].position);
+            }
+            if (i == 0) { float tm = (th1 + th2) * 0.5f; idxOut = e1 * Mathf.Cos(tm) + e2 * Mathf.Sin(tm); idxMid = Cp + idxOut * R; }
+        }
+        // the thumb: round the other side and down over the index finger's middle bone, its tip towards the middle
+        // finger. In the reverse grip it comes up and caps the end of the handle instead.
+        var th = fs[4];
+        if (th[0] && th[1] && th[2] && idxOut != Vector3.zero)
+        {
+            Vector3 over = idxMid + idxOut * (FingerHalf * 2f + 0.002f) + toIndex * 0.004f;
+            Vector3 cap = C + toIndex * (Vector3.Dot(idxH[h].position - C, toIndex) + 0.034f) + e2 * 0.004f;
+            var target = Vector3.Lerp(over, cap, reverse);
+            TwoBone(th[0], th[1], th[2], Vector3.Lerp(th[2].position, target, 1f - open * 0.6f), toIndex - e2 * 0.6f - e1 * 0.2f);
+            var tipNow = th[2].childCount > 0 ? th[2].GetChild(0).position - th[2].position : th[2].position - th[1].position;
+            Aim(th[2], tipNow, Vector3.Lerp(-toIndex * 0.85f - idxOut * 0.35f + e1 * 0.2f, -e2 * 0.6f - toIndex * 0.5f, reverse));
+        }
+        // the middle of the fist along the handle
+        float a0 = Vector3.Dot(idxH[h].position - C, toIndex), a1 = Vector3.Dot(litH[h].position - C, toIndex);
+        axisAt = C + toIndex * ((a0 + a1) * 0.5f);
+        return true;
+    }
+
     void Curl(int h, float ci, float cm, float cr, float cl, float thumb)
     {
         var hand = arm[h][2]; var fs = fing[h];

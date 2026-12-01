@@ -11,6 +11,17 @@ public class AutoTest : MonoBehaviour
     ThirdPersonCamera cam;
     StreamWriter log;
     string outDir;
+    int directorSeen;
+
+    // what the director of the battle (EnemySpawner) has decided since the last time this was called
+    void Director(string when)
+    {
+        var t = EnemySpawner.Transitions;
+        for (; directorSeen < t.Count; directorSeen++) log.WriteLine($"director ({when}): {t[directorSeen]}");
+        var sp = FindFirstObjectByType<EnemySpawner>();
+        if (sp) log.WriteLine($"director ({when}): {Difficulty.Name}, {sp.StateLabel}, {EnemyAI.All.Count} enemies alive");
+        log.Flush();
+    }
 
     void Start()
     {
@@ -336,6 +347,11 @@ public class AutoTest : MonoBehaviour
         yield return null;
         yield return Shot("fp_knife.png");
         yield return Inspect("inspect_knife_grip.png", KnifeFrom, KnifeAt);
+        // the fist from four sides: from the front (knuckles), from the left (palm and fingertips), from below, from above
+        yield return Inspect("inspect_knife_fist_front.png", KnifeAt + new Vector3(0.02f, 0.03f, 0.3f), KnifeAt + new Vector3(0, 0.02f, 0));
+        yield return Inspect("inspect_knife_fist_left.png", KnifeAt + new Vector3(-0.3f, 0.04f, 0.02f), KnifeAt + new Vector3(0, 0.02f, 0));
+        yield return Inspect("inspect_knife_fist_right.png", KnifeAt + new Vector3(0.3f, 0.06f, 0.06f), KnifeAt + new Vector3(0, 0.02f, 0));
+        yield return Inspect("inspect_knife_fist_top.png", KnifeAt + new Vector3(0.03f, 0.32f, 0.05f), KnifeAt + new Vector3(0, 0.02f, 0.01f));
         before = gun.knifeHits; gun.forceKnife = ViewModel.CutAcross; gun.fireHeld = true;
         yield return new WaitForSeconds(0.8f);
         log.WriteLine($"knife from 2.0 m: {gun.knifeHits - before} hits (must be 0: a knife needs contact distance)");
@@ -522,6 +538,48 @@ public class AutoTest : MonoBehaviour
     }
 
     // walk-up views of the landmarks, taken in the real game for presenting the prototype
+    // a building he can go into: up to the door, open it, walk in, look round the rooms, up the stair
+    IEnumerator Interior()
+    {
+        log.WriteLine($"interiors: {BuildingDoor.All.Count} doors, {EnemyDoorway.All.Count} ways out for the enemy");
+        if (BuildingDoor.All.Count == 0) yield break;
+        var cc = player.GetComponent<CharacterController>();
+        void Teleport(Vector3 p) { cc.enabled = false; player.transform.position = p; cc.enabled = true; }
+        var door = BuildingDoor.Nearest(player.transform.position);
+        Vector3 c = door.Centre, outW = door.outward.normalized;
+        foreach (var e in EnemyAI.All.ToArray()) if (e && Vector3.Distance(e.transform.position, c) < 60f) Destroy(e.gameObject);
+        Teleport(c + outW * 3.2f + Vector3.up * 0.3f); player.moveInput = Vector2.zero;
+        yield return new WaitForSeconds(0.4f);
+        LookAt(c + Vector3.up * 1.3f); yield return new WaitForSeconds(0.5f);
+        yield return Shot("interior_door_closed.png");
+        Teleport(c + outW * 1.6f + Vector3.up * 0.3f); yield return new WaitForSeconds(0.3f);
+        LookAt(c + Vector3.up * 1.3f); yield return new WaitForSeconds(0.2f);
+        door.Open(player.transform.position); yield return new WaitForSeconds(0.9f);
+        log.WriteLine($"interiors: door at {c:F1} open {door.IsOpen}");
+        yield return Shot("interior_door_open.png");
+        // walk in
+        LookAt(c - outW * 6f + Vector3.up * 1.4f); player.moveInput = new Vector2(0, 1);
+        float t0 = Time.time; while (Time.time - t0 < 3.5f && Vector3.Dot(player.transform.position - c, outW) > -2.2f) yield return null;
+        player.moveInput = Vector2.zero; yield return new WaitForSeconds(1.6f);
+        float inDepth = -Vector3.Dot(player.transform.position - c, outW);
+        log.WriteLine($"interiors: walked {inDepth:F1} m in through the doorway (must be over 1.5), floor at {player.transform.position.y:F2}, eye opened {TimeOfDay.EyeStops:F2} stops");
+        yield return Shot("interior_hall.png");
+        // look round from where he stands: along the wall both ways, and back out at the street
+        var sideW = Vector3.Cross(Vector3.up, outW);
+        LookAt(player.transform.position + sideW * 5f + Vector3.up * 1.3f - outW * 2f); yield return new WaitForSeconds(0.5f); yield return Shot("interior_room_a.png");
+        LookAt(player.transform.position - sideW * 5f + Vector3.up * 1.3f - outW * 2f); yield return new WaitForSeconds(0.5f); yield return Shot("interior_room_b.png");
+        LookAt(player.transform.position + outW * 6f + Vector3.up * 1.5f); yield return new WaitForSeconds(0.5f); yield return Shot("interior_looking_out.png");
+        // on through the house for a few seconds, wherever the hall leads
+        LookAt(player.transform.position - outW * 6f + Vector3.up * 1.6f); player.moveInput = new Vector2(0, 1);
+        yield return new WaitForSeconds(3.5f); player.moveInput = Vector2.zero; yield return new WaitForSeconds(0.8f);
+        log.WriteLine($"interiors: after going on: {-Vector3.Dot(player.transform.position - c, outW):F1} m in, floor at {player.transform.position.y:F2}");
+        yield return Shot("interior_deeper.png");
+        // out again
+        Teleport(c + outW * 7f + Vector3.up * 0.3f); yield return new WaitForSeconds(1.2f);
+        log.WriteLine($"interiors: back in the street, eye {TimeOfDay.EyeStops:F2} stops");
+        Director("interior");
+    }
+
     IEnumerator Showcase()
     {
         var palace = GameObject.Find("palace");
@@ -624,6 +682,13 @@ public class AutoTest : MonoBehaviour
         var spawner = FindFirstObjectByType<EnemySpawner>();
         if (!gun || !hp || !spawner) { log.WriteLine("combat: no spawner / health"); yield break; }
         log.WriteLine($"enemies: {EnemyAI.All.Count} alive at start, {spawner.spots.Length} spawn spots");
+        log.WriteLine($"spawn points: {spawner.Describe()}");
+        if (EnemyAI.All.Count == 0)
+        {
+            // nobody is about until the battle has moved on: ask the director for one man, to see that it can place one
+            var asked = spawner.ForceSpawn();
+            log.WriteLine(asked ? $"nobody about: asked the director for a man - {Vector3.Distance(asked.transform.position, player.transform.position):F0} m away, on a roof {asked.Posted}, coming out of a door {asked.Entering}" : "nobody about: asked the director for a man - no place out of sight just here");
+        }
         // open ground in front of the player
         Vector3 at = Vector3.zero; bool ok = false;
         for (int k = 0; k < 12 && !ok; k++)
@@ -676,7 +741,7 @@ public class AutoTest : MonoBehaviour
             yield return new WaitForSeconds(0.3f);
         }
         else log.WriteLine($"pickup: no rifle dropped ({drops.Count})");
-        log.Flush();
+        Director("combat");
     }
 
     // an enemy out of sight, 35-70 m away by road: told where the player is, he must find a way round the
@@ -762,6 +827,7 @@ public class AutoTest : MonoBehaviour
             log.WriteLine($"  {i * 1.5f + 1.5f:F1} s: " + string.Join("; ", list.ConvertAll(e => e ? $"{e.Mode} crouched {e.Crouched} sees {e.SeesPlayer} {Vector3.Distance(e.transform.position, player.transform.position):F0} m" : "gone")));
         }
         log.WriteLine($"  rounds fired {EnemyAI.ShotsFired}, grenades {EnemyAI.GrenadesThrown}");
+        log.WriteLine($"  enemies that turned their back while in a fight: {EnemyAI.BackTurns} (must be 0)");
         foreach (var e in list) if (e) Destroy(e.gameObject);
         log.Flush();
     }
@@ -819,7 +885,14 @@ public class AutoTest : MonoBehaviour
         player.sprint = false;
         gun.SetView(false); yield return new WaitForSeconds(1.2f);
         yield return Shot("swim_tp.png");
-        for (int i = 0; i < 4; i++) { yield return InspectBody($"swim_side_{i}.png", new Vector3(2.6f, 2.0f, 0.2f), new Vector3(0f, 1.25f, -0.2f)); yield return new WaitForSeconds(0.3f); }
+        // the combat side stroke, at his ordinary pace: one whole stroke from the side, then from above
+        for (int i = 0; i < 6; i++) { yield return InspectBody($"swim_side_{i}.png", new Vector3(2.6f, 2.0f, 0.2f), new Vector3(0f, 1.25f, -0.2f)); yield return new WaitForSeconds(0.42f); }
+        for (int i = 0; i < 6; i++) { yield return InspectBody($"swim_top_{i}.png", new Vector3(0.5f, 4.6f, -1.6f), new Vector3(0f, 1.4f, -0.3f)); yield return new WaitForSeconds(0.42f); }
+        // and the crawl, sprinting
+        player.sprint = true; yield return new WaitForSeconds(1.6f);
+        for (int i = 0; i < 4; i++) { yield return InspectBody($"swim_crawl_side_{i}.png", new Vector3(2.6f, 2.0f, 0.2f), new Vector3(0f, 1.25f, -0.2f)); yield return new WaitForSeconds(0.3f); }
+        for (int i = 0; i < 3; i++) { yield return InspectBody($"swim_crawl_top_{i}.png", new Vector3(0.5f, 4.6f, -1.6f), new Vector3(0f, 1.4f, -0.3f)); yield return new WaitForSeconds(0.17f); }
+        player.sprint = false;
         gun.SetView(true);
         // a long float: he must not drown
         player.moveInput = Vector2.zero; yield return new WaitForSeconds(9f);
@@ -889,6 +962,9 @@ public class AutoTest : MonoBehaviour
     {
         yield return new WaitForSeconds(1.5f);
         var health = player.GetComponent<PlayerHealth>(); if (health) health.invulnerable = true;
+        log.WriteLine($"difficulty in force: {Difficulty.Name} (chosen {Difficulty.Chosen}); at most {Difficulty.P.maxAlive} alive");
+        log.WriteLine($"enemies at start: {EnemyAI.All.Count} (must be 0)");
+        Director("start");
         if (System.Environment.CommandLine.Contains("-swimonly"))
         {
             foreach (var en in EnemyAI.All.ToArray()) if (en) Destroy(en.gameObject);
@@ -912,6 +988,28 @@ public class AutoTest : MonoBehaviour
                 yield return Shot($"time_{i}_{TimeOfDay.Presets[i].name.ToLowerInvariant()}_b.png");
                 log.WriteLine($"time of day {TimeOfDay.Name}: sun {RenderSettings.sun.intensity:F2} at {Vector3.Angle(-RenderSettings.sun.transform.forward, Vector3.ProjectOnPlane(-RenderSettings.sun.transform.forward, Vector3.up)):F0} deg up, sky light {RenderSettings.ambientIntensity:F2}, {1f / Time.smoothDeltaTime:F0} fps");
             }
+            log.WriteLine("done"); log.Close();
+            Application.Quit(); yield break;
+        }
+        if (System.Environment.CommandLine.Contains("-knifeonly"))
+        {
+            // just the knife in the hand, from every side
+            foreach (var en in EnemyAI.All.ToArray()) if (en) Destroy(en.gameObject);
+            var sp0 = FindFirstObjectByType<EnemySpawner>(); if (sp0) sp0.enabled = false;
+            var g0 = player.GetComponent<WeaponController>(); g0.switchTo = 2;
+            yield return new WaitForSeconds(1.0f);
+            yield return Shot("fp_knife.png");
+            yield return Inspect("inspect_knife_grip.png", KnifeFrom, KnifeAt);
+            yield return Inspect("inspect_knife_fist_front.png", KnifeAt + new Vector3(0.02f, 0.03f, 0.3f), KnifeAt + new Vector3(0, 0.02f, 0));
+            yield return Inspect("inspect_knife_fist_left.png", KnifeAt + new Vector3(-0.3f, 0.04f, 0.02f), KnifeAt + new Vector3(0, 0.02f, 0));
+            yield return Inspect("inspect_knife_fist_right.png", KnifeAt + new Vector3(0.3f, 0.06f, 0.06f), KnifeAt + new Vector3(0, 0.02f, 0));
+            yield return Inspect("inspect_knife_fist_top.png", KnifeAt + new Vector3(0.03f, 0.32f, 0.05f), KnifeAt + new Vector3(0, 0.02f, 0.01f));
+            // a reverse-grip stab, caught as the knife is turned in the hand and held
+            g0.forceKnife = ViewModel.StabDown; g0.fireHeld = true; yield return new WaitForSeconds(0.1f); g0.fireHeld = false;
+            yield return new WaitForSeconds(0.22f);
+            yield return Shot("fp_knife_reverse.png");
+            yield return Inspect("inspect_knife_fist_reverse.png", KnifeAt + new Vector3(0.28f, 0.14f, 0.1f), KnifeAt + new Vector3(-0.02f, 0.1f, -0.02f));
+            yield return new WaitForSeconds(1.2f);
             log.WriteLine("done"); log.Close();
             Application.Quit(); yield break;
         }
@@ -995,8 +1093,10 @@ public class AutoTest : MonoBehaviour
         yield return Cars();
         yield return BuildingGlass();
         yield return Showcase();
+        yield return Interior();
         yield return Wounds();
         yield return Swim();
+        Director("end");
         log.WriteLine("done"); log.Close();
         Application.Quit();
     }

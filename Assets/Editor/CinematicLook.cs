@@ -218,9 +218,9 @@ public static class CinematicLook
         Int("Source", 1);                 // DepthNormals: real normals, no faceting on the boxy buildings
         Int("Samples", 0);                // High = 12 samples (was Medium, grainy on the white steps)
         Int("BlurQuality", 0);            // High = bilateral
-        Flt("Intensity", 1.5f);
-        Flt("Radius", 0.7f);
-        Flt("DirectLightingStrength", 0.35f);   // a little contact shadow in direct sun too
+        Flt("Intensity", 1.75f);           // things sit on the ground, in corners and under ledges
+        Flt("Radius", 0.9f);
+        Flt("DirectLightingStrength", 0.45f);   // contact shadow in direct sun too
         Flt("Falloff", 120f);
         so.ApplyModifiedPropertiesWithoutUndo();
         ssao.SetActive(true);
@@ -256,7 +256,7 @@ public static class CinematicLook
         // saturation pulled back so sky and sand stop looking like poster paint
         var ca = Get<ColorAdjustments>(profile);
         ca.postExposure.Override(PostExposure);
-        ca.contrast.Override(4f);               // a little more bite than plain ACES: film, not video
+        ca.contrast.Override(7f);               // more bite than plain ACES: a lens and film, not a flat render
         ca.saturation.Override(-10f);
         ca.hueShift.Override(0f);
         ca.colorFilter.Override(new Color(1f, 0.99f, 0.97f));
@@ -276,8 +276,8 @@ public static class CinematicLook
 
         // blacks a touch deeper, mids held; neutral in colour
         var lgg = Get<LiftGammaGain>(profile);
-        lgg.lift.Override(new Vector4(0.98f, 1f, 1.03f, 0.03f));        // keep detail in the blacks (gun, gloves, arches)
-        lgg.gamma.Override(new Vector4(1f, 1f, 1f, 0.06f));
+        lgg.lift.Override(new Vector4(0.98f, 1f, 1.03f, 0.028f));       // keep detail in the blacks (gun, gloves, the shaded side of a street)
+        lgg.gamma.Override(new Vector4(1f, 1f, 1f, 0.07f));
         lgg.gain.Override(new Vector4(1f, 1f, 1f, 0f));
 
         // hue-vs-saturation: take ~15 % out of sand-yellow (walls, paving) and ~10 % out of sky blue.
@@ -291,9 +291,11 @@ public static class CinematicLook
 
         // bloom only from what is really hot (sky, glints, muzzle flash, white plaster in full sun)
         var bloom = Get<Bloom>(profile);
-        bloom.threshold.Override(1.0f);       // gamma space: about 1.8 in linear light
-        bloom.intensity.Override(0.2f);
-        bloom.scatter.Override(0.72f);
+        bloom.threshold.Override(0.95f);      // gamma space: about 1.7 in linear light
+        bloom.intensity.Override(0.34f);
+        bloom.scatter.Override(0.74f);
+        // a lens is never clean: dust and smears on the front element light up wherever something bright is in frame
+        bloom.dirtTexture.Override(LensDirt()); bloom.dirtIntensity.Override(1.6f);
         bloom.tint.Override(new Color(1f, 0.96f, 0.9f));
         bloom.highQualityFiltering.Override(true);
         bloom.downscale.Override(BloomDownscaleMode.Half);
@@ -319,13 +321,13 @@ public static class CinematicLook
         flare.streaksIntensity.Override(0.6f); flare.streaksLength.Override(0.45f); flare.streaksThreshold.Override(0.6f);
         flare.vignetteEffect.Override(0.8f); flare.chromaticAbberationIntensity.Override(0.5f);
         var chroma = Get<ChromaticAberration>(profile);
-        chroma.intensity.Override(0.04f);     // barely there: only the frame corners
+        chroma.intensity.Override(0.09f);     // a real lens fringes a little towards the corners
 
         // CameraAndObjects: the gun and arms get their own motion vectors, and as they move with the camera
         // their screen velocity is ~0, so they stay sharp while the world streaks a little on fast turns.
         // (CameraOnly blurs the weapon as if it were part of the street.)
         var mb = Get<MotionBlur>(profile);
-        mb.mode.Override(MotionBlurMode.CameraAndObjects);
+        mb.mode.Override(MotionBlurMode.CameraOnly);      // the rifle and hands, moving fast a hand's width from the lens, smeared into a blur
         mb.quality.Override(MotionBlurQuality.Medium);
         mb.intensity.Override(0.22f);
         mb.clamp.Override(0.03f);
@@ -350,6 +352,44 @@ public static class CinematicLook
         Debug.Log($"[cinematic] post FX values: ACES, exposure {F(PostExposure)} EV, contrast +4, saturation -10, white balance +5, split cool shade / warm sun, hue-vs-sat dip on sand yellow and sky blue, " +
                   "bloom 0.28 @ 1.3, vignette 0.28, grain Thin1 0.22, chromatic 0.04, motion blur 0.14 (camera+objects, clamp 0.03), " +
                   "depth of field " + (dofAdded ? "added (Off, 55 mm f/4) for WeaponController" : "left as it was for WeaponController"));
+    }
+
+    // dust, a few smears and water marks on the front of the lens, for the bloom to light up
+    static Texture2D LensDirt()
+    {
+        const string path = "Assets/Benghazi/Textures/LensDirt.png";
+        int W = 1024, H = 576; var px = new Color[W * H]; var rnd = new System.Random(2011);
+        void Spot(float cx, float cy, float r, float a, bool ring)
+        {
+            int x0 = Mathf.Max(0, (int)(cx - r - 1)), x1 = Mathf.Min(W - 1, (int)(cx + r + 1)), y0 = Mathf.Max(0, (int)(cy - r - 1)), y1 = Mathf.Min(H - 1, (int)(cy + r + 1));
+            for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++)
+            {
+                float d = Mathf.Sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy)) / r; if (d >= 1) continue;
+                float k = ring ? Mathf.SmoothStep(0, 1, d) * (1 - Mathf.SmoothStep(0.82f, 1f, d)) + 0.25f * (1 - d) : (1 - d) * (1 - d);
+                var c = px[y * W + x]; float v = c.r + a * k; px[y * W + x] = new Color(v, v * 0.97f, v * 0.92f, 1);
+            }
+        }
+        for (int i = 0; i < 900; i++) Spot((float)rnd.NextDouble() * W, (float)rnd.NextDouble() * H, 1.5f + (float)rnd.NextDouble() * 5f, 0.05f + (float)rnd.NextDouble() * 0.16f, false);        // dust
+        for (int i = 0; i < 70; i++) Spot((float)rnd.NextDouble() * W, (float)rnd.NextDouble() * H, 14f + (float)rnd.NextDouble() * 46f, 0.03f + (float)rnd.NextDouble() * 0.07f, true);          // dried drops
+        for (int i = 0; i < 9; i++)                                                                                                                              // smears
+        {
+            float x = (float)rnd.NextDouble() * W, y = (float)rnd.NextDouble() * H, ang = (float)rnd.NextDouble() * 6.28f, a = 0.012f + (float)rnd.NextDouble() * 0.02f;
+            for (int k = 0; k < 60; k++) { Spot(x, y, 20f + (float)rnd.NextDouble() * 12f, a, false); x += Mathf.Cos(ang) * 9f; y += Mathf.Sin(ang) * 9f; ang += ((float)rnd.NextDouble() - 0.5f) * 0.3f; }
+        }
+        // more of it shows towards the edges of the glass than in the middle
+        for (int y = 0; y < H; y++) for (int x = 0; x < W; x++)
+        {
+            float dx = (x + 0.5f) / W * 2 - 1, dy = (y + 0.5f) / H * 2 - 1, e = Mathf.Lerp(0.45f, 1f, Mathf.Clamp01(dx * dx * 0.6f + dy * dy * 0.6f));
+            var c = px[y * W + x]; px[y * W + x] = new Color(Mathf.Clamp01(c.r * e), Mathf.Clamp01(c.g * e), Mathf.Clamp01(c.b * e), 1);
+        }
+        var tex = new Texture2D(W, H, TextureFormat.RGBA32, false); tex.SetPixels(px); tex.Apply();
+        System.IO.Directory.CreateDirectory("Assets/Benghazi/Textures");
+        System.IO.File.WriteAllBytes(path, tex.EncodeToPNG()); Object.DestroyImmediate(tex);
+        AssetDatabase.ImportAsset(path);
+        var ti = (TextureImporter)AssetImporter.GetAtPath(path);
+        ti.sRGBTexture = true; ti.mipmapEnabled = false; ti.wrapMode = TextureWrapMode.Clamp; ti.maxTextureSize = 1024; ti.textureCompression = TextureImporterCompression.CompressedHQ;
+        ti.SaveAndReimport();
+        return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
     }
 
     static T Get<T>(VolumeProfile profile) where T : VolumeComponent

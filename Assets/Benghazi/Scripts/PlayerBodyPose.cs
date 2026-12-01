@@ -159,11 +159,26 @@ public class PlayerBodyPose : MonoBehaviour
     //   arms     half a cycle apart. Entry fingertips first in front of the shoulder, reach, catch with a high
     //            elbow, pull back under the body in a shallow S to a finish past the hip; recovery over the
     //            water with the elbow leading and the hand relaxed below it
-    //   legs     six-beat flutter from the hips, knees almost straight, toes pointed
+    //   legs     long and straight behind him, close together, toes pointed. Six-beat flutter from the HIPS: three
+    //            kicks to each arm stroke, small (heels just breaking the surface), the knee only giving a little
+    //            as the leg starts down. Timed to the arms: as a hand enters, the opposite leg kicks down - that
+    //            is what drives the body roll. The legs are placed outright, not added to the walking pose
+    //            underneath (that left them striding and bent in the water).
     //   head     in line with the spine, face in the water; every second cycle it turns with the body roll to
     //            breathe on the side of the recovering arm, one goggle still in the water
     //   still    treading water: upright, hands sculling, legs working under him
     // with a little white water where the hands go in and where the feet kick.
+    //
+    // That crawl is the SPRINT. At his ordinary pace in the water he swims the combat side stroke, the stroke
+    // taught to US Navy combat swimmers for distance in kit - low in the water, almost no splash, nothing
+    // lifted over the surface:
+    //   glide    streamlined, face down, both arms out in front, legs together
+    //   top arm  pulls first, right through to the thigh; the body rolls onto its side with it and the face
+    //            comes round to breathe
+    //   lead arm then pulls, down and in to the chest
+    //   recover  both hands go forward together UNDER the water, close along the body, while the legs snap
+    //            shut from a scissor - top leg forward, bottom leg back - and he rolls back onto his front
+    //   and glides again. One of these takes as long as two crawl strokes.
     Transform footL, footR; float swimMove; ParticleSystem splash; readonly float[] lastT = { 0.5f, 0.5f }; float lastKick;
     bool Swim(float dt)
     {
@@ -176,39 +191,49 @@ public class PlayerBodyPose : MonoBehaviour
         swimMove = Mathf.Lerp(swimMove, Mathf.Clamp01(player.Speed / (PlayerController.SwimSpeed * 0.75f)), 1 - Mathf.Exp(-3.5f * dt));
         float mv = Mathf.SmoothStep(0, 1, swimMove), ph = player.SwimPhase, cycle = ph / (2 * Mathf.PI);
         float tR = Mathf.Repeat(cycle, 1f), tL = Mathf.Repeat(cycle + 0.5f, 1f);
+        // which stroke: side stroke at his ordinary pace, crawl when he sprints
+        cssT = Mathf.MoveTowards(cssT, player.Speed < (PlayerController.SwimSpeed + PlayerController.SwimSprint) * 0.5f ? 1 : 0, dt / 0.7f);
+        float css = Mathf.SmoothStep(0, 1, cssT), c = Mathf.Repeat(cycle * 0.5f, 1f);
+        float onSide = Ramp(c, 0.04f, 0.3f) * (1 - Ramp(c, 0.5f, 0.72f));              // 0 on his front .. 1 on his side
+        float scissor = Ramp(c, 0.3f, 0.52f) * (1 - Ramp(c, 0.52f, 0.66f));            // legs apart
 
         // flat on the water when he swims, upright when he treads
         model.localRotation = modelRot; model.localPosition = modelPos;
         model.RotateAround(hips.position, right, Mathf.Lerp(24f, 85f, mv) * k);
-        float roll = -Mathf.Sin(ph) * 30f * mv * k;                                        // right shoulder up while the right arm recovers
-        model.RotateAround(hips.position, fwd, roll * 0.45f);
-        float wantY = PlayerController.WaterLevel - Mathf.Lerp(0.46f, 0.13f, mv) + Mathf.Sin(ph * 2f) * 0.012f;
+        float roll = Mathf.Lerp(-Mathf.Sin(ph) * 40f, 8f + 58f * onSide, css) * mv * k;      // right shoulder up while the right arm recovers; on his left side in the side stroke
+        model.RotateAround(hips.position, fwd, roll * 0.45f);                              // the hips roll about half as far as the shoulders
+        // high in the water: the back of the head, the shoulder blades and the seat at the surface
+        float wantY = PlayerController.WaterLevel - Mathf.Lerp(0.46f, Mathf.Lerp(0.115f, 0.135f, css), mv) + Mathf.Sin(ph * 2f) * 0.012f;
         model.position += up * ((wantY - hips.position.y) * k) + fwd * (0.32f * k * mv);
         if (spine != null) foreach (var b in spine) b.rotation = Quaternion.AngleAxis(roll * 0.55f / spine.Length, fwd) * b.rotation;
 
         // head: in line and face down; turned to breathe on the right every second cycle
         float breathe = 0;
         if (Mathf.FloorToInt(cycle) % 2 == 0 && tR > 0.48f && tR < 0.98f) breathe = Mathf.Sin((tR - 0.48f) / 0.5f * Mathf.PI);
+        breathe = Mathf.Lerp(breathe, Ramp(c, 0.12f, 0.3f) * (1 - Ramp(c, 0.46f, 0.6f)) * 0.7f, css);
         float lift = Mathf.Lerp(-22f, -9f, mv) * k;                                         // treading: chin up out of the water
         if (neck) neck.rotation = Quaternion.AngleAxis(lift * 0.5f, right) * Quaternion.AngleAxis(breathe * 30f * mv * k, fwd) * neck.rotation;
         if (head) head.rotation = Quaternion.AngleAxis(lift * 0.5f, right) * Quaternion.AngleAxis(breathe * 48f * mv * k, fwd) * head.rotation;
 
         // arms
-        CrawlArm(armR, foreR, handR, tR, 1, fwd, right, up, k, mv, ph);
-        CrawlArm(armL, foreL, handL, tL, -1, fwd, right, up, k, mv, ph);
+        CrawlArm(armR, foreR, handR, tR, 1, fwd, right, up, k, mv, ph, css, c);
+        CrawlArm(armL, foreL, handL, tL, -1, fwd, right, up, k, mv, ph, css, c);
 
-        // legs: six beats to the cycle from the hips, loose knees, pointed toes; treading, a slow scissor under him
-        float beat = ph * 3f, kick = Mathf.Sin(beat) * Mathf.Lerp(20f, 13f, mv) * k, rate = Mathf.Lerp(0.5f, 1f, mv);
-        kick = Mathf.Lerp(Mathf.Sin(ph * 1.5f) * 22f * k, kick, mv);
-        if (legL) legL.rotation = Quaternion.AngleAxis(kick, right) * legL.rotation;
-        if (legR) legR.rotation = Quaternion.AngleAxis(-kick, right) * legR.rotation;
-        if (shinL) shinL.rotation = Quaternion.AngleAxis(Mathf.Max(0, -kick) * 0.9f + 4f * k, right) * shinL.rotation;
-        if (shinR) shinR.rotation = Quaternion.AngleAxis(Mathf.Max(0, kick) * 0.9f + 4f * k, right) * shinR.rotation;
-        if (footL) footL.rotation = Quaternion.AngleAxis(48f * k * mv, right) * footL.rotation;
-        if (footR) footR.rotation = Quaternion.AngleAxis(48f * k * mv, right) * footR.rotation;
+        // legs: see the notes above. Angles are about the hips' own side-to-side axis, + is the leg up towards
+        // the surface. Treading water they hang under him and scissor slowly.
+        if (!toesL) { toesL = anim.GetBoneTransform(HumanBodyBones.LeftToes); toesR = anim.GetBoneTransform(HumanBodyBones.RightToes); }
+        float beat = ph * 3f;
+        float flutter = Mathf.Cos(beat) * 8.5f, tread = Mathf.Sin(ph * 1.5f) * 22f;
+        // side stroke: the top (right) leg goes forward with the knee bent, the bottom one back, and they snap shut
+        float angR = Mathf.Lerp(tread, Mathf.Lerp(-2f + flutter, -2f - 34f * scissor, css), mv), angL = Mathf.Lerp(-tread, Mathf.Lerp(-2f - flutter, -2f + 16f * scissor, css), mv);
+        // the knee gives only while that leg is on its way down
+        float kneeR = Mathf.Lerp(8f + Mathf.Max(0, tread) * 0.9f, Mathf.Lerp(Mathf.Max(0, Mathf.Sin(beat)) * 12f, 48f * scissor, css), mv), kneeL = Mathf.Lerp(8f + Mathf.Max(0, -tread) * 0.9f, Mathf.Lerp(Mathf.Max(0, -Mathf.Sin(beat)) * 12f, 30f * scissor, css), mv);
+        Vector3 legAxis = -model.up, hipSide = model.right; float point = Mathf.Lerp(-75f, -22f, mv);
+        SwimLeg(legR, shinR, footR, toesR, angR, kneeR, point, legAxis, hipSide, 0.035f, k);
+        SwimLeg(legL, shinL, footL, toesL, angL, kneeL, point, legAxis, hipSide, -0.035f, k);
 
         // white water: where each hand goes in, and at the feet on every beat
-        if (mv > 0.4f && k > 0.9f)
+        if (mv > 0.4f && k > 0.9f && css < 0.5f)          // the side stroke puts nothing over the water: no white water
         {
             if (lastT[0] > 0.8f && tR < 0.2f && handR) Splash(handR.position, fwd, 9);
             if (lastT[1] > 0.8f && tL < 0.2f) Splash(handL.position, fwd, 9);
@@ -219,9 +244,23 @@ public class PlayerBodyPose : MonoBehaviour
         return true;
     }
 
+    // one leg in the water, placed outright: thigh, shin and foot each turned onto the line they should lie along
+    Transform toesL, toesR;
+    void SwimLeg(Transform thigh, Transform shin, Transform foot, Transform toes, float ang, float knee, float point, Vector3 axis, Vector3 side, float apart, float k)
+    {
+        if (!thigh || !shin || !foot) return;
+        Vector3 Dir(float a) => (Quaternion.AngleAxis(a, side) * axis + side * apart).normalized;
+        void Aim(Transform b, Vector3 from, Vector3 to) { if (from.sqrMagnitude > 1e-8f) b.rotation = Quaternion.Slerp(Quaternion.identity, Quaternion.FromToRotation(from, to), k) * b.rotation; }
+        Aim(thigh, shin.position - thigh.position, Dir(ang));
+        Aim(shin, foot.position - shin.position, Dir(ang + knee));
+        if (toes) Aim(foot, toes.position - foot.position, Dir(ang + knee + point));          // toes pointed back, as far as a boot lets them
+    }
+
     // one arm of the crawl: the hand is taken round its path and the arm bent onto it (two-bone IK), so the
     // elbow is where a swimmer's is - high and outside the hand in the catch, leading the hand in the recovery
-    void CrawlArm(Transform upper, Transform fore, Transform hand, float t, float side, Vector3 fwd, Vector3 right, Vector3 up, float k, float mv, float ph)
+    float cssT = 1;
+    static float Ramp(float x, float a, float b) => Mathf.SmoothStep(0, 1, Mathf.InverseLerp(a, b, x));
+    void CrawlArm(Transform upper, Transform fore, Transform hand, float t, float side, Vector3 fwd, Vector3 right, Vector3 up, float k, float mv, float ph, float css, float c)
     {
         if (!upper || !fore || !hand) return;
         var S = upper.position;
@@ -240,6 +279,28 @@ public class PlayerBodyPose : MonoBehaviour
             float e = (t - 0.52f) / 0.48f; e = e * e * (3 - 2 * e);
             p = Bezier(L(-0.5f, -0.1f, 0.1f), L(-0.34f, 0.2f, 0.24f), L(0.22f, 0.2f, 0.2f), L(0.6f, -0.05f, 0.02f), e);
             pole = up * 1f + right * (side * 0.75f) - fwd * 0.15f;
+        }
+        if (css > 0.001f)
+        {
+            // combat side stroke: everything under the water (see the notes above Swim)
+            Vector3 front = L(0.6f, -0.07f, 0f), q;
+            if (side > 0)
+            {
+                // top arm: full pull to the thigh, rests there, then forward close along the body
+                var thigh = L(-0.5f, -0.07f, 0.08f);
+                if (c < 0.3f) q = Bezier(front, L(0.42f, -0.36f, 0.05f), L(-0.05f, -0.42f, 0f), thigh, Ramp(c, 0.02f, 0.3f));
+                else if (c < 0.5f) q = thigh;
+                else q = Bezier(thigh, L(-0.2f, -0.2f, -0.06f), L(0.3f, -0.16f, -0.05f), front, Ramp(c, 0.5f, 0.72f));
+            }
+            else
+            {
+                // lead arm: stays out in front while the top arm pulls, then down and in to the chest, then shoots forward
+                var chest = L(0.06f, -0.22f, 0.1f);
+                if (c < 0.25f) q = front;
+                else if (c < 0.5f) q = Bezier(front, L(0.46f, -0.36f, 0f), L(0.22f, -0.42f, 0.04f), chest, Ramp(c, 0.25f, 0.5f));
+                else q = Bezier(chest, L(0.2f, -0.18f, 0.06f), L(0.4f, -0.1f, 0.02f), front, Ramp(c, 0.5f, 0.72f));
+            }
+            p = Vector3.Lerp(p, q, css); pole = Vector3.Slerp(pole, right * (side * 0.9f) - up * 0.5f - fwd * 0.2f, css);
         }
         // treading water: wide figure-of-eight sculls just under the surface
         var scull = L(0.24f + Mathf.Sin(ph * 1.5f + (side > 0 ? 0 : Mathf.PI)) * 0.05f, -0.2f, 0.36f + Mathf.Cos(ph * 1.5f) * 0.1f);
