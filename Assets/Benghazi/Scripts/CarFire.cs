@@ -35,7 +35,8 @@ public class CarFire : MonoBehaviour
         var em = fl.emission; em.enabled = true; em.rateOverTime = 52f;
         var sh = fl.shape; sh.enabled = true; sh.shapeType = ParticleSystemShapeType.Box; sh.scale = new Vector3(wid * 0.7f, 0.35f, len * 0.62f); sh.rotation = transform.eulerAngles;
         var vel = fl.velocityOverLifetime; vel.enabled = true; vel.space = ParticleSystemSimulationSpace.World;
-        vel.x = Wind.x * 0.5f; vel.y = new ParticleSystem.MinMaxCurve(1.6f, 3.2f); vel.z = Wind.z * 0.5f;
+        // all three must be the same kind of curve, or Unity complains every frame
+        vel.x = new ParticleSystem.MinMaxCurve(Wind.x * 0.4f, Wind.x * 0.6f); vel.y = new ParticleSystem.MinMaxCurve(1.6f, 3.2f); vel.z = new ParticleSystem.MinMaxCurve(Wind.z * 0.4f, Wind.z * 0.6f);
         var sz = fl.sizeOverLifetime; sz.enabled = true; sz.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.EaseInOut(0, 0.6f, 1, 0.15f));
         var col = fl.colorOverLifetime; col.enabled = true;
         var g = new Gradient();

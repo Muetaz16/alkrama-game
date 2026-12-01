@@ -993,7 +993,8 @@ public class ViewModel : MonoBehaviour
     // fingers end up through the handle or standing off it. So each finger is laid on a circle round the handle's
     // line - the handle's radius plus half the thickness of a gloved finger - one joint after another, each bone
     // as far round the circle as its own length takes it.
-    const float KnifeHandleR = 0.0155f, FingerHalf = 0.0095f, KnifeSeat = 0.006f;
+    public static string KnifeFistDebug = "";
+    const float KnifeHandleR = 0.0155f, FingerHalf = 0.006f, KnifeSeat = 0.006f;          // a hard grip crushes the glove padding: the fingers lie close on the handle
     bool KnifeFist(int h, float handleR, float open, float reverse, out Vector3 axisAt, out Vector3 toIndex, out Vector3 knuckles)
     {
         var hand = arm[h][2]; var fs = fing[h];
@@ -1006,19 +1007,24 @@ public class ViewModel : MonoBehaviour
         if (e1.sqrMagnitude < 0.5f || e2.sqrMagnitude < 0.5f) return false;
         float R = handleR + FingerHalf + open * 0.014f;
         // the handle's line: in front of the palm by that radius, just forward of the roots of the fingers
-        Vector3 C = midH[h].position + e2 * (R * 0.78f) - e1 * 0.002f;          // sunk a little into the padding of the palm, so the fingertips come round to meet it
+        Vector3 C = midH[h].position + e2 * (R * 0.54f) - e1 * 0.007f;          // deep in the palm, back against its heel: a fist shut as if to punch, with the handle inside it          // sunk a little into the padding of the palm, so the fingertips come round to meet it
         float Step(float len) => 2f * Mathf.Asin(Mathf.Clamp01(len / (2f * R)));
         void Aim(Transform bone, Vector3 from, Vector3 to) { if (from.sqrMagnitude > 1e-9f && to.sqrMagnitude > 1e-9f) bone.rotation = Quaternion.FromToRotation(from, to) * bone.rotation; }
-        Vector3 idxMid = Vector3.zero, idxOut = Vector3.zero;
+        var onFinger = new Vector3[4]; var outOf = new Vector3[4]; var dbg = new System.Text.StringBuilder();
         for (int i = 0; i < 4; i++)
         {
             var f = fs[i]; if (!f[0] || !f[1]) continue;
             Vector3 M = f[0].position, Cp = C + toIndex * Vector3.Dot(M - C, toIndex), v = M - Cp;
             float x = Vector3.Dot(v, e1), y = Vector3.Dot(v, e2), d = Mathf.Max(1e-4f, Mathf.Sqrt(x * x + y * y)), th0 = Mathf.Atan2(y, x);
-            float L1 = Vector3.Distance(f[0].position, f[1].position), L2 = f[2] ? Vector3.Distance(f[1].position, f[2].position) : L1 * 0.6f, L3 = L2 * 0.85f;
+            float L1 = Vector3.Distance(f[0].position, f[1].position), L2 = f[2] ? Vector3.Distance(f[1].position, f[2].position) : L1 * 0.6f, L3 = L2 * 1.05f;          // the last bone right round, its tip driven into the palm
             // the first joint: where a bone of that length from the knuckle meets the circle, going forward over the handle
             float th1 = th0 + Mathf.Acos(Mathf.Clamp((d * d + R * R - L1 * L1) / (2f * d * R), -1f, 1f));
-            float th2 = th1 + Step(L2), th3 = th2 + Step(L3) * (1f - open * 0.5f);
+            // each bone goes a little further round than its own length strictly allows: a hard grip squeezes the
+            // padding of the glove flat against the handle, and the fingertips come right round into the palm
+            // - but never past the point where the tip meets the palm (about four fifths of the way round)
+            float s2 = Step(L2) * 1.25f, s3 = Step(L3) * 1.6f, room = Mathf.Max(0.3f, 5.55f - (th1 - th0));          // right round: the tips are driven into the palm at the roots of the fingers
+            if (s2 + s3 > room) { float sc = room / (s2 + s3); s2 *= sc; s3 *= sc; }
+            float th2 = th1 + s2, th3 = th2 + s3 * (1f - open * 0.5f);
             Vector3 P(float t) => Cp + (e1 * Mathf.Cos(t) + e2 * Mathf.Sin(t)) * R;
             Aim(f[0], f[1].position - f[0].position, P(th1) - M);
             if (f[2])
@@ -1027,20 +1033,30 @@ public class ViewModel : MonoBehaviour
                 var tipNow = f[2].childCount > 0 ? f[2].GetChild(0).position - f[2].position : f[2].position - f[1].position;
                 Aim(f[2], tipNow, P(th3) - f[2].position);
             }
-            if (i == 0) { float tm = (th1 + th2) * 0.5f; idxOut = e1 * Mathf.Cos(tm) + e2 * Mathf.Sin(tm); idxMid = Cp + idxOut * R; }
+            { float tm = th1 + (th2 - th1) * 0.75f; outOf[i] = e1 * Mathf.Cos(tm) + e2 * Mathf.Sin(tm); onFinger[i] = Cp + outOf[i] * (R + FingerHalf + 0.009f); }          // the outside of its middle bone, towards the far knuckle          // the outside of its last bone
+            dbg.Append($"f{i} wraps {(th3 - th0) * Mathf.Rad2Deg:F0} deg (knuckle {d * 1000:F0} mm out, bones {L1 * 1000:F0}/{L2 * 1000:F0}); ");
         }
         // the thumb: round the other side and down over the index finger's middle bone, its tip towards the middle
         // finger. In the reverse grip it comes up and caps the end of the handle instead.
-        var th = fs[4];
-        if (th[0] && th[1] && th[2] && idxOut != Vector3.zero)
+        // The thumb CLOSES THE FIST. It comes round the handle the other way and lies across the OUTSIDE of the
+        // curled fingers where they come round to the palm: its last joint on the last bone of the index finger,
+        // its tip pressed down on the last bone of the middle finger - the lock of a hammer grip. (In the reverse grip it caps the end of the handle instead.)
+        // The soldier's hand may have two thumb bones or three: both are dealt with.
+        var th = fs[4]; int last = th[2] ? 2 : th[1] ? 1 : -1;
+        if (th[0] && last > 0 && outOf[0] != Vector3.zero)
         {
-            Vector3 over = idxMid + idxOut * (FingerHalf * 2f + 0.002f) + toIndex * 0.004f;
+            Vector3 joint = onFinger[0] + toIndex * 0.002f, tip = outOf[1] != Vector3.zero ? onFinger[1] : onFinger[0] - toIndex * 0.022f;
             Vector3 cap = C + toIndex * (Vector3.Dot(idxH[h].position - C, toIndex) + 0.034f) + e2 * 0.004f;
-            var target = Vector3.Lerp(over, cap, reverse);
-            TwoBone(th[0], th[1], th[2], Vector3.Lerp(th[2].position, target, 1f - open * 0.6f), toIndex - e2 * 0.6f - e1 * 0.2f);
-            var tipNow = th[2].childCount > 0 ? th[2].GetChild(0).position - th[2].position : th[2].position - th[1].position;
-            Aim(th[2], tipNow, Vector3.Lerp(-toIndex * 0.85f - idxOut * 0.35f + e1 * 0.2f, -e2 * 0.6f - toIndex * 0.5f, reverse));
+            joint = Vector3.Lerp(joint, cap, reverse); tip = Vector3.Lerp(tip, cap - e2 * 0.02f - toIndex * 0.012f, reverse);
+            float k = 1f - open * 0.6f;
+            Vector3 TipDir(Transform bone, Transform prev) => bone.childCount > 0 ? bone.GetChild(0).position - bone.position : bone.position - prev.position;
+            if (last == 2) TwoBone(th[0], th[1], th[2], Vector3.Lerp(th[2].position, joint, k), toIndex + e2 * 0.6f - e1 * 0.3f);
+            else Aim(th[0], th[1].position - th[0].position, Vector3.Lerp(th[1].position, joint, k) - th[0].position);
+            Aim(th[last], TipDir(th[last], th[last - 1]), tip - th[last].position);
+            dbg.Append($"thumb {last + 1} bones, last joint {Vector3.Distance(th[last].position, joint) * 1000:F0} mm from its place on the index finger, {Vector3.Distance(th[0].position, joint) * 1000:F0} mm reach wanted, bones {Vector3.Distance(th[0].position, th[1].position) * 1000:F0}{(last == 2 ? "/" + (Vector3.Distance(th[1].position, th[2].position) * 1000).ToString("F0") : "")} mm");
         }
+        else dbg.Append($"thumb NOT placed: bones {(th[0] ? 1 : 0)}{(th[1] ? 1 : 0)}{(th[2] ? 1 : 0)}");
+        KnifeFistDebug = dbg.ToString();
         // the middle of the fist along the handle
         float a0 = Vector3.Dot(idxH[h].position - C, toIndex), a1 = Vector3.Dot(litH[h].position - C, toIndex);
         axisAt = C + toIndex * ((a0 + a1) * 0.5f);

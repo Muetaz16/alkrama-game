@@ -998,12 +998,16 @@ public class AutoTest : MonoBehaviour
             var sp0 = FindFirstObjectByType<EnemySpawner>(); if (sp0) sp0.enabled = false;
             var g0 = player.GetComponent<WeaponController>(); g0.switchTo = 2;
             yield return new WaitForSeconds(1.0f);
+            log.WriteLine("knife fist: " + ViewModel.KnifeFistDebug);
             yield return Shot("fp_knife.png");
             yield return Inspect("inspect_knife_grip.png", KnifeFrom, KnifeAt);
             yield return Inspect("inspect_knife_fist_front.png", KnifeAt + new Vector3(0.02f, 0.03f, 0.3f), KnifeAt + new Vector3(0, 0.02f, 0));
             yield return Inspect("inspect_knife_fist_left.png", KnifeAt + new Vector3(-0.3f, 0.04f, 0.02f), KnifeAt + new Vector3(0, 0.02f, 0));
             yield return Inspect("inspect_knife_fist_right.png", KnifeAt + new Vector3(0.3f, 0.06f, 0.06f), KnifeAt + new Vector3(0, 0.02f, 0));
             yield return Inspect("inspect_knife_fist_top.png", KnifeAt + new Vector3(0.03f, 0.32f, 0.05f), KnifeAt + new Vector3(0, 0.02f, 0.01f));
+            // the side the player sees, close: the thumb closing the ring
+            yield return Inspect("inspect_knife_fist_back.png", KnifeAt + new Vector3(-0.06f, 0.1f, -0.27f), KnifeAt + new Vector3(0, 0.02f, 0));
+            yield return Inspect("inspect_knife_fist_thumb.png", KnifeAt + new Vector3(-0.2f, 0.12f, -0.2f), KnifeAt + new Vector3(0, 0.02f, 0));
             // a reverse-grip stab, caught as the knife is turned in the hand and held
             g0.forceKnife = ViewModel.StabDown; g0.fireHeld = true; yield return new WaitForSeconds(0.1f); g0.fireHeld = false;
             yield return new WaitForSeconds(0.22f);
