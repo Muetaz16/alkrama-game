@@ -215,6 +215,7 @@ public static partial class CityDetail
             if (r.gameObject.name == HiddenTag) { r.enabled = true; if (r.TryGetComponent<Collider>(out var c)) c.enabled = true; r.gameObject.name = ""; }
         RestoreCut(city);
         ClearSeaside();
+        UrbanRuin();                     // the owner's Blender building across the Corniche (CityDetail.UrbanRuin.cs)
         Physics.SyncTransforms();
         var lh = SceneBuilder.FindLighthouse();
 

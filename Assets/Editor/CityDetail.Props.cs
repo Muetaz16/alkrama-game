@@ -52,7 +52,7 @@ public static partial class CityDetail
         var barrels = new List<(Vector3 at, MeshRenderer r)>();
         foreach (var r in city.GetComponentsInChildren<MeshRenderer>())
         {
-            if (!r.enabled) continue; var b = r.bounds;
+            var b = r.bounds;                                                    // hidden by an earlier run too: the barrels are found by size
             // the web barrel is exactly 0.70 x 0.95 x 0.70 m (its glTF material has no URP colour to test)
             if (Mathf.Abs(b.size.x - 0.7f) > 0.04f || Mathf.Abs(b.size.z - 0.7f) > 0.04f || Mathf.Abs(b.size.y - 0.95f) > 0.04f || b.min.y > 0.4f) continue;
             barrels.Add((new Vector3(b.center.x, b.min.y, b.center.z), r));
