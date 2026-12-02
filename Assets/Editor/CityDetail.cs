@@ -1,4 +1,4 @@
-// Street-level realism for the Corniche, placed from the real OSM streets and building footprints
+﻿// Street-level realism for the Corniche, placed from the real OSM streets and building footprints
 // (benghazi_corniche.json) and checked against the actual city with ray casts:
 //   streets: kerbs (black/white on the main roads), raised sidewalks, worn lane markings, cracks,
 //            asphalt patches, manholes, shell craters, sand drifting against the kerbs
@@ -27,7 +27,7 @@ public static partial class CityDetail
     class Road { public List<Vector3> pts = new(); public float w, half; public string kind, name; public int id; }
     class Bld { public List<Vector3> poly = new(); public bool ruined; public Vector3 c; public float area, h; public bool kit; }
     static List<Road> roads; static List<Bld> blds;
-    static Vector3 roundabout; static Vector3 player;
+    static Vector3 roundabout, checkpointAt; static Vector3 player;
     static int counts;
 
     public static void Run()
@@ -53,6 +53,7 @@ public static partial class CityDetail
 
         RealCars.Init();
         HideWebCars();
+        RemoveRoundabout();              // the real Corniche has none: straight roads (owner)
         LighthouseGrounds();             // first: it frees the ground round the tower and fences off the plinth
         HeroBuildings();                 // the Tripo landmark ruins take over a few blocks (CityDetail.Hero.cs)
         KitFacades();                    // real facades on the buildings near the play area (CityDetail.Kit.cs)
@@ -72,7 +73,8 @@ public static partial class CityDetail
         foreach (var h in heroPlaced) if (h) h.transform.SetParent(root.transform, true);
         AtmosphereObject(root.transform);
         Skyline(root.transform);
-        StreetProps(root.transform);     // dumpsters, skips and rubbish instead of the web barrels (CityDetail.Props.cs)         // the city past the map edge (CityDetail.Skyline.cs)
+        StreetProps(root.transform);
+        MapEdge(root.transform);         // edge walls off, smoke boundary instead (CityDetail.Boundary.cs)     // dumpsters, skips and rubbish instead of the web barrels (CityDetail.Props.cs)         // the city past the map edge (CityDetail.Skyline.cs)
         CarColliders.Apply();           // the cars' real shape for bullets (holes on the bodywork, glass that breaks)
         foreach (var kv in carMarks)
         {
@@ -135,6 +137,7 @@ public static partial class CityDetail
         roundabout = new Vector3(9999, 0, 9999);
         foreach (Dictionary<string, object> l in (List<object>)map["landmarks"])
             if ((string)l["type"] == "lighthouse" && l.TryGetValue("roundabout", out var rbo)) roundabout = U(rbo);
+        checkpointAt = roundabout;
         // segment grid for "is this point on another street"
         grid.Clear();
         foreach (var r in roads)
@@ -258,12 +261,16 @@ public static partial class CityDetail
                         if (!Ground(kp, out var gy)) continue;
                         int piece = Mathf.FloorToInt((s + k * 1000) / 1f);
                         Box(new Vector3(kp.x, gy + 0.07f, kp.z), new Vector3(0.26f, 0.2f, 1.0f), rot, bw ? (piece % 2 == 0 ? mKerbW : mKerbB) : mKerb, true); kerbs++;
-                        // sidewalk behind the kerb, only where it's open ground all the way
-                        var w0 = c + n * side * (r.half + 0.27f); var w1 = c + n * side * (r.half + 2.5f);
-                        if (StreetEdge(w1, r, out _) < 0.3f) continue;
-                        if (!Ground(w1, out var gy1) || !Ground((w0 + w1) / 2, out _)) continue;
+                        // pavement behind the kerb on both sides: as wide as there is room up to the wall (0.8 - 2.3 m)
+                        var w0 = c + n * side * (r.half + 0.27f); var outw = n * side;
+                        float room = Ray(new Vector3(w0.x, gy + 0.7f, w0.z), outw, 2.4f, out var wallHit) ? wallHit.distance - 0.05f : 2.3f;
+                        float wid = Mathf.Min(2.3f, room);
+                        while (wid >= 0.8f && StreetEdge(w0 + outw * wid, r, out _) < 0.3f) wid -= 0.3f;     // not out onto the next street
+                        if (wid < 0.8f) continue;
+                        var w1 = w0 + outw * wid;
+                        if (!Ground((w0 + w1) / 2, out var gy1, true)) continue;
                         var wc = (w0 + w1) / 2;
-                        Box(new Vector3(wc.x, Mathf.Max(gy, gy1) + 0.06f, wc.z), new Vector3(2.23f, 0.18f, 1.0f), rot, mWalk, true); walks++;
+                        Box(new Vector3(wc.x, Mathf.Max(gy, gy1) + 0.06f, wc.z), new Vector3(wid, 0.18f, 1.0f), rot, mWalk, true); walks++;
                     }
                 }
                 // lane markings on the main roads: dashed centre line, solid edge lines on the wide ones
@@ -597,10 +604,38 @@ public static partial class CityDetail
         var d = b - a; Box((a + b) / 2, new Vector3(0.06f, thick, d.magnitude + 0.02f), Quaternion.LookRotation(d, Vector3.up), m);
     }
 
+    // ---------- no roundabout ----------
+    // The web city's roundabout (island, fountain, kerbs) is switched off; its flat asphalt ring stays and the middle
+    // is paved over, so the roads run straight through as on the real Corniche.
+    static void RemoveRoundabout()
+    {
+        var city = GameObject.Find("Benghazi Corniche"); if (!city || roundabout.x > 9000) return;
+        var rb = city.transform.Find("roundabout"); if (!rb) { roundabout = new Vector3(9999, 0, 9999); return; }
+        int off = 0; float radius = 0; float roadY = 0.02f;
+        foreach (var r in rb.GetComponentsInChildren<MeshRenderer>(true))
+        {
+            var b = r.bounds; var m = r.sharedMaterial ? r.sharedMaterial.name : "";
+            bool flatRoad = m.StartsWith("Asphalt") && b.size.y < 0.15f;
+            if (flatRoad) { roadY = Mathf.Max(roadY, b.max.y); continue; }
+            radius = Mathf.Max(radius, new Vector2(b.max.x - roundabout.x, b.max.z - roundabout.z).magnitude, new Vector2(b.min.x - roundabout.x, b.min.z - roundabout.z).magnitude);
+            r.gameObject.SetActive(false); off++;
+        }
+        Physics.SyncTransforms();
+        var asphalt = AssetDatabase.LoadAssetAtPath<Material>(Mats + "/Asphalt.mat");
+        if (asphalt && radius > 1f)
+        {
+            Meshes();
+            Add(cylMesh, Matrix4x4.TRS(new Vector3(roundabout.x, roadY - 0.05f, roundabout.z), Quaternion.identity, new Vector3(2 * radius, 0.05f, 2 * radius)), asphalt, true);
+        }
+        Debug.Log($"[detail] roundabout removed: {off} raised parts off, {radius:F1} m paved over");
+        ReviewViews.Add((roundabout + new Vector3(radius + 22f, 1.7f, 6f), roundabout + Vector3.up * 1f, "roundabout_gone.png"));
+        roundabout = new Vector3(9999, 0, 9999);                  // kerbs, markings and wear now run through
+    }
+
     // ---------- checkpoint by the roundabout ----------
     static void Checkpoint()
     {
-        if (roundabout.x > 9000) return;
+        if (checkpointAt.x > 9000) return;
         jersey = GunFactory.Extrude(P(-0.31f, 0, 0.31f, 0, 0.29f, 0.08f, 0.1f, 0.34f, 0.08f, 0.82f, -0.08f, 0.82f, -0.1f, 0.34f, -0.29f, 0.08f), 3.0f, 0.4f);
         var mConc = Mat("Barrier", ph: "concrete_wall_008", c: new Color(0.8f, 0.78f, 0.72f), smooth: 0.12f);
         var mBag = Mat("Sandbag", tex: "NoiseGrey", c: new Color(0.63f, 0.56f, 0.41f), smooth: 0.05f);
@@ -614,10 +649,10 @@ public static partial class CityDetail
                 var f = d / L; var nn = new Vector3(-f.z, 0, f.x);
                 for (float s = 0; s < L; s += 2)
                 {
-                    var c = a + f * s; float dist = Vector3.Distance(new Vector3(c.x, 0, c.z), roundabout);
+                    var c = a + f * s; float dist = Vector3.Distance(new Vector3(c.x, 0, c.z), checkpointAt);
                     if (dist < 38 || dist > 41) continue;
                     // chicane: two staggered barrier pairs, sandbag post on the side, drums and tyres
-                    var away = (c - roundabout); away.y = 0; away.Normalize(); var across = Quaternion.LookRotation(f);
+                    var away = (c - checkpointAt); away.y = 0; away.Normalize(); var across = Quaternion.LookRotation(f);
                     foreach (var (off, side) in new[] { (0f, -1f), (5f, 1f) })
                     {
                         var bp = c + away * off + nn * side * (r.half * 0.45f);

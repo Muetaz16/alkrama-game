@@ -768,6 +768,35 @@ public class AutoTest : MonoBehaviour
 
     // into the sea on his own feet: wade until the water is at his chest, then swim - rifle on his back,
     // head above water, no drowning - out to sea, back, and out onto the sand again
+    // the map edge: walk into the smoke band and stay - the warning and countdown, then health drains
+    IEnumerator Boundary()
+    {
+        var mb = FindFirstObjectByType<MapBoundary>(); var hp = player.GetComponent<PlayerHealth>(); var cc = player.GetComponent<CharacterController>();
+        if (!mb || !hp || !cc) { log.WriteLine("boundary: none in the scene"); yield break; }
+        var keep = player.transform.position;
+        // the land-side edge nearest the start, a few metres into the danger band, on the ground
+        Vector3 best = Vector3.zero; bool ok = false;
+        foreach (var side in new[] { Vector3.right, Vector3.left, Vector3.forward, Vector3.back })
+        {
+            var p = startPos + side * 1000f; p.x = Mathf.Clamp(p.x, -mb.half, mb.half); p.z = Mathf.Clamp(p.z, -mb.half, mb.half);
+            p -= side * (mb.inset - 4f);
+            if (Physics.Raycast(new Vector3(p.x, 60, p.z), Vector3.down, out var g, 120f) && g.point.y > -0.1f) { best = g.point; ok = true; break; }
+        }
+        if (!ok) { log.WriteLine("boundary: no dry ground at the edge"); yield break; }
+        cc.enabled = false; player.transform.position = best + Vector3.up * 0.1f; cc.enabled = true;
+        hp.invulnerable = false; float h0 = hp.Health;
+        LookAt(best + (best - startPos).normalized * 20f + Vector3.up * 2f);
+        yield return new WaitForSeconds(1.5f);
+        yield return Shot("boundary_warning.png");
+        float h1 = hp.Health;
+        yield return new WaitForSeconds(4.5f);
+        yield return Shot("boundary_choking.png");
+        log.WriteLine($"boundary: in the smoke at {best}; health {h0:F0} -> {h1:F0} during the countdown -> {hp.Health:F0} after 6 s (dead {hp.Dead})");
+        hp.invulnerable = true;
+        cc.enabled = false; player.transform.position = keep; cc.enabled = true;
+        yield return new WaitForSeconds(2f);
+    }
+
     IEnumerator Swim()
     {
         var hp = player.GetComponent<PlayerHealth>(); var gun = player.GetComponent<WeaponController>(); if (!hp || !gun) yield break;
@@ -996,6 +1025,7 @@ public class AutoTest : MonoBehaviour
         yield return BuildingGlass();
         yield return Showcase();
         yield return Wounds();
+        yield return Boundary();
         yield return Swim();
         log.WriteLine("done"); log.Close();
         Application.Quit();
