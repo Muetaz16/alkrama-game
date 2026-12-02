@@ -158,7 +158,9 @@ public static class GameplaySetup
         }
         var sp = new GameObject("Enemy Spawner").AddComponent<EnemySpawner>();
         sp.enemyPrefab = prefab; sp.spots = spots.ToArray();
+        sp.points = EnemySpawnScan.Build(sp.spots, out var summary);
         Debug.Log($"[gameplay] enemy spawner with {spots.Count} street spots");
+        Debug.Log("[gameplay] " + summary);
     }
 
     static void Part(Transform parent, PrimitiveType type, Vector3 pos, Vector3 scale, Material m, bool keepCollider = true)

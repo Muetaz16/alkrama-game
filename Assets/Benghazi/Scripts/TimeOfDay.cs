@@ -64,6 +64,7 @@ public class TimeOfDay : MonoBehaviour
     public static int Current { get; private set; } = 2;
     public static string Name => Presets[Current].name;
     static TimeOfDay inst;
+    static int pendingStart = -1;
 
     /// <summary>The components one time of day is written into (a volume profile holds them).</summary>
     public class Rig
@@ -131,9 +132,10 @@ public class TimeOfDay : MonoBehaviour
     }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-    static void Boot()
+    static void Boot() => EnsureBooted();
+    public static void EnsureBooted()
     {
-        if (!FindFirstObjectByType<PlayerController>()) return;
+        if (inst || !FindFirstObjectByType<PlayerController>()) return;
         inst = new GameObject("Time of day").AddComponent<TimeOfDay>();
     }
 
@@ -164,7 +166,9 @@ public class TimeOfDay : MonoBehaviour
                 if (d.y < 0.1f) { d.y = 0.1f; d.Normalize(); }                 // never from below the roofs: shadows would cover everything
                 lightDir[k] = SkyDir(d.normalized); hasDir[k] = true;
             }
-        int start = 2; var a = System.Environment.GetCommandLineArgs();
+        int start = pendingStart >= 0 ? pendingStart : 2;
+        pendingStart = -1;
+        var a = System.Environment.GetCommandLineArgs();
         for (int i = 0; i < a.Length - 1; i++) if (a[i] == "-time") { int k = Find(a[i + 1]); if (k >= 0) start = k; }
         Current = start; now = to = from = Presets[start]; dirFrom = dirTo = Dir(start); skyShown = start; Apply(now);
     }
@@ -179,8 +183,13 @@ public class TimeOfDay : MonoBehaviour
     /// <summary>Go to a time of day (0 dawn .. 4 midnight).</summary>
     public static void Set(int index, bool instant = false)
     {
-        if (!inst || !inst.enabled) return;
         index = ((index % Presets.Length) + Presets.Length) % Presets.Length;
+        if (!inst || !inst.enabled || !inst.sun || inst.rig == null)
+        {
+            pendingStart = index;
+            Current = index;
+            return;
+        }
         inst.dirFrom = inst.CurrentDir(); inst.dirTo = inst.Dir(index);
         Current = index; inst.from = inst.now; inst.to = Presets[index]; inst.blend = instant ? 1 : 0; inst.labelUntil = Time.time + 3f;
         if (instant) { inst.now = inst.to; inst.skyShown = index; inst.Apply(inst.now); }
@@ -195,16 +204,37 @@ public class TimeOfDay : MonoBehaviour
             else Screen.SetResolution(Display.main.systemWidth, Display.main.systemHeight, FullScreenMode.FullScreenWindow);
         }
         var wc = FindPlayerWeapon();
-        if (k != null && k.tKey.wasPressedThisFrame && !(wc && wc.externalInput)) Set(Current + 1);
+        if (k != null && k.tKey.wasPressedThisFrame && !GameStart.MenuOpen && !(wc && wc.externalInput)) Set(Current + 1);
         if (blend < 1)
         {
             blend = Mathf.Min(1, blend + Time.deltaTime / 2.5f);
             if (blend >= 0.5f && skyShown != Current) skyShown = Current;
             now = Mix(from, to, Mathf.SmoothStep(0, 1, blend)); Apply(now);
         }
+        UpdateEyeAdaptation();
     }
     WeaponController weapon;
     WeaponController FindPlayerWeapon() { if (!weapon) weapon = FindFirstObjectByType<WeaponController>(); return weapon; }
+    float indoorAdapt, nextRoofProbe; bool underRoof;
+    void UpdateEyeAdaptation()
+    {
+        if (rig == null || rig.expo == null) return;
+        var cam = Camera.main; if (!cam) return;
+        if (Time.time >= nextRoofProbe)
+        {
+            nextRoofProbe = Time.time + 0.2f;
+            underRoof = Physics.Raycast(cam.transform.position, Vector3.up, 7.5f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        }
+        float target = underRoof ? 1f : 0f;
+        if (Mathf.Abs(target - indoorAdapt) > 0.002f)
+        {
+            indoorAdapt = Mathf.MoveTowards(indoorAdapt, target, Time.deltaTime * (underRoof ? 1.15f : 1.8f));
+            float baseEv = ExposureBase - (now.exposure + DocExposure);
+            float ev = baseEv - indoorAdapt * 0.72f;
+            rig.expo.fixedExposure.Override(ev);
+            Rp.FxExposure(ev);
+        }
+    }
 
     static Preset Mix(Preset a, Preset b, float t) => new Preset
     {
@@ -236,12 +266,15 @@ public class TimeOfDay : MonoBehaviour
 
     void OnGUI()
     {
-        if (Time.time > labelUntil || Event.current.type != EventType.Repaint) return;
-        style ??= new GUIStyle(GUI.skin.label) { fontSize = 30, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-        var p = Presets[Current]; float a = Mathf.Clamp01(labelUntil - Time.time);
-        var r = new Rect(0, Screen.height * 0.16f, Screen.width, 50); var keep = GUI.color;
-        GUI.color = new Color(0, 0, 0, 0.7f * a); GUI.Label(new Rect(r.x + 2, r.y + 2, r.width, r.height), $"{p.name}  ·  {p.clock}", style);
-        GUI.color = new Color(1, 1, 1, a); GUI.Label(r, $"{p.name}  ·  {p.clock}", style);
+        if (GameStart.MenuOpen || Time.time > labelUntil || Event.current.type != EventType.Repaint) return;
+        UiKit.Ensure(Screen.height);
+        float a = Mathf.Clamp01((labelUntil - Time.time) * 1.6f);
+        string lbl = UiKit.ShapeIfArabic(Loc.TimeName(Current));
+        float bw = Mathf.Clamp(Screen.width * 0.20f, 190f, 290f), bh = Screen.height * 0.046f;
+        var r = new Rect((Screen.width - bw) * 0.5f, Screen.height * 0.105f, bw, bh);
+        var keep = GUI.color;
+        UiKit.DrawGlassPanel(r, new Color(0.03f, 0.042f, 0.056f, 0.84f * a), new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, 0.65f * a));
+        UiKit.LabelShadow(r, lbl, UiKit.StHudCenter, new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, a));
         GUI.color = keep;
     }
 }

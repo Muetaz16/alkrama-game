@@ -15,6 +15,7 @@ public static class CombatSurface
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetStatics() { cache.Clear(); }
+    public static void ClearSceneCaches() { cache.Clear(); }
 
     public static Surface Of(RaycastHit h) => Of(h.collider, h.triangleIndex, h.point);
 
@@ -89,10 +90,10 @@ public static class CombatSurface
 public static class CombatFx
 {
     // ---------- tunables ----------
-    public static int PlayerTracerEvery = 3;        // one visible tracer in this many rounds (sniper: every round, unless scoped)
-    public static int EnemyTracerEvery = 2;
-    public static float TracerSpeed = 420f;         // m/s on screen (slower than the round so the eye catches it)
-    public static float TracerLength = 11f;         // metres of streak
+    public static int PlayerTracerEvery = 2;        // bright visible tracers on player fire
+    public static int EnemyTracerEvery = 1;         // EVERY enemy shot draws a bright supersonic tracer so gunfire source is instantly readable!
+    public static float TracerSpeed = 235f;         // m/s on screen (tuned so the human eye tracks incoming enemy fire cleanly)
+    public static float TracerLength = 16f;         // metres of streak
     public static float ShakeScale = 1f;            // 0 = no camera shake at all
     public static float FireShakeAk = 0.10f, FireShakeSniper = 0.38f;   // degrees, on top of the recoil the weapon already applies
     public static float HitShake = 0.9f;            // degrees when the player takes a round
@@ -123,7 +124,8 @@ public static class CombatFx
     static ThirdPersonCamera rig; static float rigCheck, shakeAmp, shakeRate, heat; static Vector2 shakePrev;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetStatics()
+    static void ResetStatics() => ClearSceneCaches();
+    public static void ClearSceneCaches()
     {
         runner = null; failed = false; soft = chunk = spark = flash = fire = null; trLine = null; lights = null; scorch = null; rig = null;
         shakeAmp = 0; shakePrev = Vector2.zero; heat = 0; playerShots = enemyShots = 0;
@@ -151,9 +153,9 @@ public static class CombatFx
         float k = heavy ? 1.6f : 1f;
         if (!isPlayer)
         {
-            var cam = Camera.main; if (cam && (cam.transform.position - pos).sqrMagnitude > 110f * 110f) return;
-            Emit(flash, pos + dir * 0.08f, dir * 2f, Random.Range(0.3f, 0.5f), Random.Range(0.03f, 0.05f), White);
-            if (Random.value < 0.5f) Emit(soft, pos + dir * 0.15f, dir * Random.Range(0.5f, 1.4f) + Wind, Random.Range(0.14f, 0.24f), Random.Range(0.8f, 1.5f), GunSmoke);
+            var cam = Camera.main; if (cam && (cam.transform.position - pos).sqrMagnitude > 150f * 150f) return;
+            Emit(flash, pos + dir * 0.12f, dir * 2.2f, Random.Range(0.48f, 0.78f), Random.Range(0.055f, 0.085f), White);
+            Emit(soft, pos + dir * 0.22f, dir * Random.Range(0.8f, 1.8f) + Vector3.up * 0.35f + Wind, Random.Range(0.22f, 0.38f), Random.Range(1.1f, 2.0f), new Color32(195, 195, 195, 78));
             return;
         }
         Emit(flash, pos + dir * 0.06f, dir * 3f, Random.Range(0.1f, 0.2f) * k, Random.Range(0.025f, 0.045f), White);
@@ -186,8 +188,8 @@ public static class CombatFx
         trNext = (i + 1) % MaxTracers;
         d /= len; trStart[i] = from + d * skip; trDir[i] = d; trLen[i] = len - skip; trHead[i] = Random.Range(0f, 3f); trOn[i] = true;
         var lr = trLine[i];
-        lr.startColor = isPlayer ? new Color(1f, 0.55f, 0.25f, 0f) : new Color(1f, 0.45f, 0.2f, 0f);
-        lr.endColor = isPlayer ? new Color(1f, 0.85f, 0.6f, 1f) : new Color(1f, 0.72f, 0.45f, 1f);
+        lr.startColor = isPlayer ? new Color(1f, 0.65f, 0.25f, 0.12f) : new Color(1f, 0.36f, 0.12f, 0.18f);
+        lr.endColor = isPlayer ? new Color(1f, 0.92f, 0.68f, 1f) : new Color(1f, 0.78f, 0.32f, 1f);
         MoveTracer(i, 0f);
         lr.enabled = true;
     }
@@ -376,10 +378,10 @@ public static class CombatFx
         if (a >= trLen[i]) { trOn[i] = false; lr.enabled = false; return; }
         Vector3 tail = trStart[i] + trDir[i] * a, head = trStart[i] + trDir[i] * Mathf.Max(b, a + 0.05f);
         lr.SetPosition(0, tail); lr.SetPosition(1, head);
-        // wide enough to stay a pixel or two across at any range, never a rod up close
+        // Clearly readable supersonic streak in HDRP daylight, dawn, and dusk
         var cam = Camera.main; float d = cam ? Vector3.Distance(cam.transform.position, head) : 30f;
-        float w = Mathf.Clamp(d * 0.0022f, 0.02f, 0.3f);
-        lr.startWidth = w * 0.35f; lr.endWidth = w;
+        float w = Mathf.Clamp(d * 0.0042f, 0.038f, 0.42f);
+        lr.startWidth = w * 0.4f; lr.endWidth = w;
     }
 
     static void LightUp(int i, Vector3 pos, float intensity, float range, float life, Color c)
@@ -413,10 +415,10 @@ public static class CombatFx
         var softTex = SoftTexture(64); var chunkTex = ChunkTexture(16); var starTex = StarTexture(64);
         softMat = Mat(shader, sprites, softTex, Color.white);
         var chunkMat = Mat(shader, sprites, chunkTex, Color.white);
-        var sparkMat = Mat(shader, sprites, softTex, new Color(4.5f, 2.8f, 1.2f, 1f));          // over 1: the bloom picks it up
-        var flashMat = Mat(shader, sprites, starTex, new Color(4.2f, 3.0f, 1.5f, 1f));
-        var fireMat = Mat(shader, sprites, softTex, new Color(3.2f, 1.7f, 0.6f, 1f));
-        tracerMat = Mat(shader, sprites, softTex, new Color(3.2f, 2.2f, 1.2f, 1f));
+        var sparkMat = Mat(shader, sprites, softTex, new Color(7.5f, 4.4f, 1.8f, 1f));          // HDR bloom in HDRP exposure
+        var flashMat = Mat(shader, sprites, starTex, new Color(8.5f, 5.8f, 2.4f, 1f));
+        var fireMat = Mat(shader, sprites, softTex, new Color(4.8f, 2.3f, 0.8f, 1f));
+        tracerMat = Mat(shader, sprites, softTex, new Color(9.5f, 5.2f, 1.8f, 1f));
 
         // soft: dust, smoke, mist. Swells, fades in and out, loses its speed quickly and drifts up a little
         soft = Make(root, "Fx soft", softMat, 900, -0.012f);

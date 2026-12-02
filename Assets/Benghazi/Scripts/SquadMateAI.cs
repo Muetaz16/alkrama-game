@@ -1,0 +1,1070 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.AI;
+using UnityEngine.InputSystem;
+
+// Elite Special Forces 4-Man Commando Fireteam Controller (Player + 3 Commandos).
+// Doctrine & Realism:
+//   - Commandos NEVER pop out of thin air: they arrive via a 3D tactical Zodiac/RHIB assault boat across the
+//     Mediterranean onto the Benghazi Corniche beach, take concealed cover behind shoreline breakwater rocks during
+//     recon, then disembark & climb onto the Corniche promenade in disciplined 4-man tactical wedge formation!
+//   - Autonomous bounding overwatch, strict >= 4.2 m tactical dispersion, cover-to-cover movement, varied combat
+//     stances (kneeling precision, upright rooftop engagement, low-cover peek/reload), and calibrated rifle+IK aiming!
+public class SquadManager : MonoBehaviour
+{
+    public enum Order { TacticalAuto, Assault, Hold, Breach }
+    public static SquadManager Instance { get; private set; }
+    public static readonly List<SquadMateAI> Mates = new();
+
+    public Order CurrentOrder { get; private set; } = Order.TacticalAuto;
+    public Vector3 OrderPoint { get; private set; }
+    public bool HasCommanderAura { get; private set; }
+    public bool HasMedicAura { get; private set; }
+    public bool BoatLanded { get; private set; }
+    public Transform AssaultBoat { get; private set; }
+
+    // Bounding overwatch clock: alternates Pointman (slot 0) & Flank Support (slot 1/2) every 3.8 s
+    public int BoundingTeam => (Mathf.FloorToInt(Time.time / 3.8f) & 1);
+
+    Transform player; EnemySpawner spawner;
+    float medicTick;
+    bool spawned;
+
+    // Amphibious RHIB insertion state
+    Vector3 boatStartPos, boatBeachPos, seaOutwardDir, beachExitNavPos;
+    float boatTimer, boatDuration = 3.2f;
+    bool boatMoving, holdAtRocks;
+    ParticleSystem boatWake;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetStatics() { Instance = null; Mates.Clear(); }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    static void Boot() => EnsureBooted();
+    public static void EnsureBooted()
+    {
+        if (Instance || !FindFirstObjectByType<PlayerController>()) return;
+        if (System.Environment.CommandLine.Contains("-autotest") && !System.Environment.CommandLine.Contains("-withsquad")) return;
+        Instance = new GameObject("Squad Manager").AddComponent<SquadManager>();
+    }
+
+    void Start()
+    {
+        var pc = FindFirstObjectByType<PlayerController>();
+        if (pc) player = pc.transform;
+        spawner = FindFirstObjectByType<EnemySpawner>();
+    }
+
+    /// <summary>Finds the best real street cover point (car, corner, barrier) near a desired tactical sector with strict dispersion.</summary>
+    public bool TryFindCover(Vector3 desired, Vector3 threatDir, float radius, SquadMateAI requester, out Vector3 coverPos, out float coverTop)
+    {
+        coverPos = desired; coverTop = 1.2f;
+        if (!spawner || spawner.points == null || spawner.points.Length == 0) return false;
+        float bestScore = float.MaxValue; bool found = false;
+        var pts = spawner.points;
+        for (int i = 0; i < pts.Length; i++)
+        {
+            if (pts[i].kind == EnemySpawner.Kind.Elevated) continue;
+            float d = Vector3.Distance(pts[i].pos, desired);
+            if (d > radius) continue;
+            // Strict Special Forces dispersion: >= 4.2 m from every other commando and >= 2.8 m from the player!
+            if (player && Vector3.SqrMagnitude(pts[i].pos - player.position) < 2.8f * 2.8f) continue;
+            bool taken = false;
+            for (int m = 0; m < Mates.Count; m++)
+            {
+                if (Mates[m] && Mates[m] != requester && Vector3.SqrMagnitude(Mates[m].AssignedGoal - pts[i].pos) < 4.2f * 4.2f)
+                { taken = true; break; }
+            }
+            if (taken) continue;
+            float align = threatDir.sqrMagnitude > 0.01f ? Vector3.Dot(pts[i].facing, threatDir.normalized) : 0f;
+            float score = d - align * 4.2f;
+            if (score < bestScore)
+            {
+                bestScore = score; coverPos = pts[i].pos;
+                coverTop = pts[i].kind == EnemySpawner.Kind.CoverBarrier ? 1.05f : pts[i].kind == EnemySpawner.Kind.CoverCar ? 1.45f : 2.6f;
+                found = true;
+            }
+        }
+        return found;
+    }
+
+    // Detects the real Mediterranean Sea shoreline, nearest coastal breakwater boulders, and safe beach-to-Corniche climb point
+    void FindBeachAndSea(Vector3 anchorPos, out Vector3 seaDir, out Vector3 beachPos, out Vector3 climbNavPos, out Vector3[] rockSpots)
+    {
+        seaDir = new Vector3(-0.78f, 0f, -0.62f).normalized;
+        // Probe 12 compass directions out to 45 m to find where ground drops below WaterLevel (-0.22 m)
+        float bestWaterD = float.MaxValue;
+        for (int k = 0; k < 12; k++)
+        {
+            float ang = k * 30f * Mathf.Deg2Rad;
+            Vector3 d = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang));
+            for (float dist = 10f; dist <= 48f; dist += 6f)
+            {
+                Vector3 probe = anchorPos + d * dist;
+                float gy = -5f;
+                if (Physics.Raycast(new Vector3(probe.x, 12f, probe.z), Vector3.down, out var h, 24f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                    gy = h.point.y;
+                if (gy < PlayerController.WaterLevel - 0.1f)
+                {
+                    if (dist < bestWaterD) { bestWaterD = dist; seaDir = d; }
+                    break;
+                }
+            }
+        }
+
+        // Find the shoreline water's edge along seaDir
+        beachPos = anchorPos + seaDir * Mathf.Clamp(bestWaterD < 100f ? bestWaterD + 1.5f : 22f, 14f, 34f);
+        beachPos.y = PlayerController.WaterLevel;
+
+        // Safe NavMesh entry point on the Corniche promenade closest to the beach landing
+        Vector3 nearShoreRoad = anchorPos + seaDir * 4.5f;
+        if (NavMesh.SamplePosition(nearShoreRoad, out var nh, 10f, NavMesh.AllAreas)) climbNavPos = nh.position;
+        else if (NavMesh.SamplePosition(anchorPos, out var nh2, 10f, NavMesh.AllAreas)) climbNavPos = nh2.position;
+        else climbNavPos = anchorPos;
+
+        // Find 3 concealed staging spots behind real coastal breakwater boulders (or tucked behind the seawall lip beside the boat)
+        rockSpots = new Vector3[3];
+        Vector3 shoreRight = Vector3.Cross(Vector3.up, seaDir).normalized;
+        var bw = GameObject.Find("Breakwater");
+        var nearRocks = new List<Vector3>();
+        if (bw)
+        {
+            foreach (Transform ch in bw.transform)
+            {
+                float dd = Vector3.Distance(new Vector3(ch.position.x, 0f, ch.position.z), new Vector3(beachPos.x, 0f, beachPos.z));
+                if (dd < 32f && ch.position.y > -0.6f && ch.position.y < 2.2f)
+                    nearRocks.Add(ch.position);
+            }
+            Vector3 bp = beachPos;
+            nearRocks.Sort((a, b) => Vector3.SqrMagnitude(a - bp).CompareTo(Vector3.SqrMagnitude(b - bp)));
+        }
+
+        for (int i = 0; i < 3; i++)
+        {
+            Vector3 spot;
+            if (i < nearRocks.Count)
+            {
+                // Tuck cleanly behind the seaward/inland sheltered side of each breakwater boulder
+                spot = nearRocks[i] - seaDir * 1.45f;
+            }
+            else
+            {
+                spot = Vector3.Lerp(beachPos, climbNavPos, 0.35f) + shoreRight * ((i - 1) * 3.2f);
+            }
+            if (Physics.Raycast(new Vector3(spot.x, 8f, spot.z), Vector3.down, out var gh, 16f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                spot.y = Mathf.Max(gh.point.y, PlayerController.WaterLevel + 0.05f);
+            else spot.y = 0.05f;
+            rockSpots[i] = spot;
+        }
+    }
+
+    // Procedural 3D Tactical Military Zodiac / RHIB Commando Assault Boat
+    Transform BuildCommandoBoat(Vector3 pos, Vector3 bowDir)
+    {
+        if (AssaultBoat) Destroy(AssaultBoat.gameObject);
+        var root = new GameObject("Commando_RHIB_Boat").transform;
+        root.SetPositionAndRotation(pos, Quaternion.LookRotation(bowDir, Vector3.up));
+
+        Material mTube = Rp.Lit("RHIB_Tube", new Color(0.11f, 0.13f, 0.14f), 0.32f, 0.08f);
+        Material mDeck = Rp.Lit("RHIB_Deck", new Color(0.17f, 0.18f, 0.19f), 0.18f, 0.25f);
+        Material mMetal = Rp.Lit("RHIB_Metal", new Color(0.24f, 0.25f, 0.26f), 0.48f, 0.72f);
+        Material mStrap = Rp.Lit("RHIB_Accent", new Color(0.58f, 0.46f, 0.22f), 0.2f, 0.1f);
+
+        void Part(PrimitiveType pt, string nm, Vector3 lp, Vector3 sc, Vector3 rot, Material mat)
+        {
+            var g = GameObject.CreatePrimitive(pt);
+            g.name = nm;
+            Destroy(g.GetComponent<Collider>());
+            g.transform.SetParent(root, false);
+            g.transform.localPosition = lp;
+            g.transform.localEulerAngles = rot;
+            g.transform.localScale = sc;
+            g.GetComponent<MeshRenderer>().sharedMaterial = mat;
+        }
+
+        // Ribbed hull deck & keel
+        Part(PrimitiveType.Cube, "HullDeck", new Vector3(0f, 0.18f, 0f), new Vector3(1.65f, 0.24f, 4.4f), Vector3.zero, mDeck);
+        // Port & Starboard inflated Zodiac pontoons
+        Part(PrimitiveType.Capsule, "PortTube", new Vector3(-0.92f, 0.34f, -0.05f), new Vector3(0.56f, 2.25f, 0.56f), new Vector3(90f, 0f, 0f), mTube);
+        Part(PrimitiveType.Capsule, "StbdTube", new Vector3(0.92f, 0.34f, -0.05f), new Vector3(0.56f, 2.25f, 0.56f), new Vector3(90f, 0f, 0f), mTube);
+        // Raised curved tactical bow collar
+        Part(PrimitiveType.Capsule, "BowCollarL", new Vector3(-0.46f, 0.42f, 2.08f), new Vector3(0.52f, 0.85f, 0.52f), new Vector3(82f, 34f, 0f), mTube);
+        Part(PrimitiveType.Capsule, "BowCollarR", new Vector3(0.46f, 0.42f, 2.08f), new Vector3(0.52f, 0.85f, 0.52f), new Vector3(82f, -34f, 0f), mTube);
+        // Helm console, steering grab-rail & benches
+        Part(PrimitiveType.Cube, "Console", new Vector3(0f, 0.64f, -0.45f), new Vector3(0.76f, 0.72f, 0.58f), Vector3.zero, mMetal);
+        Part(PrimitiveType.Cube, "BenchFront", new Vector3(0f, 0.44f, 0.85f), new Vector3(1.48f, 0.12f, 0.38f), Vector3.zero, mDeck);
+        Part(PrimitiveType.Cube, "BenchRear", new Vector3(0f, 0.44f, -1.45f), new Vector3(1.48f, 0.12f, 0.38f), Vector3.zero, mDeck);
+        // Tactical grab straps along tubes
+        Part(PrimitiveType.Cube, "StrapL", new Vector3(-1.18f, 0.56f, 0.3f), new Vector3(0.06f, 0.05f, 2.4f), Vector3.zero, mStrap);
+        Part(PrimitiveType.Cube, "StrapR", new Vector3(1.18f, 0.56f, 0.3f), new Vector3(0.06f, 0.05f, 2.4f), Vector3.zero, mStrap);
+        // Stern twin outboard motor housing
+        Part(PrimitiveType.Cube, "Outboard", new Vector3(0f, 0.55f, -2.35f), new Vector3(0.48f, 0.72f, 0.42f), new Vector3(-8f, 0f, 0f), mMetal);
+        Part(PrimitiveType.Cylinder, "EngineShaft", new Vector3(0f, 0.10f, -2.42f), new Vector3(0.16f, 0.45f, 0.16f), Vector3.zero, mMetal);
+
+        // Sea-foam wake spray behind stern
+        var wakeGo = new GameObject("BoatWake");
+        wakeGo.transform.SetParent(root, false);
+        wakeGo.transform.localPosition = new Vector3(0f, 0.08f, -2.5f);
+        boatWake = wakeGo.AddComponent<ParticleSystem>();
+        var main = boatWake.main;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+        main.startLifetime = 1.4f; main.startSpeed = 1.8f; main.startSize = 0.55f;
+        main.startColor = new Color(0.86f, 0.92f, 0.96f, 0.55f);
+        var em = boatWake.emission; em.rateOverTime = 24f;
+        var shp = boatWake.shape; shp.shapeType = ParticleSystemShapeType.Cone; shp.angle = 26f; shp.radius = 0.65f;
+        var pr = wakeGo.GetComponent<ParticleSystemRenderer>();
+        pr.sharedMaterial = new Material(Rp.Fx) { mainTexture = Texture2D.whiteTexture, color = new Color(0.9f, 0.95f, 1f, 0.45f) };
+
+        AssaultBoat = root;
+        return root;
+    }
+
+    /// <summary>
+    /// Story Mode Phase 1: Launches the 3-commando Zodiac RHIB boat offshore so they glide onto the beach and take
+    /// concealed crouched cover behind the coastal breakwater rocks during sniper recon — NEVER appearing out of thin air!
+    /// </summary>
+    public void BeginReconInsertion(Vector3 anchorPos, Vector3 anchorForward)
+    {
+        SpawnCommandoTeamInternal(anchorPos, anchorForward, holdAtBeachRocks: true, offshoreDist: 42f, rideSeconds: 5.5f);
+    }
+
+    /// <summary>Called when Phase 1 recon/beach sweep completes: releases the 3 commandos from the boat/breakwater rocks onto the Corniche!</summary>
+    public void ReleaseFromBeachCover()
+    {
+        holdAtRocks = false;
+        foreach (var m in Mates) if (m) m.ReleaseToCorniche(beachExitNavPos);
+        var lead = GetLeadSpeaker();
+        TacticalHud.PostRadio(lead != null ? lead.DisplayName : Loc.T("اللواء ونيس بوخمادة", "Maj. Gen. Wanis Bukhamada"),
+            Loc.T("الشاطئ مؤمّن! فرقة المغاوير تندفع من الزورق والصخور إلى الكورنيش — تشكيل قتالي رباعي!",
+                  "Beach clear! Commando fireteam pushing up from the Zodiac & breakwater rocks — 4-man wedge!"),
+            lead != null ? lead.Profile.voicePitch : 0.94f);
+    }
+
+    /// <summary>Free Assault / direct deployment: Zodiac RHIB lands at the Corniche beach and the 3 commandos emerge from the boat & rocks onto the promenade.</summary>
+    public void SpawnSelectedSquad(Vector3 anchorPos, Vector3 anchorForward)
+    {
+        if (spawned && Mates.Count > 0)
+        {
+            if (holdAtRocks) ReleaseFromBeachCover();
+            return;
+        }
+        SpawnCommandoTeamInternal(anchorPos, anchorForward, holdAtBeachRocks: false, offshoreDist: 16f, rideSeconds: 2.6f);
+    }
+
+    void SpawnCommandoTeamInternal(Vector3 anchorPos, Vector3 anchorForward, bool holdAtBeachRocks, float offshoreDist, float rideSeconds)
+    {
+        ClearSquad();
+        if (!spawner) spawner = FindFirstObjectByType<EnemySpawner>();
+        if (!spawner || !spawner.enemyPrefab) return;
+
+        var profiles = HeroRoster.GetSelectedProfiles();
+        HasCommanderAura = false; HasMedicAura = false;
+        foreach (var p in profiles)
+        {
+            if (p.role == HeroRoster.Role.Commander) HasCommanderAura = true;
+            if (p.role == HeroRoster.Role.Medic) HasMedicAura = true;
+        }
+
+        Vector3 fwd = new Vector3(anchorForward.x, 0, anchorForward.z).normalized;
+        if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward;
+
+        FindBeachAndSea(anchorPos, out seaOutwardDir, out boatBeachPos, out beachExitNavPos, out var rockSpots);
+        boatStartPos = boatBeachPos + seaOutwardDir * offshoreDist;
+        boatStartPos.y = PlayerController.WaterLevel;
+        boatDuration = rideSeconds;
+        boatTimer = 0f;
+        boatMoving = true;
+        BoatLanded = false;
+        holdAtRocks = holdAtBeachRocks;
+
+        Vector3 inlandDir = -seaOutwardDir;
+        var boat = BuildCommandoBoat(boatStartPos, inlandDir);
+
+        // Disciplined 4-Man Commando Wedge offsets (Player = Center Lead + 3 Elite Commandos)
+        Vector2[] commandoOffsets =
+        {
+            new(-5.8f,  6.6f),  // Slot 0 (Pointman / Assault): forward-left flank, clears corners & doors
+            new( 6.2f,  3.4f),  // Slot 1 (Squad Leader / Support): right flank fire support & bounding partner
+            new(-4.8f, -4.6f),  // Slot 2 (Marksman / Overwatch): rear-left overwatch, rooftops & rear security
+        };
+        Vector3[] boatSeatLocal =
+        {
+            new(-0.48f, 0.34f,  1.05f),
+            new( 0.48f, 0.34f,  0.55f),
+            new(-0.42f, 0.34f, -1.15f),
+        };
+
+        int count = Mathf.Min(profiles.Count, HeroRoster.SquadSize);
+        for (int i = 0; i < count; i++)
+        {
+            Vector3 spawnPos = boat.TransformPoint(boatSeatLocal[i]);
+            var go = Instantiate(spawner.enemyPrefab, spawnPos, Quaternion.LookRotation(inlandDir));
+            go.name = $"Commando_{i + 1}_{profiles[i].nameEn}";
+            var oldEnemy = go.GetComponent<EnemyAI>(); if (oldEnemy) DestroyImmediate(oldEnemy);
+            // CRITICAL: destroy cloned CharacterController so teammates NEVER shove or depenetrate the player!
+            var oldCC = go.GetComponent<CharacterController>(); if (oldCC) DestroyImmediate(oldCC);
+
+            var mate = go.AddComponent<SquadMateAI>();
+            mate.Init(profiles[i], i, commandoOffsets[i], player, this, boat, boatSeatLocal[i], rockSpots[i], beachExitNavPos, holdAtBeachRocks);
+            Mates.Add(mate);
+        }
+        spawned = true;
+        OrderPoint = anchorPos;
+        CurrentOrder = Order.TacticalAuto;
+        Debug.Log($"[squad] launched {Mates.Count} commandos via RHIB boat (offshore={offshoreDist:F0}m, holdAtRocks={holdAtBeachRocks}, beach={boatBeachPos}, exit={beachExitNavPos})");
+    }
+
+    public void ClearSquad()
+    {
+        for (int i = Mates.Count - 1; i >= 0; i--) if (Mates[i]) Destroy(Mates[i].gameObject);
+        Mates.Clear();
+        if (AssaultBoat) { Destroy(AssaultBoat.gameObject); AssaultBoat = null; }
+        spawned = false; boatMoving = false; BoatLanded = false;
+    }
+
+    public void IssueOrder(Order order, Vector3 point)
+    {
+        CurrentOrder = order;
+        OrderPoint = point;
+        if (holdAtRocks) ReleaseFromBeachCover();
+        string msg = order switch
+        {
+            Order.TacticalAuto => Loc.T("تشكيل مغاوير رباعي! انتشار تكتيكي وتغطية متبادلة!", "4-man commando wedge! Spread out and lay bounding fire!"),
+            Order.Assault => Loc.T("اندفاع قتالي للموقع! قفزات من ساتر لساتر!", "Assaulting sector! Bound cover-to-cover!"),
+            Order.Hold => Loc.T("تثبيت المواقع! تغطية نارية شاملة بزاوية 360 درجة!", "Holding perimeter! 360-degree overwatch!"),
+            Order.Breach => Loc.T("اصطفاف على الباب! جاهزين لاقتحام المبنى!", "Stacking on the door! Ready to breach!"),
+            _ => Loc.T("تم!", "Copy!")
+        };
+        var speaker = GetLeadSpeaker();
+        string who = speaker != null ? speaker.DisplayName : Loc.T("فرقة المغاوير", "COMMANDO TEAM");
+        TacticalHud.PostRadio(who, msg, speaker != null ? speaker.Profile.voicePitch : 1f);
+        RadioAudio.PlayChirp(speaker != null ? speaker.Profile.voicePitch : 1f);
+    }
+
+    public SquadMateAI GetLeadSpeaker()
+    {
+        foreach (var m in Mates) if (m && !m.IsDown && m.Profile.role == HeroRoster.Role.Commander) return m;
+        foreach (var m in Mates) if (m && !m.IsDown) return m;
+        return null;
+    }
+
+    void Update()
+    {
+        if (GameStart.MenuOpen || !player) return;
+        if (!spawned && Difficulty.Chosen && HeroRoster.Mode == HeroRoster.MissionMode.FreeAssault)
+            SpawnSelectedSquad(player.position, player.forward);
+        if (!spawned) return;
+
+        // Drive amphibious RHIB boat smoothly across the Mediterranean onto the Corniche beach
+        if (AssaultBoat)
+        {
+            if (boatMoving)
+            {
+                boatTimer += Time.deltaTime;
+                float u = Mathf.Clamp01(boatTimer / Mathf.Max(0.5f, boatDuration));
+                float ease = 1f - Mathf.Pow(1f - u, 2.4f); // decelerates realistically as keel hits beach sand
+                Vector3 pos = Vector3.Lerp(boatStartPos, boatBeachPos, ease);
+                float bob = Mathf.Sin(Time.time * 3.8f) * 0.06f * (1f - ease * 0.7f);
+                float pitchWave = Mathf.Sin(Time.time * 3.1f) * 3.2f * (1f - ease);
+                AssaultBoat.position = new Vector3(pos.x, PlayerController.WaterLevel + bob, pos.z);
+                AssaultBoat.rotation = Quaternion.LookRotation(-seaOutwardDir, Vector3.up) * Quaternion.Euler(pitchWave, 0f, Mathf.Sin(Time.time * 2.4f) * 2.2f);
+                if (u >= 1f)
+                {
+                    boatMoving = false;
+                    BoatLanded = true;
+                    if (boatWake) boatWake.Stop(true, ParticleSystemStopBehavior.StopEmitting);
+                    foreach (var m in Mates) if (m) m.OnBoatBeached(holdAtRocks);
+                }
+            }
+            else
+            {
+                // Gentle moored wave bobbing at the shoreline
+                AssaultBoat.position = new Vector3(boatBeachPos.x, PlayerController.WaterLevel + Mathf.Sin(Time.time * 1.9f) * 0.025f, boatBeachPos.z);
+            }
+        }
+
+        var k = Keyboard.current;
+        if (k != null)
+        {
+            if (k.f1Key.wasPressedThisFrame) IssueOrder(Order.TacticalAuto, player.position);
+            else if (k.f2Key.wasPressedThisFrame)
+            {
+                Vector3 target = player.position + player.forward * 32f;
+                var cam = Camera.main;
+                if (cam && Physics.Raycast(cam.transform.position, cam.transform.forward, out var h, 75f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                    target = h.point;
+                IssueOrder(Order.Assault, target);
+            }
+            else if (k.f3Key.wasPressedThisFrame) IssueOrder(Order.Hold, player.position);
+            else if (k.f4Key.wasPressedThisFrame) IssueOrder(Order.Breach, player.position);
+        }
+
+        if (HasMedicAura && Time.time >= medicTick)
+        {
+            medicTick = Time.time + 2.2f;
+            foreach (var m in Mates) if (m && !m.IsDown && m.Health < m.MaxHealth) m.Heal(5f);
+        }
+    }
+}
+
+public class SquadMateAI : MonoBehaviour
+{
+    public enum InsertPhase { OnBoat, MovingToRocks, ConcealedAtRocks, ClimbingToRoad, ActiveCombat }
+
+    public HeroRoster.HeroProfile Profile { get; private set; }
+    public int SlotIndex { get; private set; }
+    public Vector2 SlotOffset { get; private set; }
+    public Vector3 AssignedGoal { get; private set; }
+    public float Health { get; private set; } = 185f;
+    public float MaxHealth { get; private set; } = 185f;
+    public bool IsDown { get; private set; }
+    public InsertPhase Insertion { get; private set; } = InsertPhase.ActiveCombat;
+
+    public string DisplayName => Loc.IsArabic ? Profile.nameAr : Profile.nameEn;
+    public string StatusText => IsDown ? Loc.T("تحت الإسعاف", "STABILIZING")
+                              : Insertion == InsertPhase.OnBoat ? Loc.T("إنزال بحري بالزورق", "RHIB INSERTION")
+                              : Insertion == InsertPhase.ConcealedAtRocks || Insertion == InsertPhase.MovingToRocks ? Loc.T("تموضع خلف الصخور", "BEACH COVER")
+                              : Insertion == InsertPhase.ClimbingToRoad ? Loc.T("صعود للكورنيش", "CLIMBING SHORE")
+                              : currentTarget ? (inCover ? Loc.T("رماية من ساتر", "COVER FIRE") : Loc.T("اشتباك تكتيكي", "ENGAGING"))
+                              : (agent && agent.enabled && agent.velocity.sqrMagnitude > 0.35f) ? Loc.T("قفزة تكتيكية", "BOUNDING")
+                              : Loc.T("تأمين قطاع", "OVERWATCH");
+
+    Transform player; SquadManager mgr;
+    NavMeshAgent agent; Animator anim;
+
+    // Calibrated weapon rig, spine aiming & two-bone left-hand IK (matching EnemyAI.cs so rifles ALWAYS point at target!)
+    Transform rifle, muzzle, flash, gripL, armL, foreL, handL;
+    Transform[] spine;
+    Vector3 rifleLocalPos; Quaternion rifleLocalRot;
+    float aimPitch, twist, raiseW = 1f, ikW = 1f, recoil, crouchBlend;
+    Vector3 aimPoint; bool hasAim;
+    const float TwistMax = 44f;
+
+    // Insertion waypoints
+    Transform boatT; Vector3 boatSeatLocal, rockCoverPos, shoreExitPos;
+    float climbT; Vector3 climbStart;
+
+    // Tactical combat state
+    EnemyAI currentTarget;
+    bool inCover, wantCrouchNow;
+    float coverTop = 1.2f;
+    float nextThink, nextShot, burstLeft, reloadUntil, downUntil, calloutCool, peekPhase, flashOff, yawVel;
+    int ammo = 30;
+
+    static readonly int VelX = Animator.StringToHash("VelX"), VelZ = Animator.StringToHash("VelZ"),
+        Raise = Animator.StringToHash("Raise"), Crouch = Animator.StringToHash("Crouch"), AnimSpeed = Animator.StringToHash("AnimSpeed");
+
+    public void Init(HeroRoster.HeroProfile profile, int slot, Vector2 offset, Transform playerT, SquadManager manager,
+        Transform boat, Vector3 seatLocal, Vector3 rockSpot, Vector3 exitRoadSpot, bool holdAtRocks)
+    {
+        Profile = profile; SlotIndex = slot; SlotOffset = offset; player = playerT; mgr = manager;
+        boatT = boat; boatSeatLocal = seatLocal; rockCoverPos = rockSpot; shoreExitPos = exitRoadSpot;
+        MaxHealth = 185f * Mathf.Clamp(profile.resilience, 0.9f, 1.5f);
+        Health = MaxHealth;
+        AssignedGoal = exitRoadSpot;
+        peekPhase = slot * 1.47f;
+
+        foreach (var d in GetComponentsInChildren<Damageable>(true)) Destroy(d);
+        var cap = gameObject.AddComponent<CapsuleCollider>();
+        cap.height = 1.75f; cap.radius = 0.28f; cap.center = new Vector3(0, 0.9f, 0);
+        cap.isTrigger = true; // trigger never shoves or blocks the player!
+
+        agent = GetComponent<NavMeshAgent>() ?? gameObject.AddComponent<NavMeshAgent>();
+        agent.speed = 5.2f; agent.acceleration = 15f; agent.angularSpeed = 480f; agent.stoppingDistance = 0.85f;
+        agent.radius = 0.36f; agent.height = 1.8f; agent.obstacleAvoidanceType = ObstacleAvoidanceType.HighQualityObstacleAvoidance;
+        agent.updateRotation = false; // we drive tactical facing & strafing rotation smoothly ourselves!
+
+        anim = GetComponentInChildren<Animator>();
+        CacheBones();
+        AddSwatVisuals();
+        SetupCalibratedWeapon();
+
+        if (boatT)
+        {
+            Insertion = InsertPhase.OnBoat;
+            agent.enabled = false;
+            transform.position = boatT.TransformPoint(boatSeatLocal);
+            transform.rotation = boatT.rotation;
+        }
+        else
+        {
+            Insertion = InsertPhase.ActiveCombat;
+        }
+    }
+
+    void CacheBones()
+    {
+        if (!anim) return;
+        var sp = new List<Transform>();
+        foreach (var b in new[] { HumanBodyBones.Spine, HumanBodyBones.Chest, HumanBodyBones.UpperChest })
+        {
+            var t = anim.GetBoneTransform(b);
+            if (t) sp.Add(t);
+        }
+        spine = sp.ToArray();
+        armL = anim.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+        foreL = anim.GetBoneTransform(HumanBodyBones.LeftLowerArm);
+        handL = anim.GetBoneTransform(HumanBodyBones.LeftHand);
+    }
+
+    void AddSwatVisuals()
+    {
+        foreach (var r in GetComponentsInChildren<Renderer>())
+            foreach (var m in r.materials)
+                if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", m.GetColor("_BaseColor") * new Color(0.72f, 0.78f, 0.84f));
+
+        Color iff = Profile.role == HeroRoster.Role.Commander ? new Color(0.95f, 0.78f, 0.28f) : new Color(0.28f, 0.86f, 0.44f);
+        Transform head = anim ? anim.GetBoneTransform(HumanBodyBones.Head) : null;
+        if (head)
+        {
+            var patch = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            patch.name = "SwatIff"; Destroy(patch.GetComponent<Collider>());
+            patch.transform.SetParent(head, false);
+            patch.transform.localPosition = new Vector3(0f, 0.145f, 0f);
+            patch.transform.localScale = new Vector3(0.085f, 0.025f, 0.085f);
+            var pm = Rp.Lit("SwatIff", iff, 0.1f, 0.4f);
+            if (pm.HasProperty("_EmissiveColor")) pm.SetColor("_EmissiveColor", iff * 0.25f);
+            patch.GetComponent<MeshRenderer>().sharedMaterial = pm;
+        }
+        Transform arm = anim ? anim.GetBoneTransform(HumanBodyBones.LeftUpperArm) : null;
+        if (arm)
+        {
+            var band = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            band.name = "SwatBand"; Destroy(band.GetComponent<Collider>());
+            band.transform.SetParent(arm, false);
+            band.transform.localPosition = new Vector3(0f, 0.06f, 0f);
+            band.transform.localScale = new Vector3(0.118f, 0.032f, 0.118f);
+            band.GetComponent<MeshRenderer>().sharedMaterial = Rp.Lit("SwatBand", iff, 0.05f, 0.25f);
+        }
+    }
+
+    // Calibrated weapon alignment in the exact "Locomotion" idle-aiming pose so the barrel points straight ahead (NEVER at the floor!)
+    void SetupCalibratedWeapon()
+    {
+        var hand = anim ? anim.GetBoneTransform(HumanBodyBones.RightHand) : null;
+        if (!hand) return;
+        foreach (var t in GetComponentsInChildren<Transform>(true)) if (t.name == "Rifle") rifle = t;
+        if (!rifle) { rifle = new GameObject("Rifle").transform; rifle.SetParent(hand, false); }
+
+        var culling = anim.cullingMode;
+        anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+        anim.SetFloat(VelX, 0f); anim.SetFloat(VelZ, 0f); anim.SetFloat(Raise, 1f); anim.SetBool(Crouch, false);
+        anim.Play("Locomotion", 0, 0f);
+        anim.Update(0f); anim.Update(0f);
+
+        var mid = anim.GetBoneTransform(HumanBodyBones.RightMiddleProximal);
+        var palm = mid ? Vector3.Lerp(hand.position, mid.position, 0.6f) : hand.position;
+        var rot = Quaternion.LookRotation(transform.forward, Vector3.up);
+        rifle.SetPositionAndRotation(palm - rot * new Vector3(0f, -0.04f, 0f), rot);
+        rifle.SetParent(hand, true);
+        foreach (Transform c in rifle) Destroy(c.gameObject);
+
+        var gun = Profile.weaponIndex == 1 ? GunFactory.Sniper(rifle) : GunFactory.AK(rifle, false);
+        foreach (var r in gun.GetComponentsInChildren<Renderer>()) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+        muzzle = GunFactory.Find(gun, "Muzzle");
+        gripL = GunFactory.Find(gun, "GripL");
+        if (!muzzle)
+        {
+            var mg = new GameObject("Muzzle"); mg.transform.SetParent(gun, false); mg.transform.localPosition = new Vector3(0f, 0.04f, 0.66f);
+            muzzle = mg.transform;
+        }
+        rifleLocalPos = rifle.localPosition;
+        rifleLocalRot = rifle.localRotation;
+        anim.cullingMode = culling;
+
+        var q = GameObject.CreatePrimitive(PrimitiveType.Quad); Destroy(q.GetComponent<Collider>());
+        q.name = "SquadFlash"; flash = q.transform; flash.SetParent(muzzle, false); flash.localScale = Vector3.one * 0.42f;
+        var mr = q.GetComponent<MeshRenderer>(); mr.material = new Material(Rp.Fx) { color = new Color(5.5f, 3.8f, 1.4f, 1f) };
+        mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        var fl = q.AddComponent<Light>(); fl.type = LightType.Point; fl.range = 8f; fl.intensity = 4200f; fl.color = new Color(1f, 0.78f, 0.42f);
+        q.SetActive(false);
+    }
+
+    public void OnBoatBeached(bool holdBehindRocks)
+    {
+        if (Insertion != InsertPhase.OnBoat) return;
+        Insertion = holdBehindRocks ? InsertPhase.MovingToRocks : InsertPhase.ClimbingToRoad;
+        climbStart = transform.position;
+        climbT = 0f;
+    }
+
+    public void ReleaseToCorniche(Vector3 exitRoad)
+    {
+        shoreExitPos = exitRoad;
+        if (Insertion == InsertPhase.ActiveCombat) return;
+        Insertion = InsertPhase.ClimbingToRoad;
+        climbStart = transform.position;
+        climbT = 0f;
+    }
+
+    public void WarpTo(Vector3 pos, Vector3 fwd)
+    {
+        Insertion = InsertPhase.ActiveCombat;
+        if (agent) { agent.enabled = true; agent.Warp(pos); }
+        else transform.position = pos;
+        transform.rotation = Quaternion.LookRotation(fwd);
+        AssignedGoal = pos;
+    }
+
+    public void Heal(float amount) => Health = Mathf.Min(MaxHealth, Health + amount);
+
+    public void TakeDamage(float dmg)
+    {
+        if (IsDown) return;
+        Health -= dmg;
+        if (Health <= 0f)
+        {
+            Health = 0f; IsDown = true; downUntil = Time.time + 12f;
+            if (agent && agent.enabled) agent.isStopped = true;
+            TacticalHud.PostRadio(DisplayName, Loc.T("تحت نار كثيفة، أعيد التموضع والإسعاف!", "Pinned down, stabilizing!"), Profile.voicePitch);
+        }
+    }
+
+    void Update()
+    {
+        if (GameStart.MenuOpen || !player) return;
+        float dt = Time.deltaTime, now = Time.time;
+
+        if (flash && flash.gameObject.activeSelf && now > flashOff) flash.gameObject.SetActive(false);
+
+        if (IsDown)
+        {
+            wantCrouchNow = true; hasAim = false;
+            UpdateAnim(Vector3.zero, true, false);
+            if (now >= downUntil)
+            {
+                IsDown = false; Health = MaxHealth * 0.75f;
+                if (agent && agent.enabled) agent.isStopped = false;
+                TacticalHud.PostRadio(DisplayName, Loc.T("جاهز! رجعت للتغطية والاشتباك!", "Back in the fight! Covering!"), Profile.voicePitch);
+            }
+            return;
+        }
+
+        // ---- AMPHIBIOUS INSERTION PHASES (Boat -> Breakwater Rocks -> Climb onto Corniche) ----
+        if (Insertion != InsertPhase.ActiveCombat)
+        {
+            UpdateInsertion(dt);
+            return;
+        }
+
+        if (now >= nextThink)
+        {
+            nextThink = now + 0.24f + (SlotIndex * 0.04f);
+            ThinkCommando(now);
+        }
+
+        EngageAutonomous(now, dt);
+
+        Vector3 vel = agent && agent.enabled ? agent.velocity : Vector3.zero;
+        bool sprinting = vel.magnitude > 5.4f;
+        UpdateAnim(vel, wantCrouchNow, sprinting);
+    }
+
+    void UpdateInsertion(float dt)
+    {
+        Vector3 moveVel = Vector3.zero;
+        if (Insertion == InsertPhase.OnBoat && boatT)
+        {
+            transform.position = boatT.TransformPoint(boatSeatLocal);
+            transform.rotation = boatT.rotation;
+            wantCrouchNow = true;
+            hasAim = true;
+            aimPoint = transform.position + transform.forward * 22f + Vector3.up * 1.4f;
+            UpdateAnim(Vector3.zero, true, false);
+            return;
+        }
+
+        if (Insertion == InsertPhase.MovingToRocks)
+        {
+            Vector3 toRock = rockCoverPos - transform.position;
+            float d = toRock.magnitude;
+            if (d < 0.45f)
+            {
+                Insertion = InsertPhase.ConcealedAtRocks;
+                wantCrouchNow = true;
+                UpdateAnim(Vector3.zero, true, false);
+                return;
+            }
+            Vector3 dir = toRock / d;
+            float spd = 4.6f;
+            transform.position += dir * Mathf.Min(d, spd * dt);
+            dir.y = 0f;
+            if (dir.sqrMagnitude > 0.01f) transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(dir), dt * 8f);
+            moveVel = dir * spd;
+            wantCrouchNow = true;
+            hasAim = true;
+            aimPoint = transform.position + transform.forward * 18f + Vector3.up * 1.2f;
+            UpdateAnim(moveVel, true, false);
+            return;
+        }
+
+        if (Insertion == InsertPhase.ConcealedAtRocks)
+        {
+            // Crouched silently behind coastal breakwater boulders watching inland until recon clears the beach!
+            Vector3 watchInland = (shoreExitPos - transform.position); watchInland.y = 0f;
+            if (watchInland.sqrMagnitude > 0.1f)
+                transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(watchInland), dt * 5f);
+            wantCrouchNow = true;
+            hasAim = true;
+            aimPoint = shoreExitPos + Vector3.up * 1.5f;
+            UpdateAnim(Vector3.zero, true, false);
+            return;
+        }
+
+        if (Insertion == InsertPhase.ClimbingToRoad)
+        {
+            // Smooth athletic climb from beach/rocks up onto the Corniche promenade NavMesh (staggered slightly per operator!)
+            Vector3 sideOff = Vector3.Cross(Vector3.up, (shoreExitPos - climbStart).normalized) * ((SlotIndex - 1) * 2.1f);
+            Vector3 target = shoreExitPos + sideOff;
+            if (NavMesh.SamplePosition(target, out var nh, 5f, NavMesh.AllAreas)) target = nh.position;
+
+            float dist = Mathf.Max(1f, Vector3.Distance(climbStart, target));
+            climbT += (dt * (5.2f - SlotIndex * 0.25f)) / dist;
+            float u = Mathf.Clamp01(climbT);
+            Vector3 prev = transform.position;
+            Vector3 nextP = Vector3.Lerp(climbStart, target, u);
+            nextP.y += Mathf.Sin(u * Mathf.PI) * 0.55f; // vaults smoothly over the low seawall/beach lip
+            transform.position = nextP;
+            Vector3 step = (nextP - prev) / Mathf.Max(dt, 1e-4f);
+            Vector3 flatStep = new Vector3(step.x, 0f, step.z);
+            if (flatStep.sqrMagnitude > 0.05f) transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(flatStep), dt * 9f);
+            wantCrouchNow = false;
+            hasAim = true;
+            aimPoint = target + transform.forward * 14f + Vector3.up * 1.45f;
+            UpdateAnim(flatStep, false, flatStep.magnitude > 4.8f);
+
+            if (u >= 1f)
+            {
+                Insertion = InsertPhase.ActiveCombat;
+                agent.enabled = true;
+                agent.Warp(target);
+                AssignedGoal = target;
+                nextThink = 0f;
+            }
+        }
+    }
+
+    // Strict bi-directional backface-aware LOS check so commandos ONLY engage genuinely visible targets (never through solid walls!)
+    bool HasClearShot(Vector3 from, Vector3 to, Transform targetRoot)
+    {
+        bool CheckDir(Vector3 a, Vector3 b)
+        {
+            Vector3 d = b - a; float len = d.magnitude; if (len < 0.1f) return true;
+            Vector3 dn = d / len;
+            Vector3 o = a; float rem = len; Collider skipGlass = null;
+            bool prevBF = Physics.queriesHitBackfaces;
+            Physics.queriesHitBackfaces = true;
+            try
+            {
+                for (int pass = 0; pass < 3; pass++)
+                {
+                    RaycastHit best = default; float bd = float.MaxValue; bool any = false;
+                    foreach (var h in Physics.RaycastAll(o, dn, rem, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                    {
+                        if (h.collider == skipGlass || h.collider.transform.IsChildOf(transform)) continue;
+                        if (player && h.collider.transform.IsChildOf(player)) continue;
+                        if (h.collider.GetComponentInParent<SquadMateAI>()) continue;
+                        if (h.distance < bd) { bd = h.distance; best = h; any = true; }
+                    }
+                    if (!any) return true;
+                    if (targetRoot && best.collider.transform.IsChildOf(targetRoot)) return true;
+                    if (best.collider.name.StartsWith("Pane "))
+                    {
+                        skipGlass = best.collider;
+                        rem -= best.distance + 0.12f;
+                        if (rem <= 0.18f) return true;
+                        o = best.point + dn * 0.12f;
+                        continue;
+                    }
+                    return false;
+                }
+                return false;
+            }
+            finally { Physics.queriesHitBackfaces = prevBF; }
+        }
+        return CheckDir(from, to) && CheckDir(to, from);
+    }
+
+    void ThinkCommando(float now)
+    {
+        // 1. AUTONOMOUS 360° TARGET ACQUISITION (strictly visible enemies only — rooftops, windows, street cover)
+        EnemyAI best = null;
+        float bestScore = float.MaxValue;
+        float maxRange = Profile.role == HeroRoster.Role.Sniper ? 140f : 95f;
+        Vector3 eye = transform.position + Vector3.up * 1.56f;
+        for (int i = 0; i < EnemyAI.All.Count; i++)
+        {
+            var e = EnemyAI.All[i];
+            if (!e || e.IsDead) continue;
+            float d = Vector3.Distance(transform.position, e.transform.position);
+            if (d > maxRange) continue;
+            Vector3 targetBody = e.transform.position + Vector3.up * (e.Crouched ? 0.92f : 1.38f);
+            if (!HasClearShot(eye, targetBody, e.transform)) continue;
+            // Role-specific target prioritization: Sniper hunts rooftops first, Pointman handles close threats
+            float score = d - (Profile.role == HeroRoster.Role.Sniper && e.Posted ? 40f : 0f)
+                            - (SlotIndex == 0 && d < 22f ? 15f : 0f);
+            if (score < bestScore) { bestScore = score; best = e; }
+        }
+        bool spottedNew = currentTarget == null && best != null;
+        currentTarget = best;
+        if (spottedNew && now > calloutCool && Random.value < 0.30f)
+        {
+            calloutCool = now + 14f;
+            string line = currentTarget.Posted
+                ? Loc.T("مسلّح فوق السطح! جاري التغطية والاشتباك!", "Hostile on the rooftop! Engaging high ground!")
+                : Profile.role == HeroRoster.Role.Sniper
+                ? Loc.T("رصدت هدفاً مكشوفاً، جاري القنص!", "Target locked on overwatch, taking the shot!")
+                : Loc.T("عدو أمامنا! نيران تغطية وتقدم منظم!", "Contact front! Suppressing and bounding!");
+            TacticalHud.PostRadio(DisplayName, line, Profile.voicePitch);
+        }
+
+        // 2. SPECIAL FORCES BOUNDING OVERWATCH & DISPERSED COVER MOVEMENT
+        if (!agent || !agent.enabled || !agent.isOnNavMesh) return;
+        Vector3 anchor = mgr.CurrentOrder == SquadManager.Order.Assault || mgr.CurrentOrder == SquadManager.Order.Hold ? mgr.OrderPoint : player.position;
+        Vector3 fwd = new Vector3(player.forward.x, 0, player.forward.z).normalized;
+        if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward;
+        Vector3 right = Vector3.Cross(Vector3.up, fwd);
+
+        // Bounding overwatch: while one commando bounds to forward cover, the other two anchor cover and suppress!
+        bool myTurnToBound = (SlotIndex & 1) == mgr.BoundingTeam;
+        float distAnchor = Vector3.Distance(transform.position, anchor);
+        if (mgr.CurrentOrder == SquadManager.Order.Hold || (currentTarget && !myTurnToBound && distAnchor < 24f && mgr.CurrentOrder != SquadManager.Order.Breach))
+        {
+            if (Vector3.Distance(transform.position, AssignedGoal) < 2.0f)
+            {
+                agent.ResetPath();
+                return;
+            }
+        }
+
+        Vector3 desired;
+        var nearDoor = BuildingDoor.Nearest(player.position, 13f);
+        if (nearDoor && (mgr.CurrentOrder == SquadManager.Order.Breach || (SlotIndex == 0 && !nearDoor.IsOpen)))
+        {
+            // Clean tactical door stack on left/right jambs without blocking the player's entry lane
+            Vector3 sideDir = Vector3.Cross(Vector3.up, nearDoor.outward).normalized;
+            float sideSign = SlotIndex == 0 ? 1f : SlotIndex == 1 ? -1f : 1f;
+            float depth = SlotIndex == 2 ? 3.2f : 1.75f;
+            desired = nearDoor.Centre + nearDoor.outward * depth + sideDir * (sideSign * 1.45f);
+            inCover = true; coverTop = 2.4f;
+        }
+        else
+        {
+            float scale = mgr.CurrentOrder == SquadManager.Order.Breach ? 0.65f : 1f;
+            desired = anchor + right * (SlotOffset.x * scale) + fwd * (SlotOffset.y * scale);
+            if (mgr.CurrentOrder == SquadManager.Order.Assault) desired += fwd * 9f;
+            Vector3 threatDir = currentTarget ? (currentTarget.transform.position - desired) : fwd;
+            inCover = mgr.TryFindCover(desired, threatDir, 12f, this, out Vector3 cov, out float cTop);
+            if (inCover) { desired = cov; coverTop = cTop; }
+            else coverTop = 1.0f;
+        }
+
+        float distGoal = Vector3.Distance(transform.position, desired);
+        if (distGoal > 70f)
+        {
+            if (NavMesh.SamplePosition(desired, out var warpHit, 9f, NavMesh.AllAreas)) WarpTo(warpHit.position, fwd);
+        }
+        else if (distGoal > 2.0f && NavMesh.SamplePosition(desired, out var navHit, 7f, NavMesh.AllAreas))
+        {
+            AssignedGoal = navHit.position;
+            agent.speed = distGoal > 14f ? 6.4f : currentTarget ? 4.3f : 4.9f;
+            agent.SetDestination(navHit.position);
+        }
+    }
+
+    void EngageAutonomous(float now, float dt)
+    {
+        bool moving = agent && agent.enabled && agent.velocity.sqrMagnitude > 0.35f;
+
+        if (!currentTarget || currentTarget.IsDead)
+        {
+            // Sector security watch: each of the 3 commandos watches his own outer security arc with rifle raised at chest height
+            Vector3 watchDir = player ? Quaternion.Euler(0f, SlotIndex == 0 ? -24f : SlotIndex == 1 ? 26f : 155f, 0f) * player.forward : transform.forward;
+            if (moving && agent.desiredVelocity.sqrMagnitude > 0.1f) watchDir = agent.desiredVelocity;
+            watchDir.y = 0f;
+            if (watchDir.sqrMagnitude > 0.01f)
+            {
+                float targetYaw = Mathf.Atan2(watchDir.x, watchDir.z) * Mathf.Rad2Deg;
+                float newYaw = Mathf.SmoothDampAngle(transform.eulerAngles.y, targetYaw, ref yawVel, 0.18f, 360f, dt);
+                transform.rotation = Quaternion.Euler(0f, newYaw, 0f);
+            }
+            wantCrouchNow = !moving && inCover && coverTop < 1.5f;
+            hasAim = true;
+            aimPoint = transform.position + transform.forward * 20f + Vector3.up * (wantCrouchNow ? 1.15f : 1.50f);
+            return;
+        }
+
+        // Actively engaging a visible hostile: turn body smoothly toward target & choose authentic firing stance!
+        Vector3 targetBody = currentTarget.transform.position + Vector3.up * (currentTarget.Crouched ? 0.92f : 1.38f);
+        Vector3 to = targetBody - transform.position;
+        float horizDist = new Vector2(to.x, to.z).magnitude;
+        if (horizDist > 0.1f)
+        {
+            float targetYaw = Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg;
+            float newYaw = Mathf.SmoothDampAngle(transform.eulerAngles.y, targetYaw, ref yawVel, 0.10f, 520f, dt);
+            transform.rotation = Quaternion.Euler(0f, newYaw, 0f);
+        }
+
+        // VARIED REALISTIC FIRING STANCES tailored to target elevation, range, cover & role:
+        bool elevatedTarget = targetBody.y > transform.position.y + 2.0f;
+        bool reloading = now < reloadUntil;
+        if (moving) wantCrouchNow = false;
+        else if (reloading) wantCrouchNow = true; // drop to a knee behind cover while swapping magazines
+        else if (elevatedTarget) wantCrouchNow = false; // stand upright to clear obstacles & pitch rifle UP at rooftop/window!
+        else if (Profile.role == HeroRoster.Role.Sniper && horizDist > 16f) wantCrouchNow = true; // steady kneeling precision stance
+        else if (inCover && coverTop < 1.35f) wantCrouchNow = Mathf.Sin(now * 1.15f + peekPhase) < -0.25f; // low-cover duck/rise rhythm
+        else wantCrouchNow = SlotIndex == 2 && horizDist > 18f; // rear overwatch kneels steadily; pointman/support fire upright/mobile
+
+        hasAim = true;
+        aimPoint = targetBody;
+
+        if (reloading || now < nextShot) return;
+        if (ammo <= 0)
+        {
+            reloadUntil = now + 2.2f;
+            ammo = Profile.weaponIndex == 1 ? 10 : Profile.role == HeroRoster.Role.Support ? 50 : 30;
+            return;
+        }
+
+        // Wait until upper body & barrel are pointed cleanly toward the target AND verify clear muzzle line of sight!
+        float aimErr = Mathf.Abs(Mathf.DeltaAngle(transform.eulerAngles.y + twist, Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg));
+        if (aimErr > 16f) return;
+
+        Vector3 start = muzzle ? muzzle.position : transform.position + Vector3.up * (wantCrouchNow ? 1.05f : 1.48f);
+        if (!HasClearShot(start, targetBody, currentTarget.transform)) return;
+
+        bool isSniper = Profile.weaponIndex == 1;
+        bool isSupport = Profile.role == HeroRoster.Role.Support;
+        nextShot = now + (isSniper ? Random.Range(0.9f, 1.4f) : isSupport ? Random.Range(0.10f, 0.15f) : Random.Range(0.13f, 0.20f));
+        if (burstLeft <= 0)
+        {
+            burstLeft = isSniper ? 1 : isSupport ? Random.Range(5, 8) : Random.Range(3, 5);
+            nextShot += isSniper ? 0f : Random.Range(0.50f, 0.95f);
+        }
+        burstLeft--; ammo--;
+        recoil = 1f;
+
+        float aura = mgr && mgr.HasCommanderAura ? 1.15f : 1f;
+        float stanceBonus = wantCrouchNow && !moving ? 1.18f : moving ? 0.65f : 1.0f;
+        float hitChance = Mathf.Clamp(0.38f * Profile.accuracy * aura * stanceBonus, 0.20f, 0.80f);
+        bool hit = Random.value < hitChance;
+        Vector3 end = hit ? targetBody : targetBody + Random.insideUnitSphere * 1.35f;
+        Vector3 shotDir = (end - start).normalized;
+
+        if (flash) { flash.gameObject.SetActive(true); flashOff = now + 0.065f; }
+        CombatFx.Tracer(start, end, false, isSniper || isSupport);
+        CombatFx.Muzzle(start, shotDir, isSniper, false);
+        CombatAudio.Shot(isSniper ? 1 : 0, start, false);
+
+        if (hit)
+        {
+            float dmg = isSniper ? 72f : isSupport ? 24f : 22f;
+            currentTarget.Hit(dmg, end, shotDir);
+            CombatFx.Blood(end, -shotDir);
+            if (currentTarget.IsDead && now > calloutCool && Random.value < 0.40f)
+            {
+                calloutCool = now + 11f;
+                TacticalHud.PostRadio(DisplayName,
+                    isSniper ? Loc.T("سقط الهدف! القطاع نظيف.", "Target neutralized! Sector clear.")
+                             : Loc.T("تم إسقاط المسلح، واصلوا التغطية!", "Hostile down! Keep pressing!"),
+                    Profile.voicePitch);
+            }
+        }
+        else CombatFx.Impact(Surface.Concrete, end, -shotDir, shotDir, isSniper);
+    }
+
+    void UpdateAnim(Vector3 worldVel, bool crouchNow, bool sprinting)
+    {
+        if (!anim) return;
+        float dt = Time.deltaTime;
+        Vector3 v = worldVel; v.y = 0f; float sp = v.magnitude;
+        crouchBlend = Mathf.MoveTowards(crouchBlend, crouchNow ? 1f : 0f, dt * 4.5f);
+        raiseW = Mathf.Lerp(raiseW, !sprinting && !IsDown ? 1f : 0f, 1f - Mathf.Exp(-8f * dt));
+        anim.SetFloat(Raise, raiseW);
+        anim.SetBool(Crouch, crouchNow);
+
+        float clip = crouchNow ? PlayerController.CrouchSpeed
+                   : sprinting && sp > 4.2f ? PlayerController.SprintSpeed
+                   : sp > 3.0f ? PlayerController.RunSpeed : PlayerController.WalkSpeed;
+        Vector3 local = transform.InverseTransformDirection(v);
+        Vector2 dir2 = new Vector2(local.x, local.z); if (sp > 1e-3f) dir2 /= sp;
+        Vector2 feed = dir2 * (clip * Mathf.Clamp01(sp / (clip * 0.5f)));
+        anim.SetFloat(VelX, feed.x, 0.12f, dt);
+        anim.SetFloat(VelZ, feed.y, 0.12f, dt);
+        anim.SetFloat(AnimSpeed, sp > 0.2f ? Mathf.Clamp(sp / clip, 0.55f, 1.35f) : 1f, 0.1f, dt);
+    }
+
+    // Layered on top of motion capture: aims the upper spine & rifle directly at the target (including rooftops!)
+    // and locks the left hand onto the rifle's handguard (GripL) with TwoBoneIK — ZERO downward rifles or floating hands!
+    void LateUpdate()
+    {
+        if (IsDown || !rifle) return;
+        float dt = Mathf.Max(Time.deltaTime, 1e-4f);
+        recoil = Mathf.Max(0f, recoil - dt * 10f);
+
+        float wantPitch = 0f, wantTwist = 0f;
+        if (hasAim)
+        {
+            Vector3 eye = transform.position + Vector3.up * (1.56f - 0.50f * crouchBlend);
+            Vector3 d = aimPoint - eye;
+            float hd = new Vector2(d.x, d.z).magnitude;
+            wantPitch = Mathf.Clamp(Mathf.Atan2(d.y, Mathf.Max(hd, 0.15f)), -0.65f, 0.85f) * (0.4f + 0.6f * raiseW);
+            float off = Mathf.DeltaAngle(transform.eulerAngles.y, Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg);
+            if (raiseW > 0.25f && Mathf.Abs(off) < 115f) wantTwist = Mathf.Clamp(off, -TwistMax, TwistMax) * raiseW;
+        }
+        float ease = 1f - Mathf.Exp(-12f * dt);
+        aimPitch = Mathf.Lerp(aimPitch, wantPitch, ease);
+        twist = Mathf.Lerp(twist, wantTwist, ease);
+
+        if (spine != null && spine.Length > 0)
+        {
+            float down = (-aimPitch - recoil * 0.035f) / spine.Length * Mathf.Rad2Deg;
+            float turn = twist / spine.Length;
+            foreach (var b in spine)
+            {
+                b.rotation = Quaternion.AngleAxis(turn, Vector3.up) * b.rotation;
+                b.rotation = Quaternion.AngleAxis(down, transform.right) * b.rotation;
+            }
+        }
+
+        // Calibrated rifle hold + reload tilt + recoil kick
+        rifle.localPosition = rifleLocalPos;
+        rifle.localRotation = rifleLocalRot;
+        float rl = Time.time < reloadUntil ? 1f - (reloadUntil - Time.time) / 2.2f : -1f;
+        float tilt = rl >= 0f ? Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0f, 0.15f, rl)) * (1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.85f, 1f, rl))) : 0f;
+        if (tilt > 0f) rifle.rotation = Quaternion.AngleAxis(34f * tilt, rifle.forward) * Quaternion.AngleAxis(-14f * tilt, rifle.right) * rifle.rotation;
+        if (recoil > 0f) rifle.position -= rifle.forward * 0.045f * recoil;
+
+        // Left-hand TwoBoneIK firmly gripping the rifle handguard (GripL)
+        bool sprinting = agent && agent.enabled && agent.velocity.magnitude > 5.4f;
+        ikW = Mathf.MoveTowards(ikW, sprinting ? 0f : 1f, dt * 6f);
+        if (gripL && armL && foreL && handL && ikW > 0.01f)
+        {
+            Vector3 target = Vector3.Lerp(handL.position, gripL.position, Mathf.SmoothStep(0f, 1f, ikW));
+            if (rl >= 0f && spine != null && spine.Length > 0)
+            {
+                Vector3 pouch = spine[spine.Length - 1].position - transform.right * 0.1f - transform.up * 0.15f + transform.forward * 0.15f;
+                float away = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.2f, 0.4f, rl)) * (1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.7f, 0.9f, rl)));
+                target = Vector3.Lerp(target, pouch, away);
+            }
+            TwoBoneIK(armL, foreL, handL, target, -transform.right * 0.6f - Vector3.up - transform.forward * 0.2f);
+        }
+        if (flash && flash.gameObject.activeSelf && Camera.main)
+            flash.rotation = Quaternion.LookRotation(flash.position - Camera.main.transform.position) * Quaternion.Euler(0f, 0f, Random.value * 360f);
+    }
+
+    static void TwoBoneIK(Transform a, Transform b, Transform c, Vector3 target, Vector3 pole)
+    {
+        Vector3 pa = a.position, pb = b.position, pc = c.position;
+        float l1 = (pb - pa).magnitude, l2 = (pc - pb).magnitude;
+        Vector3 toT = target - pa;
+        float dist = Mathf.Clamp(toT.magnitude, Mathf.Abs(l1 - l2) + 1e-3f, l1 + l2 - 1e-3f);
+        Vector3 dir = toT.normalized;
+        float cosA = Mathf.Clamp((l1 * l1 + dist * dist - l2 * l2) / (2f * l1 * dist), -1f, 1f);
+        Vector3 perp = pole - dir * Vector3.Dot(pole, dir); if (perp.sqrMagnitude < 1e-6f) perp = Vector3.down; perp.Normalize();
+        Vector3 elbow = pa + dir * (l1 * cosA) + perp * (l1 * Mathf.Sqrt(1f - cosA * cosA));
+        Vector3 hand = pa + dir * dist;
+        a.rotation = Quaternion.FromToRotation(pb - pa, elbow - pa) * a.rotation;
+        b.rotation = Quaternion.FromToRotation(c.position - b.position, hand - elbow) * b.rotation;
+    }
+}

@@ -1,0 +1,202 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+// The 100-character roster of Price of Dignity / ثمن الكرامة (Benghazi, Derna, Ajdabiya, 2014-2018).
+// Before every assault mission the player selects 7 companions from up to 100 playable/companion heroes
+// plus their own weapon loadout. Historical heroes are placed first; an optional JSON file at
+// Resources/Data/heroes_100.json can override or supply the full historical 100-character list without code changes.
+public static class HeroRoster
+{
+    public enum Role { Commander, Breacher, Sniper, Support, Recon, Medic }
+
+    [Serializable]
+    public class HeroProfile
+    {
+        public int id;
+        public string nameAr, nameEn, rankAr, callsignAr, cityAr, bioAr;
+        public Role role;
+        public int weaponIndex;       // 0 = AK-47, 1 = VSS Sniper
+        public float accuracy = 1f;   // 0.85 .. 1.35
+        public float resilience = 1f; // health / composure multiplier
+        public float voicePitch = 1f;
+        public bool historical;
+    }
+
+    [Serializable] class RosterJson { public HeroProfile[] heroes; }
+
+    public enum MissionMode { VerticalSlice, FreeAssault }
+
+    public static HeroProfile[] All { get; private set; }
+    public static readonly List<int> SelectedSquad = new();       // always 3 commando companions (+ Player = 4-man Commando Fireteam)
+    public const int SquadSize = 3;
+    public const int RosterCapacity = 100;
+
+    // Player pre-mission deployment choices
+    public static int PrimaryWeapon = 0;                          // 0 = AK-47, 1 = VSS Sniper
+    public static int TacticalEquipment = 0;                      // 0 = Smoke + Flashbang, 1 = Extra Smoke, 2 = Extra Flash
+    public static int StartTimeOfDay = 0;                         // 0 = DAWN (Vertical Slice default)
+    public static MissionMode Mode = MissionMode.VerticalSlice;
+
+    public static string RoleArabic(Role r) => r switch
+    {
+        Role.Commander => "قائد عمليات",
+        Role.Breacher => "اقتحام ومشاة",
+        Role.Sniper => "قناص واستطلاع",
+        Role.Support => "إسناد ناري",
+        Role.Recon => "استخبارات ورصد",
+        Role.Medic => "إسعاف ميداني",
+        _ => "مقاتل"
+    };
+
+    public static string RoleEnglish(Role r) => r switch
+    {
+        Role.Commander => "COMMANDER",
+        Role.Breacher => "BREACHER",
+        Role.Sniper => "SNIPER",
+        Role.Support => "FIRE SUPPORT",
+        Role.Recon => "RECON / INTEL",
+        Role.Medic => "FIELD MEDIC",
+        _ => "INFANTRY"
+    };
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetStatics()
+    {
+        All = null; SelectedSquad.Clear();
+        PrimaryWeapon = 0; TacticalEquipment = 0; StartTimeOfDay = 0; Mode = MissionMode.VerticalSlice;
+    }
+
+    public static void EnsureLoaded()
+    {
+        if (All != null && All.Length == RosterCapacity) return;
+
+        // 1. Optional external data file: Resources/Data/heroes_100.json
+        var json = Resources.Load<TextAsset>("Data/heroes_100");
+        if (json != null && !string.IsNullOrEmpty(json.text))
+        {
+            try
+            {
+                var parsed = JsonUtility.FromJson<RosterJson>(json.text);
+                if (parsed?.heroes != null && parsed.heroes.Length >= SquadSize)
+                {
+                    All = parsed.heroes;
+                    EnsureDefaultSquad();
+                    return;
+                }
+            }
+            catch (Exception e) { Debug.LogWarning("[roster] failed to parse heroes_100.json: " + e.Message); }
+        }
+
+        // 2. Built-in 100-hero roster: named historical heroes first, followed by 96 structured Barqawi slots
+        //    ready to be replaced 1-to-1 as the full historical cast sheet is finalized.
+        var list = new List<HeroProfile>(RosterCapacity)
+        {
+            new HeroProfile
+            {
+                id = 0, nameAr = "اللواء ونيس بوخمادة", nameEn = "Maj. Gen. Wanis Bukhamada",
+                rankAr = "اللواء البطل الراحل", callsignAr = "صقر الصاعقة", cityAr = "بنغازي",
+                bioAr = "قائد القوات الخاصة (الصاعقة) — قيادة ميدانية وثبات استثنائي يرفع كفاءة الفصيل بالكامل.",
+                role = Role.Commander, weaponIndex = 0, accuracy = 1.32f, resilience = 1.45f, voicePitch = 0.92f, historical = true
+            },
+            new HeroProfile
+            {
+                id = 1, nameAr = "سالم عفاريت", nameEn = "Salem Afarit",
+                rankAr = "مقاتل خط أول", callsignAr = "العاصفة", cityAr = "بنغازي",
+                bioAr = "مقاتل اقتحام شرس في حرب الشوارع وتطهير المباني والالتفاف السريع.",
+                role = Role.Breacher, weaponIndex = 0, accuracy = 1.24f, resilience = 1.30f, voicePitch = 0.98f, historical = true
+            },
+            new HeroProfile
+            {
+                id = 2, nameAr = "بوبكر الفسي", nameEn = "Boubaker Al-Fassi",
+                rankAr = "مقاتل اقتحام وإسناد", callsignAr = "السند", cityAr = "بنغازي",
+                bioAr = "إسناد ناري وتثبيت محاور القتال الحضري تحت أشد ظروف الاشتباك.",
+                role = Role.Support, weaponIndex = 0, accuracy = 1.22f, resilience = 1.35f, voicePitch = 0.95f, historical = true
+            },
+            new HeroProfile
+            {
+                id = 3, nameAr = "عزمي البرغثي", nameEn = "Azmi Al-Barghathi",
+                rankAr = "قناص ورصد ميداني", callsignAr = "المرصد", cityAr = "بنغازي",
+                bioAr = "رصد الأسطح والكمائن وإصابة الأهداف البعيدة بدقة عالية لتأمين تقدم الرفاق.",
+                role = Role.Sniper, weaponIndex = 1, accuracy = 1.35f, resilience = 1.20f, voicePitch = 1.02f, historical = true
+            },
+        };
+
+        string[] firstNames =
+        {
+            "مفتاح", "فرج", "صالح", "عمر", "خالد", "طارق", "رمضان", "إبراهيم", "سعد", "منصور",
+            "عادل", "نوري", "يونس", "حسين", "جمال", "فيصل", "مراد", "وليد", "أحمد", "محمد",
+            "عبدالسلام", "عبدالله", "سليمان", "مصطفى", "فتحي", "ناصر", "ماجد", "أيمن", "راشد", "بشير"
+        };
+        string[] barqawiSurnames =
+        {
+            "البرعصي", "العبيدي", "الدرسي", "العرفي", "المغربي", "العقوري", "الزوي", "الفارسي", "المسماري", "الشهيبي",
+            "الفيتوري", "العبار", "الورفلي", "الشهومي", "المجبري", "المنفي", "القطراني", "بوجواري", "الفضيل", "القذافي",
+            "المصراتي", "بوقعيقيص", "الهوني", "بوزعيتر", "الشريف", "الحداد", "الماجري", "بوسيف", "السعيطي", "بن علي"
+        };
+        string[] cities = { "بنغازي", "درنة", "إجدابيا", "المرج", "البيضاء", "طبرق" };
+        string[] callsigns = { "النسر", "الرعد", "السهم", "الشهاب", "الذئب", "الصامد", "المقدام", "الراصد", "البرق", "الحارس" };
+        Role[] roleCycle = { Role.Breacher, Role.Support, Role.Sniper, Role.Recon, Role.Medic, Role.Breacher, Role.Support, Role.Commander };
+
+        var rnd = new System.Random(20140516);
+        for (int id = list.Count; id < RosterCapacity; id++)
+        {
+            string fn = firstNames[(id * 7 + rnd.Next(3)) % firstNames.Length];
+            string sn = barqawiSurnames[(id * 11 + rnd.Next(5)) % barqawiSurnames.Length];
+            Role role = roleCycle[id % roleCycle.Length];
+            string city = cities[id % cities.Length];
+            string callsign = callsigns[id % callsigns.Length] + "-" + (id + 1);
+            list.Add(new HeroProfile
+            {
+                id = id,
+                nameAr = $"{fn} {sn}",
+                nameEn = $"Fighter #{id + 1} ({RoleEnglish(role)})",
+                rankAr = $"مقاتل — فصيل {city}",
+                callsignAr = callsign,
+                cityAr = city,
+                bioAr = $"مقاتل من {city} — اختصاص {RoleArabic(role)} ضمن تشكيلة الـ 100 بطل القابلة للتخصيص.",
+                role = role,
+                weaponIndex = role == Role.Sniper ? 1 : 0,
+                accuracy = role == Role.Sniper ? 1.2f : role == Role.Commander ? 1.15f : 1.0f + (float)rnd.NextDouble() * 0.16f,
+                resilience = role == Role.Support ? 1.25f : role == Role.Medic ? 1.15f : 1.0f + (float)rnd.NextDouble() * 0.18f,
+                voicePitch = 0.90f + (float)rnd.NextDouble() * 0.22f,
+                historical = false
+            });
+        }
+        All = list.ToArray();
+        EnsureDefaultSquad();
+    }
+
+    public static void EnsureDefaultSquad()
+    {
+        EnsureLoaded();
+        if (SelectedSquad.Count == SquadSize) return;
+        SelectedSquad.Clear();
+        for (int i = 0; i < SquadSize && i < All.Length; i++) SelectedSquad.Add(All[i].id);
+    }
+
+    public static bool IsSelected(int id) => SelectedSquad.Contains(id);
+
+    public static void Toggle(int id)
+    {
+        EnsureLoaded();
+        if (SelectedSquad.Contains(id)) { SelectedSquad.Remove(id); return; }
+        if (SelectedSquad.Count >= SquadSize) SelectedSquad.RemoveAt(SelectedSquad.Count - 1);
+        SelectedSquad.Add(id);
+    }
+
+    public static HeroProfile Get(int id)
+    {
+        EnsureLoaded();
+        if (id >= 0 && id < All.Length) return All[id];
+        return All[0];
+    }
+
+    public static List<HeroProfile> GetSelectedProfiles()
+    {
+        EnsureDefaultSquad();
+        var res = new List<HeroProfile>(SquadSize);
+        foreach (int id in SelectedSquad) res.Add(Get(id));
+        return res;
+    }
+}

@@ -30,8 +30,10 @@ public class WeaponPickups : MonoBehaviour
     GUIStyle style, small;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-    static void Boot()
+    static void Boot() => EnsureBooted();
+    public static void EnsureBooted()
     {
+        if (inst) return;
         Drops.Clear(); Taken = 0; LastRounds = 0;
         if (!FindFirstObjectByType<PlayerController>()) return;
         inst = new GameObject("Weapon pickups").AddComponent<WeaponPickups>();
@@ -62,7 +64,7 @@ public class WeaponPickups : MonoBehaviour
         }
         var k = Keyboard.current; var g = Gamepad.current;
         bool press = (k != null && k.gKey.wasPressedThisFrame) || (g != null && g.dpad.down.wasPressedThisFrame);
-        if (press && !gun.externalInput) TakeNearest();
+        if (press && !GameStart.MenuOpen && !gun.externalInput) TakeNearest();
     }
 
     void DropRifle(EnemyAI e)
@@ -110,13 +112,16 @@ public class WeaponPickups : MonoBehaviour
         if (d.weapon < 0)
         {
             // nothing he carries takes this cartridge: the rifle is left where it lies
-            LastRounds = 0; inst.toast = $"{d.calibre}: fits none of your weapons"; inst.toastUntil = Time.time + 2.5f;
+            LastRounds = 0; inst.toast = Loc.T($"ذخيرة {d.calibre} غير متوافقة مع أسلحتك", $"{d.calibre}: fits none of your weapons"); inst.toastUntil = Time.time + 2.5f;
             return 0;
         }
         var fed = inst.gun.Get(d.weapon);
         int room = Mathf.Max(0, MaxReserve - fed.reserve), got = Mathf.Min(room, d.Rounds);
         fed.reserve += got; LastRounds = got; LastWeapon = d.weapon; Taken++;
-        inst.toast = got > 0 ? $"+{got} x {d.calibre} for the {fed.name}  ({d.spareMags} mag{(d.spareMags == 1 ? "" : "s")} + {d.magRounds} in the rifle)" : $"{fed.name} ammo full";
+        string wName = Loc.WeaponName(d.weapon, fed.name);
+        inst.toast = got > 0
+            ? Loc.T($"+{got} طلقة ({d.calibre}) لسلاح {wName}", $"+{got} x {d.calibre} for {wName}")
+            : Loc.T($"ذخيرة {wName} ممتلئة بالكامل", $"{wName} ammo full");
         inst.toastUntil = Time.time + 2.5f;
         Drops.Remove(d); Destroy(d.gun.gameObject);
         return got;
@@ -124,18 +129,22 @@ public class WeaponPickups : MonoBehaviour
 
     void OnGUI()
     {
-        if (!player) return;
-        if (style == null)
-        {
-            style = new GUIStyle(GUI.skin.label) { fontSize = 24, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-            small = new GUIStyle(style) { fontSize = 20 };
-        }
+        if (!player || GameStart.MenuOpen) return;
         float w = Screen.width, h = Screen.height;
+        UiKit.Ensure(h);
         var d = Nearest(player.transform.position + Vector3.up * 0.8f, Reach);
-        if (d != null) Label(new Rect(w / 2 - 450, h * 0.62f, 900, 40), d.weapon >= 0
-            ? $"G  ·  take {d.calibre} for the {gun.Get(d.weapon).name}  ({d.spareMags} mag{(d.spareMags == 1 ? "" : "s")} + {d.magRounds} rounds)"
-            : $"{d.calibre}  ·  fits none of your weapons", style, d.weapon >= 0 ? Color.white : new Color(0.8f, 0.8f, 0.8f));
-        if (Time.time < toastUntil) Label(new Rect(w / 2 - 400, h * 0.68f, 800, 36), toast, small, new Color(1f, 0.9f, 0.55f));
+        if (d != null)
+        {
+            string msg = d.weapon >= 0
+                ? Loc.T($"[G] التقاط ذخيرة {d.calibre} ({d.Rounds} طلقة) لـ {Loc.WeaponName(d.weapon, gun.Get(d.weapon).name)}",
+                        $"[G] TAKE {d.calibre} ({d.Rounds} ROUNDS) FOR {Loc.WeaponName(d.weapon, gun.Get(d.weapon).name)}")
+                : Loc.T($"ذخيرة {d.calibre} — لا تناسب أسلحتك", $"{d.calibre} — FITS NONE OF YOUR WEAPONS");
+            var pr = new Rect(w * 0.28f, h * 0.61f, w * 0.44f, h * 0.046f);
+            UiKit.DrawGlassPanel(pr, UiKit.ObsidianDeep, d.weapon >= 0 ? UiKit.GoldSoft : UiKit.BorderDim);
+            UiKit.LabelShadow(pr, UiKit.ShapeIfArabic(msg), UiKit.StHudCenter, d.weapon >= 0 ? UiKit.TextMain : UiKit.TextMuted);
+        }
+        if (Time.time < toastUntil)
+            UiKit.LabelShadow(new Rect(w * 0.24f, h * 0.675f, w * 0.52f, h * 0.042f), UiKit.ShapeIfArabic(toast), UiKit.StHudCenter, UiKit.Gold);
     }
 
     static void Label(Rect r, string text, GUIStyle s, Color c)

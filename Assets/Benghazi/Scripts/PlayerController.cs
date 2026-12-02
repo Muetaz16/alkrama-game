@@ -107,6 +107,7 @@ public class PlayerController : MonoBehaviour
 
     void Update()
     {
+        if (GameStart.MenuOpen || Time.timeScale <= 0.0001f) return;
         if (!externalInput) ReadInput();
         if (frozen) { moveInput = Vector2.zero; sprint = false; jumpPressed = false; }
         // prone: a jump or a sprint gets you up first (to a knee, then standing), you cannot lean lying down
@@ -159,10 +160,27 @@ public class PlayerController : MonoBehaviour
             SwimPhase += dt * Mathf.Lerp(2.2f, 6.2f, Mathf.Clamp01(Speed / SwimSprint));       // strokes follow the speed; treading water when still
         }
         var before = transform.position;
+        var intendH = new Vector3(velocity.x, 0f, velocity.z) * dt;
         cc.Move((velocity + Vector3.up * vy) * dt);
-        // keep only the speed we really got (slide along walls, no stored momentum)
-        var moved = (transform.position - before) / dt; moved.y = 0;
-        if (moved.magnitude < velocity.magnitude * 0.7f) velocity = Vector3.Lerp(velocity, moved, 0.5f);   // ran into a wall
+        // Keep only valid movement (slide along walls, no stored momentum) and STRICTLY reject any physics depenetration shove
+        var deltaH = transform.position - before; deltaH.y = 0f;
+        float intendLen = intendH.magnitude;
+        bool shoved = intendLen < 0.006f
+            ? deltaH.magnitude > 0.025f
+            : (deltaH.magnitude > intendLen + 0.05f || Vector3.Dot(deltaH, intendH) < -0.02f * intendLen);
+        if (shoved)
+        {
+            // Physics depenetration tried to shove/launch the player: cancel horizontal shove completely
+            cc.enabled = false;
+            transform.position = new Vector3(before.x, transform.position.y, before.z);
+            cc.enabled = true;
+            velocity *= 0.15f;
+        }
+        else
+        {
+            var moved = deltaH / dt;
+            if (moved.magnitude < velocity.magnitude * 0.7f) velocity = Vector3.Lerp(velocity, moved, 0.5f);   // ran into a wall
+        }
 
         // landing: dip the camera by how hard we hit the ground
         if (cc.isGrounded && !wasGrounded && landVel < -3f) LandDip = Mathf.Max(-0.35f, landVel * 0.025f);
@@ -225,7 +243,9 @@ public class PlayerController : MonoBehaviour
             walk = k.leftCtrlKey.isPressed || k.leftAltKey.isPressed;
             if (k.cKey.wasPressedThisFrame) { if (prone) { prone = false; crouch = true; } else crouch = !crouch; }
             if (k.zKey.wasPressedThisFrame) { prone = !prone; if (prone) crouch = false; }
-            leanInput = (k.eKey.isPressed ? 1 : 0) - (k.qKey.isPressed ? 1 : 0);
+            // E is also the door key: standing at a door it works the door and does not lean him
+            bool atDoor = BuildingDoor.Nearest(transform.position, 2.4f) != null;
+            leanInput = (k.eKey.isPressed && !atDoor ? 1 : 0) - (k.qKey.isPressed ? 1 : 0);
             if (k.spaceKey.wasPressedThisFrame) { jumpPressed = true; crouch = false; }
         }
         if (g != null)

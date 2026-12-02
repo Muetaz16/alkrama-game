@@ -225,7 +225,8 @@ public static class LookPro
         foreach (var r in city.GetComponentsInChildren<MeshRenderer>(true))
         {
             if (!r.sharedMaterial || r.sharedMaterial.name != "Rock") continue;          // (already hidden on a re-run)
-            var b = r.bounds; if (b.size.x > 6 || b.size.z > 6 || b.size.y > 4) continue;
+            var b = r.bounds;
+            if (b.size.x > 6 || b.size.z > 6 || b.size.y > 4 || b.min.y > 1.8f || b.max.y > 4.2f) continue; // real breakwater rocks sit on the shore, NEVER in the sky!
             r.enabled = false; var col = r.GetComponent<Collider>(); if (col) col.enabled = false;
             float s = Mathf.Max(b.size.x, b.size.z) / Mathf.Max(size.x, size.z) * 1.15f;
             var go = new GameObject("Boulder"); go.transform.SetParent(root.transform, false); go.isStatic = true;

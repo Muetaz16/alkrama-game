@@ -29,8 +29,14 @@ public class PlayerHealth : MonoBehaviour
         cam = Camera.main;
         Health = maxHealth; Breath = 1;
         spawnPos = transform.position; spawnRot = transform.rotation;
-        Best = PlayerPrefs.GetInt("benghazi_best_kills", 0);
+        try { Best = PlayerPrefs.GetInt("benghazi_best_kills", 0); } catch { Best = 0; }
         vignette = Vignette(256);
+    }
+
+    public void SetCheckpointSpawn(Vector3 pos, Quaternion rot)
+    {
+        spawnPos = pos;
+        spawnRot = rot;
     }
 
     void Update()
@@ -68,22 +74,36 @@ public class PlayerHealth : MonoBehaviour
     {
         Dead = true; Health = 0; Deaths++; LastDeath = cause;
         respawnAt = Time.time + 4f;
-        if (Kills > Best) { Best = Kills; PlayerPrefs.SetInt("benghazi_best_kills", Best); PlayerPrefs.Save(); }
+        if (Kills > Best)
+        {
+            Best = Kills;
+            try { PlayerPrefs.SetInt("benghazi_best_kills", Best); PlayerPrefs.Save(); } catch { }
+        }
         if (pc) pc.frozen = true; if (wc) wc.frozen = true;
     }
 
     void Respawn()
     {
-        cc.enabled = false; transform.SetPositionAndRotation(spawnPos, spawnRot); cc.enabled = true;
-        Health = maxHealth; Breath = 1; Dead = false; Kills = 0; hurtFlash = 0; lastHurt = -99;
+        if (cc) cc.enabled = false;
+        transform.SetPositionAndRotation(spawnPos, spawnRot);
+        if (cc) cc.enabled = true;
+        Health = maxHealth; Breath = 1; Dead = false; hurtFlash = 0; lastHurt = -99;
+        // In Free Assault reset run kill streak; in Story Mode preserve mission kill counter & checkpoint progress!
+        if (HeroRoster.Mode != HeroRoster.MissionMode.VerticalSlice) Kills = 0;
         if (pc) pc.frozen = false; if (wc) wc.frozen = false;
     }
 
     public void AddKill(bool headshot)
     {
         Kills++;
-        feed = headshot ? "HEADSHOT  +1" : "ENEMY DOWN  +1"; feedUntil = Time.time + 2.2f;
-        if (Kills > Best) { Best = Kills; PlayerPrefs.SetInt("benghazi_best_kills", Best); PlayerPrefs.Save(); feed += "   NEW RECORD"; }
+        feed = headshot ? Loc.T("إصابة رأس قاتلة  +1", "HEADSHOT  +1") : Loc.T("تحييد هدف معادٍ  +1", "HOSTILE ELIMINATED  +1");
+        feedUntil = Time.time + 2.2f;
+        if (Kills > Best)
+        {
+            Best = Kills;
+            try { PlayerPrefs.SetInt("benghazi_best_kills", Best); PlayerPrefs.Save(); } catch { }
+            feed += Loc.T("   ·   رقم قياسي جديد", "   ·   NEW RECORD");
+        }
     }
 
     static Texture2D Vignette(int n)
@@ -99,6 +119,7 @@ public class PlayerHealth : MonoBehaviour
 
     void OnGUI()
     {
+        if (GameStart.MenuOpen) return;
         float w = Screen.width, h = Screen.height; var white = Texture2D.whiteTexture;
         // under water: blue wash
         if (cam && cam.transform.position.y < waterLevel) { GUI.color = new Color(0.05f, 0.3f, 0.42f, 0.55f); GUI.DrawTexture(new Rect(0, 0, w, h), white); }
@@ -107,8 +128,8 @@ public class PlayerHealth : MonoBehaviour
         float red = Mathf.Max(hurtFlash * 0.8f, Dead ? 0.9f : low);
         if (red > 0.01f) { GUI.color = new Color(0.7f, 0.02f, 0.02f, red); GUI.DrawTexture(new Rect(0, 0, w, h), vignette); }
 
-        // where the shots come from: a red mark round the cross-hair, pointing at the shooter
-        if (hurtFlash > 0.05f && !Dead && cam && (hurtFrom - transform.position).sqrMagnitude > 1f)
+        // where the shots come from: drawn here only when TacticalHud's directional chevrons are inactive
+        if (!TacticalHud.Active && hurtFlash > 0.05f && !Dead && cam && (hurtFrom - transform.position).sqrMagnitude > 1f)
         {
             var to = hurtFrom - cam.transform.position; to.y = 0; var fw = cam.transform.forward; fw.y = 0;
             float ang = Vector3.SignedAngle(fw, to, Vector3.up);
@@ -121,28 +142,36 @@ public class PlayerHealth : MonoBehaviour
         var big = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(h * 0.03f), fontStyle = FontStyle.Bold, alignment = TextAnchor.UpperRight };
         var mid = new GUIStyle(big) { alignment = TextAnchor.MiddleCenter, fontSize = Mathf.RoundToInt(h * 0.034f) };
         var small = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(h * 0.02f), fontStyle = FontStyle.Bold };
-        // score, top right
-        Label(new Rect(w - 520, 16, 500, 50), $"KILLS  {Kills}      BEST  {Best}", big, Color.white);
-        // health bar, bottom left
-        float bw = w * 0.2f, bx = 22, by = h - 110;
-        GUI.color = new Color(0, 0, 0, 0.55f); GUI.DrawTexture(new Rect(bx - 2, by - 2, bw + 4, 18), white);
-        GUI.color = Color.Lerp(new Color(0.85f, 0.12f, 0.1f), new Color(0.3f, 0.8f, 0.3f), Health / maxHealth);
-        GUI.DrawTexture(new Rect(bx, by, bw * Mathf.Clamp01(Health / maxHealth), 14), white);
-        Label(new Rect(bx + bw + 10, by - 6, 200, 30), $"{Mathf.CeilToInt(Health)}", small, Color.white);
+        // score & health bar: hidden when the modern TacticalHud is drawing them
+        if (!TacticalHud.Active)
+        {
+            Label(new Rect(w - 520, 16, 500, 50), $"KILLS  {Kills}      BEST  {Best}", big, Color.white);
+            // health bar, bottom left
+            float bw = w * 0.2f, bx = 22, by = h - 110;
+            GUI.color = new Color(0, 0, 0, 0.55f); GUI.DrawTexture(new Rect(bx - 2, by - 2, bw + 4, 18), white);
+            GUI.color = Color.Lerp(new Color(0.85f, 0.12f, 0.1f), new Color(0.3f, 0.8f, 0.3f), Health / maxHealth);
+            GUI.DrawTexture(new Rect(bx, by, bw * Mathf.Clamp01(Health / maxHealth), 14), white);
+            Label(new Rect(bx + bw + 10, by - 6, 200, 30), $"{Mathf.CeilToInt(Health)}", small, Color.white);
+        }
         // breath bar while in the water
+        UiKit.Ensure(h);
         if (Breath < 0.999f)
         {
             float cw = w * 0.24f, cx = (w - cw) / 2, cy = h * 0.74f;
             GUI.color = new Color(0, 0, 0, 0.55f); GUI.DrawTexture(new Rect(cx - 2, cy - 2, cw + 4, 16), white);
             GUI.color = Breath > 0.3f ? new Color(0.35f, 0.7f, 1f) : new Color(1f, 0.35f, 0.25f);
             GUI.DrawTexture(new Rect(cx, cy, cw * Breath, 12), white);
-            Label(new Rect(cx, cy - 34, cw, 30), Breath > 0 ? "BREATH" : "DROWNING", new GUIStyle(small) { alignment = TextAnchor.MiddleCenter }, Color.white);
+            UiKit.LabelShadow(new Rect(cx, cy - 32, cw, 28), UiKit.ShapeIfArabic(Breath > 0 ? Loc.T("النفس", "BREATH") : Loc.T("خطر الغرق", "DROWNING")), UiKit.StHudCenter, UiKit.TextMain);
         }
-        if (Time.time < feedUntil) Label(new Rect(0, h * 0.3f, w, 50), feed, mid, new Color(1f, 0.85f, 0.3f));
+        if (Time.time < feedUntil)
+            UiKit.LabelShadow(new Rect(0, h * 0.28f, w, 44), UiKit.ShapeIfArabic(feed), UiKit.StHudTitle, UiKit.Gold);
         if (Dead)
         {
-            Label(new Rect(0, h * 0.4f, w, 60), LastDeath == "drowned" ? "YOU DROWNED" : "YOU WERE KILLED", new GUIStyle(mid) { fontSize = Mathf.RoundToInt(h * 0.06f) }, Color.white);
-            Label(new Rect(0, h * 0.4f + h * 0.08f, w, 50), $"best run: {Best} kills    back in {Mathf.Max(0, respawnAt - Time.time):F0}", mid, Color.white);
+            string deadTitle = LastDeath == "drowned" ? Loc.T("سقطت غرقاً", "YOU DROWNED") : Loc.T("سقطت في الميدان", "KILLED IN ACTION");
+            string deadSub = Loc.T($"أفضل سجل: {Best}   ·   العودة للمعركة خلال {Mathf.Max(0, respawnAt - Time.time):F0} ث",
+                                   $"BEST RUN: {Best} KILLS   ·   REDEPLOYING IN {Mathf.Max(0, respawnAt - Time.time):F0}s");
+            UiKit.LabelShadow(new Rect(0, h * 0.38f, w, 64), UiKit.ShapeIfArabic(deadTitle), UiKit.StHero, new Color(1f, 0.26f, 0.22f));
+            UiKit.LabelShadow(new Rect(0, h * 0.47f, w, 44), UiKit.ShapeIfArabic(deadSub), UiKit.StHudTitle, UiKit.TextMain);
         }
         GUI.color = Color.white;
     }

@@ -136,14 +136,18 @@ public static class CinematicLook
 
         // the URP grade, value for value (exposure, saturation and filter belong to the hour: TimeOfDay)
         var ca = Add<ColorAdjustments>();
-        ca.contrast.Override(17f);                // documentary stock: firm, but the shade keeps its detail (22 crushed it to black) ca.hueShift.Override(0f);
-        var wb = Add<WhiteBalance>(); wb.temperature.Override(-1f);        // URP had +5; with bounce light off the sand the picture is warm enough wb.tint.Override(0f);
+        ca.contrast.Override(16f);                // crisp modern military contrast while keeping shadow detail
+        ca.hueShift.Override(0f);
+        var wb = Add<WhiteBalance>(); wb.temperature.Override(-1f);        // URP had +5; with bounce light off the sand the picture is warm enough
+        wb.tint.Override(0f);
         var smh = Add<ShadowsMidtonesHighlights>();                                   // shade a little cool, sunlight a little warm
         // the war-documentary split: shade goes cold and a little green (steel, concrete, smoke), sunlight stays warm (dust, sand)
-        smh.shadows.Override(new Vector4(0.9f, 1.0f, 1.06f, -0.03f)); smh.midtones.Override(new Vector4(1f, 0.995f, 0.98f, 0f)); smh.highlights.Override(new Vector4(1.07f, 1.0f, 0.9f, 0f));
+        smh.shadows.Override(new Vector4(0.93f, 1.0f, 1.04f, -0.008f)); smh.midtones.Override(new Vector4(1f, 0.995f, 0.985f, 0f)); smh.highlights.Override(new Vector4(1.06f, 1.0f, 0.92f, 0f));
         smh.shadowsStart.Override(0f); smh.shadowsEnd.Override(0.3f); smh.highlightsStart.Override(0.55f); smh.highlightsEnd.Override(1f);
         var lgg = Add<LiftGammaGain>();
-        lgg.lift.Override(new Vector4(0.98f, 1f, 1.03f, 0.035f));       // blacks lifted a touch and cool: nothing crushed, like a print lgg.gamma.Override(new Vector4(1f, 1f, 1f, 0.06f)); lgg.gain.Override(new Vector4(1f, 1f, 1f, 0f));
+        lgg.lift.Override(new Vector4(0.99f, 1f, 1.02f, 0.036f));
+        lgg.gamma.Override(new Vector4(1f, 1f, 1f, 0.045f));
+        lgg.gain.Override(new Vector4(1f, 1f, 1f, 0f));
         var curves = Add<ColorCurves>();                                                // ~15 % out of sand-yellow, ~10 % out of sky blue
         curves.hueVsSat.Override(new TextureCurve(new[]
         {
@@ -152,24 +156,25 @@ public static class CinematicLook
         }, 0.5f, true, new Vector2(0f, 1f)));
 
         var bloom = Add<Bloom>();
-        bloom.threshold.Override(1.0f); bloom.intensity.Override(0.2f); bloom.scatter.Override(0.72f); bloom.tint.Override(new Color(1f, 0.96f, 0.9f));     // light flares softly through dusty glass
+        bloom.threshold.Override(1.05f); bloom.intensity.Override(0.18f); bloom.scatter.Override(0.7f); bloom.tint.Override(new Color(1f, 0.96f, 0.9f));
         var vig = Add<Vignette>();
-        vig.mode.Override(VignetteMode.Procedural); vig.color.Override(Color.black); vig.intensity.Override(0.26f); vig.smoothness.Override(0.4f); vig.rounded.Override(false);
-        var grain = Add<FilmGrain>(); grain.type.Override(FilmGrainLookup.Medium1); grain.intensity.Override(0.2f); grain.response.Override(0.75f);     // 16 mm news stock, mostly in the shade
+        vig.mode.Override(VignetteMode.Procedural); vig.color.Override(Color.black); vig.intensity.Override(0.18f); vig.smoothness.Override(0.45f); vig.rounded.Override(false);
+        var grain = Add<FilmGrain>(); grain.type.Override(FilmGrainLookup.Thin1); grain.intensity.Override(0.07f); grain.response.Override(0.8f);     // clean modern CoD clarity
         var flare = Add<ScreenSpaceLensFlare>();
-        flare.intensity.Override(0.55f); flare.tintColor.Override(new Color(1f, 0.93f, 0.82f));
-        flare.firstFlareIntensity.Override(0.6f); flare.secondaryFlareIntensity.Override(0.35f); flare.warpedFlareIntensity.Override(0.3f);
-        flare.streaksIntensity.Override(0.6f); flare.streaksLength.Override(0.45f); flare.streaksThreshold.Override(0.6f);
-        flare.vignetteEffect.Override(0.8f); flare.chromaticAbberationIntensity.Override(0.5f);
-        Add<ChromaticAberration>().intensity.Override(0.03f);
+        flare.intensity.Override(0.45f); flare.tintColor.Override(new Color(1f, 0.93f, 0.82f));
+        flare.firstFlareIntensity.Override(0.55f); flare.secondaryFlareIntensity.Override(0.3f); flare.warpedFlareIntensity.Override(0.25f);
+        flare.streaksIntensity.Override(0.55f); flare.streaksLength.Override(0.42f); flare.streaksThreshold.Override(0.65f);
+        flare.vignetteEffect.Override(0.8f); flare.chromaticAbberationIntensity.Override(0.4f);
+        Add<ChromaticAberration>().intensity.Override(0.015f);
         // per-object motion vectors: the gun and arms move with the camera, so they stay sharp while the street streaks a little
         var mb = Add<MotionBlur>();
-        mb.intensity.Override(0.22f);         // a hand-held camera's shutter mb.maximumVelocity.Override(60f); mb.minimumVelocity.Override(2f);
-        mb.cameraRotationVelocityClamp.Override(0.03f);
+        mb.intensity.Override(0.16f);
+        mb.maximumVelocity.Override(60f); mb.minimumVelocity.Override(2f);
+        mb.cameraRotationVelocityClamp.Override(0.025f);
 
         // ---- what HDRP adds over URP (GraphicsQuality switches these per level at run time)
         var ao = Add<ScreenSpaceAmbientOcclusion>();
-        ao.intensity.Override(1.5f); ao.radius.Override(1.2f); ao.directLightingStrength.Override(0.3f); ao.temporalAccumulation.Override(true);
+        ao.intensity.Override(1.55f); ao.radius.Override(1.1f); ao.directLightingStrength.Override(0.35f); ao.temporalAccumulation.Override(true);
         var ssr = Add<ScreenSpaceReflection>();
         ssr.enabled.Override(true); ssr.reflectSky.Override(true);
         ssr.usedAlgorithm.Override(ScreenSpaceReflectionAlgorithm.Approximation);     // rough surfaces get a properly blurred reflection, not a mirror one faded out
@@ -177,7 +182,7 @@ public static class CinematicLook
         var gi = Add<GlobalIllumination>();                 // screen-space bounce light: sunlit ground lights the shaded wall
         gi.enable.Override(true);
         var cs = Add<ContactShadows>();
-        cs.enable.Override(true); cs.length.Override(0.12f); cs.maxDistance.Override(60f); cs.fadeDistance.Override(8f); cs.opacity.Override(0.9f);
+        cs.enable.Override(true); cs.length.Override(0.16f); cs.maxDistance.Override(75f); cs.fadeDistance.Override(10f); cs.opacity.Override(0.92f);
         Add<MicroShadowing>().enable.Override(true);
         var sh = Add<HDShadowSettings>();
         sh.maxShadowDistance.Override(ShadowDistance); sh.cascadeShadowSplitCount.Override(4);
@@ -250,7 +255,7 @@ public static class CinematicLook
         var data = cam.GetComponent<HDAdditionalCameraData>() ?? cam.gameObject.AddComponent<HDAdditionalCameraData>();
         data.antialiasing = HDAdditionalCameraData.AntialiasingMode.TemporalAntialiasing;
         data.TAAQuality = HDAdditionalCameraData.TAAQualityLevel.High;
-        data.taaSharpenStrength = 0.55f; data.taaAntiFlicker = 0.6f; data.taaHistorySharpening = 0.4f;
+        data.taaSharpenStrength = 0.72f; data.taaAntiFlicker = 0.7f; data.taaHistorySharpening = 0.55f;
         data.dithering = true; data.stopNaNs = true; data.allowDynamicResolution = true;
         data.clearColorMode = HDAdditionalCameraData.ClearColorMode.Sky;
         cam.allowHDR = true;
@@ -308,7 +313,7 @@ public static class CinematicLook
             for (int i = i0; i < i1; i++) sea[i, j] = true;
         }
         var player = GameObject.Find("Player"); var centre = player ? player.transform.position : Vector3.zero;
-        var placed = new List<Vector3>(); const float step = 9f, reach = 420f; int made = 0;
+        var placed = new List<Vector3>(); const float step = 6.5f, reach = 420f; int made = 0;
         // HDRP's default decal material does not make foam. This is the material its own foam generator used:
         // a soft-edged rectangle that only writes foam (no deformation of the surface).
         const string foamPath = "Assets/Benghazi/HDRP/ShoreFoam.mat";
@@ -318,7 +323,7 @@ public static class CinematicLook
         if (!foamMat) { foamMat = new Material(foamShader) { name = "ShoreFoam" }; AssetDatabase.CreateAsset(foamMat, foamPath); }
         foamMat.shader = foamShader;
         foamMat.SetFloat("_AffectDeformation", 0f); foamMat.SetFloat("_AffectFoam", 1f); foamMat.SetFloat("_TYPE", 1f);
-        foamMat.SetVector("_Blend_Distance", new Vector4(0.2f, 0.45f, 0, 0));
+        foamMat.SetVector("_Blend_Distance", new Vector4(0.12f, 0.32f, 0, 0));
         MaterialEditor.ApplyMaterialPropertyDrawers(foamMat); HDMaterial.ValidateMaterial(foamMat); EditorUtility.SetDirty(foamMat);
         Debug.Log($"[cinematic] shore foam material: shader {foamShader.name}, keywords [{string.Join(" ", foamMat.shaderKeywords)}]");
         var cand = new List<(Vector3 p, Vector3 toSea)>();
@@ -342,7 +347,7 @@ public static class CinematicLook
             g.transform.SetPositionAndRotation(new Vector3(p.x, WaterLevel, p.z) + toSea * 1.2f, Quaternion.LookRotation(toSea));
             var d = g.AddComponent<WaterDecal>();
             d.material = foamMat; d.resolution = new Vector2Int(64, 64);
-            d.regionSize = new Vector2(step * 1.5f, 5.5f); d.amplitude = 0f; d.surfaceFoamDimmer = 0.75f; d.deepFoamDimmer = 0.6f;
+            d.regionSize = new Vector2(step * 1.8f, 6.5f); d.amplitude = 0f; d.surfaceFoamDimmer = 1.0f; d.deepFoamDimmer = 0.85f;
             made++;
         }
         if (!ocean.GetComponent<WaterFollow>()) ocean.gameObject.AddComponent<WaterFollow>();

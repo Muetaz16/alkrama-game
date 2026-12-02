@@ -45,9 +45,10 @@ public class GraphicsQuality : MonoBehaviour
     float labelUntil; GUIStyle style; bool fpsLog; float fpsT; int fpsN; float fpsWorst; readonly List<float> frames = new();
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-    static void Boot()
+    static void Boot() => EnsureBooted();
+    public static void EnsureBooted()
     {
-        if (!FindFirstObjectByType<PlayerController>()) return;
+        if (inst || !FindFirstObjectByType<PlayerController>()) return;
         inst = new GameObject("Graphics quality").AddComponent<GraphicsQuality>();
     }
 
@@ -68,7 +69,9 @@ public class GraphicsQuality : MonoBehaviour
         // textures seen at a shallow angle (the paving, the road, the rifle) stay sharp into the distance
         QualitySettings.anisotropicFiltering = AnisotropicFiltering.ForceEnable; Texture.SetGlobalAnisotropicFilteringLimits(16, 16);
 
-        int start = PlayerPrefs.GetInt("benghazi_quality", DefaultLevel); var a = System.Environment.GetCommandLineArgs();
+        int start = DefaultLevel;
+        try { start = PlayerPrefs.GetInt("benghazi_quality", DefaultLevel); } catch { start = DefaultLevel; }
+        var a = System.Environment.GetCommandLineArgs();
         // HDR10 output (10 bits, wide gamut, ACES for a 1000-nit display) only when asked for with -hdr and the display offers it
         bool wantHdr = System.Array.IndexOf(a, "-hdr") >= 0; var hdr = HDROutputSettings.main;
         if (hdr != null && hdr.available) { hdr.RequestHDRModeChange(wantHdr); Debug.Log($"[quality] HDR display available, output {(wantHdr ? "HDR10" : "SDR (start with -hdr for HDR10)")}"); }
@@ -118,7 +121,7 @@ public class GraphicsQuality : MonoBehaviour
         Light sun = RenderSettings.sun;
         if (!sun) foreach (var x in FindObjectsByType<Light>(FindObjectsInactive.Exclude)) if (x.type == LightType.Directional) { sun = x; break; }
         if (sun && sun.TryGetComponent<HDAdditionalLightData>(out var hd)) { hd.SetShadowResolutionOverride(false); hd.SetShadowResolutionLevel(l.shadowLevel); }
-        PlayerPrefs.SetInt("benghazi_quality", index);
+        try { PlayerPrefs.SetInt("benghazi_quality", index); } catch { }
         if (label) i.labelUntil = Time.unscaledTime + 3f;
         Debug.Log($"[quality] {l.name}: render scale {l.scale:F0} %, sun shadow level {l.shadowLevel} to {l.shadowDistance:F0} m, SSR {l.ssr}, SSGI {l.ssgi}, contact shadows {l.contact}, volumetric fog {l.volumetric}, ray tracing {l.rt}");
     }
@@ -147,12 +150,15 @@ public class GraphicsQuality : MonoBehaviour
 
     void OnGUI()
     {
-        if (Time.unscaledTime > labelUntil || Event.current.type != EventType.Repaint) return;
-        style ??= new GUIStyle(GUI.skin.label) { fontSize = 24, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-        float a = Mathf.Clamp01(labelUntil - Time.unscaledTime); string s = $"GRAPHICS  ·  {Name}";
-        var r = new Rect(0, Screen.height * 0.24f, Screen.width, 40); var keep = GUI.color;
-        GUI.color = new Color(0, 0, 0, 0.7f * a); GUI.Label(new Rect(r.x + 2, r.y + 2, r.width, r.height), s, style);
-        GUI.color = new Color(1, 1, 1, a); GUI.Label(r, s, style);
+        if (GameStart.MenuOpen || Time.unscaledTime > labelUntil || Event.current.type != EventType.Repaint) return;
+        UiKit.Ensure(Screen.height);
+        float a = Mathf.Clamp01((labelUntil - Time.unscaledTime) * 1.4f);
+        string s = UiKit.ShapeIfArabic(Loc.T($"الجودة البصرية  ·  {Loc.QualityName(Current)}", $"GRAPHICS  ·  {Loc.QualityName(Current)}"));
+        float bw = Mathf.Clamp(Screen.width * 0.24f, 230f, 340f), bh = Screen.height * 0.046f;
+        var r = new Rect((Screen.width - bw) * 0.5f, Screen.height * 0.165f, bw, bh);
+        var keep = GUI.color;
+        UiKit.DrawGlassPanel(r, new Color(0.03f, 0.042f, 0.056f, 0.84f * a), new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, 0.65f * a));
+        UiKit.LabelShadow(r, s, UiKit.StHudCenter, new Color(UiKit.TextMain.r, UiKit.TextMain.g, UiKit.TextMain.b, a));
         GUI.color = keep;
     }
 }

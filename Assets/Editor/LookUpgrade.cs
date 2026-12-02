@@ -19,9 +19,11 @@ public static class LookUpgrade
         SoldierSetup.PlaceInScene(AssetDatabase.LoadAssetAtPath<GameObject>(SoldierSetup.PrefabPath));
         Run();
         var scene = EditorSceneManager.OpenScene("Assets/Scenes/Corniche.unity");
+        Interiors.Clear();
         Seafront.Build();
         CityDetail.Build();
         LookPro.Build();
+        Interiors.Apply();          // buildings you can go into: needs the facades, and must come before the walkable map is baked
         GameplaySetup.Run();
         CinematicLook.Apply();          // post-processing stored in the profile asset, soft shadows, grade (see CinematicLook.cs)
         EditorSceneManager.SaveScene(scene);
@@ -32,9 +34,11 @@ public static class LookUpgrade
     public static void War()
     {
         var scene = EditorSceneManager.OpenScene("Assets/Scenes/Corniche.unity");
+        Interiors.Clear();
         Seafront.Build();
         CityDetail.Build();
         LookPro.Build();
+        Interiors.Apply();          // buildings you can go into: needs the facades, and must come before the walkable map is baked
         GameplaySetup.Run();
         RetintFacades();                // before the look: it still works on the generators' URP-style materials
         CinematicLook.Apply();          // converts them to HDRP, sets the pipeline, volumes, sun, camera, sea

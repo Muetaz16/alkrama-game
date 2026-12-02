@@ -100,7 +100,8 @@ public static class HdrpSetup
         s.hdShadowInitParams = sh;
         // the picture can be drawn smaller and scaled up with the temporal upscaler (GraphicsQuality sets the percentage)
         var dr = s.dynamicResolutionSettings;
-        dr.enabled = true; dr.dynResType = DynamicResolutionType.Software;     // hardware scaling on D3D12 is a known source of device hangs dr.upsampleFilter = DynamicResUpscaleFilter.TAAU;
+        dr.enabled = true; dr.dynResType = DynamicResolutionType.Software;     // hardware scaling on D3D12 is a known source of device hangs
+        dr.upsampleFilter = DynamicResUpscaleFilter.TAAU;
         dr.minPercentage = 50; dr.maxPercentage = 100; dr.forceResolution = false; dr.useMipBias = true;
         s.dynamicResolutionSettings = dr;
         asset.currentPlatformRenderPipelineSettings = s;
@@ -219,6 +220,7 @@ public static class HdrpSetup
             var go = AssetDatabase.LoadAssetAtPath<GameObject>(AssetDatabase.GUIDToAssetPath(guid)); if (!go) continue;
             foreach (var r in go.GetComponentsInChildren<Renderer>(true)) foreach (var m in r.sharedMaterials) Do(m);
         }
+        int gltfConverted = ConvertGltfSceneMaterials(hd);
         AssetDatabase.SaveAssets();
         // what is still not HDRP in the scene (would draw pink or not at all)
         var odd = new Dictionary<string, int>();
@@ -226,8 +228,63 @@ public static class HdrpSetup
             foreach (var root in SceneManager.GetSceneAt(i).GetRootGameObjects())
                 foreach (var r in root.GetComponentsInChildren<Renderer>(true)) foreach (var m in r.sharedMaterials)
                     if (m && m.shader) { string s = m.shader.name; odd[s] = odd.TryGetValue(s, out var c) ? c + 1 : 1; }
-        Debug.Log($"[hdrp] {n} materials converted to HDRP/Lit; shaders in the scene: " + string.Join(", ", odd.OrderByDescending(k => k.Value).Select(k => $"{k.Key} x{k.Value}")));
-        return n;
+        Debug.Log($"[hdrp] {n} URP materials + {gltfConverted} glTFast renderer slots converted to HDRP/Lit; shaders in the scene: " + string.Join(", ", odd.OrderByDescending(k => k.Value).Select(k => $"{k.Key} x{k.Value}")));
+        return n + gltfConverted;
+    }
+
+    // Replaces importer-owned glTFast Shader Graph materials on scene renderers with deduplicated HDRP/Lit
+    // asset materials so the city receives geometric specular AA, decals, SSR, and clean shader compilation.
+    static int ConvertGltfSceneMaterials(Shader hd)
+    {
+        const string outDir = Dir + "/GltfMats";
+        Directory.CreateDirectory(outDir);
+        var cache = new Dictionary<string, Material>();
+        int replaced = 0, unique = 0;
+        for (int i = 0; i < SceneManager.sceneCount; i++)
+            foreach (var root in SceneManager.GetSceneAt(i).GetRootGameObjects())
+                foreach (var r in root.GetComponentsInChildren<Renderer>(true))
+                {
+                    var mats = r.sharedMaterials;
+                    bool dirty = false;
+                    for (int k = 0; k < mats.Length; k++)
+                    {
+                        var src = mats[k];
+                        if (!src || !src.shader || !src.shader.name.Contains("glTF")) continue;
+                        Texture baseMap = src.HasProperty("baseColorTexture") ? src.GetTexture("baseColorTexture") : (src.HasProperty("_BaseColorMap") ? src.GetTexture("_BaseColorMap") : null);
+                        Color col = src.HasProperty("baseColorFactor") ? src.GetColor("baseColorFactor") : (src.HasProperty("_BaseColor") ? src.GetColor("_BaseColor") : Color.white);
+                        Texture norm = src.HasProperty("normalTexture") ? src.GetTexture("normalTexture") : null;
+                        float rough = src.HasProperty("roughnessFactor") ? src.GetFloat("roughnessFactor") : 0.85f;
+                        float metal = src.HasProperty("metallicFactor") ? src.GetFloat("metallicFactor") : 0.0f;
+                        bool twoSided = TwoSided(src);
+                        string sig = $"{(baseMap ? Key(baseMap) : "none")}_{(norm ? Key(norm) : "none")}_{col.r:F2}_{col.g:F2}_{col.b:F2}_{rough:F2}_{metal:F2}_{(twoSided ? 1 : 0)}";
+                        if (!cache.TryGetValue(sig, out var dst))
+                        {
+                            string safe = System.Text.RegularExpressions.Regex.Replace(sig, @"[^a-zA-Z0-9_\-]", "_");
+                            if (safe.Length > 64) safe = safe.Substring(0, 48) + "_" + (uint)sig.GetHashCode();
+                            string path = $"{outDir}/Gltf_{safe}.mat";
+                            dst = AssetDatabase.LoadAssetAtPath<Material>(path);
+                            if (!dst) { dst = new Material(hd) { name = "Gltf_" + safe }; AssetDatabase.CreateAsset(dst, path); }
+                            dst.shader = hd;
+                            dst.SetColor("_BaseColor", col);
+                            if (baseMap) dst.SetTexture("_BaseColorMap", baseMap);
+                            if (norm) { dst.SetTexture("_NormalMap", norm); dst.SetFloat("_NormalScale", 1f); }
+                            dst.SetFloat("_Metallic", Mathf.Clamp01(metal));
+                            dst.SetFloat("_Smoothness", Mathf.Clamp01(1f - rough));
+                            dst.SetFloat("_DoubleSidedEnable", twoSided ? 1 : 0);
+                            dst.SetFloat("_DoubleSidedNormalMode", 2);
+                            dst.SetFloat("_SupportDecals", 1); dst.SetFloat("_ReceivesSSR", 1);
+                            dst.SetFloat("_EnableGeometricSpecularAA", 1); dst.SetFloat("_SpecularAAScreenSpaceVariance", 0.12f); dst.SetFloat("_SpecularAAThreshold", 0.2f);
+                            dst.SetFloat("_SpecularOcclusionMode", 1); dst.SetFloat("_EnergyConservingSpecularColor", 1);
+                            HDMaterial.ValidateMaterial(dst);
+                            EditorUtility.SetDirty(dst);
+                            cache[sig] = dst; unique++;
+                        }
+                        mats[k] = dst; dirty = true; replaced++;
+                    }
+                    if (dirty) { r.sharedMaterials = mats; EditorUtility.SetDirty(r); }
+                }
+        if (replaced > 0) Debug.Log($"[hdrp] collapsed {replaced} glTFast renderer material slots into {unique} shared HDRP/Lit materials");
+        return replaced;
     }
 
     static bool Convert(Material m, Shader hd)

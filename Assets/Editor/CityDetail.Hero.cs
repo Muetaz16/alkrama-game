@@ -163,15 +163,46 @@ public static partial class CityDetail
             for (int s = 0; s < src.subMeshCount; s++)
             {
                 var t = src.GetTriangles(s); var keep = new List<int>(t.Length);
-                for (int k = 0; k < t.Length; k += 3)
+                int triN = t.Length / 3;
+                var drop = new bool[triN];
+                var wp = new Vector3[t.Length];
+                for (int k = 0; k < t.Length; k++) wp[k] = M.MultiplyPoint3x4(v[t[k]]);
+                for (int ti = 0; ti < triN; ti++)
                 {
-                    var p0 = M.MultiplyPoint3x4(v[t[k]]); var p1 = M.MultiplyPoint3x4(v[t[k + 1]]); var p2 = M.MultiplyPoint3x4(v[t[k + 2]]);
+                    var p0 = wp[3 * ti]; var p1 = wp[3 * ti + 1]; var p2 = wp[3 * ti + 2];
                     var c = (p0 + p1 + p2) / 3f;
-                    if (c.y > 0.3f)
+                    if (c.y > 0.3f && Owned(c)) drop[ti] = true;
+                }
+                // Never leave orphaned diagonal half-quad triangles hanging in mid-air: if one half of a wall quad is dropped,
+                // drop its coplanar partner sharing the diagonal edge too!
+                static (int, int, int) QKey(Vector3 p) => (Mathf.RoundToInt(p.x * 50f), Mathf.RoundToInt(p.y * 50f), Mathf.RoundToInt(p.z * 50f));
+                var edgeOwners = new Dictionary<((int, int, int), (int, int, int)), List<int>>();
+                for (int ti = 0; ti < triN; ti++)
+                {
+                    var k0 = QKey(wp[3 * ti]); var k1 = QKey(wp[3 * ti + 1]); var k2 = QKey(wp[3 * ti + 2]);
+                    void Reg((int, int, int) a, (int, int, int) b)
                     {
-                        if (Owned(c)) { removed++; continue; }
+                        var key = a.CompareTo(b) <= 0 ? (a, b) : (b, a);
+                        if (!edgeOwners.TryGetValue(key, out var lst)) edgeOwners[key] = lst = new List<int>(2);
+                        lst.Add(ti);
                     }
-                    keep.Add(t[k]); keep.Add(t[k + 1]); keep.Add(t[k + 2]);
+                    Reg(k0, k1); Reg(k1, k2); Reg(k2, k0);
+                }
+                for (int pass = 0; pass < 2; pass++)
+                    foreach (var kv in edgeOwners)
+                    {
+                        var lst = kv.Value; if (lst.Count != 2) continue;
+                        int a = lst[0], b = lst[1];
+                        if (drop[a] == drop[b]) continue;
+                        // Only propagate across a diagonal edge (changes in BOTH Y and XZ)
+                        var ea = kv.Key.Item1; var eb = kv.Key.Item2;
+                        if (Mathf.Abs(ea.Item2 - eb.Item2) > 40 && (Mathf.Abs(ea.Item1 - eb.Item1) > 40 || Mathf.Abs(ea.Item3 - eb.Item3) > 40))
+                            drop[a] = drop[b] = true;
+                    }
+                for (int ti = 0; ti < triN; ti++)
+                {
+                    if (drop[ti]) { removed++; continue; }
+                    keep.Add(t[3 * ti]); keep.Add(t[3 * ti + 1]); keep.Add(t[3 * ti + 2]);
                 }
                 subs.Add(keep.ToArray());
             }

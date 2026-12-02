@@ -15,38 +15,108 @@ using UnityEngine;
 // Everything here is built in code and pooled; nothing in the scene refers to it.
 public static class CarDamage
 {
-    public const int None = 0, Body = 1, Glass = 2, Tyre = 3;
+    public const int None = 0, Body = 1, Glass = 2, Tyre = 3, Lamp = 4, Interior = 5;
     public static int TyresBurst { get; private set; }
     public static int BuildingGlassHits { get; private set; }
     public static int BodyHoles { get; private set; }
     public static int GlassHits { get; private set; }
     public static int PanesBroken { get; private set; }      // panes that have fallen out altogether
+    public static int LampsBroken { get; private set; }
+    public static int InteriorHits { get; private set; }
 
     const int MaxHoles = 220, MaxCracks = 60;
     static readonly Queue<Transform> holes = new(), cracks = new();
-    static Material holeMat, crackMat, shardMat, brokenMat; static Mesh quad;
+    static Material holeMat, crackMat, shardMat, brokenMat, smashedLampMat; static Mesh quad;
     static ParticleSystem shards; static AudioClip[] glassClips; static AudioClip tyreClip; static AudioSource[] voices; static int voice;
     static readonly Dictionary<Collider, Info> cars = new();
-    internal class Pane { public Vector3 at, normal; public int hits; public bool gone; public readonly List<Transform> marks = new(); }
+    internal class Pane { public Vector3 at, normal; public int hits; public bool gone; public Transform glass; public readonly List<Transform> marks = new(); }
     internal class Info
     {
-        public bool car, burnt; public Bounds local; public readonly List<Pane> panes = new();
-        public readonly bool[] tyres = new bool[4]; public bool posed; public Transform carT; public Vector3 basePos; public Quaternion baseRot;
+        public bool car, burnt, interior, paneCollider, lampCollider, lampBroken, lampRear;
+        public Bounds local; public readonly List<Pane> panes = new();
+        public readonly bool[] tyres = new bool[4]; public readonly bool[] lamps = new bool[4];
+        public bool posed; public Transform carT; public Vector3 basePos; public Quaternion baseRot;
         public float roll, pitch, sink, curRoll, curPitch, curSink;
+        public Renderer[] glass;          // the car's panes, each an object of its own (RealCars): one is switched off when it is shot out
+        public Renderer[] lampRenderers;  // Lamp 0..3 (FL, FR, RL, RR)
+        public Transform insideT;         // car interior (seats, dashboard, steering wheel)
+    }
+
+    // the pane of this car that a point is on (generous 42 cm tolerance so curved windshields & side windows ALWAYS match!)
+    static Renderer PaneAt(Info i, Vector3 world, bool includeBroken = false)
+    {
+        if (i.glass == null) return null;
+        Renderer best = null; float bd = 0.42f * 0.42f;
+        foreach (var r in i.glass)
+        {
+            if (!r || (!includeBroken && !r.gameObject.activeSelf)) continue;
+            float d = r.bounds.SqrDistance(world); if (d < bd) { bd = d; best = r; }
+        }
+        return best;
     }
     const float PaneReach = 0.5f;          // hits this close together on the same face are on one pane
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void Reset() { holes.Clear(); cracks.Clear(); cars.Clear(); holeMat = crackMat = shardMat = null; quad = null; shards = null; glassClips = null; voices = null; BodyHoles = GlassHits = PanesBroken = TyresBurst = BuildingGlassHits = 0; settling.Clear(); tyreClip = null; brokenMat = null; }
+    static void Reset() { holes.Clear(); cracks.Clear(); cars.Clear(); holeMat = crackMat = shardMat = smashedLampMat = null; quad = null; shards = null; glassClips = null; voices = null; BodyHoles = GlassHits = PanesBroken = TyresBurst = BuildingGlassHits = LampsBroken = InteriorHits = 0; settling.Clear(); tyreClip = null; brokenMat = null; }
+
+    public static void ClearSceneCaches()
+    {
+        cars.Clear();
+        holes.Clear();
+        cracks.Clear();
+        settling.Clear();
+        BodyHoles = GlassHits = PanesBroken = TyresBurst = BuildingGlassHits = LampsBroken = InteriorHits = 0;
+    }
 
     static Info Look(Collider c)
     {
         if (cars.TryGetValue(c, out var i)) return i;
         i = new Info();
         var t = c.transform; var holder = t.parent ? t.parent.parent : null;
+        if (holder && holder.name == "Cars")
+        {
+            if (c.name == "Inside")
+            {
+                i.interior = true; i.carT = t.parent;
+                cars[c] = i; return i;
+            }
+            if (c.name.StartsWith("Pane "))
+            {
+                i.paneCollider = true; i.carT = t.parent;
+                cars[c] = i; return i;
+            }
+            if (c.name.StartsWith("Lamp "))
+            {
+                i.lampCollider = true; i.carT = t.parent;
+                i.lampRear = c.name == "Lamp 2" || c.name == "Lamp 3";
+                cars[c] = i; return i;
+            }
+        }
         if (c is MeshCollider mc && mc.sharedMesh && c.name == "Body collider" && holder && holder.name == "Cars")
         {
-            i.car = true; i.local = mc.sharedMesh.bounds; i.burnt = t.parent.name.Contains("burnt");
+            i.car = true; i.local = mc.sharedMesh.bounds; i.burnt = t.parent.name.Contains("burnt"); i.carT = t.parent;
+            var list = new List<Renderer>();
+            var llist = new List<Renderer>();
+            foreach (Transform ch in t.parent)
+            {
+                if (ch.name.StartsWith("Pane ")) { var r = ch.GetComponent<Renderer>(); if (r) list.Add(r); }
+                else if (ch.name.StartsWith("Lamp ")) { var r = ch.GetComponent<Renderer>(); if (r) llist.Add(r); }
+                else if (ch.name == "Inside")
+                {
+                    i.insideT = ch;
+                    // Guarantee physical collider on seats/dashboard/steering wheel + warm readable HDRP upholstery so cabin is CLEARLY visible when glass shatters!
+                    if (!ch.GetComponent<Collider>() && ch.TryGetComponent<MeshFilter>(out var mf) && mf.sharedMesh)
+                        ch.gameObject.AddComponent<MeshCollider>().sharedMesh = mf.sharedMesh;
+                    if (!i.burnt && ch.TryGetComponent<MeshRenderer>(out var imr))
+                    {
+                        var im = imr.material;
+                        if (im.HasProperty("_BaseColor")) im.SetColor("_BaseColor", new Color(0.46f, 0.41f, 0.35f, 1f));
+                        if (im.HasProperty("_EmissiveColor")) im.SetColor("_EmissiveColor", new Color(0.045f, 0.040f, 0.032f));
+                    }
+                }
+            }
+            if (list.Count > 0) i.glass = list.ToArray();
+            if (llist.Count > 0) i.lampRenderers = llist.ToArray();
         }
         cars[c] = i; return i;
     }
@@ -54,14 +124,23 @@ public static class CarDamage
     /// <summary>Is this collider a car, and which part of it is this point on?</summary>
     public static int Classify(RaycastHit h)
     {
-        var i = Look(h.collider); if (!i.car) return None;
+        var i = Look(h.collider);
+        if (i.paneCollider) return Glass;
+        if (i.lampCollider) return Lamp;
+        if (i.interior) return Interior;
+        if (!i.car) return None;
         var t = h.collider.transform;
         var lp = t.InverseTransformPoint(h.point); var ln = t.InverseTransformDirection(h.normal);
         float hy = Mathf.InverseLerp(i.local.min.y, i.local.max.y, lp.y);
         // the same shape rules the car textures were painted with (RealCars.PaintableArea)
         float ax = Mathf.Abs(lp.x - i.local.center.x) / (i.local.size.x * 0.5f), az = Mathf.Abs(lp.z - i.local.center.z) / (i.local.size.z * 0.5f);
-        if (hy < 0.38f && ax > 0.5f && az > 0.38f && az < 0.85f) return Tyre;
-        return !i.burnt && hy > 0.64f && Mathf.Abs(ln.y) < 0.7f ? Glass : Body;
+        if (hy < 0.38f && ax > 0.5f && az > 0.38f && az < 0.85f) return i.burnt ? Body : Tyre;          // a burnt car has no tyres left to burst
+        // Front headlights, fog lamps, and rear taillights on intact/shot cars
+        if (!i.burnt && az > 0.74f && ax > 0.20f && hy > 0.24f && hy < 0.70f) return Lamp;
+        if (i.burnt || hy <= 0.54f) return Body;
+        // Fallback if grazing the frame edge right next to an intact glass pane
+        if (i.glass != null && PaneAt(i, h.point, includeBroken: false)) return Glass;
+        return Body;
     }
 
     // ---------- building windows ----------
@@ -112,8 +191,104 @@ public static class CarDamage
             BodyHoles++;
         }
         else if (kind == Tyre) TyreHit(h, dir);
+        else if (kind == Lamp) LampHit(h, dir);
+        else if (kind == Interior) InteriorHit(h, dir, heavy);
         else GlassHit(h, dir, heavy, 1f);
         return kind;
+    }
+
+    // ---------- headlights and taillights: shatter with crisp glass sound, shards, and smashed dark reflector socket ----------
+    static void LampHit(RaycastHit h, Vector3 dir)
+    {
+        var i = Look(h.collider);
+        // Direct hit on a dedicated Lamp 0..3 collider (FL, FR, RL, RR)
+        if (i.lampCollider)
+        {
+            if (!i.lampBroken)
+            {
+                i.lampBroken = true; LampsBroken++;
+                if (h.collider.TryGetComponent<MeshRenderer>(out var lmr)) lmr.sharedMaterial = smashedLampMat;
+                Shards(h.point, h.normal, dir, 65, 1.35f, i.lampRear ? new Color(0.85f, 0.14f, 0.10f, 0.92f) : new Color(0.92f, 0.96f, 1f, 0.92f));
+                Sound(h.point, 0.98f, 1.28f);
+            }
+            else
+            {
+                Shards(h.point, h.normal, dir, 14, 0.7f, i.lampRear ? new Color(0.75f, 0.14f, 0.10f, 0.8f) : new Color(0.85f, 0.90f, 0.94f, 0.8f));
+                Sound(h.point, 0.50f, 1.32f);
+            }
+            return;
+        }
+        var car = h.collider.transform;
+        // Grazing hit on the car body right next to a lamp: also smash the nearest Lamp 0..3 lens object!
+        if (i.lampRenderers != null)
+        {
+            Renderer bestL = null; float bd = 0.65f * 0.65f;
+            foreach (var lr in i.lampRenderers)
+            {
+                if (!lr) continue;
+                float d = lr.bounds.SqrDistance(h.point);
+                if (d < bd) { bd = d; bestL = lr; }
+            }
+            if (bestL && bestL.TryGetComponent<Collider>(out var lc))
+            {
+                var li = Look(lc);
+                if (!li.lampBroken)
+                {
+                    li.lampBroken = true; LampsBroken++;
+                    bestL.sharedMaterial = smashedLampMat;
+                    Shards(h.point, h.normal, dir, 65, 1.35f, li.lampRear ? new Color(0.85f, 0.14f, 0.10f, 0.92f) : new Color(0.92f, 0.96f, 1f, 0.92f));
+                    Sound(h.point, 0.98f, 1.28f);
+                    return;
+                }
+            }
+        }
+        var lp = car.InverseTransformPoint(h.point);
+        int right = lp.x > i.local.center.x ? 1 : 0, front = lp.z > i.local.center.z ? 1 : 0, idx = right + front * 2;
+        if (!i.lamps[idx])
+        {
+            i.lamps[idx] = true; LampsBroken++;
+            var q = Take(cracks, MaxCracks, brokenMat, "Broken lamp");
+            q.GetComponent<MeshRenderer>().sharedMaterial = brokenMat;
+            q.SetParent(null, false);
+            q.SetPositionAndRotation(h.point + h.normal * 0.008f, Quaternion.LookRotation(-h.normal) * Quaternion.Euler(0, 0, Random.Range(0f, 360f)));
+            q.localScale = Vector3.one * 0.24f;
+            q.SetParent(car, true); q.gameObject.SetActive(true);
+            Shards(h.point, h.normal, dir, 55, 1.3f);
+            Sound(h.point, 0.95f, 1.25f);
+        }
+        else
+        {
+            var q = Take(holes, MaxHoles, holeMat, "Lamp hole");
+            q.SetParent(null, false);
+            q.SetPositionAndRotation(h.point + h.normal * 0.005f, Quaternion.LookRotation(-h.normal));
+            q.localScale = Vector3.one * 0.08f;
+            q.SetParent(car, true); q.gameObject.SetActive(true);
+            Shards(h.point, h.normal, dir, 14, 0.7f);
+            Sound(h.point, 0.55f, 1.3f);
+        }
+    }
+
+    // ---------- car interior (seats, dashboard, steering wheel) ----------
+    static void InteriorHit(RaycastHit h, Vector3 dir, bool heavy)
+    {
+        InteriorHits++;
+        var q = Take(holes, MaxHoles, holeMat, "Interior hole");
+        q.SetParent(null, false);
+        q.SetPositionAndRotation(h.point + h.normal * 0.004f, Quaternion.LookRotation(-h.normal) * Quaternion.Euler(0, 0, Random.Range(0f, 360f)));
+        q.localScale = Vector3.one * Random.Range(0.06f, 0.085f) * (heavy ? 1.3f : 1f);
+        q.SetParent(h.collider.transform, true); q.gameObject.SetActive(true);
+        // Upholstery dust & plastic splinters puffing out inside the cabin
+        if (shards)
+        {
+            var ep = new ParticleSystem.EmitParams { startColor = new Color(0.28f, 0.25f, 0.22f, 0.85f) };
+            for (int k = 0; k < 14; k++)
+            {
+                ep.position = h.point + h.normal * 0.02f;
+                ep.velocity = (h.normal + Random.insideUnitSphere * 0.7f) * Random.Range(0.8f, 2.6f);
+                ep.startSize = Random.Range(0.015f, 0.045f); ep.startLifetime = Random.Range(0.3f, 0.7f);
+                shards.Emit(ep, 1);
+            }
+        }
     }
 
     // ---------- tyres ----------
@@ -163,41 +338,78 @@ public static class CarDamage
         }
     }
 
-    // ---------- glass: holed first, broken after ----------
+    // ---------- glass: instant realistic shatter on civilian car panes; 2-shot shatter on building windows ----------
     static void GlassHit(RaycastHit h, Vector3 dir, bool heavy, float size)
     {
         var owner = h.collider.transform; var n = h.normal;
         var i = Look(h.collider);
+        // Direct hit on a dedicated civilian car Pane 0..5 MeshCollider: shatter cleanly and completely!
+        if (i.paneCollider)
+        {
+            if (!owner.gameObject.activeSelf) return;
+            GlassHits++; PanesBroken++;
+            Vector3 centre = owner.TryGetComponent<Renderer>(out var pr) ? pr.bounds.center : h.point;
+            owner.gameObject.SetActive(false); // BOTH visual glass AND collider disappear -> 100% open frame showing interior & letting all bullets pass!
+            // Guarantee interior seats/dashboard/steering wheel are clearly readable under HDRP lighting
+            var ins = i.carT ? i.carT.Find("Inside") : null;
+            if (ins && ins.TryGetComponent<MeshRenderer>(out var imr))
+            {
+                var im = imr.material;
+                if (im.HasProperty("_BaseColor")) im.SetColor("_BaseColor", new Color(0.50f, 0.45f, 0.38f, 1f));
+                if (im.HasProperty("_EmissiveColor")) im.SetColor("_EmissiveColor", new Color(0.055f, 0.048f, 0.038f));
+            }
+            Shards(h.point, n, dir, 90, 1.9f);
+            Shards(centre, n, dir, 45, 2.2f);
+            Sound(h.point, 1f, 0.90f);
+            return;
+        }
         Vector3 lp = owner.InverseTransformPoint(h.point), ln = owner.InverseTransformDirection(n).normalized;
         float reach = PaneReach * size / Mathf.Max(0.05f, owner.lossyScale.x);
         Pane pane = null;
-        foreach (var pn in i.panes) if (Vector3.Dot(pn.normal, ln) > 0.6f && Vector3.Distance(pn.at, lp) < reach) { pane = pn; break; }
+        // a car whose panes are objects of their own: the pane is the one that was hit
+        var real = i.car ? PaneAt(i, h.point, includeBroken: true) : null;
+        if (real) { foreach (var pn in i.panes) if (pn.glass == real.transform) { pane = pn; break; } if (pane == null) { pane = new Pane { at = lp, normal = ln, glass = real.transform }; i.panes.Add(pane); } }
+        else foreach (var pn in i.panes) if (!pn.glass && Vector3.Dot(pn.normal, ln) > 0.6f && Vector3.Distance(pn.at, lp) < reach) { pane = pn; break; }
         if (pane == null) { pane = new Pane { at = lp, normal = ln }; i.panes.Add(pane); }
-        if (pane.gone) return;                             // nothing left in that opening: the round goes through it
+        if (pane.gone) return;                             // nothing left in that opening: the round passes straight through to the interior & anyone behind
         pane.hits++; GlassHits++;
-        if (pane.hits < 3)
+        // Fast realistic shatter: ANY shot to car glass shatters the pane IMMEDIATELY exposing seats, dashboard & steering wheel
+        // and letting bullets pass straight through to hit anyone behind the car! Building glass shatters on 2nd shot (1st heavy).
+        if (!i.car && pane.hits < 2 && !heavy)
         {
-            // 1: a hole and a tight web of cracks.  2: the first web runs right across the pane, a second hole beside it
             foreach (var m in pane.marks) if (m && m.gameObject.activeSelf) m.localScale *= 1.7f;
             var q = Take(cracks, MaxCracks, crackMat, "Glass crack");
             q.GetComponent<MeshRenderer>().sharedMaterial = crackMat;
             q.SetParent(null, false);
             q.SetPositionAndRotation(h.point + n * 0.006f, Quaternion.LookRotation(-n) * Quaternion.Euler(0, 0, Random.Range(0f, 360f)));
-            q.localScale = Vector3.one * (pane.hits == 1 ? Random.Range(0.3f, 0.36f) : Random.Range(0.42f, 0.52f)) * (heavy ? 1.3f : 1f) * size;
+            q.localScale = Vector3.one * Random.Range(0.36f, 0.44f) * size;
             q.SetParent(owner, true); q.gameObject.SetActive(true);
             pane.marks.Add(q);
-            Shards(h.point, n, dir, pane.hits == 1 ? 12 : 24, 1f);
-            Sound(h.point, pane.hits == 1 ? 0.55f : 0.8f, 1f);
-            if (heavy) pane.hits = 2;                      // a heavy round does two rounds' work
+            Shards(h.point, n, dir, 28, 1.2f);
+            Sound(h.point, 0.78f, 1f);
         }
         else
         {
-            // 3: the pane lets go
+            // Pane completely shatters out: real seats, dashboard, and steering wheel become unmistakably visible!
             pane.gone = true; PanesBroken++;
             Vector3 centre = Vector3.zero; int cnt = 0;
             foreach (var m in pane.marks) if (m) { if (m.gameObject.activeSelf) { centre += m.position; cnt++; } m.gameObject.SetActive(false); }
             centre = cnt > 0 ? (centre + h.point) / (cnt + 1) : h.point;
             pane.marks.Clear();
+            if (pane.glass)
+            {
+                pane.glass.gameObject.SetActive(false);
+                // Ensure the car's interior salon is bright and clearly visible through the shattered window!
+                if (i.insideT && i.insideT.TryGetComponent<MeshRenderer>(out var imr))
+                {
+                    var im = imr.material;
+                    if (im.HasProperty("_BaseColor")) im.SetColor("_BaseColor", new Color(0.50f, 0.45f, 0.38f, 1f));
+                    if (im.HasProperty("_EmissiveColor")) im.SetColor("_EmissiveColor", new Color(0.055f, 0.048f, 0.038f));
+                }
+                Shards(centre, n, dir, 120, 2.3f * size);
+                Sound(centre, 1f, 0.88f);
+                return;
+            }
             var q = Take(cracks, MaxCracks, brokenMat, "Broken pane");
             q.GetComponent<MeshRenderer>().sharedMaterial = brokenMat;
             q.SetParent(null, false);
@@ -232,10 +444,11 @@ public static class CarDamage
     }
 
     // fragments: most go on with the round out of the far side, some spill back out of the near side
-    static void Shards(Vector3 at, Vector3 n, Vector3 dir, int count, float spread)
+    static void Shards(Vector3 at, Vector3 n, Vector3 dir, int count, float spread, Color? tint = null)
     {
         if (!shards) return;
         var ep = new ParticleSystem.EmitParams();
+        if (tint.HasValue) ep.startColor = tint.Value;
         for (int k = 0; k < count; k++)
         {
             bool through = k % 3 != 0;
@@ -256,6 +469,7 @@ public static class CarDamage
         holeMat = new Material(sh) { name = "Car bullet hole", mainTexture = HoleTex(128) };
         crackMat = new Material(sh) { name = "Car glass crack", mainTexture = CrackTex(512) };
         brokenMat = new Material(sh) { name = "Car pane broken out", mainTexture = BrokenTex(256) };
+        smashedLampMat = Rp.Lit("CarLampBroken", new Color(0.05f, 0.05f, 0.055f), 0.12f, 0.35f);
         shardMat = new Material(sh) { name = "Glass shard", mainTexture = Texture2D.whiteTexture, color = new Color(0.82f, 0.93f, 0.95f, 0.85f) };
 
         var go = new GameObject("Glass shards"); Object.DontDestroyOnLoad(go);

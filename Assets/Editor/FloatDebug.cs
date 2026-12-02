@@ -1,4 +1,4 @@
-﻿// Rays across the view of a cleared lot: what is the thing floating there? (log only)
+// Rays across the view of a cleared lot: what is the thing floating there? (log only)
 //   Unity.exe -batchmode -quit -projectPath <proj> -executeMethod FloatDebug.Run -- x z ax az
 using System.Linq;
 using UnityEditor;
@@ -33,5 +33,207 @@ public static class FloatDebug
             if (new Vector2(b.center.x - x, b.center.z - z).magnitude > 20f) continue;
             Debug.Log($"[float-air] {PathOf(r.transform)} {(r.sharedMaterial ? r.sharedMaterial.name : "")} bounds {b.center} {b.size}");
         }
+    }
+
+    public static void AuditScene()
+    {
+        EditorSceneManager.OpenScene("Assets/Scenes/Corniche.unity");
+        Physics.SyncTransforms();
+        var player = GameObject.Find("Player");
+        var ppos = player ? player.transform.position : Vector3.zero;
+        Debug.Log($"[audit] player at {ppos}");
+
+        // 1. Find floating rocks / boulders / rubble / chunks / any non-building mesh hovering high above ground
+        int floatCount = 0;
+        foreach (var mf in Object.FindObjectsByType<MeshFilter>(FindObjectsSortMode.None))
+        {
+            var r = mf.GetComponent<MeshRenderer>();
+            if (!r || !r.enabled || !mf.sharedMesh) continue;
+            var b = r.bounds;
+            string nm = PathOf(mf.transform);
+            string mn = r.sharedMaterial ? r.sharedMaterial.name : "-";
+            // Check single-object floaters (small/medium bounds whose bottom is > 4m in the air with empty space beneath)
+            if (b.min.y > 3.5f && b.size.x < 35f && b.size.z < 35f && b.size.y < 25f && !nm.Contains("Palm") && !nm.Contains("Lamp") && !nm.Contains("Wire"))
+            {
+                bool supported = Physics.Raycast(new Vector3(b.center.x, b.min.y + 0.1f, b.center.z), Vector3.down, out var dh, 1.5f);
+                if (!supported)
+                {
+                    Debug.Log($"[audit-float] {nm} | mat={mn} | minY={b.min.y:F1} maxY={b.max.y:F1} size={b.size} center={b.center} tris={mf.sharedMesh.triangles.Length / 3}");
+                    floatCount++;
+                }
+            }
+            // Also inspect merged rubble/rock/heap meshes for individual triangles floating > 5m in the air!
+            if (mn.Contains("Rubble") || mn.Contains("Rock") || mn.Contains("Boulder") || nm.Contains("Rubble") || nm.Contains("Rock") || nm.Contains("Heap"))
+            {
+                var M = mf.transform.localToWorldMatrix;
+                var verts = mf.sharedMesh.vertices;
+                float maxY = float.MinValue; Vector3 highPt = Vector3.zero; int highVerts = 0;
+                for (int k = 0; k < verts.Length; k++)
+                {
+                    var w = M.MultiplyPoint3x4(verts[k]);
+                    if (w.y > 5.0f) { highVerts++; if (w.y > maxY) { maxY = w.y; highPt = w; } }
+                }
+                if (highVerts > 0)
+                    Debug.Log($"[audit-highrock] {nm} | mat={mn} | highVerts={highVerts}/{verts.Length} maxY={maxY:F1} at={highPt}");
+            }
+            // Check Interiors / Cut pieces / Facade meshes for degenerate or huge stretched triangles (> 18m edge!)
+            if (nm.Contains("Cut pieces") || nm.Contains("Frag_") || nm.Contains("Interiors") || nm.Contains("Benghazi Corniche"))
+            {
+                var M = mf.transform.localToWorldMatrix;
+                var verts = mf.sharedMesh.vertices;
+                var tris = mf.sharedMesh.triangles;
+                int badTris = 0; float worstEdge = 0f; Vector3 worstPos = Vector3.zero;
+                for (int k = 0; k + 2 < tris.Length; k += 3)
+                {
+                    var a = M.MultiplyPoint3x4(verts[tris[k]]);
+                    var c = M.MultiplyPoint3x4(verts[tris[k + 1]]);
+                    var e = M.MultiplyPoint3x4(verts[tris[k + 2]]);
+                    float eMax = Mathf.Max(Vector3.Distance(a, c), Mathf.Max(Vector3.Distance(c, e), Vector3.Distance(e, a)));
+                    if (eMax > 22f && Mathf.Max(a.y, Mathf.Max(c.y, e.y)) > 2f && Mathf.Min(a.y, Mathf.Min(c.y, e.y)) < 18f)
+                    {
+                        badTris++;
+                        if (eMax > worstEdge) { worstEdge = eMax; worstPos = (a + c + e) / 3f; }
+                    }
+                }
+                if (badTris > 0 && nm.Contains("Interiors"))
+                    Debug.Log($"[audit-spike] {nm} | mat={mn} | bigTris={badTris} worstEdge={worstEdge:F1}m at={worstPos}");
+            }
+        }
+        Debug.Log($"[audit] done, floating objects={floatCount}");
+    }
+
+    // One-shot surgical polish pass on Corniche.unity:
+    // 1. Removes ALL sky-floating Breakwater boulders (y > 4.2m or minY > 1.8m)
+    // 2. Removes orphan half-quad diagonal wall spike triangles from cut city meshes
+    // 3. Upgrades 100% of civilian cars (SUVs & Sedans) with cleanly separated glossy glass panes + 4 shatterable lamps + per-part colliders
+    // 4. Converts all materials to HDRP/Lit and saves Corniche.unity
+    public static void PolishScene()
+    {
+        HdrpSetup.BeginUrp();
+        var scene = EditorSceneManager.OpenScene("Assets/Scenes/Corniche.unity");
+        Physics.SyncTransforms();
+
+        // 1. Remove ALL floating Breakwater boulders (real breakwater rocks sit on the shoreline y <= 3.8m, NEVER in the sky!)
+        int bouldersRemoved = 0;
+        var bw = GameObject.Find("Breakwater");
+        if (bw)
+        {
+            for (int i = bw.transform.childCount - 1; i >= 0; i--)
+            {
+                var ch = bw.transform.GetChild(i);
+                var rends = ch.GetComponentsInChildren<Renderer>(true);
+                if (rends.Length == 0) continue;
+                var b = rends[0].bounds;
+                for (int r = 1; r < rends.Length; r++) b.Encapsulate(rends[r].bounds);
+                if (b.min.y > 1.8f || b.max.y > 4.2f)
+                {
+                    Debug.Log($"[polish] removing sky-floating boulder at {b.center} (minY={b.min.y:F1}, maxY={b.max.y:F1})");
+                    Object.DestroyImmediate(ch.gameObject);
+                    bouldersRemoved++;
+                }
+            }
+        }
+        Debug.Log($"[polish] removed {bouldersRemoved} floating breakwater boulders");
+
+        // 2. Clean orphan half-quad diagonal wall spike triangles in Benghazi Corniche *_cut meshes
+        int spikesRemoved = 0, meshesCleaned = 0;
+        var city = GameObject.Find("Benghazi Corniche");
+        if (city)
+        {
+            static (int, int, int) QKey(Vector3 p) => (Mathf.RoundToInt(p.x * 50f), Mathf.RoundToInt(p.y * 50f), Mathf.RoundToInt(p.z * 50f));
+            foreach (var mf in city.GetComponentsInChildren<MeshFilter>(false))
+            {
+                var mesh = mf.sharedMesh;
+                if (!mesh || !mesh.name.Contains("_cut") || !mesh.isReadable) continue;
+                var M = mf.transform.localToWorldMatrix;
+                var v = mesh.vertices;
+                bool any = false;
+                var newSubs = new System.Collections.Generic.List<int[]>();
+                for (int s = 0; s < mesh.subMeshCount; s++)
+                {
+                    var t = mesh.GetTriangles(s);
+                    int triN = t.Length / 3;
+                    var wp = new Vector3[t.Length];
+                    for (int k = 0; k < t.Length; k++) wp[k] = M.MultiplyPoint3x4(v[t[k]]);
+                    // Count how many triangles share each edge
+                    var edgeCount = new System.Collections.Generic.Dictionary<((int, int, int), (int, int, int)), int>();
+                    for (int ti = 0; ti < triN; ti++)
+                    {
+                        var k0 = QKey(wp[3 * ti]); var k1 = QKey(wp[3 * ti + 1]); var k2 = QKey(wp[3 * ti + 2]);
+                        void AddE((int, int, int) a, (int, int, int) b)
+                        {
+                            var key = a.CompareTo(b) <= 0 ? (a, b) : (b, a);
+                            edgeCount[key] = edgeCount.TryGetValue(key, out int c) ? c + 1 : 1;
+                        }
+                        AddE(k0, k1); AddE(k1, k2); AddE(k2, k0);
+                    }
+                    var keep = new System.Collections.Generic.List<int>(t.Length);
+                    for (int ti = 0; ti < triN; ti++)
+                    {
+                        var p0 = wp[3 * ti]; var p1 = wp[3 * ti + 1]; var p2 = wp[3 * ti + 2];
+                        var k0 = QKey(p0); var k1 = QKey(p1); var k2 = QKey(p2);
+                        // Check if this is a large vertical wall triangle whose LONGEST (diagonal) edge is unshared!
+                        float d01 = Vector3.Distance(p0, p1), d12 = Vector3.Distance(p1, p2), d20 = Vector3.Distance(p2, p0);
+                        Vector3 ea = p0, eb = p1; var ka = k0; var kb = k1; float maxE = d01;
+                        if (d12 > maxE) { maxE = d12; ea = p1; eb = p2; ka = k1; kb = k2; }
+                        if (d20 > maxE) { maxE = d20; ea = p2; eb = p0; ka = k2; kb = k0; }
+                        float dy = Mathf.Abs(ea.y - eb.y);
+                        float dxz = Vector2.Distance(new Vector2(ea.x, ea.z), new Vector2(eb.x, eb.z));
+                        var dKey = ka.CompareTo(kb) <= 0 ? (ka, kb) : (kb, ka);
+                        bool unsharedDiag = edgeCount.TryGetValue(dKey, out int ec) && ec == 1;
+                        // An orphaned half-quad wall spike has an unshared diagonal spanning >= 2.2m vertically AND >= 2.5m horizontally
+                        if (unsharedDiag && dy > 2.2f && dxz > 2.5f && Mathf.Max(p0.y, Mathf.Max(p1.y, p2.y)) > 2.5f)
+                        {
+                            any = true; spikesRemoved++;
+                            continue;
+                        }
+                        keep.Add(t[3 * ti]); keep.Add(t[3 * ti + 1]); keep.Add(t[3 * ti + 2]);
+                    }
+                    newSubs.Add(keep.ToArray());
+                }
+                if (any)
+                {
+                    for (int s = 0; s < newSubs.Count; s++) mesh.SetTriangles(newSubs[s], s);
+                    EditorUtility.SetDirty(mesh);
+                    if (mf.TryGetComponent<MeshCollider>(out var mc)) { mc.sharedMesh = null; mc.sharedMesh = mesh; }
+                    meshesCleaned++;
+                }
+            }
+        }
+        Debug.Log($"[polish] removed {spikesRemoved} orphan half-quad wall spike triangles across {meshesCleaned} city meshes");
+
+        // 3. Seal EVERY visible opaque City Detail kit facade wall & black window with a physical MeshCollider!
+        //    (Previously kit facades had collide=false, allowing bullets & enemy LOS to pass straight through solid plaster walls!)
+        int kitCollidersAdded = 0;
+        var detail = GameObject.Find("City Detail");
+        if (detail)
+        {
+            foreach (var mf in detail.GetComponentsInChildren<MeshFilter>(false))
+            {
+                if (!mf.sharedMesh || mf.GetComponent<Collider>()) continue;
+                var mr = mf.GetComponent<MeshRenderer>();
+                if (!mr || !mr.enabled || !mr.sharedMaterial) continue;
+                string mn = mr.sharedMaterial.name;
+                bool opaqueWallOrWindow = mn.StartsWith("Detail_KitPlaster") || mn == "Detail_KitBlock"
+                    || mn == "Detail_KitDark" || mn == "Detail_KitGlass" || mn.StartsWith("Detail_KitShutter")
+                    || mn == "Detail_KitShopShutter" || mn == "Detail_KitDoor" || mn == "Detail_KitTrim" || mn == "Detail_KitStone";
+                if (!opaqueWallOrWindow) continue;
+                var mc = mf.gameObject.AddComponent<MeshCollider>();
+                mc.sharedMesh = mf.sharedMesh;
+                kitCollidersAdded++;
+            }
+        }
+        Debug.Log($"[polish] added {kitCollidersAdded} solid MeshColliders to opaque City Detail kit walls & black windows");
+
+        // 4. Upgrade ALL civilian cars (SUVs & Sedans) with cleanly separated glossy glass panes + 4 shatterable lamps + per-part colliders
+        int carsUpgraded = RealCars.UpgradeSceneCars();
+        Debug.Log($"[polish] upgraded {carsUpgraded} parked cars");
+
+        // 5. Convert all new/updated materials cleanly to HDRP/Lit and save scene
+        HdrpSetup.ConvertAll();
+        EditorSceneManager.MarkSceneDirty(scene);
+        EditorSceneManager.SaveScene(scene);
+        AssetDatabase.SaveAssets();
+        Debug.Log("[polish] Corniche.unity polished and saved successfully!");
     }
 }
