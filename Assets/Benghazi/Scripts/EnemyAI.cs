@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.AI;
 
@@ -43,6 +43,9 @@ using UnityEngine.AI;
 public class EnemyAI : Damageable
 {
     public static readonly List<EnemyAI> All = new();
+    // what he carries (EnemyThreats sets these): machine gunner, sniper, RPG man
+    [HideInInspector] public float roleDamage = 1f, roleAccuracy = 1f, roleTempo = 1f; [HideInInspector] public int roleBurst; [HideInInspector] public bool roleSingle;
+    public static bool DebugSight; [HideInInspector] public string SightDebug = "";
     public static int ShotsFired, GrenadesThrown;
     public static int MateShots, MateHits;      // rounds fired at men of the player's squad, and those that hit
     public static int BlockedWallShots, VerifiedClearShots; // anti-wall telemetry verified during live playtests
@@ -333,6 +336,11 @@ public class EnemyAI : Damageable
         bool was = sees;
         // STRICT BI-DIRECTIONAL VISIBILITY: enemy only sees player if BOTH Eye->Player AND Player->Eye are clear (glass allowed, solid walls NEVER)
         sees = distToPlayer < sightRange && inView && ClearLineBothWays(Eye, pEye);
+        if (DebugSight)
+        {
+            string B(Vector3 a, Vector3 b) => FirstHitSkip(a, b, null, out var bh) ? $"{bh.collider.name}<{(bh.collider.transform.parent ? bh.collider.transform.parent.name : "-")}> at {bh.distance:F1} m" : "nothing";
+            SightDebug = $"{distToPlayer:F0} m of {sightRange:F0}, in view {inView}, alerted {alerted}, sees {sees}; eye to camera meets {B(Eye, pEye)}; camera to eye meets {B(pEye, Eye)}";
+        }
         // The player does not come alone. A man who cannot see the player but can see one of his squad fights
         // THAT man: turns on him, fires at him, hurts him. (He used to be blind to the squad - they shot him down
         // from the open while he looked for a player who was round a corner, and he never fired a round.)
@@ -893,7 +901,7 @@ public class EnemyAI : Damageable
         {
             if (settle < 0.45f) return;                                                    // sights not on yet
             burst = distToPlayer > 38f ? 1 + Random.Range(0, 2) : distToPlayer > 20f ? 2 + Random.Range(0, 2) : 3 + Random.Range(0, 3);
-            burst = Mathf.Max(1, burst + Difficulty.P.burst);
+            burst = roleSingle ? 1 : Mathf.Max(1, burst + Difficulty.P.burst + roleBurst);
             burstShot = 0;
         }
         burst--; burstShot++;
@@ -901,7 +909,7 @@ public class EnemyAI : Damageable
         else
         {
             // re-acquire: quicker close in, slower at range and when he is being shot at
-            shootT = (0.4f + R * 0.65f) * tempo * Mathf.Lerp(0.65f, 1.3f, Mathf.InverseLerp(10f, 40f, distToPlayer)) * (1f + supp * 0.8f);
+            shootT = (0.4f + R * 0.65f) * tempo * roleTempo * Mathf.Lerp(0.65f, 1.3f, Mathf.InverseLerp(10f, 40f, distToPlayer)) * (1f + supp * 0.8f);
             settle *= 0.5f;
         }
         if (--ammo <= 0) { reloadT = ReloadTime; burst = 0; }
@@ -924,7 +932,7 @@ public class EnemyAI : Damageable
             if (pcc && !pcc.isGrounded) c *= 0.6f;
             if (pc.crouch) c *= 0.65f;
         }
-        return Mathf.Min(0.9f, c * Difficulty.P.accuracy);
+        return Mathf.Min(0.9f, c * Difficulty.P.accuracy * roleAccuracy);
     }
 
     // Strict mutual line-of-sight helper: returns true ONLY if a ray from 'a' to 'b' reaches 'b' through REAL OPEN AIR
@@ -1089,7 +1097,7 @@ public class EnemyAI : Damageable
             }
         }
         TacticalHud.RegisterGunfire(from, confirmedHit, nearMiss);
-        if (confirmedHit && ph) { ph.Damage(Mathf.Lerp(dp.damageMin, dp.damageMax, R), transform.position); if (!ph.invulnerable && !ph.Dead) CombatFx.PlayerHit(transform.position); }
+        if (confirmedHit && ph) { ph.Damage(Mathf.Lerp(dp.damageMin, dp.damageMax, R) * roleDamage, transform.position); if (!ph.invulnerable && !ph.Dead) CombatFx.PlayerHit(transform.position); }
         else if (player) CombatAudio.BulletPass(from, stop);        // a near miss cracks past on the side it went
     }
 

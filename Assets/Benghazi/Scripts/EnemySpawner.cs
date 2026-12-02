@@ -46,6 +46,8 @@ public class EnemySpawner : MonoBehaviour
     public int maxAlive = 7;                        // from the difficulty when the battle begins (whatever the scene has saved)
     public float interval = 5f, minDist = 35f, maxDist = 130f;      // interval: from the difficulty; the distances are ForceSpawn's
     public bool hunt = true;                        // the men it makes come looking for you (off: they wait until they see or hear you)
+    public bool endless = true;                     // wave after wave: an area is never "cleared" (off in the automated tests, which count on quiet)
+    public int Wave { get; private set; } = 1;
     public bool storyControlled;                    // true while MissionDirector drives Story Mode phases (prevents uncontrolled double-spawns)
     public int Spawned { get; private set; }
     public int SpawnedCover { get; private set; }
@@ -89,7 +91,9 @@ public class EnemySpawner : MonoBehaviour
     {
         var pc = FindFirstObjectByType<PlayerController>(); if (pc) { player = pc.transform; ph = pc.GetComponent<PlayerHealth>(); }
         // the automated play-test measures walking, shooting and cars before it calls for a fight: no hunting parties meanwhile
-        if (System.Environment.CommandLine.Contains("-autotest")) hunt = false;
+        if (System.Environment.CommandLine.Contains("-autotest")) { hunt = false; endless = false; }
+        if (System.Environment.CommandLine.Contains("-fullplaytest") || System.Environment.CommandLine.Contains("-squadprobe")) endless = false;
+        if (!GetComponent<EnemyThreats>()) gameObject.AddComponent<EnemyThreats>();        // machine gunners, snipers, RPG men, car bombs, mines
         if (points == null || points.Length == 0)
         {
             // a scene saved before the spawn points existed: work them out now (a moment's work, once)
@@ -132,6 +136,18 @@ public class EnemySpawner : MonoBehaviour
         Recycle();
         if (quiet || cur == null || now < cur.lullUntil) return;
         int alive = EnemyAI.All.Count;
+        // The attack does not stop: when a wave is spent and its men are down there is a short lull, and the next
+        // wave comes - a little stronger each time, in every street you fight in.
+        if (endless && !cur.cleared && cur.sent >= cur.budget && AliveOf(cur) == 0)
+        {
+            Wave++; cur.sent = 0; cur.contact = false;
+            cur.budget = Mathf.Min(cur.budget + 2, Mathf.RoundToInt(prof.areaBudget * 1.8f) + 2);
+            cur.lullUntil = now + Random.Range(5f, 9f);
+            Note($"area {cur.id} ({GroundNameOf(cur.kind)}): wave {Wave} is down - the next one, {cur.budget} men, in {cur.lullUntil - now:F0} s");
+            var lead = SquadManager.Instance ? SquadManager.Instance.GetLeadSpeaker() : null;
+            TacticalHud.PostRadio(lead != null ? lead.DisplayName : Loc.T("فرقة المغاوير", "COMMANDO TEAM"), Loc.T("صدّينا الموجة! استعدوا، موجة هجوم جديدة قادمة!", "Wave beaten back! Stand by, another assault wave coming!"), lead != null ? lead.Profile.voicePitch : 1f);
+            return;
+        }
         if (!cur.cleared && cur.sent >= cur.budget && AliveOf(cur) == 0)
         {
             cur.cleared = true; AreasCleared++;
@@ -160,7 +176,7 @@ public class EnemySpawner : MonoBehaviour
             Note($"contact in area {cur.id} ({GroundNameOf(cur.kind)}): {Intent(cur.kind)}");
         }
         // the first two of an area come close together, then the difficulty's own pace (slower over open ground, quicker indoors)
-        next = now + interval * (cur.sent <= 2 ? 0.5f : 1f) * (cur.kind == Ground.Open ? 1.3f : cur.kind == Ground.Inside ? 0.8f : 1f) * Random.Range(0.8f, 1.2f);
+        next = now + interval * (cur.sent <= 3 ? 0.4f : 1f) * (cur.kind == Ground.Open ? 1.3f : cur.kind == Ground.Inside ? 0.8f : 1f) * Random.Range(0.8f, 1.2f);
     }
 
     static string GroundNameOf(Ground g) => g == Ground.Open ? "open ground" : g == Ground.Street ? "streets" : "a building";
