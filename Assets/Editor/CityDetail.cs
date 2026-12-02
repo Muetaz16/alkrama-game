@@ -624,8 +624,19 @@ public static partial class CityDetail
         var asphalt = AssetDatabase.LoadAssetAtPath<Material>(Mats + "/Asphalt.mat");
         if (asphalt && radius > 1f)
         {
-            Meshes();
-            Add(cylMesh, Matrix4x4.TRS(new Vector3(roundabout.x, roadY - 0.05f, roundabout.z), Quaternion.identity, new Vector3(2 * radius, 0.05f, 2 * radius)), asphalt, true);
+            // a flat disc at road level with the same planar UVs as the roads (0.18 per metre), so it reads as one surface
+            int seg = 48; var v = new Vector3[seg + 1]; var uv = new Vector2[seg + 1]; var tri = new int[seg * 3];
+            var c0 = new Vector3(roundabout.x, roadY + 0.004f, roundabout.z);
+            v[0] = c0; uv[0] = new Vector2(c0.x, c0.z) * 0.18f;
+            for (int i = 0; i < seg; i++)
+            {
+                float a = i * Mathf.PI * 2 / seg; v[i + 1] = c0 + new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * radius;
+                uv[i + 1] = new Vector2(v[i + 1].x, v[i + 1].z) * 0.18f;
+                tri[i * 3] = 0; tri[i * 3 + 1] = 1 + (i + 1) % seg; tri[i * 3 + 2] = 1 + i;
+            }
+            var disc = new Mesh { name = "RoundaboutPaving", vertices = v, uv = uv, triangles = tri };
+            disc.normals = Enumerable.Repeat(Vector3.up, v.Length).ToArray(); disc.RecalculateBounds();
+            Add(disc, Matrix4x4.identity, asphalt, true);
         }
         Debug.Log($"[detail] roundabout removed: {off} raised parts off, {radius:F1} m paved over");
         ReviewViews.Add((roundabout + new Vector3(radius + 22f, 1.7f, 6f), roundabout + Vector3.up * 1f, "roundabout_gone.png"));

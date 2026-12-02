@@ -72,11 +72,17 @@ public static partial class CityDetail
     static void ClearSeaside()
     {
         var corniche = roads.Where(r => r.name == "كورنيش بنغازي").ToList();
-        int sea = 0, onRoad = 0;
+        int sea = 0, onRoad = 0, field = 0;
         foreach (var b in blds.ToList())
         {
-            int onCarriageway = b.poly.Count(p => StreetEdge(p, null, out _) < 0f) + (StreetEdge(b.c, null, out _) < 0f ? 2 : 0);
-            bool remove = onCarriageway * 2 >= b.poly.Count + 2;
+            // standing in a street at all: a corner, the middle of a wall or the centre more than 1 m into the carriageway
+            bool remove = StreetEdge(b.c, null, out _) < -1f || b.poly.Count(p => StreetEdge(p, null, out _) < -3f) >= 2
+                || Enumerable.Range(0, b.poly.Count).Any(i => StreetEdge((b.poly[i] + b.poly[(i + 1) % b.poly.Count]) / 2, null, out _) < -3.5f);
+            if (!remove && lighthouseField != null && Inside(lighthouseField, b.c)) { remove = true; field++; }
+            // round the lighthouse field the roads must be completely clear (owner): any building touching one goes
+            if (!remove && lighthouseField != null && Vector3.Distance(new Vector3(b.c.x, 0, b.c.z), lighthouseField.Aggregate(Vector3.zero, (s2, q) => s2 + q) / lighthouseField.Count) < 100f
+                && (b.poly.Any(p => StreetEdge(p, null, out _) < 0.3f) || Enumerable.Range(0, b.poly.Count).Any(i => StreetEdge((b.poly[i] + b.poly[(i + 1) % b.poly.Count]) / 2, null, out _) < 0.3f)))
+            { remove = true; field++; }
             if (!remove)
             {
                 // walk round the outside of the walls: if most of it is asphalt, the building stands out on the road
@@ -113,7 +119,9 @@ public static partial class CityDetail
             cutPolys.Add(b.poly); blds.Remove(b);
             if (sea + onRoad <= 6) { var away = (new Vector3(b.c.x, 0, b.c.z) - new Vector3(player.x, 0, player.z)).normalized; ReviewViews.Add((new Vector3(b.c.x, 1.7f, b.c.z) - away * 25f, new Vector3(b.c.x, 6f, b.c.z), $"cleared_{sea + onRoad}.png")); Debug.Log($"[cleared] {sea + onRoad} at {b.c.x:F1} {b.c.z:F1} away {away.x:F3} {away.z:F3}"); }
         }
-        Debug.Log($"[hero] seaside cleared: {sea} buildings between the Corniche and the sea, {onRoad} standing in a road");
+        Debug.Log($"[hero] cleared: {sea} buildings between the Corniche and the sea, {onRoad - field} standing in a road, {field} in the lighthouse field");
+        RubbleOffRoads();
+        LighthouseFence();
     }
 
     static float PolyDist(List<Vector3> poly, Vector3 p)
@@ -127,6 +135,50 @@ public static partial class CityDetail
             best = Mathf.Min(best, (ap - ab * t).magnitude);
         }
         return best;
+    }
+
+    // the web city's big rubble mounds that sit out on the asphalt
+    static void RubbleOffRoads()
+    {
+        var city = GameObject.Find("Benghazi Corniche"); if (!city) return;
+        int n = 0;
+        foreach (var r in city.GetComponentsInChildren<MeshRenderer>(true))
+        {
+            var m = r.sharedMaterial; if (!m || !m.name.StartsWith("Rubble")) continue;
+            var b = r.bounds; if (Mathf.Max(b.size.x, b.size.z) < 1.2f) continue;
+            if (StreetEdge(new Vector3(b.center.x, 0, b.center.z), null, out _) > -0.5f) continue;
+            r.gameObject.SetActive(false); n++;
+        }
+        Debug.Log($"[hero] {n} rubble heaps taken off the roads");
+    }
+
+    // a white fence round the lighthouse field (the photos): square pillars every 2.5 m with a low wall between,
+    // left open where a road or the plinth steps cross it
+    static void LighthouseFence()
+    {
+        if (lighthouseField == null) return;
+        var white = Mat("FenceWhite", ph: "plastered_wall_02", c: new Color(0.93f, 0.91f, 0.86f), smooth: 0.1f);
+        var cap = Mat("FenceCap", c: new Color(0.85f, 0.83f, 0.78f), smooth: 0.15f);
+        FarVisible.Add(white.name); FarVisible.Add(cap.name);
+        int posts = 0;
+        for (int i = 0; i < lighthouseField.Count; i++)
+        {
+            var a = lighthouseField[i]; var b = lighthouseField[(i + 1) % lighthouseField.Count];
+            var d = b - a; d.y = 0; float L = d.magnitude; var f = d / L; var rot = Quaternion.LookRotation(f);
+            for (float s = 0; s <= L; s += 2.5f)
+            {
+                var p = a + f * s;
+                if (StreetEdge(p, null, out _) < 1.5f || !Ground(p, out var gy, true)) continue;
+                if (keepOut.Any(k => Vector3.Distance(new Vector3(p.x, 0, p.z), new Vector3(k.c.x, 0, k.c.z)) < k.r)) continue;
+                Box(new Vector3(p.x, gy + 0.8f, p.z), new Vector3(0.3f, 1.6f, 0.3f), rot, white, true);
+                Box(new Vector3(p.x, gy + 1.65f, p.z), new Vector3(0.38f, 0.1f, 0.38f), rot, cap);
+                var q = p + f * 1.25f;
+                if (s + 2.5f <= L && StreetEdge(q, null, out _) >= 1.5f)
+                    Box(new Vector3(q.x, gy + 0.3f, q.z), new Vector3(0.14f, 0.6f, 2.2f), rot, white, true);
+                posts++;
+            }
+        }
+        Debug.Log($"[hero] lighthouse field fenced: {posts} pillars");
     }
 
     static void CutCity(GameObject city)

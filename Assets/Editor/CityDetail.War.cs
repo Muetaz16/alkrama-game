@@ -25,14 +25,15 @@ public static partial class CityDetail
 
     // The tower stands this far back from the map spot, away from the sea: open ground between it and the
     // coast road, as in the photos. 0 = exactly on the OSM spot.
-    public const float LighthouseSetBack = 10f;
+    public const float LighthouseSetBack = 45f;          // into the ruins field, towards the real OSM spot (owner's aerial photos)
     const float PlinthH = 0.9f, PlinthSize = 25f;
 
     static readonly HashSet<string> FarVisible = new();       // merged meshes that stay drawn at any distance
     static readonly List<List<Vector3>> ruinsPolys = new();
     static readonly List<Vector3> smokeSpots = new();
     public static readonly List<(Vector3 eye, Vector3 at, string name)> ReviewViews = new();   // street views for the review shots
-    static readonly List<(Vector3 c, float r)> keepOut = new();   // no street detail here (Ground() checks it)
+    static readonly List<(Vector3 c, float r)> keepOut = new();
+    static List<Vector3> lighthouseField;   // no street detail here (Ground() checks it)
     static Vector3 lhAxis = Vector3.forward;
 
     // ---------------------------------------------------------------- lighthouse spot (also used by SceneBuilder)
@@ -343,6 +344,12 @@ public static partial class CityDetail
         var toSea = q * Vector3.forward; foreach (var dir in new[] { q * Vector3.back, q * Vector3.right, q * Vector3.left }) if (Vector3.Dot(dir, sea) > Vector3.Dot(toSea, sea)) toSea = dir;
         var qs = Quaternion.LookRotation(toSea);                                           // forward = towards the sea
         keepOut.Add((at, PlinthSize * 0.72f + 1.5f));
+        // the open field round the tower, from the Corniche road to well behind it; the old buildings in it go (HeroBuildings)
+        var mapSpot = SceneBuilder.FindLighthouseMap(); mapSpot.y = 0;
+        var acrossF = Vector3.Cross(Vector3.up, sea);
+        var fNear = mapSpot - sea * 8f;                                   // just inland of the old spot, behind the pavement
+        var fFar = at - sea * 45f;
+        lighthouseField = new List<Vector3> { fNear + acrossF * 55f, fFar + acrossF * 55f, fFar - acrossF * 55f, fNear - acrossF * 55f };
         var mBlock = Mat("LighthouseBase_Stone", ph: "rock_boulder_dry", c: new Color(1f, 0.9f, 0.74f), smooth: 0.05f, tile: 0.6f);
         var mPave = Mat2("LighthouseBase_Paving", "precast_stone_paving", new Color(0.82f, 0.77f, 0.68f), 0.08f, 6f);
         var mStone = Mat("RuinStone", ph: "rock_boulder_dry", c: new Color(1f, 0.9f, 0.72f), smooth: 0.05f, tile: 0.5f);
@@ -421,7 +428,7 @@ public static partial class CityDetail
         }
         Debug.Log($"[war] lighthouse grounds: {off} web parts off (podium, parapet, steps), plinth {S} m at {at}, berenice walls {walls}, columns {cols}, new wall stubs {stubs}, grass tufts {tufts}");
 
-        Zawiya(at, sea, qs);
+        // Zawiya(at, sea, qs);           // the mosque beside the lighthouse: removed (owner)
     }
 
     static Bounds WorldBounds(MeshFilter mf)
