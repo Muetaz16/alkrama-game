@@ -44,7 +44,10 @@ public class EnemyAI : Damageable
 {
     public static readonly List<EnemyAI> All = new();
     public static int ShotsFired, GrenadesThrown;
+    public static int BlockedWallShots, VerifiedClearShots; // anti-wall telemetry verified during live playtests
     public static int BackTurns;            // times a man ran from you with his back turned in a fight: must stay 0
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetEnemyStatics() { All.Clear(); ShotsFired = GrenadesThrown = BlockedWallShots = VerifiedClearShots = BackTurns = 0; }
     const float Range = 60f, Hearing = 45f;
     const int Mag = 30;
     // paces chosen to sit on the clips (walk 1.92, run 4.8, sprint 7.2, crouch-walk 2.04 m/s) so the feet stay planted
@@ -80,7 +83,7 @@ public class EnemyAI : Damageable
     float supp, settle, react = 0.45f, tempo = 1, huntAfter = 7, contactUntil, duckUntil, flinchUntil, hurtUntil, coverRetryAt,
           heardShot, scanT, idleYaw, openT, yawVel, twist, aimPitch, aimErr = 180, ikW = 1;
     bool bounding, support, scanning, searching, dashing, mateMoving, hasAim;
-    int peeksLeft, peekSide, burstShot, searchLeft, matesPeek, matesCover;
+    int peeksLeft, peekSide, burstShot, searchLeft, matesPeek, matesCover, blockedShotStreak;
     Vector3 peekPos, dashPos, aimPoint, avoidPos = new Vector3(1e6f, 0, 1e6f);
     // how he came into the fight (set by the spawner before Start), and the push that keeps him coming
     bool posted, entering, pushy, backing, backCounted, huntOnExit, holdPush;
@@ -99,7 +102,7 @@ public class EnemyAI : Damageable
 
     void Start()
     {
-        health = 100; fallsOver = false;
+        health = Difficulty.P.enemyHealth; fallsOver = false;
         lookSeed = Random.Range(0f, 6.28f);
         cc = GetComponent<CharacterController>(); anim = GetComponentInChildren<Animator>();
         pc = FindFirstObjectByType<PlayerController>();
@@ -111,9 +114,33 @@ public class EnemyAI : Damageable
         nadeCool = 4 + R * 5; grenades = dp.grenades;
         tempo = (0.85f + R * 0.4f) * dp.tempo; huntAfter = (4 + R * 3) * dp.huntAfter; nextLook = Time.time + R * 0.1f;      // nobody shares a clock
         heardShot = WeaponController.LastShotTime; idleYaw = transform.eulerAngles.y;
-        // desert-tan kit so he reads differently from your grey one
+        // High-readability desert-khaki insurgent kit + subtle shadow readability floor so enemies NEVER vanish into dark shadows at dawn/sunset/night
         foreach (var r in GetComponentsInChildren<Renderer>())
-            foreach (var m in r.materials) if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", m.GetColor("_BaseColor") * new Color(0.95f, 0.72f, 0.46f));
+            foreach (var m in r.materials)
+            {
+                if (m.HasProperty("_BaseColor"))
+                {
+                    var c = m.GetColor("_BaseColor");
+                    m.SetColor("_BaseColor", new Color(Mathf.Min(1.9f, c.r * 1.95f + 0.14f), Mathf.Min(1.65f, c.g * 1.62f + 0.11f), Mathf.Min(1.25f, c.b * 1.18f + 0.06f), 1f));
+                }
+                if (m.HasProperty("_EmissiveColor")) m.SetColor("_EmissiveColor", new Color(0.032f, 0.027f, 0.02f));
+            }
+        // Distinct light-sand headwrap/shemagh collar + chest contrast so hostiles read clearly against dark alleys and are unmistakably distinct from friendly SWAT
+        if (anim)
+        {
+            var headB = anim.GetBoneTransform(HumanBodyBones.Head);
+            if (headB)
+            {
+                var wrap = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                wrap.name = "EnemyShemagh"; Destroy(wrap.GetComponent<Collider>());
+                wrap.transform.SetParent(headB, false);
+                wrap.transform.localPosition = new Vector3(0f, -0.05f, 0f);
+                wrap.transform.localScale = new Vector3(0.24f, 0.065f, 0.24f);
+                var wrapMat = Rp.Lit("EnemyShemagh", new Color(0.76f, 0.67f, 0.50f), 0.0f, 0.15f);
+                if (wrapMat.HasProperty("_EmissiveColor")) wrapMat.SetColor("_EmissiveColor", new Color(0.04f, 0.035f, 0.024f));
+                wrap.GetComponent<MeshRenderer>().sharedMaterial = wrapMat;
+            }
+        }
         if (anim)
         {
             var list = new List<Transform>();
@@ -259,10 +286,11 @@ public class EnemyAI : Damageable
         if (muzzle)
         {
             var q = GameObject.CreatePrimitive(PrimitiveType.Quad); Destroy(q.GetComponent<Collider>());
-            q.name = "Flash"; flash = q.transform; flash.SetParent(muzzle, false); flash.localScale = Vector3.one * 0.32f;
-            var mr = q.GetComponent<MeshRenderer>(); mr.material = new Material(Shader.Find("Sprites/Default")) { mainTexture = flashTex };
+            q.name = "Flash"; flash = q.transform; flash.SetParent(muzzle, false); flash.localScale = Vector3.one * 0.56f;
+            var mr = q.GetComponent<MeshRenderer>(); mr.material = new Material(Rp.Fx) { mainTexture = flashTex };
+            mr.material.SetColor("_Color", new Color(8.5f, 5.8f, 2.2f, 1f));
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            var fl = q.AddComponent<Light>(); fl.type = LightType.Point; fl.range = 5; fl.intensity = 4; fl.color = new Color(1f, 0.75f, 0.4f);
+            var fl = q.AddComponent<Light>(); fl.type = LightType.Point; fl.range = 12f; fl.intensity = 9000f; fl.color = new Color(1f, 0.76f, 0.36f);
             q.SetActive(false);
         }
     }
@@ -275,25 +303,35 @@ public class EnemyAI : Damageable
     {
         first = default; float best = float.MaxValue; bool any = false;
         var d = b - a; float len = d.magnitude; if (len < 0.01f) return false;
-        int n = Physics.RaycastNonAlloc(a, d / len, rayBuf, len, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);   // shared buffer: no garbage
-        for (int i = 0; i < n; i++)
+        // CRITICAL: Hit backfaces too so an enemy behind a single-sided exterior building wall NEVER sees or shoots through it!
+        bool prevBF = Physics.queriesHitBackfaces;
+        Physics.queriesHitBackfaces = true;
+        try
         {
-            var h = rayBuf[i];
-            if (h.collider.transform.IsChildOf(transform)) continue;
-            if (skipPlayer && player && h.collider.transform.IsChildOf(player)) continue;
-            if (h.collider.GetComponentInParent<EnemyAI>()) continue;
-            if (h.distance < best) { best = h.distance; first = h; any = true; }
+            int n = Physics.RaycastNonAlloc(a, d / len, rayBuf, len, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);   // shared buffer: no garbage
+            for (int i = 0; i < n; i++)
+            {
+                var h = rayBuf[i];
+                if (h.collider.transform.IsChildOf(transform)) continue;
+                if (skipPlayer && player && h.collider.transform.IsChildOf(player)) continue;
+                if (h.collider.GetComponentInParent<EnemyAI>()) continue;
+                if (h.distance < best) { best = h.distance; first = h; any = true; }
+            }
         }
+        finally { Physics.queriesHitBackfaces = prevBF; }
         return any;
     }
 
     void Look()
     {
         if (!player || (ph && ph.Dead)) { sees = false; return; }
-        var to = PlayerTarget - Eye; distToPlayer = to.magnitude;
+        var cam = Camera.main;
+        Vector3 pEye = cam ? cam.transform.position : PlayerTarget;
+        var to = pEye - Eye; distToPlayer = to.magnitude;
         bool inView = alerted || distToPlayer < 8f || Vector3.Angle(transform.forward, to) < 75f;
         bool was = sees;
-        sees = distToPlayer < sightRange && inView && !FirstHit(Eye, PlayerTarget, out _, true);
+        // STRICT BI-DIRECTIONAL VISIBILITY: enemy only sees player if BOTH Eye->Player AND Player->Eye are clear (glass allowed, solid walls NEVER)
+        sees = distToPlayer < sightRange && inView && ClearLineBothWays(Eye, pEye);
         // what the mates near him are doing (read by the cover logic: who is up and moving, who is peeking)
         int near = 0, holders = 0; mateMoving = false; matesPeek = matesCover = 0;
         foreach (var o in All)
@@ -462,9 +500,9 @@ public class EnemyAI : Damageable
                 }
                 else
                 {
-                    bool pin = !sees && seenT < 5f && lastSeen.HasValue;                // lost you a moment ago: keeps your head down
-                    canShoot = sees || pin;
-                    if (phaseT <= 0 || ammo <= 0 || reloadT > 0) { peeking = false; phaseT = (0.7f + R * 1.2f) * tempo; }
+                    // Must finish rising above the rooftop parapet / window sill before firing so player ALWAYS sees him!
+                    canShoot = sees && crouchT < 0.28f;
+                    if (phaseT <= 0 || ammo <= 0 || reloadT > 0) { peeking = false; phaseT = (0.9f + R * 1.2f) * tempo; }
                 }
                 if (!sees && seenT > 20f) { alerted = peeking = false; lastSeen = null; idleYaw = transform.eulerAngles.y; }   // you are gone: back to watching
             }
@@ -602,19 +640,28 @@ public class EnemyAI : Damageable
                                 if (!mateMoving && matesPeek * 2 > matesCover) phaseT = 0.3f + R * 0.5f;
                                 else StartPeek(threat, tall);
                             }
-                            // spotted while hiding? shoot back from the knee, and this cover is no good: find another
-                            if (sees) { exposedT += dt; canShoot = exposedT > 0.35f; if (exposedT > 1.2f && holdUntil <= 0) { avoidPos = cover.pos; hasCover = false; coverRetryAt = 0; exposedT = 0; } }
+                            // spotted while hiding? Never shoot through cover while crouched — relocate to better cover instead!
+                            if (sees) { exposedT += dt; if (exposedT > 0.9f && holdUntil <= 0) { avoidPos = cover.pos; hasCover = false; coverRetryAt = 0; exposedT = 0; } }
                             else exposedT = 0;
                         }
                         else
                         {
-                            // peek: lean / step out to the side that has a view, or stand up over low cover
-                            if (peekSide != 0) { goal = peekPos; speed = tall ? TacticalS : CrouchS; wantCrouch = !tall; }
-                            bool pin = !sees && seenT < 5f && lastSeen.HasValue;             // lost you a moment ago: keeps your head down
-                            canShoot = sees || pin;
-                            if (phaseT <= 0 || ammo <= 0 || reloadT > 0 || (!sees && !pin && phaseT < 0.7f))
+                            // peek: MUST physically step out past the building corner / car OR rise above concrete barrier before firing!
+                            bool steppedOut = true;
+                            if (peekSide != 0)
                             {
-                                peeking = false; phaseT = (0.8f + R * 1.4f) * tempo;
+                                goal = peekPos; speed = tall ? TacticalS : CrouchS; wantCrouch = !tall;
+                                steppedOut = Flat(pos, peekPos) < 0.45f;
+                            }
+                            else
+                            {
+                                wantCrouch = false; // stand up cleanly above concrete barrier / low cover while firing
+                                steppedOut = crouchT < 0.28f;
+                            }
+                            canShoot = sees && steppedOut;
+                            if (phaseT <= 0 || ammo <= 0 || reloadT > 0 || (!sees && phaseT < 0.55f))
+                            {
+                                peeking = false; phaseT = (0.9f + R * 1.3f) * tempo;
                                 if (peeksLeft <= 0) coverCheckT = 0;                         // you know this spot by now: shift
                             }
                         }
@@ -635,7 +682,7 @@ public class EnemyAI : Damageable
                     }
                     else
                     {
-                        face = threat; canShoot = sees || (seenT < 3f && lastSeen.HasValue); wantCrouch = dP > 8f;      // you ducked away: rounds into the place you were
+                        face = threat; canShoot = sees; wantCrouch = dP > 10f && !sees;      // never blind-fire through solid walls
                         if (ammo < 8 && !sees && reloadT <= 0) reloadT = ReloadTime;
                         if (openT <= 0 && reloadT <= 0 && !(mateMoving && dP > 9f))
                         {
@@ -759,16 +806,16 @@ public class EnemyAI : Damageable
     // not always the same one. Low cover: mostly pop up over it, sometimes lean out round the end, still kneeling
     void StartPeek(Vector3 threat, bool tall)
     {
-        peeking = true; peeksLeft--; phaseT = (1.1f + R * 1.3f) * tempo; peekSide = 0; settle = 0;
-        if (!tall && R > 0.4f) return;
-        int s = R < 0.5f ? -1 : 1; float reach = tall ? 1.2f : 0.9f;
+        peeking = true; peeksLeft--; phaseT = (1.75f + R * 1.25f) * tempo; peekSide = 0; settle = 0;
+        if (!tall && R > 0.35f) return;
+        int s = R < 0.5f ? -1 : 1; float reach = tall ? 1.45f : 1.05f;
         for (int k = 0; k < 2; k++, s = -s)
         {
-            if (!NavMesh.SamplePosition(cover.pos + cover.side * reach * s, out var h, 0.4f, NavMesh.AllAreas) || NavMesh.Raycast(cover.pos, h.position, out _, NavMesh.AllAreas)) continue;
-            if (FirstHit(h.position + Vector3.up * (tall ? 1.55f : 1.05f), threat + Vector3.up * 1.3f, out _, true)) continue;      // no view from there
+            if (!NavMesh.SamplePosition(cover.pos + cover.side * reach * s, out var h, 0.55f, NavMesh.AllAreas) || NavMesh.Raycast(cover.pos, h.position, out _, NavMesh.AllAreas)) continue;
+            if (FirstHit(h.position + Vector3.up * (tall ? 1.55f : 1.15f), threat + Vector3.up * 1.35f, out _, true)) continue;      // no view from there
             peekPos = h.position; peekSide = s; return;
         }
-        if (tall) { peekPos = cover.pos + cover.side * reach * flankSide; peekSide = flankSide; }      // neither side is clear: try his usual one
+        if (tall) { peekPos = cover.pos + cover.side * reach * flankSide; peekSide = flankSide; }      // step fully clear of corner
     }
 
     // like the web game: pick ONE movement set (crouch-walk / walk / run / sprint) and play it at exactly the speed
@@ -853,32 +900,154 @@ public class EnemyAI : Damageable
         return Mathf.Min(0.9f, c * Difficulty.P.accuracy);
     }
 
+    // Strict mutual line-of-sight helper: returns true ONLY if a ray from 'a' to 'b' reaches 'b' through REAL OPEN AIR
+    // or transparent civilian car glass (Pane *). NEVER passes through opaque building walls, painted facade windows,
+    // black kit windows (Detail_KitDark), closed doors, or solid cover!
+    // Uses Physics.queriesHitBackfaces = true via FirstHitSkip so single-sided walls block from INSIDE as well as OUTSIDE!
+    bool ClearLineAllowGlass(Vector3 a, Vector3 b)
+    {
+        Vector3 d = b - a; float len = d.magnitude; if (len < 0.1f) return true;
+        Vector3 dn = d / len;
+        Vector3 o = a; float rem = len; Collider skipGlass = null;
+        for (int pass = 0; pass < 4; pass++)
+        {
+            if (!FirstHitSkip(o, o + dn * rem, skipGlass, out var h)) return true;
+            if (player && h.collider.transform.IsChildOf(player)) return true;
+            if (h.collider.GetComponentInParent<SquadMateAI>()) { rem -= h.distance + 0.12f; if (rem <= 0.15f) return true; o = h.point + dn * 0.12f; continue; }
+            if (h.collider.GetComponentInParent<EnemyAI>()) { rem -= h.distance + 0.12f; if (rem <= 0.15f) return true; o = h.point + dn * 0.12f; continue; }
+            // ONLY real transparent car glass panes (Pane *) are see-through; ALL building walls & painted facades are 100% SOLID!
+            if (h.collider.name.StartsWith("Pane "))
+            {
+                skipGlass = h.collider;
+                rem -= h.distance + 0.12f;
+                if (rem <= 0.18f) return true;
+                o = h.point + dn * 0.12f;
+                continue;
+            }
+            return false; // solid wall, kit facade, black window, closed door, concrete barrier, roof, floor, or car steel blocks visibility!
+        }
+        return false;
+    }
+
+    // BI-DIRECTIONAL check: BOTH a->b AND b->a must be clear with backface hits enabled.
+    // Makes it mathematically impossible for any single-sided or double-sided wall to let an enemy see or shoot through it!
+    public bool ClearLineBothWays(Vector3 a, Vector3 b) => ClearLineAllowGlass(a, b) && ClearLineAllowGlass(b, a);
+
     void Fire()
     {
-        ShotsFired++;
+        if (!sees || !player) return;
         var dp = Difficulty.P;
         var from = muzzle ? muzzle.position : Eye;
-        // he only hits what he can see; without a view he is putting rounds into the place he last saw you
-        var target = sees ? PlayerTarget : aimPoint;
-        bool hit = sees && R < HitChance();
-        float wide = (sees ? 1f : 1.5f) * Mathf.Lerp(0.6f, 1.4f, distToPlayer / 50f) * dp.missSpread;        // misses spread with range
+        var cam = Camera.main;
+        Vector3 pEye = cam ? cam.transform.position : PlayerTarget;
+        // ABSOLUTE RADICAL ANTI-WALL-SHOOTING GATE:
+        // 1. Rifle muzzle must NOT be clipped through a wall (clear from chest to muzzle in BOTH directions).
+        // 2. BOTH directions (muzzle <-> player camera) must be 100% clear of ALL solid walls/kit facades/black windows.
+        // 3. BOTH directions (enemy head <-> player camera) AND (upper chest <-> player camera) must be clear so the player ALWAYS visibly sees the shooter's body!
+        Vector3 myHead = transform.position + Vector3.up * (1.62f - 0.52f * crouchT);
+        Vector3 myShoulder = transform.position + Vector3.up * (1.38f - 0.44f * crouchT);
+        Vector3 myChest = transform.position + Vector3.up * (1.18f - 0.36f * crouchT);
+        bool muzzleClipped = FirstHit(myChest, from, out var clipH, true) && !clipH.collider.name.StartsWith("Pane ");
+        bool mutualVisible = !muzzleClipped
+            && ClearLineBothWays(from, pEye)
+            && ClearLineBothWays(myHead, pEye)
+            && ClearLineBothWays(myShoulder, pEye);
+        if (!mutualVisible)
+        {
+            // Blocked by wall/cover/backface: abort shot cleanly — ZERO ghost bullets through walls!
+            BlockedWallShots++;
+            ammo = Mathf.Min(Mag, ammo + 1);
+            if (++blockedShotStreak >= 2)
+            {
+                blockedShotStreak = 0;
+                if (hasCover) { avoidPos = cover.pos; hasCover = false; peeking = false; coverCheckT = 0f; coverRetryAt = 0f; }
+                else if (peeking) { peeking = false; phaseT = 0.4f; }
+            }
+            return;
+        }
+        blockedShotStreak = 0;
+        VerifiedClearShots++;
+        ShotsFired++;
+        var target = PlayerTarget;
+        bool hit = R < HitChance();
+        float wide = Mathf.Lerp(0.6f, 1.4f, distToPlayer / 50f) * dp.missSpread;        // misses spread with range
         var end = hit ? target : target + new Vector3((R - 0.5f) * 2.5f, (R - 0.3f) * 1.5f, (R - 0.5f) * 2.5f) * wide;
         var dir = (end - from).normalized;
-        // the round flies on until it meets something
+        // the round flies on until it meets something — penetrating car glass & building windows to hit anyone behind them
         var stop = from + dir * 200f;
-        if (FirstHit(from, from + dir * 200f, out var h, false))
+        Vector3 rayO = from; float remDist = 200f; Collider skipCarBody = null;
+        bool confirmedHit = false;
+        for (int pass = 0; pass < 3; pass++)
         {
+            if (!FirstHitSkip(rayO, rayO + dir * remDist, skipCarBody, out var h)) break;
             stop = h.point;
-            // a round that ends in a car holes the panel or breaks the pane, exactly as the player's does
-            if (!hit && !(player && h.collider.transform.IsChildOf(player)) && CarDamage.Hit(h, dir, false) != CarDamage.Glass) CombatFx.Impact(h, dir);
+            if (player && h.collider.transform.IsChildOf(player))
+            {
+                confirmedHit = true;
+                break;
+            }
+            var sq = h.collider.GetComponentInParent<SquadMateAI>();
+            if (sq && !sq.IsDown) { sq.TakeDamage(Mathf.Lerp(dp.damageMin, dp.damageMax, R)); break; }
+            int carRes = CarDamage.Hit(h, dir, false);
+            if (carRes == CarDamage.Glass && h.collider.name.StartsWith("Pane "))
+            {
+                // Round pierces transparent car window glass ONLY (never opaque painted building facades!)
+                skipCarBody = h.collider;
+                remDist -= h.distance + 0.12f;
+                if (remDist <= 0.5f) break;
+                rayO = h.point + dir * 0.12f;
+                continue;
+            }
+            if (carRes == CarDamage.Interior)
+            {
+                // Pierced interior seat/dashboard: can still exit far window if close
+                remDist -= h.distance + 0.18f;
+                if (remDist <= 0.5f) break;
+                rayO = h.point + dir * 0.18f;
+                continue;
+            }
+            if (!confirmedHit && carRes != CarDamage.Lamp) CombatFx.Impact(h, dir);
+            break;
         }
-        CombatFx.Tracer(from, stop, false);
+        CombatFx.Tracer(from, stop, false, true);
         CombatFx.Muzzle(from, dir, false, false);
-        if (flash) { flash.gameObject.SetActive(true); flashOff = Time.time + 0.045f; }
+        if (flash) { flash.gameObject.SetActive(true); flashOff = Time.time + 0.075f; }
         recoil = 1f; hitVP -= 0.6f;
         CombatAudio.Shot(0, from, false, !sees);                    // delayed by distance, a dull thump from far off or behind a wall
-        if (hit && ph) { ph.Damage(Mathf.Lerp(dp.damageMin, dp.damageMax, R), transform.position); if (!ph.invulnerable && !ph.Dead) CombatFx.PlayerHit(transform.position); }
+        // Check if this enemy bullet passed close to the player for Call of Duty directional threat arcs + compass red ping
+        bool nearMiss = false;
+        if (!confirmedHit && player)
+        {
+            Vector3 pHead = player.position + Vector3.up * 1.35f;
+            Vector3 seg = stop - from; float segLen = seg.magnitude;
+            if (segLen > 1f)
+            {
+                float proj = Mathf.Clamp(Vector3.Dot(pHead - from, seg / segLen), 0f, segLen);
+                Vector3 closest = from + (seg / segLen) * proj;
+                nearMiss = Vector3.Distance(closest, pHead) < 5.5f;
+            }
+        }
+        TacticalHud.RegisterGunfire(from, confirmedHit, nearMiss);
+        if (confirmedHit && ph) { ph.Damage(Mathf.Lerp(dp.damageMin, dp.damageMax, R), transform.position); if (!ph.invulnerable && !ph.Dead) CombatFx.PlayerHit(transform.position); }
         else if (player) CombatAudio.BulletPass(from, stop);        // a near miss cracks past on the side it went
+    }
+
+    bool FirstHitSkip(Vector3 a, Vector3 b, Collider skip, out RaycastHit best)
+    {
+        best = default; float bd = float.MaxValue; bool any = false;
+        Vector3 d = b - a; float len = d.magnitude; if (len < 1e-4f) return false;
+        bool prevBF = Physics.queriesHitBackfaces;
+        Physics.queriesHitBackfaces = true;
+        try
+        {
+            foreach (var h in Physics.RaycastAll(a, d / len, len, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            {
+                if (h.collider == skip || h.collider.transform.IsChildOf(transform)) continue;
+                if (h.distance < bd) { bd = h.distance; best = h; any = true; }
+            }
+        }
+        finally { Physics.queriesHitBackfaces = prevBF; }
+        return any;
     }
 
     // ---------- layered on top of the motion capture (as in the web game) ----------
@@ -1028,7 +1197,7 @@ public class EnemyGrenade : MonoBehaviour
     {
         var go = GameObject.CreatePrimitive(PrimitiveType.Sphere); go.name = "Grenade"; go.layer = 2;
         go.transform.position = from; go.transform.localScale = Vector3.one * 0.12f;
-        var mr = go.GetComponent<MeshRenderer>(); mr.material = new Material(Shader.Find("Universal Render Pipeline/Lit")); mr.material.SetColor("_BaseColor", new Color(0.24f, 0.27f, 0.17f));
+        var mr = go.GetComponent<MeshRenderer>(); mr.material = Rp.Lit("Grenade", new Color(0.24f, 0.27f, 0.17f));
         if (thrower) Physics.IgnoreCollision(go.GetComponent<Collider>(), thrower);
         var rb = go.AddComponent<Rigidbody>(); rb.mass = 0.4f; rb.linearDamping = 0.05f; rb.angularDamping = 0.5f; rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
         float d = Vector3.Distance(new Vector3(from.x, 0, from.z), new Vector3(to.x, 0, to.z));

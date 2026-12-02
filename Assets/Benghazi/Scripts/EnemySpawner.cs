@@ -46,6 +46,7 @@ public class EnemySpawner : MonoBehaviour
     public int maxAlive = 7;                        // from the difficulty when the battle begins (whatever the scene has saved)
     public float interval = 5f, minDist = 35f, maxDist = 130f;      // interval: from the difficulty; the distances are ForceSpawn's
     public bool hunt = true;                        // the men it makes come looking for you (off: they wait until they see or hear you)
+    public bool storyControlled;                    // true while MissionDirector drives Story Mode phases (prevents uncontrolled double-spawns)
     public int Spawned { get; private set; }
     public int SpawnedCover { get; private set; }
     public int SpawnedElevated { get; private set; }
@@ -123,6 +124,7 @@ public class EnemySpawner : MonoBehaviour
         if (!begun) { if (!Difficulty.Chosen) return; Begin(); }
         float now = Time.time;
         if (now >= nextSense) { nextSense = now + 0.25f; Sense(now); }
+        if (storyControlled) return;                                // Story Mode phases call SpawnTacticalWave explicitly
         if (now < next) return;
         next = now + 1f;                                            // unless a man is sent: then the next comes after the interval
         Sweep();
@@ -214,6 +216,7 @@ public class EnemySpawner : MonoBehaviour
         bool same = cur != null && cur.kind == ground && Flat(p, cur.anchor) <= cur.radius;
         if (!same) Enter(p, now);
         if (cur != null) cur.reach = Mathf.Max(cur.reach, Flat(p, cur.anchor));
+        if (!quiet) StockNearbyBuildings(p);
     }
 
     // open ground, a street, or indoors - from a ray up and eight rays round you
@@ -300,6 +303,86 @@ public class EnemySpawner : MonoBehaviour
         }
     }
 
+    // Pre-populate building defenders inside nearby closed doors BEFORE the player breaches them
+    readonly HashSet<BuildingDoor> stockedDoors = new();
+
+    void StockNearbyBuildings(Vector3 p)
+    {
+        if (EnemyAI.All.Count >= Mathf.Max(2, prof.maxAlive)) return;
+        foreach (var d in BuildingDoor.All)
+        {
+            if (!d || d.IsOpen || stockedDoors.Contains(d)) continue;
+            float dist = Flat(p, d.Centre);
+            if (dist > 34f || dist < 4f) continue;
+            stockedDoors.Add(d);
+            // Realistic urban clearing: ~62% of buildings hold terrorists inside, ~38% are empty/cleared!
+            if (Random.value > 0.62f) continue;
+            int want = Difficulty.Current >= Difficulty.Level.Expert ? 2 : 1;
+            int placed = 0;
+            foreach (var dw in EnemyDoorway.All)
+            {
+                if (placed >= want || EnemyAI.All.Count >= prof.maxAlive + 2) break;
+                if (!dw || !dw.isActiveAndEnabled) continue;
+                if (Flat(dw.transform.position, d.Centre) > 16f) continue;
+                if (Crowded(dw.inside, 3f) || InSight(dw.inside, true, 0)) continue;
+                var e = Defender(dw);
+                if (e) { made.Add(new Man { e = e, area = cur }); Spawned++; SpawnedDoor++; placed++; }
+            }
+        }
+    }
+
+    /// <summary>Spawns a tactical wave strictly from occluded cover (barriers/cars/corners), rooftops/windows, or building interiors.
+    /// NEVER spawns in open air or within player's line of sight.</summary>
+    public int SpawnTacticalWave(Vector3 sectorCenter, int count, float radius, bool allowRooftops = true, bool preferInteriors = false)
+    {
+        if (!enemyPrefab || !player) return 0;
+        if (!begun) prof = Difficulty.P;
+        Eyes();
+        int placed = 0;
+        int cap = Mathf.Max(3, prof.maxAlive);
+        float minPlayerDist = preferInteriors ? 12f : 24f;
+        for (int i = 0; i < count; i++)
+        {
+            if (EnemyAI.All.Count >= cap) break;
+            EnemyAI e = null; int way = 0;
+            float roll = Random.value;
+            // Choose tactical entry probability: Cover (concrete barrier / car / corner), Rooftop/Window, or Building Interior
+            int primary = preferInteriors ? (roll < 0.55f ? 2 : roll < 0.75f ? 1 : 0)
+                        : (allowRooftops && PostedAlive() < prof.maxElevated && roll < 0.30f) ? 1
+                        : (roll < 0.52f ? 2 : 0);
+
+            for (int k = 0; k < 3 && !e; k++)
+            {
+                int slot = (primary + k) % 3;
+                if (slot == 2)
+                {
+                    var d = PickDoor(minPlayerDist, 140f, Dir.Any, true, sectorCenter, 0f, radius * 1.4f);
+                    if (d) { way = 2; e = preferInteriors ? Defender(d) : Out(d); }
+                }
+                else if (slot == 1 && allowRooftops && PostedAlive() < prof.maxElevated)
+                {
+                    if (PickPoint(roofs, 28f, 145f, Dir.Any, true, out var r, true, sectorCenter, 0f, radius * 1.5f))
+                    { way = 1; e = OnRoof(r, true); }
+                }
+                else
+                {
+                    if (PickPoint(cover, minPlayerDist, 145f, Dir.Any, false, out var c, true, sectorCenter, 0f, radius * 1.5f))
+                    {
+                        way = 0;
+                        bool holder = Random.value < 0.55f;
+                        e = holder ? Hold(c, Random.Range(14f, 34f), prof.longSight) : Wait(c, Random.Range(1.2f, 4.5f), 2);
+                    }
+                }
+            }
+            if (!e) continue;
+            Spawned++;
+            if (way == 2) SpawnedDoor++; else if (way == 1) SpawnedElevated++; else SpawnedCover++;
+            made.Add(new Man { e = e, area = cur });
+            placed++;
+        }
+        return placed;
+    }
+
     // you died and are back at the start: the harbour is quiet again, the district is held again, and the men
     // who were hunting you are taken away (you cannot see any of them from the harbour; the ones you can, stay)
     void Restart()
@@ -308,7 +391,7 @@ public class EnemySpawner : MonoBehaviour
         int gone = 0;
         foreach (var m in made)
             if (m.e && !m.e.IsDead && !InSight(m.e.transform.position, true, 0)) { Destroy(m.e.gameObject); gone++; }
-        areas.Clear(); cur = null; AreasCleared = 0;
+        areas.Clear(); cur = null; AreasCleared = 0; stockedDoors.Clear();
         startPos = lastPos = player.position; travel = Vector3.zero;
         quiet = true; moved = false; ground = groundCand = Ground.Open;
         Note($"you fell - the assault starts again from the harbour ({gone} men stood down)");
@@ -531,8 +614,9 @@ public class EnemySpawner : MonoBehaviour
             for (int k = 0; k < n; k++)
             {
                 var q = points[cand[k]];
-                if (pass == 1 && Flat(q.pos, pp) < 20f) continue;
-                if (Crowded(q.pos, roof ? 12f : 10f) || InSight(q.pos, roof, pass)) continue;
+                if (pass == 1 && Flat(q.pos, pp) < 34f) continue;
+                if (Crowded(q.pos, roof ? 12f : 9f) || InSight(q.pos, roof, pass)) continue;
+                if (!roof && IsTrappedInsideShell(q.pos)) continue;
                 pt = q; return true;
             }
         return false;
@@ -561,7 +645,7 @@ public class EnemySpawner : MonoBehaviour
             for (int k = 0; k < n; k++)
             {
                 var dw = doorCand[k]; var th = dw.transform.position;
-                if (pass == 1 && Flat(th, pp) < 20f) continue;
+                if (pass == 1 && Flat(th, pp) < 32f) continue;
                 if (Crowded(th, 8f) || Crowded(dw.inside, 3f) || InSight(dw.inside, true, pass)) continue;
                 return dw;
             }
@@ -582,22 +666,51 @@ public class EnemySpawner : MonoBehaviour
         return false;
     }
 
+    // Reject street/cover spawn points that accidentally landed inside a sealed single-sided building shell
+    bool IsTrappedInsideShell(Vector3 p)
+    {
+        bool prevBF = Physics.queriesHitBackfaces;
+        Physics.queriesHitBackfaces = true;
+        try
+        {
+            Vector3 o = p + Vector3.up * 1.3f;
+            if (!Physics.Raycast(o, Vector3.up, 8f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) return false;
+            int walled = 0;
+            if (Physics.Raycast(o, Vector3.forward, 6f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) walled++;
+            if (Physics.Raycast(o, Vector3.back, 6f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) walled++;
+            if (Physics.Raycast(o, Vector3.right, 6f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) walled++;
+            if (Physics.Raycast(o, Vector3.left, 6f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) walled++;
+            if (walled < 3) return false;
+            // Allow only if right inside a real opened BuildingDoor
+            var bd = BuildingDoor.Nearest(p, 12f);
+            return bd == null;
+        }
+        finally { Physics.queriesHitBackfaces = prevBF; }
+    }
+
     // nothing solid between the two points (you and the enemies themselves do not count)
     bool Clear(Vector3 a, Vector3 b)
     {
         var d = b - a; float len = d.magnitude; if (len < 0.01f) return true;
-        int n = Physics.RaycastNonAlloc(a, d / len, buf, len, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
-        for (int i = 0; i < n; i++)
+        bool prevBF = Physics.queriesHitBackfaces;
+        Physics.queriesHitBackfaces = true;
+        try
         {
-            var c = buf[i].collider;
-            if (c.transform.IsChildOf(player) || c.GetComponentInParent<EnemyAI>()) continue;
-            return false;
+            int n = Physics.RaycastNonAlloc(a, d / len, buf, len, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < n; i++)
+            {
+                var c = buf[i].collider;
+                if (c.transform.IsChildOf(player) || c.GetComponentInParent<EnemyAI>()) continue;
+                return false;
+            }
+            return true;
         }
-        return true;
+        finally { Physics.queriesHitBackfaces = prevBF; }
     }
 
     // could you see a man at p? Looked at from your eyes and from the camera, to his legs, his head and either
-    // shoulder. pass 0: any clear line counts; pass 1: a clear line only counts if he would be inside your view
+    // shoulder. pass 0: ANY clear line of sight blocks spawn (strict physical occlusion behind cover/walls);
+    // pass 1: fallback ONLY when completely behind the player's camera (> 100 degrees off view) and >= 32 m away.
     bool InSight(Vector3 p, bool standing, int pass)
     {
         float lo = standing ? 0.6f : 0.4f, hi = standing ? 1.6f : 0.9f;
@@ -610,7 +723,7 @@ public class EnemySpawner : MonoBehaviour
             los = Clear(o, p + Vector3.up * lo) || Clear(o, p + Vector3.up * hi) || Clear(o, p + Vector3.up * hi + side) || Clear(o, p + Vector3.up * hi - side);
         }
         if (!los) return false;
-        return pass == 0 || Vector3.Angle(camFwd, p + Vector3.up - camPos) < 70f;
+        return pass == 0 || Vector3.Angle(camFwd, p + Vector3.up - camPos) < 100f;
     }
 
     // a man left far behind (you walked on, or he is up on a roof you are long past) is taken away while you

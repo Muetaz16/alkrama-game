@@ -1,0 +1,226 @@
+using System.Collections;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+// Modern Call of Duty tactical player mechanics:
+//   - Weapon Mounting (B or Middle Mouse near low cover/wall corner): steadies aim and cuts recoil/sway
+//   - Tactical Vault / Mantle (Space facing waist-high barrier/balustrade): vaults smoothly over cover
+//   - Door Kick Breach (F near a closed BuildingDoor): kicks the door wide open with breach impulse
+//   - Tactical Smoke Grenade (4 key): creates dense HDRP smoke cover across Benghazi streets
+//   - Tactical Flashbang (5 key): detonates with bright flash & stuns enemies inside rooms/streets
+public class TacticalMechanics : MonoBehaviour
+{
+    public bool IsMounted { get; private set; }
+    public int SmokeCount { get; private set; } = 2;
+    public int FlashCount { get; private set; } = 2;
+
+    PlayerController pc; CharacterController cc; WeaponController wc; Camera cam;
+    Vector3 mountAnchor;
+    bool vaulting;
+    float vaultT; Vector3 vaultStart, vaultEnd;
+    float lastThrow = -5f;
+    static Material smokeMat;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    static void Boot() => EnsureBooted();
+    public static void EnsureBooted()
+    {
+        var pc = FindFirstObjectByType<PlayerController>();
+        if (pc && !pc.GetComponent<TacticalMechanics>()) pc.gameObject.AddComponent<TacticalMechanics>();
+    }
+
+    void Start()
+    {
+        pc = GetComponent<PlayerController>();
+        cc = GetComponent<CharacterController>();
+        wc = GetComponent<WeaponController>();
+        cam = Camera.main;
+        ApplyLoadoutGear();
+    }
+
+    public void ApplyLoadoutGear()
+    {
+        if (HeroRoster.TacticalEquipment == 1) { SmokeCount = 3; FlashCount = 1; }
+        else if (HeroRoster.TacticalEquipment == 2) { SmokeCount = 1; FlashCount = 3; }
+        else { SmokeCount = 2; FlashCount = 2; }
+    }
+
+    void Update()
+    {
+        if (GameStart.MenuOpen || !pc || pc.frozen || pc.externalInput) return;
+        if (!cam) cam = Camera.main;
+        var k = Keyboard.current; var m = Mouse.current;
+
+        // 1. Vaulting arc in progress
+        if (vaulting)
+        {
+            vaultT += Time.deltaTime / 0.36f;
+            float e = Mathf.SmoothStep(0, 1, Mathf.Clamp01(vaultT));
+            Vector3 p = Vector3.Lerp(vaultStart, vaultEnd, e) + Vector3.up * Mathf.Sin(e * Mathf.PI) * 0.32f;
+            if (cc && cc.enabled) cc.Move(p - transform.position);
+            else transform.position = p;
+            if (vaultT >= 1f) { vaulting = false; }
+            return;
+        }
+
+        // 2. Context prompt & checks
+        string prompt = "";
+        bool canMount = CheckMountSurface();
+        BuildingDoor nearDoor = BuildingDoor.Nearest(transform.position, 2.2f);
+        if (nearDoor && !nearDoor.IsOpen)
+            prompt = BuildingDoor.HoldProgress > 0.01f
+                ? Loc.T("جاري فتح الباب لاقتحام المبنى...", "OPENING DOOR TO BREACH BUILDING...")
+                : Loc.T("[اضغط مطولاً E لمدة 3 ثوانٍ] فتح الباب واقتحام المبنى  ·  [F] ركل سريع", "[HOLD E (3s)] OPEN & BREACH BUILDING  ·  [F] KICK BREACH");
+        else if (IsMounted) prompt = Loc.T("السلاح مثبّت على الساتر [B للإلغاء]", "Weapon Mounted [B to Release]");
+        else if (canMount) prompt = Loc.T("[B] تثبيت السلاح على الساتر", "[B] Mount Weapon on Cover");
+        if (TacticalHud.Instance) TacticalHud.Instance.ContextPrompt = prompt;
+
+        // 3. Weapon Mount toggle
+        bool mountPressed = (k != null && k.bKey.wasPressedThisFrame) || (m != null && m.middleButton.wasPressedThisFrame);
+        if (mountPressed)
+        {
+            if (IsMounted) IsMounted = false;
+            else if (canMount) { IsMounted = true; mountAnchor = transform.position; CombatFx.Shake(0.06f, 0.1f); }
+        }
+        if (IsMounted && (Vector3.Distance(transform.position, mountAnchor) > 0.45f || pc.Sprinting || pc.prone))
+            IsMounted = false;
+
+        // 4. Tactical Vault over low cover (Space while pressing forward into waist-high barrier)
+        if (k != null && k.spaceKey.wasPressedThisFrame && pc.moveInput.y > 0.35f && !pc.prone && TryFindVault(out Vector3 land))
+        {
+            IsMounted = false; vaulting = true; vaultT = 0f; vaultStart = transform.position; vaultEnd = land;
+            CombatFx.Shake(0.14f, 0.16f);
+            return;
+        }
+
+        // 5. Door Kick Breach (F while facing closed door)
+        if (k != null && k.fKey.wasPressedThisFrame && nearDoor && !nearDoor.IsOpen)
+        {
+            nearDoor.KickOpen(transform.position);
+            CombatFx.Shake(0.28f, 0.22f);
+            TacticalHud.PostRadio(Loc.T("أنت", "YOU"), Loc.T("اقتحام! الباب مفتوح، خشّوا!", "Breach! Door open, move in!"), 1f);
+        }
+
+        // 6. Smoke (6) & Flashbang (7) — keys 1..5 are the 5 weapons (AK-47, VSS, Knife, PKM LMG, RPG-7)
+        if (k != null && Time.time - lastThrow > 1.2f)
+        {
+            if (k.digit6Key.wasPressedThisFrame && SmokeCount > 0) { SmokeCount--; lastThrow = Time.time; ThrowGrenade(isFlash: false); }
+            else if (k.digit7Key.wasPressedThisFrame && FlashCount > 0) { FlashCount--; lastThrow = Time.time; ThrowGrenade(isFlash: true); }
+        }
+    }
+
+    bool CheckMountSurface()
+    {
+        if (!cam || pc.prone || pc.Swimming) return false;
+        Vector3 fwd = new Vector3(cam.transform.forward.x, 0, cam.transform.forward.z).normalized;
+        if (fwd.sqrMagnitude < 0.01f) return false;
+        // Waist/chest height cover ahead with clear sightline above it, OR wall corner to left/right
+        bool lowCover = Physics.Raycast(transform.position + Vector3.up * 0.95f, fwd, 1.05f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
+                     && !Physics.Raycast(transform.position + Vector3.up * 1.52f, fwd, 1.25f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        if (lowCover) return true;
+        Vector3 side = Vector3.Cross(Vector3.up, fwd);
+        bool leftCorner = Physics.Raycast(transform.position + Vector3.up * 1.35f - side * 0.25f, fwd, 0.95f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
+                       && !Physics.Raycast(transform.position + Vector3.up * 1.35f + side * 0.35f, fwd, 1.2f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        bool rightCorner = Physics.Raycast(transform.position + Vector3.up * 1.35f + side * 0.25f, fwd, 0.95f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
+                        && !Physics.Raycast(transform.position + Vector3.up * 1.35f - side * 0.35f, fwd, 1.2f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        return leftCorner || rightCorner;
+    }
+
+    bool TryFindVault(out Vector3 landing)
+    {
+        landing = default;
+        if (!cam || pc.Swimming) return false;
+        Vector3 fwd = new Vector3(cam.transform.forward.x, 0, cam.transform.forward.z).normalized;
+        if (fwd.sqrMagnitude < 0.01f) return false;
+        // Obstacle between 0.45m and 1.25m high within 1.1m ahead, clear above 1.45m, solid ground 1.55m ahead
+        if (!Physics.Raycast(transform.position + Vector3.up * 0.65f, fwd, out var lowHit, 1.15f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) return false;
+        if (Physics.Raycast(transform.position + Vector3.up * 1.45f, fwd, 1.5f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) return false;
+        Vector3 over = transform.position + fwd * 1.65f + Vector3.up * 1.6f;
+        if (!Physics.Raycast(over, Vector3.down, out var groundHit, 2.8f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) return false;
+        if (Mathf.Abs(groundHit.point.y - transform.position.y) > 0.9f) return false;
+        landing = groundHit.point + Vector3.up * 0.05f;
+        return true;
+    }
+
+    void ThrowGrenade(bool isFlash)
+    {
+        if (!cam) return;
+        var go = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+        go.name = isFlash ? "Flashbang" : "SmokeGrenade";
+        go.layer = 2;
+        if (cc && go.TryGetComponent<Collider>(out var gCol)) Physics.IgnoreCollision(gCol, cc, true);
+        go.transform.position = cam.transform.position + cam.transform.forward * 0.65f - cam.transform.up * 0.1f;
+        go.transform.localScale = new Vector3(0.065f, 0.09f, 0.065f);
+        var mr = go.GetComponent<MeshRenderer>();
+        mr.sharedMaterial = Rp.Lit(go.name, isFlash ? new Color(0.2f, 0.22f, 0.25f) : new Color(0.25f, 0.34f, 0.22f), 0.3f, 0.4f);
+        var rb = go.AddComponent<Rigidbody>();
+        rb.mass = 0.45f; rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+        rb.linearVelocity = cam.transform.forward * 17f + Vector3.up * 3.8f;
+        rb.angularVelocity = Random.insideUnitSphere * 8f;
+        StartCoroutine(Detonate(go, isFlash));
+        TacticalHud.PostRadio(Loc.T("أنت", "YOU"),
+            isFlash ? Loc.T("فلاش بانغ! غطّوا عيونكم!", "Flashbang out! Cover eyes!")
+                    : Loc.T("دخان تكتيكي! تحرّكوا تحت الغطاء!", "Smoke out! Move under cover!"), 1f);
+    }
+
+    IEnumerator Detonate(GameObject go, bool isFlash)
+    {
+        yield return new WaitForSeconds(isFlash ? 1.35f : 1.55f);
+        if (!go) yield break;
+        Vector3 pos = go.transform.position;
+        if (isFlash)
+        {
+            // Bright HDRP flash light + shockwave + stun nearby enemies
+            var lightGo = new GameObject("FlashBurst"); lightGo.transform.position = pos + Vector3.up * 0.4f;
+            var lt = lightGo.AddComponent<Light>(); lt.type = LightType.Point; lt.color = new Color(1f, 0.98f, 0.92f); lt.range = 24f; lt.intensity = 28000f;
+            CombatFx.Explosion(pos);
+            CombatAudio.Explosion(pos);
+            CombatFx.Shake(0.45f, 0.32f);
+            for (int i = EnemyAI.All.Count - 1; i >= 0; i--)
+            {
+                var e = EnemyAI.All[i];
+                if (e && !e.IsDead && Vector3.Distance(e.transform.position, pos) < 13f)
+                    e.Hit(15f, e.transform.position + Vector3.up * 1.4f, (e.transform.position - pos).normalized);
+            }
+            Destroy(go);
+            yield return new WaitForSeconds(0.14f);
+            Destroy(lightGo);
+        }
+        else
+        {
+            // Dense tactical smoke plume lasting 16s
+            var smokeGo = new GameObject("TacticalSmoke"); smokeGo.transform.position = pos;
+            var ps = smokeGo.AddComponent<ParticleSystem>();
+            var main = ps.main; main.duration = 14f; main.loop = false; main.startLifetime = new ParticleSystem.MinMaxCurve(4.5f, 6.5f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(0.6f, 2.1f); main.startSize = new ParticleSystem.MinMaxCurve(2.2f, 4.4f);
+            main.startColor = new ParticleSystem.MinMaxGradient(new Color(0.74f, 0.74f, 0.72f, 0.75f), new Color(0.86f, 0.85f, 0.82f, 0.85f));
+            main.maxParticles = 140; main.simulationSpace = ParticleSystemSimulationSpace.World;
+            var em = ps.emission; em.rateOverTime = 18f;
+            var sh = ps.shape; sh.shapeType = ParticleSystemShapeType.Sphere; sh.radius = 0.8f;
+            var col = ps.colorOverLifetime; col.enabled = true;
+            var grad = new Gradient();
+            grad.SetKeys(new[] { new GradientColorKey(Color.white, 0), new GradientColorKey(new Color(0.85f, 0.85f, 0.83f), 1) },
+                         new[] { new GradientAlphaKey(0f, 0), new GradientAlphaKey(0.85f, 0.15f), new GradientAlphaKey(0.75f, 0.7f), new GradientAlphaKey(0f, 1) });
+            col.color = grad;
+            var pr = smokeGo.GetComponent<ParticleSystemRenderer>();
+            if (!smokeMat) smokeMat = new Material(Rp.Fx) { mainTexture = MakeSoftDisc(64) };
+            pr.sharedMaterial = smokeMat;
+            ps.Play();
+            Destroy(go, 16f);
+            Destroy(smokeGo, 21f);
+        }
+    }
+
+    static Texture2D MakeSoftDisc(int n)
+    {
+        var t = new Texture2D(n, n, TextureFormat.RGBA32, true);
+        var px = new Color32[n * n];
+        for (int y = 0; y < n; y++) for (int x = 0; x < n; x++)
+        {
+            float dx = (x + 0.5f) / n * 2 - 1, dy = (y + 0.5f) / n * 2 - 1, r = Mathf.Sqrt(dx * dx + dy * dy);
+            float a = Mathf.Clamp01(1f - r); a = a * a * (3f - 2f * a);
+            px[y * n + x] = new Color32(255, 255, 255, (byte)(a * 255));
+        }
+        t.SetPixels32(px); t.Apply(true, true); return t;
+    }
+}

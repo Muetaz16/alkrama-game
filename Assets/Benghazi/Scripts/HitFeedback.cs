@@ -39,9 +39,10 @@ public class HitFeedback : MonoBehaviour
     static void ResetStatics() { inst = null; PlayerHits = EnemyGrunts = BloodMarks = 0; DeathView = 0; }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-    static void Boot()
+    static void Boot() => EnsureBooted();
+    public static void EnsureBooted()
     {
-        if (!FindFirstObjectByType<PlayerHealth>()) return;
+        if (inst || !FindFirstObjectByType<PlayerHealth>()) return;
         inst = new GameObject("Hit feedback").AddComponent<HitFeedback>();
     }
 
@@ -74,7 +75,8 @@ public class HitFeedback : MonoBehaviour
         vig = prof.Add<Vignette>(true); vig.intensity.Override(0.52f); vig.smoothness.Override(0.5f); vig.color.Override(new Color(0.25f, 0.01f, 0.01f));
         volume.profile = prof;
 
-        splatTex = Blot(256, 5, new Color(0.26f, 0.004f, 0.004f), 0.2f);     // soft and dark: blood in the eye, not a painted flower blackTex = Texture2D.whiteTexture;
+        splatTex = Blot(256, 5, new Color(0.26f, 0.004f, 0.004f), 0.2f);     // soft and dark: blood in the eye, not a painted flower
+        blackTex = Texture2D.whiteTexture;
         var prim = GameObject.CreatePrimitive(PrimitiveType.Quad); quad = prim.GetComponent<MeshFilter>().sharedMesh; Destroy(prim);
         bloodMat = new Material(Shader.Find("Sprites/Default")) { name = "Blood", mainTexture = Blot(256, 9, new Color(0.2f, 0.005f, 0.005f)) };
     }
@@ -116,7 +118,7 @@ public class HitFeedback : MonoBehaviour
     // down he goes: after the camera rig has put the view at eye height, take it to the ground and over
     void LateUpdate()
     {
-        if (!hp || deadAt < 0 || !cam) return;
+        if (GameStart.MenuOpen || !hp || deadAt < 0 || !cam) return;
         float t = Time.time - deadAt, k = Mathf.Clamp01(t / 0.85f); k = k * k * (3 - 2 * k);
         DeathView = k;
         var ct = cam.transform; float ground = hp.transform.position.y + 0.2f;
@@ -150,7 +152,7 @@ public class HitFeedback : MonoBehaviour
 
     void OnGUI()
     {
-        if (!hp || Event.current.type != EventType.Repaint) return;
+        if (GameStart.MenuOpen || !hp || Event.current.type != EventType.Repaint) return;
         var keep = GUI.color; var keepM = GUI.matrix;
         for (int i = splats.Count - 1; i >= 0; i--)
         {

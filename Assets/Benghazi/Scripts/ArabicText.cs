@@ -64,12 +64,24 @@ public static class ArabicText
             bool joinPrev = prev && forms >= 2, joinNext = next && forms == 4;
             o[m++] = (char)(First[idx] + (joinPrev ? (joinNext ? 3 : 1) : (joinNext ? 2 : 0)));
         }
-        // right to left: turn the whole line round, then put Latin words and numbers back the way they read
+        // right to left: turn the whole line round, mirror paired brackets, then put Latin words and numbers back in LTR order
         System.Array.Reverse(o, 0, m);
         for (int i = 0; i < m; i++)
         {
+            o[i] = o[i] switch
+            {
+                '(' => ')', ')' => '(',
+                '[' => ']', ']' => '[',
+                '◄' => '►', '►' => '◄',
+                '←' => '→', '→' => '←',
+                _ => o[i]
+            };
+        }
+        for (int i = 0; i < m; i++)
+        {
             if (!Ltr(o[i])) continue;
-            int j = i; while (j + 1 < m && Ltr(o[j + 1])) j++;
+            int j = i;
+            while (j + 1 < m && (Ltr(o[j + 1]) || (LtrBridge(o[j + 1]) && j + 2 < m && Ltr(o[j + 2])))) j++;
             System.Array.Reverse(o, i, j - i + 1);
             i = j;
         }
@@ -77,4 +89,5 @@ public static class ArabicText
     }
 
     static bool Ltr(char c) { return c < '֐' && char.IsLetterOrDigit(c); }
+    static bool LtrBridge(char c) { return c == ':' || c == '-' || c == '–' || c == '.' || c == '/'; }
 }

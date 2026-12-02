@@ -24,10 +24,13 @@ public class WeaponController : MonoBehaviour
 
     public Weapon[] weapons =
     {
-        new Weapon { name = "AK-47", auto = true, rpm = 600, damage = 34, spread = 1.1f, aimSpread = 0.06f, recoil = 0.9f, range = 450, muzzleVelocity = 715, magSize = 30, reserve = 180, reloadTime = 3.5f, aimFov = 50 },
-        new Weapon { name = "SNIPER", auto = false, rpm = 45, damage = 120, spread = 4f, aimSpread = 0.012f, recoil = 4f, range = 1200, muzzleVelocity = 850, magSize = 5, reserve = 30, reloadTime = 2.7f, aimFov = 11, scope = true },
-        new Weapon { name = "KNIFE", melee = true, rpm = 140, damage = 100, range = 1.05f },          // a knife works at contact distance: an arm and a blade, no more
+        new Weapon { name = "AK-47", auto = true, rpm = 600, damage = 34, spread = 1.1f, aimSpread = 0.06f, recoil = 0.9f, range = 450, muzzleVelocity = 715, magSize = 30, reserve = 240, reloadTime = 3.2f, aimFov = 50 },
+        new Weapon { name = "VSS SNIPER", auto = false, rpm = 48, damage = 125, spread = 4f, aimSpread = 0.012f, recoil = 3.8f, range = 1200, muzzleVelocity = 850, magSize = 10, reserve = 50, reloadTime = 2.7f, aimFov = 11, scope = true },
+        new Weapon { name = "KNIFE", melee = true, rpm = 140, damage = 100, range = 1.05f },
+        new Weapon { name = "PKM LMG", auto = true, rpm = 660, damage = 44, spread = 1.6f, aimSpread = 0.14f, recoil = 1.15f, range = 600, muzzleVelocity = 825, magSize = 100, reserve = 300, reloadTime = 4.2f, aimFov = 52 },
+        new Weapon { name = "RPG-7", auto = false, rpm = 20, damage = 260, spread = 0.5f, aimSpread = 0.04f, recoil = 4.5f, range = 350, muzzleVelocity = 95, magSize = 1, reserve = 5, reloadTime = 3.4f, aimFov = 48 },
     };
+    int VmSlot(int w) => w == 3 ? 0 : w == 4 ? 1 : Mathf.Clamp(w, 0, 2);
     public int current;
     public bool externalInput;                       // AutoTest drives these
     [HideInInspector] public bool frozen;            // dead: no shooting
@@ -44,10 +47,15 @@ public class WeaponController : MonoBehaviour
     Transform rifle, sniper, knife, chest;
     readonly Transform[] handGun = new Transform[3];
     float nextShot, reloadEnd, hitMarker, defaultFov, baseDistance;
-    bool reloading; int quickFrom = -1; float quickBack;
+    bool reloading, hitKill; int quickFrom = -1; float quickBack;
+    // Call of Duty target-aware reticle: White (neutral) -> Red (enemy under crosshair, even behind glass!) -> Green (SWAT ally)
+    enum ReticleTarget { Neutral, Enemy, Friendly }
+    ReticleTarget reticleTarget = ReticleTarget.Neutral;
+    string reticleAllyName = "";
+    float reticleTargetDist, nextReticleScan;
     // sound is CombatAudio, flash / tracers / impacts / smoke are CombatFx
     readonly Queue<GameObject> holes = new();
-    readonly Queue<Rigidbody> shells = new();
+    readonly Queue<KinematicDropProp> shells = new();
     Material holeMat; Texture2D scopeTex, dotTex;
     float aimT, breath;
 
@@ -75,6 +83,17 @@ public class WeaponController : MonoBehaviour
         anim = GetComponentInChildren<Animator>();
         rightHand = anim.GetBoneTransform(HumanBodyBones.RightHand);
         chest = anim.GetBoneTransform(HumanBodyBones.Chest) ?? anim.GetBoneTransform(HumanBodyBones.Spine);
+        // Ensure the serialized scene weapon table always includes the PKM Medium MG (4) and RPG-7 (5)
+        if (weapons == null || weapons.Length < 5)
+        {
+            var expanded = new List<Weapon>(weapons ?? new Weapon[0]);
+            if (expanded.Count >= 1) expanded[0].reserve = Mathf.Max(expanded[0].reserve, 240);
+            if (expanded.Count >= 2) { expanded[1].magSize = 10; expanded[1].reserve = Mathf.Max(expanded[1].reserve, 50); }
+            while (expanded.Count < 3) expanded.Add(new Weapon { name = "KNIFE", melee = true, rpm = 140, damage = 100, range = 1.05f });
+            if (expanded.Count == 3) expanded.Add(new Weapon { name = "PKM LMG", auto = true, rpm = 660, damage = 44, spread = 1.6f, aimSpread = 0.14f, recoil = 1.15f, range = 600, muzzleVelocity = 825, magSize = 100, reserve = 300, reloadTime = 4.2f, aimFov = 52 });
+            if (expanded.Count == 4) expanded.Add(new Weapon { name = "RPG-7", auto = false, rpm = 20, damage = 260, spread = 0.5f, aimSpread = 0.04f, recoil = 4.5f, range = 350, muzzleVelocity = 95, magSize = 1, reserve = 5, reloadTime = 3.4f, aimFov = 48 });
+            weapons = expanded.ToArray();
+        }
         foreach (var w in weapons) w.mag = w.magSize;
         weapons[2].range = 1.05f;        // the weapon table is stored in the scene: contact distance for the knife, whatever is saved there
 
@@ -95,7 +114,7 @@ public class WeaponController : MonoBehaviour
         vm.BuildArms(anim);                              // the soldier's own arms hold the gun in first person
         vm.onSound = OnVmSound; vm.onKnifeHit = MeleeHit; vm.onEject = () => Shell(1);
 
-        holeMat = new Material(Shader.Find("Universal Render Pipeline/Lit")); holeMat.SetColor("_BaseColor", new Color(0.05f, 0.045f, 0.04f)); holeMat.SetFloat("_Smoothness", 0);
+        holeMat = new Material(Rp.Fx) { name = "Bullet hole", mainTexture = HoleTexture(64) };
         scopeTex = ScopeTexture(1024); dotTex = DotTexture(32);
         SetView(camRig.firstPerson);
         ShowWeapon();
@@ -120,7 +139,14 @@ public class WeaponController : MonoBehaviour
 
     void Update()
     {
+        if (GameStart.MenuOpen || Time.timeScale <= 0.0001f)
+        {
+            fireHeld = aimHeld = reloadPressed = quickKnife = toggleView = false;
+            switchTo = -1;
+            return;
+        }
         if (!externalInput) ReadInput();
+        if (Time.unscaledTime - GameStart.MenuClosedUnscaledAt < 0.22f) fireHeld = false;
         if (frozen || player.Swimming) { fireHeld = aimHeld = reloadPressed = quickKnife = false; switchTo = -1; }      // both hands are busy in the water
         if (toggleView) { SetView(!camRig.firstPerson); toggleView = false; }
         // quick knife: out, one slash, back to the gun
@@ -128,7 +154,7 @@ public class WeaponController : MonoBehaviour
         quickKnife = false;
         if (switchTo >= 0 && switchTo != current && switchTo < weapons.Length)
         {
-            current = switchTo; reloading = false; burstCount = 0; vm.SwitchTo(current, quickFrom >= 0); ShowWeapon();
+            current = switchTo; reloading = false; burstCount = 0; vm.SwitchTo(VmSlot(current), quickFrom >= 0); ShowWeapon();
             if (quickFrom >= 0 && current == 2) { nextShot = Time.time + 0.12f; pendingSlash = true; }
         }
         switchTo = -1;
@@ -138,7 +164,7 @@ public class WeaponController : MonoBehaviour
         // which shoulder: a corner on the left is taken from the left shoulder, so only the muzzle and one
         // eye show round it; leaning sets it, X keeps it there (or brings it back) when you are not leaning
         vm.leftShoulder = !W.melee && (player.leanInput < -0.5f || (player.leanInput < 0.5f && supportShoulder));
-        Aiming = aimHeld && !player.Sprinting && !W.melee;
+        Aiming = aimHeld && !reloading && !player.Sprinting && !W.melee;
         player.aiming = Aiming;
         // zoom in/out smoothly; while it runs the weapon owns the field of view
         aimT = Mathf.MoveTowards(aimT, Aiming ? 1f : 0f, Time.deltaTime / (W.scope ? 0.24f : 0.16f));
@@ -188,15 +214,63 @@ public class WeaponController : MonoBehaviour
         }
 
         AimFocus();
+        if (Time.time >= nextReticleScan) { nextReticleScan = Time.time + 0.04f; ScanReticleTarget(); }
         hitMarker -= Time.deltaTime;
     }
     bool pendingSlash;
+
+    void ScanReticleTarget()
+    {
+        reticleTarget = ReticleTarget.Neutral;
+        reticleAllyName = "";
+        reticleTargetDist = 0f;
+        if (!cam || frozen || GameStart.MenuOpen) return;
+        var ray = cam.ViewportPointToRay(new Vector3(0.5f, 0.5f));
+        float maxR = Mathf.Max(W.range, 160f);
+        var hitsAll = Physics.RaycastAll(ray, maxR, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Collide);
+        System.Array.Sort(hitsAll, (a, b) => a.distance.CompareTo(b.distance));
+        for (int i = 0; i < hitsAll.Length; i++)
+        {
+            var h = hitsAll[i];
+            if (!h.collider || h.collider.transform.IsChildOf(transform)) continue;
+            var enemy = h.collider.GetComponentInParent<EnemyAI>();
+            if (enemy)
+            {
+                if (enemy.IsDead) continue;
+                reticleTarget = ReticleTarget.Enemy;
+                reticleTargetDist = h.distance;
+                return;
+            }
+            var ally = h.collider.GetComponentInParent<SquadMateAI>();
+            if (ally)
+            {
+                if (ally.IsDown) continue;
+                reticleTarget = ReticleTarget.Friendly;
+                reticleAllyName = ally.DisplayName;
+                reticleTargetDist = h.distance;
+                return;
+            }
+            if (h.collider.isTrigger) continue;
+            // Allow crosshair detection through car/building glass so enemies behind windows still highlight red!
+            string nm = h.collider.name.ToLowerInvariant();
+            if (nm.StartsWith("pane ") || nm.Contains("glass") || nm.Contains("window") || nm.Contains("windshield") || CarDamage.Classify(h) == CarDamage.Glass) continue;
+            return; // solid opaque cover/wall blocks line of sight
+        }
+    }
 
     // aiming down the sights: focus on what the cross-hair is on, the gun right in front of your eye goes soft
     DepthOfField dof; float focusDist = 30f; bool dofSearched;
     void AimFocus()
     {
-        if (!dofSearched) { dofSearched = true; var vol = FindFirstObjectByType<Volume>(); if (vol && vol.profile) vol.profile.TryGet(out dof); }
+        if (!dofSearched)
+        {
+            // its own small global volume: the scene's profile asset is never written to at run time
+            dofSearched = true;
+            var vg = new GameObject("Aim focus volume"); vg.transform.SetParent(transform, false);
+            var vol = vg.AddComponent<Volume>(); vol.isGlobal = true; vol.priority = 30;
+            var prof = ScriptableObject.CreateInstance<VolumeProfile>(); dof = prof.Add<DepthOfField>(true); vol.profile = prof;
+            dof.mode.Override(DepthOfFieldMode.Off);
+        }
         if (dof == null) return;
         bool on = camRig.firstPerson && aimT > 0.5f && !W.melee && !(W.scope && aimT > 0.88f);
         if (on)
@@ -205,7 +279,6 @@ public class WeaponController : MonoBehaviour
             float target = RayNotSelf(ray.origin, ray.direction, 300f, out var h) ? h.distance : 300f;
             focusDist = Mathf.Lerp(focusDist, target, 1 - Mathf.Exp(-8 * Time.deltaTime));
             dof.mode.Override(DepthOfFieldMode.Bokeh);
-            // a small aperture: the rear sight goes soft the way it does to the eye, it must not melt into a blob
             dof.focalLength.Override(32f); dof.aperture.Override(20f);
             dof.focusDistance.Override(Mathf.Max(1f, focusDist));
         }
@@ -221,7 +294,7 @@ public class WeaponController : MonoBehaviour
     {
         tacticalReload = W.mag > 0;                                 // rounds left: tactical; empty: emergency
         float t = ReloadLen(tacticalReload);
-        reloading = true; reloadEnd = Time.time + t; vm.Reload(current, t, tacticalReload);
+        reloading = true; reloadEnd = Time.time + t; vm.Reload(VmSlot(current), t, tacticalReload);
     }
 
     // ---------- the shooter's body ----------
@@ -249,7 +322,8 @@ public class WeaponController : MonoBehaviour
     {
         if (Time.time - lastShotT > 0.35f) burstCount = 0;
         burstCount++; lastShotT = Time.time;
-        float mult = (Aiming ? 0.6f : 1f) * Mathf.Lerp(1f, player.Unsteady, 0.8f) * (1f + fatigue * 0.25f);
+        float mountMul = (TryGetComponent<TacticalMechanics>(out var tmRec) && tmRec.IsMounted) ? 0.38f : 1f;
+        float mult = (Aiming ? 0.6f : 1f) * mountMul * Mathf.Lerp(1f, player.Unsteady, 0.8f) * (1f + fatigue * 0.25f);
         Vector2 k;
         if (W.scope) k = new Vector2(Random.Range(-0.3f, 0.3f), 2.4f);
         else
@@ -280,9 +354,12 @@ public class WeaponController : MonoBehaviour
         if (k != null && k.digit1Key.wasPressedThisFrame) switchTo = 0;
         if (k != null && k.digit2Key.wasPressedThisFrame) switchTo = 1;
         if (k != null && k.digit3Key.wasPressedThisFrame) switchTo = 2;
+        if (k != null && k.digit4Key.wasPressedThisFrame) switchTo = 3;
+        if (k != null && k.digit5Key.wasPressedThisFrame) switchTo = 4;
         if (g != null && g.buttonNorth.wasPressedThisFrame) switchTo = (current + 1) % weapons.Length;
         if (m != null && Mathf.Abs(m.scroll.ReadValue().y) > 0.1f) switchTo = (current + (m.scroll.ReadValue().y < 0 ? 1 : weapons.Length - 1)) % weapons.Length;
-        quickKnife = (k != null && k.fKey.wasPressedThisFrame) || (g != null && g.rightStickButton.wasPressedThisFrame);
+        bool atClosedDoor = BuildingDoor.Nearest(transform.position, 2.2f) is { IsOpen: false };
+        quickKnife = (!atClosedDoor && k != null && k.fKey.wasPressedThisFrame) || (g != null && g.rightStickButton.wasPressedThisFrame);
         toggleView = k != null && k.vKey.wasPressedThisFrame;
         holdBreath = k != null && k.leftShiftKey.isPressed;
         if (k != null && k.xKey.wasPressedThisFrame) supportShoulder = !supportShoulder;
@@ -313,32 +390,94 @@ public class WeaponController : MonoBehaviour
         if (Time.time - lastShotT > 0.35f) burstCount = 0;          // a new burst: the last one's spread is gone
         float moving = Mathf.Clamp(player.Speed / PlayerController.JogSpeed, 0, 2);
         float spread = Aiming ? W.aimSpread * (1 + moving * 3f) : W.spread * (1 + moving * 0.6f);
-        spread *= (1 + fatigue * 0.8f) * player.Unsteady;
+        spread *= (1 + fatigue * 0.8f) * player.Unsteady * ((TryGetComponent<TacticalMechanics>(out var tmSpr) && tmSpr.IsMounted) ? 0.4f : 1f);
         spread += Mathf.Min(1.2f, Mathf.Max(0, burstCount) * (Aiming ? 0.05f : 0.12f));
         if (burstCount == 0 && moving < 0.1f) spread *= 0.4f;
         dir = Quaternion.AngleAxis(Random.Range(-spread, spread), ct.up) * Quaternion.AngleAxis(Random.Range(-spread, spread), ct.right) * dir;
 
+        // RPG-7 Rocket Launcher (slot 4): fires an explosive rocket projectile with smoke trail & 9.5 m blast radius
+        if (current == 4)
+        {
+            var muzzleR = Muzzle();
+            CombatFx.Muzzle(muzzleR, dir, true, true);
+            CombatAudio.Shot(1, muzzleR, true);
+            CombatAudio.Explosion(muzzleR + dir * 1.5f);
+            Kick();
+            vm.Fire(VmSlot(current), Aiming);
+            SpawnRocket(muzzleR + dir * 0.4f, dir);
+            lastShot = "RPG-7";
+            return;
+        }
+
+        bool heavyRound = W.scope || current == 3; // Sniper & PKM 7.62x54R punch harder through glass & car interiors
+        var muzzle = Muzzle();
         bool hit = Ballistic(start, dir * v, out var h);
 
-        var muzzle = Muzzle();
-        if (!(W.scope && Aiming)) CombatFx.Tracer(muzzle, hit ? h.point : origin + dir * 200, true, W.scope);
-        CombatFx.Muzzle(muzzle, dir, W.scope, true);
-        CombatAudio.Shot(W.scope ? 1 : 0, muzzle, true);
+        if (!(W.scope && Aiming)) CombatFx.Tracer(muzzle, hit ? h.point : origin + dir * 200, true, W.scope || current == 3);
+        CombatFx.Muzzle(muzzle, dir, heavyRound, true);
+        CombatAudio.Shot(heavyRound ? 1 : 0, muzzle, true);
         Kick();
-        vm.Fire(current, Aiming);
-        if (current == 0) Shell(0);
+        vm.Fire(VmSlot(current), Aiming);
+        if (current == 0 || current == 3) Shell(0);
 
+        // Multi-pass hit resolution: bullets penetrate car glass & building windows to strike car interiors (seats/dashboard/wheel) AND enemies standing behind the glass!
         if (hit)
         {
-            var d = h.collider.GetComponentInParent<Damageable>();
-            int car = CarDamage.None;
-            if (d) { d.Hit(W.damage, h.point, dir); hitMarker = 0.25f; hits++; }
-            else if ((car = CarDamage.Hit(h, dir, W.scope)) == CarDamage.None) Hole(h);        // a car marks its own hole or broken pane
-            if (!(d is EnemyAI) && car != CarDamage.Glass) CombatFx.Impact(h, dir, W.scope);   // a man shows his own hit (EnemyAI.Hit); glass breaks, it does not spark
+            float dmg = W.damage;
+            Collider skipCarBody = null;
+            RaycastHit curH = h;
+            for (int pass = 0; pass < 3; pass++)
+            {
+                var d = curH.collider.GetComponentInParent<Damageable>();
+                int car = CarDamage.None;
+                if (d)
+                {
+                    float prevHp = d.health;
+                    d.Hit(dmg, curH.point, dir);
+                    hitKill = prevHp > 0f && d.health <= 0f;
+                    hitMarker = hitKill ? 0.34f : 0.22f;
+                    hits++;
+                    break;
+                }
+                car = CarDamage.Hit(curH, dir, heavyRound);
+                if (car == CarDamage.None) Hole(curH);
+                if (car != CarDamage.Glass && car != CarDamage.Lamp) CombatFx.Impact(curH, dir, heavyRound);
+
+                // Penetrate glass (car or building window) or thin interior upholstery to hit what lies behind!
+                if (car == CarDamage.Glass || car == CarDamage.Interior)
+                {
+                    if (car == CarDamage.Glass) skipCarBody = curH.collider;
+                    dmg *= 0.85f;
+                    Vector3 nextO = curH.point + dir * (car == CarDamage.Glass ? 0.08f : 0.20f);
+                    if (!RayNotSelfSkip(nextO, dir, 140f, skipCarBody, out curH)) break;
+                    continue;
+                }
+                break;
+            }
         }
         lastShot = hit ? $"{(h.collider.GetComponentInParent<Damageable>() ? "TARGET " : "")}{h.distance:F0} m" : "miss";
     }
     string lastShot = "";
+
+    bool RayNotSelfSkip(Vector3 o, Vector3 d, float range, Collider skip, out RaycastHit best)
+    {
+        best = default; float bd = float.MaxValue; bool any = false;
+        foreach (var h in Physics.RaycastAll(o, d, range, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            if (h.distance < bd && h.collider != skip && !h.collider.transform.IsChildOf(transform)) { bd = h.distance; best = h; any = true; }
+        return any;
+    }
+
+    void SpawnRocket(Vector3 at, Vector3 dir)
+    {
+        var go = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+        go.name = "RPG_Rocket"; go.layer = 2; Destroy(go.GetComponent<Collider>());
+        go.transform.SetPositionAndRotation(at, Quaternion.LookRotation(dir) * Quaternion.Euler(90, 0, 0));
+        go.transform.localScale = new Vector3(0.08f, 0.28f, 0.08f);
+        go.GetComponent<MeshRenderer>().sharedMaterial = Rp.Lit("Rocket", new Color(0.24f, 0.29f, 0.18f), 0.3f, 0.35f);
+        var lt = go.AddComponent<Light>(); lt.type = LightType.Point; lt.color = new Color(1f, 0.65f, 0.25f); lt.range = 10f; lt.intensity = 3500f;
+        var rk = go.AddComponent<RpgRocket>();
+        rk.Init(dir, transform);
+    }
 
     // ---------- knife ----------
     // Which attack: decided by what is in front and where the eyes are, with chance in it so two attacks in
@@ -414,29 +553,27 @@ public class WeaponController : MonoBehaviour
 
     void OnVmSound(string s) => CombatAudio.Reload(s);     // "magout", "magin", "boltback", "boltfwd", "swish"
 
-    // a spent case flies out of the ejection port to the right
+    // a spent case flies out of the ejection port to the right — collider-free kinematic arc so it NEVER collides with CharacterController
     void Shell(int w)
     {
-        Rigidbody rb;
-        if (shells.Count >= 24) rb = shells.Dequeue();
+        KinematicDropProp sh;
+        if (shells.Count >= 24) sh = shells.Dequeue();
         else
         {
             var g = GunFactory.Shell(w == 1);
-            g.layer = 2;                                        // Ignore Raycast: bullets go through flying cases
+            g.layer = 2;
             foreach (Transform c in g.transform) c.gameObject.layer = 2;
-            var col = g.AddComponent<CapsuleCollider>(); col.direction = 2; col.radius = 0.006f; col.height = w == 1 ? 0.064f : 0.039f;
-            Physics.IgnoreCollision(col, cc);
-            rb = g.AddComponent<Rigidbody>(); rb.mass = 0.01f; rb.interpolation = RigidbodyInterpolation.Interpolate;
-            rb.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
+            foreach (var c in g.GetComponentsInChildren<Collider>(true)) DestroyImmediate(c);
+            sh = g.AddComponent<KinematicDropProp>();
         }
-        shells.Enqueue(rb);
+        shells.Enqueue(sh);
         var ct = cam.transform;
         var at = camRig.firstPerson ? vm.EjectPos(w) : (handGun[w] ? (GunFactory.Find(handGun[w], "Eject")?.position ?? Muzzle()) : Muzzle());
-        rb.gameObject.SetActive(true);
-        rb.transform.SetPositionAndRotation(at, ct.rotation * Quaternion.Euler(0, 90 + Random.Range(-20, 20), 0));
-        rb.linearVelocity = cc.velocity + ct.right * Random.Range(1.6f, 2.6f) + ct.up * Random.Range(1.1f, 1.8f) - ct.forward * Random.Range(0.1f, 0.5f);
-        rb.angularVelocity = Random.insideUnitSphere * 25f;
-        CombatFx.ShellSmoke(rb.transform);
+        sh.gameObject.SetActive(true);
+        sh.transform.SetPositionAndRotation(at, ct.rotation * Quaternion.Euler(0, 90 + Random.Range(-20, 20), 0));
+        sh.Init(cc.velocity + ct.right * Random.Range(1.6f, 2.6f) + ct.up * Random.Range(1.1f, 1.8f) - ct.forward * Random.Range(0.1f, 0.5f),
+                Random.insideUnitSphere * 720f, 0f, transform); // 0f lifetime = pooled, never destroyed
+        CombatFx.ShellSmoke(sh.transform);
         CombatAudio.ShellDrop(at, transform.position.y, w == 1);
     }
 
@@ -468,10 +605,14 @@ public class WeaponController : MonoBehaviour
 
     void Hole(RaycastHit h)
     {
-        var q = holes.Count >= 120 ? holes.Dequeue() : GameObject.CreatePrimitive(PrimitiveType.Quad);
-        if (q.TryGetComponent<Collider>(out var c)) Destroy(c);
-        q.GetComponent<Renderer>().sharedMaterial = holeMat;
-        q.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        GameObject q;
+        if (holes.Count >= 120) q = holes.Dequeue();
+        else
+        {
+            q = GameObject.CreatePrimitive(PrimitiveType.Quad); q.name = "Bullet hole"; q.layer = 2;
+            Destroy(q.GetComponent<Collider>());
+            var r = q.GetComponent<Renderer>(); r.sharedMaterial = holeMat; r.shadowCastingMode = ShadowCastingMode.Off; r.receiveShadows = false;
+        }
         q.transform.SetPositionAndRotation(h.point + h.normal * 0.01f, Quaternion.LookRotation(-h.normal) * Quaternion.Euler(0, 0, Random.Range(0, 360)));
         q.transform.localScale = Vector3.one * Random.Range(0.06f, 0.11f) * (W.scope ? 1.6f : 1f);
         q.transform.SetParent(h.collider.transform, true);
@@ -481,7 +622,7 @@ public class WeaponController : MonoBehaviour
     Vector3 Muzzle()
     {
         if (camRig.firstPerson) return vm.MuzzlePos;
-        var g = handGun[current]; var m = g ? GunFactory.Find(g, "Muzzle") : null;
+        var g = handGun[VmSlot(current)]; var m = g ? GunFactory.Find(g, "Muzzle") : null;
         return m ? m.position : transform.position + Vector3.up * 1.4f;
     }
 
@@ -492,7 +633,8 @@ public class WeaponController : MonoBehaviour
     public bool RifleSlung => slung;
     void Sling(bool on)
     {
-        var g = current == 0 ? rifle : current == 1 ? sniper : knife;
+        int s = VmSlot(current);
+        var g = s == 0 ? rifle : s == 1 ? sniper : knife;
         if (on == slung || !g || !chest) return;
         if (on)
         {
@@ -518,9 +660,10 @@ public class WeaponController : MonoBehaviour
 
     void ShowWeapon()
     {
-        if (rifle) rifle.gameObject.SetActive(current == 0);
-        if (sniper) sniper.gameObject.SetActive(current == 1);
-        if (knife) knife.gameObject.SetActive(current == 2);
+        int s = VmSlot(current);
+        if (rifle) rifle.gameObject.SetActive(s == 0);
+        if (sniper) sniper.gameObject.SetActive(s == 1);
+        if (knife) knife.gameObject.SetActive(s == 2);
     }
 
     // (sounds: CombatAudio.cs; dust, tracers, flash: CombatFx.cs)
@@ -539,6 +682,23 @@ public class WeaponController : MonoBehaviour
         t.SetPixels(px); t.Apply(); return t;
     }
 
+    // a round's hole: a dark pit with a chipped, paler rim, clear outside it (used as an HDRP decal)
+    static Texture2D HoleTexture(int n)
+    {
+        var t = new Texture2D(n, n, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp, name = "BulletHole" };
+        var rnd = new System.Random(4); var ph = new float[6]; for (int i = 0; i < ph.Length; i++) ph[i] = (float)rnd.NextDouble() * 6.2832f;
+        var px = new Color32[n * n];
+        for (int y = 0; y < n; y++) for (int x = 0; x < n; x++)
+        {
+            float dx = (x + 0.5f) / n * 2 - 1, dy = (y + 0.5f) / n * 2 - 1, r = Mathf.Sqrt(dx * dx + dy * dy), a = Mathf.Atan2(dy, dx);
+            float edge = 0.6f; for (int i = 0; i < ph.Length; i++) edge += Mathf.Sin(a * (i + 3) + ph[i]) * 0.045f;
+            float pit = Mathf.Clamp01((edge * 0.55f - r) / 0.1f), rim = Mathf.Clamp01((edge - r) / 0.16f);
+            var c = Color.Lerp(new Color(0.42f, 0.4f, 0.37f), new Color(0.03f, 0.028f, 0.025f), pit);
+            px[y * n + x] = new Color(c.r, c.g, c.b, Mathf.Max(pit, rim * 0.75f));
+        }
+        t.SetPixels32(px); t.Apply(true); return t;
+    }
+
     static Texture2D DotTexture(int n)
     {
         var t = new Texture2D(n, n, TextureFormat.RGBA32, false);
@@ -548,6 +708,7 @@ public class WeaponController : MonoBehaviour
 
     void OnGUI()
     {
+        if (GameStart.MenuOpen) return;
         float w = Screen.width, h = Screen.height, cx = w / 2, cy = h / 2;
         var white = Texture2D.whiteTexture;
         if (Aiming && W.scope && aimT > 0.88f)
@@ -567,40 +728,91 @@ public class WeaponController : MonoBehaviour
                 GUI.DrawTexture(new Rect(cx + i * inner / 5 - 2, cy - 2, 4, 4), white);
                 GUI.DrawTexture(new Rect(cx - 2, cy + i * inner / 5 - 2, 4, 4), white);
             }
-            GUI.color = new Color(1, 0.2f, 0.15f, 0.9f); GUI.DrawTexture(new Rect(cx - 1.5f, cy - 1.5f, 3, 3), white);
+            GUI.color = reticleTarget == ReticleTarget.Enemy ? new Color(1f, 0.14f, 0.12f, 1f) : new Color(1, 0.2f, 0.15f, 0.9f);
+            float dotSz = reticleTarget == ReticleTarget.Enemy ? 5f : 3f;
+            GUI.DrawTexture(new Rect(cx - dotSz * 0.5f, cy - dotSz * 0.5f, dotSz, dotSz), white);
             GUI.color = Color.black; GUI.DrawTexture(new Rect(0, 0, w, cy - r + 2), white); GUI.DrawTexture(new Rect(0, cy + r - 2, w, h - cy - r + 2), white);
         }
         else if (Aiming && !W.melee && camRig.firstPerson && aimT > 0.85f && !(current == 0 && GunFactory.RealAK))
         {
-            // the red dot, projected at infinity in the middle of the sight
-            GUI.color = new Color(1f, 0.15f, 0.1f, 0.35f); GUI.DrawTexture(new Rect(cx - 4, cy - 4, 8, 8), dotTex);
-            GUI.color = new Color(1f, 0.25f, 0.18f, 1f); GUI.DrawTexture(new Rect(cx - 2.5f, cy - 2.5f, 5, 5), dotTex);
+            // the red dot, projected at infinity in the middle of the sight (brightens & locks when on an enemy)
+            Color dotCol = reticleTarget == ReticleTarget.Enemy ? new Color(1f, 0.12f, 0.10f, 1f)
+                         : reticleTarget == ReticleTarget.Friendly ? new Color(0.28f, 0.95f, 0.45f, 1f)
+                         : new Color(1f, 0.28f, 0.20f, 1f);
+            float halo = reticleTarget == ReticleTarget.Enemy ? 12f : 8f;
+            GUI.color = new Color(dotCol.r, dotCol.g, dotCol.b, 0.42f); GUI.DrawTexture(new Rect(cx - halo * 0.5f, cy - halo * 0.5f, halo, halo), dotTex);
+            GUI.color = dotCol; GUI.DrawTexture(new Rect(cx - 2.5f, cy - 2.5f, 5, 5), dotTex);
         }
         else if (!(Aiming && !W.melee && camRig.firstPerson))
         {
-            // hip-fire cross-hair (none while aiming down the red dot)
-            float gap = W.melee ? 3 : (Aiming ? 4 : 9) + (player ? player.moveInput.magnitude * 10 : 0);
-            GUI.color = new Color(1, 1, 1, 0.9f);
-            if (W.melee) GUI.DrawTexture(new Rect(cx - 2, cy - 2, 4, 4), white);
+            // Call of Duty Target-Aware Crosshair: Crisp White -> Vivid Red on Enemy -> Emerald Green on Friendly SWAT
+            bool onEnemy = reticleTarget == ReticleTarget.Enemy;
+            bool onAlly = reticleTarget == ReticleTarget.Friendly;
+            float gap = W.melee ? 3 : (Aiming ? 4 : (onEnemy ? 6.5f : 9.5f)) + (player ? player.moveInput.magnitude * 10 : 0);
+            float tick = onEnemy ? 10f : 8.5f;
+            Color col = onEnemy ? new Color(1f, 0.17f, 0.14f, 0.98f)
+                      : onAlly ? new Color(0.28f, 0.94f, 0.46f, 0.95f)
+                      : new Color(0.97f, 0.98f, 1f, 0.92f);
+
+            void Bar(float x, float y, float bw, float bh)
+            {
+                GUI.color = new Color(0f, 0f, 0f, 0.72f);
+                GUI.DrawTexture(new Rect(x - 1f, y - 1f, bw + 2f, bh + 2f), white);
+                GUI.color = col;
+                GUI.DrawTexture(new Rect(x, y, bw, bh), white);
+            }
+
+            if (W.melee) Bar(cx - 2, cy - 2, 4, 4);
             else
             {
-                GUI.DrawTexture(new Rect(cx - 1, cy - gap - 8, 2, 8), white); GUI.DrawTexture(new Rect(cx - 1, cy + gap, 2, 8), white);
-                GUI.DrawTexture(new Rect(cx - gap - 8, cy - 1, 8, 2), white); GUI.DrawTexture(new Rect(cx + gap, cy - 1, 8, 2), white);
+                Bar(cx - 1f, cy - gap - tick, 2f, tick);
+                Bar(cx - 1f, cy + gap, 2f, tick);
+                Bar(cx - gap - tick, cy - 1f, tick, 2f);
+                Bar(cx + gap, cy - 1f, tick, 2f);
+                // Center precision pip (always bright red on enemy lock, subtle dot otherwise)
+                Bar(cx - (onEnemy ? 1.5f : 1f), cy - (onEnemy ? 1.5f : 1f), onEnemy ? 3f : 2f, onEnemy ? 3f : 2f);
             }
         }
+        else if (Aiming && current == 0 && GunFactory.RealAK && reticleTarget == ReticleTarget.Enemy)
+        {
+            // Subtle Call of Duty red target-lock indicator pip when iron-sighting directly onto an enemy
+            GUI.color = new Color(1f, 0.16f, 0.14f, 0.85f);
+            GUI.DrawTexture(new Rect(cx - 2f, cy - 2f, 4f, 4f), dotTex);
+        }
+
+        // Subtle CoD target readout beneath crosshair: friendly hero name in green, or red range lock on enemy
+        if (reticleTarget == ReticleTarget.Friendly && !string.IsNullOrEmpty(reticleAllyName))
+        {
+            UiKit.Ensure(h);
+            UiKit.LabelShadow(new Rect(cx - 140f, cy + 28f, 280f, 24f), UiKit.ShapeIfArabic(reticleAllyName), UiKit.StMicroCenter, new Color(0.36f, 0.96f, 0.52f, 0.95f));
+        }
+        else if (reticleTarget == ReticleTarget.Enemy && reticleTargetDist > 1f)
+        {
+            UiKit.Ensure(h);
+            string tag = Loc.T($"هدف معادٍ · {Mathf.RoundToInt(reticleTargetDist)} م", $"HOSTILE · {Mathf.RoundToInt(reticleTargetDist)}m");
+            UiKit.LabelShadow(new Rect(cx - 120f, cy + 28f, 240f, 22f), UiKit.ShapeIfArabic(tag), UiKit.StMicroCenter, new Color(1f, 0.26f, 0.22f, 0.92f));
+        }
+
         if (hitMarker > 0)
         {
-            GUI.color = new Color(1, 0.25f, 0.2f, hitMarker * 4);
+            float a = Mathf.Clamp01(hitMarker * 4.5f);
+            Color hmCol = hitKill ? new Color(1f, 0.14f, 0.12f, a) : new Color(1f, 0.96f, 0.92f, a);
+            float len = hitKill ? 15f : 11f, gapH = 5f, thickH = hitKill ? 2.6f : 2f;
             var m = GUI.matrix; GUIUtility.RotateAroundPivot(45, new Vector2(cx, cy));
-            GUI.DrawTexture(new Rect(cx - 12, cy - 1, 24, 2), white); GUI.DrawTexture(new Rect(cx - 1, cy - 12, 2, 24), white);
+            GUI.color = hmCol;
+            GUI.DrawTexture(new Rect(cx - gapH - len, cy - thickH * 0.5f, len, thickH), white);
+            GUI.DrawTexture(new Rect(cx + gapH, cy - thickH * 0.5f, len, thickH), white);
+            GUI.DrawTexture(new Rect(cx - thickH * 0.5f, cy - gapH - len, thickH, len), white);
+            GUI.DrawTexture(new Rect(cx - thickH * 0.5f, cy + gapH, thickH, len), white);
             GUI.matrix = m;
         }
         GUI.color = Color.white;
+        if (TacticalHud.Active) return;
         var style = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(h * 0.032f), alignment = TextAnchor.LowerRight, fontStyle = FontStyle.Bold };
         var small = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(h * 0.021f) };
         string ammo = W.melee ? "" : reloading ? "RELOADING" : $"{W.mag} / {W.reserve}";
         Shadowed(new Rect(w - 420, h - 110, 400, 90), $"{W.name}\n{ammo}", style);
-        Shadowed(new Rect(20, h - 70, 1500, 60), "LMB fire · RMB aim · R reload · Q/E lean · E door · X shoulder · 1/2/3 weapon · F knife · V view · Shift sprint / hold breath · C crouch · Z prone · Space jump · T time of day · F11 window" + (lastShot != "" ? $"   last: {lastShot}" : ""), small);
+        Shadowed(new Rect(20, h - 70, 1500, 60), "LMB fire · RMB aim · R reload · Q/E lean · X shoulder · 1/2/3 weapon · F knife · V view · Shift sprint / hold breath · C crouch · Z prone · Space jump · T time of day · F11 window" + (lastShot != "" ? $"   last: {lastShot}" : ""), small);
     }
 
     // white text with a dark shadow so it reads on bright stone and sky
@@ -608,6 +820,54 @@ public class WeaponController : MonoBehaviour
     {
         GUI.color = new Color(0, 0, 0, 0.8f); GUI.Label(new Rect(r.x + 2, r.y + 2, r.width, r.height), text, style);
         GUI.color = Color.white; GUI.Label(r, text, style);
+    }
+}
+
+public class RpgRocket : MonoBehaviour
+{
+    Vector3 vel; Transform owner; float life = 4.5f;
+    public void Init(Vector3 dir, Transform shooter) { vel = dir.normalized * 88f; owner = shooter; }
+
+    void Update()
+    {
+        float dt = Time.deltaTime; life -= dt;
+        vel += Vector3.down * 4.2f * dt;
+        Vector3 step = vel * dt;
+        if (Physics.Raycast(transform.position, vel.normalized, out var h, step.magnitude + 0.35f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
+            && (!owner || !h.collider.transform.IsChildOf(owner)))
+        {
+            Detonate(h.point, h.normal);
+            return;
+        }
+        transform.position += step;
+        transform.rotation = Quaternion.LookRotation(vel) * Quaternion.Euler(90, 0, 0);
+        CombatFx.Tracer(transform.position - vel.normalized * 1.4f, transform.position, true, true);
+        if (life <= 0f) Detonate(transform.position, Vector3.up);
+    }
+
+    void Detonate(Vector3 p, Vector3 n)
+    {
+        CombatFx.Explosion(p);
+        CombatAudio.Explosion(p);
+        CombatFx.Shake(1.6f, 0.55f);
+        // Massive anti-fortification blast: eliminates ambushes & blows out nearby car glass/tyres
+        for (int i = EnemyAI.All.Count - 1; i >= 0; i--)
+        {
+            var e = EnemyAI.All[i]; if (!e || e.IsDead) continue;
+            float d = Vector3.Distance(e.transform.position, p);
+            if (d < 10.5f) e.Hit(Mathf.Lerp(260f, 65f, d / 10.5f), e.transform.position + Vector3.up, (e.transform.position - p).normalized);
+        }
+        foreach (var col in Physics.OverlapSphere(p, 7.5f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+        {
+            if (col.name == "Body collider" || col.name.StartsWith("Pane ") || col.name.StartsWith("Lamp "))
+            {
+                Vector3 dir = (col.bounds.center - p).normalized;
+                if (dir.sqrMagnitude < 1e-4f) dir = Vector3.up;
+                if (Physics.Raycast(p + Vector3.up * 0.4f, dir, out var ch, 9f))
+                    CarDamage.Hit(ch, dir, true);
+            }
+        }
+        Destroy(gameObject);
     }
 }
 

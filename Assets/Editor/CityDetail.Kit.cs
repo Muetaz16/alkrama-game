@@ -1,4 +1,4 @@
-﻿// Third part of CityDetail: real facades from the Sabri building kit (Tools/blender/sabri_kit.py -> Models/Kit/sabri_kit.glb).
+// Third part of CityDetail: real facades from the Sabri building kit (Tools/blender/sabri_kit.py -> Models/Kit/sabri_kit.glb).
 // Every wall of a building near the play area gets a row of kit bays per floor, laid over the web city's painted box:
 // windows with stone frames and shutters, balconies, shops and doors on the streets, arches on the Italian blocks,
 // shell holes and collapsed tops on the ruined ones, floor bands, a cornice and parapet on the roof line, corner stones.
@@ -87,12 +87,12 @@ public static partial class CityDetail
         var trim = K(Mat2("KitTrim", "concrete_floor_worn_001", new Color(0.92f, 0.85f, 0.74f), 0.05f, 1f));
         var glass = K(Mat("KitGlass", c: new Color(0.09f, 0.095f, 0.1f), smooth: 0.72f, metal: 0.1f));   // dusty glass
         var frame = K(Mat2("KitFrame", "concrete_floor_worn_001", new Color(0.8f, 0.79f, 0.76f), 0.06f, 3f));
-        var metal = K(Mat("KitMetal", tex: "Rust", c: new Color(0.45f, 0.42f, 0.4f), smooth: 0.3f, metal: 0.6f));
+        var metal = K(Mat("KitMetal", ph: "rusty_metal_02", c: new Color(0.6f, 0.56f, 0.53f), smooth: 0.25f, metal: 0.6f));
         var dark = K(Mat("KitDark", c: new Color(0.015f, 0.014f, 0.013f), smooth: 0f));
         var block = K(Mat2("KitBlock", "broken_wall", new Color(0.85f, 0.8f, 0.74f), 0.05f, 1.5f));
         var streak = Mat("RainStreak", tex: "Streak", c: Color.white, smooth: 0.05f, transparent: true); KitMats.Add(streak.name); NoShadow.Add(streak.name);
         var shopShutter = K(Mat("KitShopShutter", tex: "Shutter", c: Color.white, smooth: 0.35f, metal: 0.5f));
-        var door = K(Mat("KitDoor", tex: "Rust", c: new Color(0.75f, 0.6f, 0.5f), smooth: 0.3f, metal: 0.4f));
+        var door = K(Mat("KitDoor", ph: "wood_peeling_paint_weathered", c: new Color(0.8f, 0.72f, 0.62f), smooth: 0.12f));
         var rebar = K(Mat("Rebar", tex: "Rust", c: new Color(0.7f, 0.6f, 0.55f), smooth: 0.2f, metal: 0.7f));
         var stone = K(Mat2("KitStone", "precast_stone_paving", new Color(0.72f, 0.68f, 0.62f), 0.05f, 1f));
         var signs = new[] { new Color(0.62f, 0.14f, 0.1f), new Color(0.1f, 0.38f, 0.22f), new Color(0.12f, 0.24f, 0.5f), new Color(0.82f, 0.62f, 0.15f), new Color(0.85f, 0.84f, 0.8f) }

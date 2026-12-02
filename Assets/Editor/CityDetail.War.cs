@@ -559,8 +559,8 @@ public static partial class CityDetail
         var mGraf = Mat("Graffiti", tex: "Graffiti", c: new Color(1, 1, 1, 0.92f), smooth: 0.1f, transparent: true);
         var mGrime = Mat("WallGrime", tex: "Grime", c: Color.white, smooth: 0.05f, transparent: true);
         var mRebar = Mat("Rebar", tex: "Rust", c: new Color(0.7f, 0.6f, 0.55f), smooth: 0.2f, metal: 0.7f);
-        var mHeap = Mat("RubbleHeap", tex: "Rubble", c: new Color(0.62f, 0.58f, 0.52f), smooth: 0.05f, tile: 1f);
-        var mConc = Mat("RubbleChunk", ph: "concrete_wall_008", c: new Color(0.56f, 0.53f, 0.49f), smooth: 0.04f);
+        var mHeap = Mat("RubbleHeap", ph: "rubble", c: new Color(0.86f, 0.82f, 0.76f), smooth: 0.05f, tile: 1f);
+        var mConc = Mat("RubbleChunk", ph: "cracked_concrete_wall", c: new Color(0.78f, 0.75f, 0.7f), smooth: 0.04f);
         var mBrick = Mat("Brick", c: new Color(0.62f, 0.36f, 0.25f), smooth: 0.08f, tex: "NoiseGrey");
         var mWire = Mat("Wire", c: new Color(0.03f, 0.03f, 0.03f), smooth: 0.3f);
         foreach (var m in new[] { mSlab, mParapet, mHeap, mPipe }) FarVisible.Add(m.name);
@@ -753,7 +753,7 @@ public static partial class CityDetail
     static void StreetDebris()
     {
         var mSand = Mat("SandSheet", tex: "SandSheet", c: Color.white, smooth: 0.05f, transparent: true);
-        var mConc = Mat("RubbleChunk", ph: "concrete_wall_008", c: new Color(0.56f, 0.53f, 0.49f), smooth: 0.04f);
+        var mConc = Mat("RubbleChunk", ph: "cracked_concrete_wall", c: new Color(0.78f, 0.75f, 0.7f), smooth: 0.04f);
         var mBrick = Mat("Brick", c: new Color(0.62f, 0.36f, 0.25f), smooth: 0.08f, tex: "NoiseGrey");
         var mPaper = TwoSided(Mat("Paper", c: new Color(0.86f, 0.85f, 0.8f), smooth: 0.1f));
         var mPlastic = Mat("Plastic", c: new Color(0.25f, 0.42f, 0.55f), smooth: 0.6f);

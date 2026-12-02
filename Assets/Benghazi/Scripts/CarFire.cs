@@ -14,7 +14,7 @@ public class CarFire : MonoBehaviour
 
     void Start()
     {
-        var shader = Shader.Find("Sprites/Default"); if (!shader) { enabled = false; return; }
+        var shader = Rp.Fx; if (!shader) { enabled = false; return; }
         if (!flameMat)
         {
             flameMat = new Material(shader) { mainTexture = Blob(64, false) }; flameMat.SetColor("_Color", new Color(2.6f, 1.25f, 0.42f, 1f));
@@ -83,7 +83,7 @@ public class CarFire : MonoBehaviour
 
         // its light on the street
         var lg = new GameObject("Fire light"); lg.transform.SetParent(transform, false); lg.transform.position = mid + Vector3.up * 0.9f;
-        glow = lg.AddComponent<Light>(); glow.type = LightType.Point; glow.color = new Color(1f, 0.52f, 0.2f); glow.range = 13f; glow.intensity = 5f; glow.shadows = LightShadows.None;
+        glow = lg.AddComponent<Light>(); glow.type = LightType.Point; glow.color = new Color(1f, 0.52f, 0.2f); glow.range = 14f; glow.intensity = 1800f; glow.shadows = LightShadows.None;
 
         if (!crackle) crackle = Crackle();
         var au = gameObject.AddComponent<AudioSource>(); au.clip = crackle; au.loop = true; au.spatialBlend = 1f; au.rolloffMode = AudioRolloffMode.Linear;
@@ -99,7 +99,7 @@ public class CarFire : MonoBehaviour
         if (glow)
         {
             float t = Time.time * 7f + seed;
-            glow.intensity = 4.2f + Mathf.PerlinNoise(t, seed) * 3.2f + Mathf.PerlinNoise(t * 3.1f, seed + 9) * 1.4f;
+            glow.intensity = 1400f + Mathf.PerlinNoise(t, seed) * 1100f + Mathf.PerlinNoise(t * 3.1f, seed + 9) * 500f;
         }
         // too close: it burns
         if (player && health && Time.time > nextBurn)

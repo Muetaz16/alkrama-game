@@ -27,19 +27,18 @@ public class ThirdPersonCamera : MonoBehaviour
         // small street detail is not worth drawing far away: layer 20 = props (kerbs, rubble, poles), 21 = flat marks (cracks, paint)
         var c = GetComponent<Camera>();
         if (c) { var d = new float[32]; d[20] = 190f; d[21] = 110f; d[22] = 280f; /* 22 = building kit facades */ c.layerCullDistances = d; c.layerCullSpherical = true; }
-        if (!externalInput && Application.isFocused) { Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false; }
+        if (!externalInput && !GameStart.MenuOpen && Application.isFocused) { Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false; }
     }
 
     void LateUpdate()
     {
-        if (!target) return;
+        if (!target || GameStart.MenuOpen || Time.timeScale <= 0.0001f) return;
         var d = lookDelta; lookDelta = Vector2.zero;
-        if (!externalInput)
+        if (!externalInput && !GameStart.MenuOpen)
         {
             if (Mouse.current != null) d += Mouse.current.delta.ReadValue() * mouseSensitivity;
             if (Gamepad.current != null) d += Gamepad.current.rightStick.ReadValue() * stickSensitivity * Time.deltaTime;
-            if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame) { Cursor.lockState = CursorLockMode.None; Cursor.visible = true; }
-            // click in the window to grab the mouse again
+            // click in the window to grab the mouse again (ESC pause menu is handled by GameStart)
             if (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame && Cursor.lockState != CursorLockMode.Locked)
             { Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false; }
             if (Cursor.lockState != CursorLockMode.Locked && Mouse.current != null) d -= Mouse.current.delta.ReadValue() * mouseSensitivity;   // don't spin while the mouse is free

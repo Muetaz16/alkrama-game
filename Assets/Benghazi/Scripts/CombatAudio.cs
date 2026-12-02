@@ -67,6 +67,14 @@ public static class CombatAudio
         for (int i = 0; i < bank.Length; i++) bank[i] = null;
     }
 
+    public static void ClearSceneCaches()
+    {
+        pendCount = 0; duck = duckApplied = duckPeak = 0;
+        listener = null; lpf = null; listenerCheck = 0;
+        pc = null; pcc = null; pcCheck = 0; wasGrounded = true;
+        if (AudioListener.volume < MasterVolume) AudioListener.volume = MasterVolume;
+    }
+
     // the synthesis starts before the scene loads, on other cores
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     static void Boot() { try { StartWorkers(); } catch (System.Exception e) { failed = true; Debug.LogWarning("CombatAudio off: " + e.Message); } }
@@ -228,6 +236,9 @@ public static class CombatAudio
 
     static AudioClip Pick(Id id)
     {
+        // Prefer any real recorded CC0 or studio SFX dropped into Resources/Audio/SFX/<IdName>.wav/.ogg
+        var ext = RadioAudio.LoadOptional("Audio/SFX/" + id);
+        if (ext) return ext;
         var a = bank[(int)id]; if (a == null) return null;
         int n = a.Length, k = Random.Range(0, n); if (n > 1 && k == lastPick[(int)id]) k = (k + 1) % n;
         for (int i = 0; i < n; i++) { int j = (k + i) % n; if (a[j]) { lastPick[(int)id] = j; return a[j]; } }

@@ -1,0 +1,62 @@
+using UnityEngine;
+using UnityEngine.Rendering;
+
+// URP Render-Pipeline material helper for "ثمن الكرامة" (Price of Dignity).
+// Mirrors HDRP's Rp API so all shared gameplay, weapon, car, FX, and squad scripts compile
+// and render natively on Universal Render Pipeline (URP/Lit + Sprites/Default) with zero HDRP dependencies.
+public static class Rp
+{
+    static Shader litShader, fxShader;
+
+    static Shader LitShader => litShader ? litShader : (litShader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard"));
+
+    public static Shader Fx => fxShader ? fxShader : (fxShader = Shader.Find("Sprites/Default"));
+
+    // No-op in URP (Sprites/Default is already unaffected by HDRP EV100 exposure)
+    public static void FxExposure(float ev100) { }
+
+    public static Material Lit(string name, Color c, float metal = 0f, float smooth = 0.3f, Texture tex = null)
+    {
+        var m = new Material(LitShader) { name = name };
+        m.SetColor("_BaseColor", c);
+        m.SetColor("_Color", c);
+        m.SetFloat("_Metallic", metal);
+        m.SetFloat("_Smoothness", smooth);
+        if (tex) { m.SetTexture("_BaseMap", tex); m.mainTexture = tex; }
+        m.enableInstancing = true;
+        return m;
+    }
+
+    public static Material Pbr(string name, Texture albedo, Texture normal, Texture ms, Color tint, float smoothness, float bump)
+    {
+        var m = new Material(LitShader) { name = name };
+        m.SetColor("_BaseColor", tint);
+        if (albedo) { m.SetTexture("_BaseMap", albedo); m.mainTexture = albedo; }
+        if (normal) { m.SetTexture("_BumpMap", normal); m.SetFloat("_BumpScale", bump); m.EnableKeyword("_NORMALMAP"); }
+        if (ms) { m.SetTexture("_MetallicGlossMap", ms); m.EnableKeyword("_METALLICSPECGLOSSMAP"); }
+        m.SetFloat("_Smoothness", Mathf.Clamp01(smoothness));
+        m.enableInstancing = true;
+        return m;
+    }
+
+    public static Material Cutout(string name, Color c, float metal, float smooth, Texture tex, float cutoff)
+    {
+        var m = Lit(name, c, metal, smooth, tex);
+        m.SetFloat("_AlphaClip", 1f);
+        m.SetFloat("_Cutoff", cutoff);
+        m.SetFloat("_Cull", 0f);
+        m.EnableKeyword("_ALPHATEST_ON");
+        m.renderQueue = (int)RenderQueue.AlphaTest;
+        return m;
+    }
+
+    public static void Color(Material m, Color c)
+    {
+        if (!m) return;
+        if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+        if (m.HasProperty("_Color")) m.SetColor("_Color", c);
+    }
+
+    public static bool DecalsReady => false;
+    public static Material Decal(string name, Texture tex, Color tint, float smoothness = 0.1f) => null;
+}

@@ -23,8 +23,14 @@ public class BuildingDoor : MonoBehaviour
     public bool Moving => t < 1f;
     public Vector3 Centre => centreW;
 
+    // 3-second Hold-E tactical door opening progress (read by TacticalHud to draw the radial progress circle)
+    public const float HoldSeconds = 3.0f;
+    public static float HoldProgress { get; private set; }
+    public static BuildingDoor HoldingDoor { get; private set; }
+
     Quaternion closed; Vector3 centreW;
-    float angle, from, target, t = 1f, nextLook;
+    float angle, from, target, t = 1f, activeSwing = 0.5f, nextLook, holdTimer;
+    bool holdLatched;
     AudioSource src;
     static AudioClip creak, thud;
     static PlayerController player; static float nextFind;
@@ -44,13 +50,14 @@ public class BuildingDoor : MonoBehaviour
         if (doorway) doorway.open = OpenOutward;
     }
     void OnDisable() { All.Remove(this); if (doorway && doorway.open == OpenOutward) doorway.open = null; }
-    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)] static void ResetStatics() { All.Clear(); player = null; nextFind = 0; }
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)] static void ResetStatics() { All.Clear(); player = null; nextFind = 0; HoldProgress = 0f; HoldingDoor = null; }
+    public static void ClearSceneCaches() { player = null; nextFind = 0; HoldProgress = 0f; HoldingDoor = null; }
 
     /// <summary>The door nearest to a point (for tests and scripted moves); null when none is within maxDist.</summary>
     public static BuildingDoor Nearest(Vector3 p, float maxDist = 1e9f)
     {
         BuildingDoor best = null; float bd = maxDist * maxDist;
-        foreach (var d in All) { float s = (d.centreW - p).sqrMagnitude; if (s < bd) { bd = s; best = d; } }
+        foreach (var d in All) { if (!d) continue; float s = (d.centreW - p).sqrMagnitude; if (s < bd) { bd = s; best = d; } }
         return best;
     }
 
@@ -58,17 +65,23 @@ public class BuildingDoor : MonoBehaviour
     public void Open(Vector3 from)
     {
         bool outside = Vector3.Dot(from - centreW, outward) > 0f;
-        Swing((outside ? 1f : -1f) * inwardSign * openAngle);
+        Swing((outside ? 1f : -1f) * inwardSign * openAngle, swingTime);
+    }
+    /// <summary>Violent kick-breach open: swings wide in 0.14s without mutating default swingTime.</summary>
+    public void KickOpen(Vector3 from)
+    {
+        bool outside = Vector3.Dot(from - centreW, outward) > 0f;
+        Swing((outside ? 1f : -1f) * inwardSign * openAngle, 0.14f);
     }
     /// <summary>Open into the street: what a man coming out of the building does (EnemyDoorway.open).</summary>
-    public void OpenOutward() { if (!IsOpen) Swing(-inwardSign * openAngle); }
-    public void Close() => Swing(0f);
+    public void OpenOutward() { if (!IsOpen) Swing(-inwardSign * openAngle, swingTime); }
+    public void Close() => Swing(0f, swingTime);
     public void Toggle(Vector3 from) { if (IsOpen) Close(); else Open(from); }
 
-    void Swing(float to)
+    void Swing(float to, float duration)
     {
         if (Mathf.Approximately(to, target)) return;
-        from = angle; target = to; t = 0f;
+        from = angle; target = to; activeSwing = Mathf.Max(0.05f, duration); t = 0f;
         Sound(to != 0f);
     }
 
@@ -76,16 +89,51 @@ public class BuildingDoor : MonoBehaviour
     {
         if (t < 1f)
         {
-            t = Mathf.Min(1f, t + Time.deltaTime / Mathf.Max(0.05f, swingTime));
+            t = Mathf.Min(1f, t + Time.deltaTime / Mathf.Max(0.05f, activeSwing));
             float e = t * t * (3f - 2f * t);                         // eases in and out
             angle = Mathf.Lerp(from, target, e);
             transform.localRotation = closed * Quaternion.Euler(0f, angle, 0f);
             if (t >= 1f && target == 0f) Latch();
         }
 
-        // the player: E, close enough, looking at the doorway
+        // the player: Hold E for 3 seconds to open a closed building door (with radial circle indicator), or tap E to close an open door
         var k = Keyboard.current;
-        if (k != null && k.eKey.wasPressedThisFrame && PlayerCanUse(out var pos)) Toggle(pos);
+        if (k != null && !GameStart.MenuOpen && PlayerCanUse(out var pos))
+        {
+            if (!IsOpen)
+            {
+                if (k.eKey.isPressed && !holdLatched)
+                {
+                    holdTimer += Time.deltaTime;
+                    HoldProgress = Mathf.Clamp01(holdTimer / HoldSeconds);
+                    HoldingDoor = this;
+                    if (holdTimer >= HoldSeconds)
+                    {
+                        Open(pos);
+                        holdTimer = 0f; HoldProgress = 0f; HoldingDoor = null; holdLatched = true;
+                    }
+                }
+                else
+                {
+                    if (!k.eKey.isPressed) holdLatched = false;
+                    if (holdTimer > 0f)
+                    {
+                        holdTimer = Mathf.Max(0f, holdTimer - Time.deltaTime * 3f);
+                        if (HoldingDoor == this) { HoldProgress = Mathf.Clamp01(holdTimer / HoldSeconds); if (holdTimer <= 0f) HoldingDoor = null; }
+                    }
+                }
+            }
+            else
+            {
+                if (HoldingDoor == this) { holdTimer = 0f; HoldProgress = 0f; HoldingDoor = null; }
+                if (!k.eKey.isPressed) holdLatched = false;
+                if (k.eKey.wasPressedThisFrame && !holdLatched) Close();
+            }
+        }
+        else if (HoldingDoor == this)
+        {
+            holdTimer = 0f; HoldProgress = 0f; HoldingDoor = null; holdLatched = false;
+        }
 
         // an enemy walking up to the closed door pushes it open
         if (!IsOpen && Time.time >= nextLook)

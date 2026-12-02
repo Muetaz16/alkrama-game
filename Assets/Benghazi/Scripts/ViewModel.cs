@@ -158,12 +158,11 @@ public class ViewModel : MonoBehaviour
     static void MagTop(Transform magT, Vector3 front, Vector3 rear)
     {
         foreach (var r in magT.GetComponentsInChildren<Renderer>(true)) foreach (var m in r.sharedMaterials) if (m && m.HasProperty("_Cull")) m.SetFloat("_Cull", 0f);
-        var sh = Shader.Find("Universal Render Pipeline/Lit"); if (!sh) return;
         if (!brassMat)
         {
-            brassMat = new Material(sh); brassMat.SetColor("_BaseColor", new Color(0.62f, 0.47f, 0.2f)); brassMat.SetFloat("_Metallic", 0.9f); brassMat.SetFloat("_Smoothness", 0.55f);
-            copperMat = new Material(sh); copperMat.SetColor("_BaseColor", new Color(0.55f, 0.3f, 0.2f)); copperMat.SetFloat("_Metallic", 0.9f); copperMat.SetFloat("_Smoothness", 0.5f);
-            lipMat = new Material(sh); lipMat.SetColor("_BaseColor", new Color(0.085f, 0.085f, 0.09f)); lipMat.SetFloat("_Metallic", 0.8f); lipMat.SetFloat("_Smoothness", 0.35f);
+            brassMat = Rp.Lit("BrassCase", new Color(0.62f, 0.47f, 0.2f), 0.9f, 0.55f);
+            copperMat = Rp.Lit("CopperBullet", new Color(0.55f, 0.3f, 0.2f), 0.9f, 0.5f);
+            lipMat = Rp.Lit("MagLip", new Color(0.085f, 0.085f, 0.09f), 0.8f, 0.35f);
         }
         var par = magT.parent; float k = 1f / Mathf.Max(1e-4f, magT.lossyScale.x);
         Transform Piece(PrimitiveType type, string name, Material mat, Vector3 at, Vector3 size, Vector3 euler, Transform under)
@@ -256,7 +255,7 @@ public class ViewModel : MonoBehaviour
             back = pull * (1 - Mathf.InverseLerp(RBack, RHome, u));
             pos += new Vector3(0, 0, -0.014f) * back; rot += new Vector3(-1.5f, 0, 0) * back;
             rackLag = Sm(u, RBack, RHome);                                   // the hand lets go: it stays back while the bolt flies home
-            if (u >= RHome && !rackJolt) { rackJolt = true; recPV += new Vector3(0, -0.05f, 0.5f); recRV += new Vector3(40f, 0, 0); }   // bolt slams home
+            if (u >= RHome && !rackJolt) { rackJolt = true; recPV += new Vector3(0, -0.02f, 0.14f); recRV += new Vector3(14f, 0, 0); }   // bolt slams home cleanly without violent kick
         }
         if (!mag[w] || !spare[w]) return;
         var pouchL = mag[w].parent.InverseTransformPoint(cam.transform.TransformPoint(Pouch(side)));
@@ -324,20 +323,23 @@ public class ViewModel : MonoBehaviour
         }
     }
 
-    // the empty mag falls to the ground and stays there a while
+    // the empty mag falls to the ground and stays there a while — ZERO colliders, ZERO Rigidbody:
+    // uses lightweight raycast floor bounce so it is 100% physically impossible to push or depenetrate the player.
     void DropMag(int w)
     {
-        var m = mag[w];
+        var m = mag[w]; if (!m) return;
         var go = Instantiate(m.gameObject); go.name = "Dropped mag";
-        go.transform.SetPositionAndRotation(m.position, m.rotation); go.transform.localScale = m.lossyScale;
-        go.layer = 2;
+        foreach (var oldC in go.GetComponentsInChildren<Collider>(true)) DestroyImmediate(oldC);
+        foreach (var oldRb in go.GetComponentsInChildren<Rigidbody>(true)) DestroyImmediate(oldRb);
+        go.transform.SetPositionAndRotation(m.position - cam.transform.up * 0.14f + cam.transform.forward * 0.22f, m.rotation);
+        go.transform.localScale = m.lossyScale;
+        go.layer = 2; // Ignore Raycast
         foreach (var r in go.GetComponentsInChildren<Renderer>(true)) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
-        var bc = go.AddComponent<BoxCollider>(); bc.center = magCentre[w] - magHome[w]; bc.size = Vector3.Max(magSize[w], Vector3.one * 0.02f);
-        var cc = player.GetComponent<CharacterController>(); if (cc) Physics.IgnoreCollision(bc, cc);
-        var rb = go.AddComponent<Rigidbody>(); rb.mass = 0.45f; rb.interpolation = RigidbodyInterpolation.Interpolate;
-        rb.linearVelocity = cc ? cc.velocity * 0.8f : Vector3.zero; rb.linearVelocity += -cam.transform.up * 0.6f + cam.transform.forward * 0.2f;
-        rb.angularVelocity = Random.insideUnitSphere * 4f;
-        Destroy(go, 25f);
+
+        var cc = player ? player.GetComponent<CharacterController>() : null;
+        var drop = go.AddComponent<KinematicDropProp>();
+        drop.Init((cc ? cc.velocity * 0.45f : Vector3.zero) - cam.transform.up * 0.9f + cam.transform.forward * 0.35f,
+                  Random.insideUnitSphere * 180f, 18f, player ? player.transform : null);
     }
 
     // Knife work. Two grips:
@@ -1121,7 +1123,7 @@ public class ViewModel : MonoBehaviour
     Transform BuildFlash(Transform at)
     {
         var g = new GameObject("Flash").transform; g.SetParent(at, false);
-        var mat = new Material(Shader.Find("Sprites/Default")) { mainTexture = FlashTex(128) };
+        var mat = new Material(Rp.Fx) { mainTexture = FlashTex(128) };
         var quad = GameObject.CreatePrimitive(PrimitiveType.Quad); var qm = quad.GetComponent<MeshFilter>().sharedMesh; Destroy(quad);
         void Q(Vector3 p, Vector3 e, Vector3 s)
         {
@@ -1148,5 +1150,41 @@ public class ViewModel : MonoBehaviour
             c.a = Mathf.Clamp01(a); t.SetPixel(x, y, c);
         }
         t.Apply(); return t;
+    }
+}
+
+// Collider-free falling prop for dropped magazines & spent brass casings:
+// bounces realistically on street/floor via raycast without EVER touching or pushing CharacterController.
+public class KinematicDropProp : MonoBehaviour
+{
+    Vector3 vel, angVel;
+    Transform ignoreRoot;
+    float destroyAt;
+    bool settled;
+
+    public void Init(Vector3 initialVel, Vector3 initialAngVel, float lifetime, Transform ignore)
+    {
+        vel = initialVel; angVel = initialAngVel; ignoreRoot = ignore; settled = false;
+        destroyAt = lifetime > 0f ? Time.time + lifetime : -1f;
+    }
+
+    void Update()
+    {
+        if (destroyAt > 0f && Time.time >= destroyAt) { Destroy(gameObject); return; }
+        if (settled) return;
+        float dt = Mathf.Min(Time.deltaTime, 0.05f);
+        vel += Physics.gravity * dt;
+        Vector3 step = vel * dt;
+        float dist = step.magnitude;
+        if (dist > 1e-4f && Physics.Raycast(transform.position, step / dist, out var h, dist + 0.03f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
+            && (!ignoreRoot || !h.collider.transform.IsChildOf(ignoreRoot)))
+        {
+            transform.position = h.point + h.normal * 0.025f;
+            vel = Vector3.Reflect(vel, h.normal) * 0.32f;
+            angVel *= 0.45f;
+            if (vel.sqrMagnitude < 0.12f) { vel = Vector3.zero; angVel = Vector3.zero; settled = true; return; }
+        }
+        else transform.position += step;
+        transform.Rotate(angVel * dt, Space.World);
     }
 }

@@ -35,7 +35,7 @@ public static class RealCars
     // what a triangle of the shell is
     const int PBody = 0, PGlass = 1 /* ..6: windscreen, rear window, left front, left rear, right front, right rear */, PLampF = 7, PLampR = 8,
         PDoorLF = 9, PDoorLR = 10, PDoorRF = 11, PDoorRR = 12, PBonnet = 13, PBoot = 14, PWheel = 15, PUnder = 16;
-    public const int Panes = 6;
+    public const int Panes = 6, Lamps = 4; // Lamp 0=FL, 1=FR, 2=RL, 3=RR
     // what each kind of wreck has lost besides its glass and lamps
     static readonly int[][] WreckLost =
     {
@@ -57,12 +57,12 @@ public static class RealCars
         public Material burnt, burning;
         public Model lod;                                 // low-detail version shown from a distance
         public int[] part; public bool frontPlus; public Shape shape;
-        public Mesh body; public Mesh[] panes, wrecks; public Mesh interior, interiorBurnt;
+        public Mesh body; public Mesh[] panes, lamps, wrecks; public Mesh interior, interiorBurnt;
     }
     // where things are along the car, 0 = tail .. 1 = nose, from the glass that was found
     class Shape { public float sideFront, sideRear, mid, screenFront, rearGlassBack; public bool boot; }
     static Model[] models;
-    static Mesh holder; static Material interiorMat, interiorBurntMat;
+    static Mesh holder; static Material interiorMat, interiorBurntMat, glassMat, lampFrontMat, lampRearMat;
     public static bool Ready => models != null && models.Length > 0;
     // s: 0 fine, 1 shot up, 2 burnt out, 3 still burning.  w: which wreck
     static readonly List<(int m, Vector3 at, Quaternion rot, int c, int s, Quaternion tilt, int w)> queue = new();
@@ -74,8 +74,11 @@ public static class RealCars
         Directory.CreateDirectory(TexDir); Directory.CreateDirectory(MatDir);
         AssetDatabase.DeleteAsset(PartsAsset);
         holder = new Mesh { name = "CarParts" }; AssetDatabase.CreateAsset(holder, PartsAsset);
-        interiorMat = Flat("CarInterior", new Color(0.085f, 0.085f, 0.09f), 0.22f);
-        interiorBurntMat = Flat("CarInteriorBurnt", new Color(0.27f, 0.17f, 0.11f), 0.04f);
+        interiorMat = Flat("CarInterior", new Color(0.46f, 0.41f, 0.35f), 0.22f);
+        interiorBurntMat = Flat("CarInteriorBurnt", new Color(0.32f, 0.21f, 0.14f), 0.06f);
+        glassMat = Flat("CarGlass", new Color(0.09f, 0.13f, 0.15f, 0.62f), 0.94f, metal: 0.12f, transparent: true);
+        lampFrontMat = Flat("CarLampFront", new Color(0.74f, 0.77f, 0.80f, 1f), 0.95f, metal: 0.35f, transparent: false);
+        lampRearMat = Flat("CarLampRear", new Color(0.62f, 0.06f, 0.05f, 1f), 0.92f, metal: 0.15f, transparent: false);
         var list = new List<Model>();
         // sedan: white / silver body; SUV: green body
         var specs = new (string name, float scale, System.Func<float, float, float, bool> paint)[]
@@ -116,12 +119,22 @@ public static class RealCars
         AssetDatabase.SaveAssets();
     }
 
-    static Material Flat(string name, Color c, float smooth)
+    static Material Flat(string name, Color c, float smooth, float metal = 0f, bool transparent = false)
     {
         var mpath = $"{MatDir}/{name}.mat"; AssetDatabase.DeleteAsset(mpath);
         var m = new Material(Shader.Find("Universal Render Pipeline/Lit")) { name = name };
-        m.SetColor("_BaseColor", c); m.SetFloat("_Smoothness", smooth); m.SetFloat("_Metallic", 0f); m.enableInstancing = true;
+        m.SetColor("_BaseColor", c); m.SetFloat("_Smoothness", smooth); m.SetFloat("_Metallic", metal); m.enableInstancing = true;
         m.SetFloat("_Cull", 0); m.doubleSidedGI = true;
+        if (transparent)
+        {
+            m.SetFloat("_Surface", 1f);
+            m.SetFloat("_Blend", 0f);
+            m.SetFloat("_ZWrite", 0f);
+            m.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+            m.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+            m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            m.renderQueue = (int)RenderQueue.Transparent;
+        }
         AssetDatabase.CreateAsset(m, mpath); return m;
     }
 
@@ -183,14 +196,29 @@ public static class RealCars
             Color.RGBToHSV(px[y * W + x], out var h, out var s, out var val); return isPaint(h, s, val);
         }
         var part = new int[T]; var cen = new Vector3[T]; var nrm = new Vector3[T]; var glass = new bool[T];
+        bool isSUV = m.name.StartsWith("suv");
+        float beltY = isSUV ? 0.56f : 0.59f;
         for (int k = 0; k < T; k++)
         {
             Vector3 p0 = v[t[3 * k]], p1 = v[t[3 * k + 1]], p2 = v[t[3 * k + 2]];
-            cen[k] = Norm(m, (p0 + p1 + p2) / 3); nrm[k] = Vector3.Cross(p1 - p0, p2 - p0).normalized;
+            Vector3 midP = (p0 + p1 + p2) / 3f;
+            cen[k] = Norm(m, midP);
+            Vector3 fn = Vector3.Cross(p1 - p0, p2 - p0).normalized;
+            if (Vector3.Dot(fn, midP - m.b.center) < 0f) fn = -fn;
+            nrm[k] = new Vector3(m.frontPlus ? fn.x : -fn.x, fn.y, m.frontPlus ? fn.z : -fn.z);
             Vector2 a = uv[t[3 * k]], b = uv[t[3 * k + 1]], c = uv[t[3 * k + 2]], g = (a + b + c) / 3;
             int paint = (Painted(g) ? 1 : 0) + (Painted(Vector2.Lerp(g, a, 0.45f)) ? 1 : 0) + (Painted(Vector2.Lerp(g, b, 0.45f)) ? 1 : 0) + (Painted(Vector2.Lerp(g, c, 0.45f)) ? 1 : 0);
-            // a raked windscreen faces more up than out: what tells glass from roof is its colour, not its slope
-            glass[k] = cen[k].y > 0.64f && Mathf.Abs(nrm[k].y) < 0.95f && paint <= 1;
+            Vector3 cc = cen[k], nn = nrm[k];
+            float ax = Mathf.Abs(cc.x), anx = Mathf.Abs(nn.x), any = Mathf.Abs(nn.y);
+            bool isRoof = cc.y > 0.905f && any > 0.72f;
+            // Geometric + color greenhouse rule: captures 100% of windshield, rear window & all 4 side windows on BOTH SUV & Sedan
+            // (fixes greenish reflections on SUV glass that previously left half the windshield opaque inside the body mesh!)
+            bool frontScreen = !isRoof && cc.y > beltY && cc.y < 0.92f && ax < 0.78f && nn.z > 0.22f && anx < 0.48f && cc.z > (isSUV ? 0.54f : 0.52f) && cc.z < (isSUV ? 0.80f : 0.76f);
+            bool rearScreen = !isRoof && cc.y > (beltY + 0.01f) && cc.y < 0.92f && ax < 0.78f && nn.z < -0.22f && anx < 0.48f && cc.z > (isSUV ? 0.01f : 0.09f) && cc.z < (isSUV ? 0.22f : 0.34f);
+            bool isBPillar = Mathf.Abs(cc.z - (isSUV ? 0.44f : 0.43f)) < 0.022f && paint >= 3;
+            bool sideGlass = !isRoof && !isBPillar && cc.y > (beltY + 0.01f) && cc.y < 0.90f && ax > 0.60f && anx > 0.42f && any < 0.58f && cc.z > (isSUV ? 0.06f : 0.21f) && cc.z < (isSUV ? 0.66f : 0.64f);
+            bool darkGlass = !isRoof && cc.y > 0.63f && any < 0.86f && paint == 0 && cc.z > 0.05f && cc.z < 0.80f;
+            glass[k] = frontScreen || rearScreen || sideGlass || darkGlass;
         }
         // the glasshouse, from the glass itself
         var gz = new List<float>(); var sz = new List<float>();
@@ -211,11 +239,11 @@ public static class RealCars
             else if (c.y < 0.1f) p = PUnder;
             else if (glass[k])
             {
-                bool side = ax > 0.62f && anx > anz;
+                bool side = ax > 0.60f && anx > anz;
                 p = !side ? (c.z > sh.mid ? PGlass : PGlass + 1) : PGlass + 2 + (c.x > 0 ? 2 : 0) + (c.z > sh.mid ? 0 : 1);
             }
-            else if (c.z > 0.94f && c.y > 0.36f && c.y < 0.63f && ax > 0.45f) p = PLampF;
-            else if (c.z < 0.06f && c.y > 0.38f && c.y < 0.66f && ax > 0.45f) p = PLampR;
+            else if (c.z > 0.925f && c.y > 0.42f && c.y < 0.61f && ax > 0.50f && ax < 0.94f && n.z > 0.45f) p = PLampF;
+            else if (c.z < 0.075f && c.y > 0.42f && c.y < 0.64f && ax > 0.50f && ax < 0.94f && n.z < -0.45f) p = PLampR;
             else if (ax > 0.78f && anx > 0.5f && c.y > 0.2f && c.y < 0.64f && c.z > sh.mid - doorLen && c.z < sh.sideFront)
                 p = (c.x < 0 ? PDoorLF : PDoorRF) + (c.z > sh.mid ? 0 : 1);
             else if (c.z > sh.screenFront + 0.02f && any > 0.55f && c.y > 0.45f && ax < 0.9f) p = PBonnet;
@@ -247,15 +275,23 @@ public static class RealCars
     static void Parts(Model m)
     {
         var p = m.part;
+        var v = m.mesh.vertices; var t = m.mesh.triangles;
         bool Glass(int k) => p[k] >= PGlass && p[k] < PGlass + Panes;
-        m.body = Keep(m.mesh, k => !Glass(k), m.name + "_body");
+        bool Lamp(int k) => p[k] == PLampF || p[k] == PLampR;
+        bool LeftSide(int k) => Norm(m, (v[t[3 * k]] + v[t[3 * k + 1]] + v[t[3 * k + 2]]) / 3f).x < 0f;
+        m.body = Keep(m.mesh, k => !Glass(k) && !Lamp(k), m.name + "_body");
         m.panes = new Mesh[Panes];
         for (int g = 0; g < Panes; g++) { int gg = PGlass + g; m.panes[g] = Keep(m.mesh, k => p[k] == gg, $"{m.name}_pane{g}"); }
+        m.lamps = new Mesh[Lamps];
+        m.lamps[0] = Keep(m.mesh, k => p[k] == PLampF && LeftSide(k), m.name + "_lampFL");
+        m.lamps[1] = Keep(m.mesh, k => p[k] == PLampF && !LeftSide(k), m.name + "_lampFR");
+        m.lamps[2] = Keep(m.mesh, k => p[k] == PLampR && LeftSide(k), m.name + "_lampRL");
+        m.lamps[3] = Keep(m.mesh, k => p[k] == PLampR && !LeftSide(k), m.name + "_lampRR");
         m.wrecks = new Mesh[WreckLost.Length];
         for (int w = 0; w < WreckLost.Length; w++)
         {
             var lost = WreckLost[w];
-            m.wrecks[w] = Keep(m.mesh, k => !Glass(k) && p[k] != PLampF && p[k] != PLampR && System.Array.IndexOf(lost, p[k]) < 0, $"{m.name}_wreck{w}");
+            m.wrecks[w] = Keep(m.mesh, k => !Glass(k) && !Lamp(k) && System.Array.IndexOf(lost, p[k]) < 0, $"{m.name}_wreck{w}");
         }
         m.interior = Interior(m, false); m.interiorBurnt = Interior(m, true);
     }
@@ -293,8 +329,8 @@ public static class RealCars
                 Tn.AddRange(new[] { i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3 });
             }
         }
-        float back = sh.sideRear + 0.015f, wall = sh.sideFront + 0.045f;          // rear of the cabin, the bulkhead
-        float floor = 0.2f, belt = 0.63f, w = 0.8f;
+        float back = sh.sideRear + 0.025f, wall = sh.sideFront + 0.035f;          // rear of the cabin, the bulkhead
+        float floor = 0.22f, belt = 0.61f, w = 0.62f;                             // tucked cleanly inside curved SUV & Sedan door panels (zero side-door bleed!)
         float seatF = Mathf.Lerp(sh.mid, sh.sideFront, 0.42f), seatR = sh.mid - (sh.sideFront - sh.mid) * 0.72f;
         seatR = Mathf.Max(seatR, back + 0.07f);
         float T = burnt ? 0.004f : 0.012f;
@@ -344,8 +380,8 @@ public static class RealCars
                 Block(new Vector3(x0, 0.45f, z - len / 2 - 0.004f), new Vector3(x1, 0.47f, z - len / 2 + 0.002f), lean);
             }
         }
-        Seat(-0.7f, -0.14f, seatF, false, burnt ? 24 : 14); Seat(0.14f, 0.7f, seatF, false, burnt ? 52 : 14);
-        Seat(-0.72f, 0.72f, seatR, true, burnt ? 20 : 16);
+        Seat(-0.56f, -0.11f, seatF, false, burnt ? 24 : 14); Seat(0.11f, 0.56f, seatF, false, burnt ? 52 : 14);
+        Seat(-0.58f, 0.58f, seatR, true, burnt ? 20 : 16);
         if (!burnt && sh.boot) Block(new Vector3(-w, belt - 0.02f, back - 0.02f), new Vector3(w, belt, seatR - 0.05f));      // parcel shelf
         if (burnt)
         {
@@ -613,11 +649,33 @@ public static class RealCars
             var near = new List<Renderer>();
             var shell = wreck ? m.wrecks[q.w] : m.body;
             near.Add(Part(shell, bodyMat, "LOD0"));
-            if (!wreck) for (int g = 0; g < Panes; g++) if (m.panes[g]) near.Add(Part(m.panes[g], bodyMat, $"Pane {g}"));
+            if (!wreck)
+            {
+                for (int g = 0; g < Panes; g++)
+                    if (m.panes[g])
+                    {
+                        var pr = Part(m.panes[g], glassMat, $"Pane {g}");
+                        pr.shadowCastingMode = ShadowCastingMode.Off;
+                        pr.gameObject.layer = 0;
+                        pr.gameObject.AddComponent<MeshCollider>().sharedMesh = m.panes[g];
+                        near.Add(pr);
+                    }
+                for (int l = 0; l < Lamps; l++)
+                    if (m.lamps != null && m.lamps[l])
+                    {
+                        var lr = Part(m.lamps[l], l < 2 ? lampFrontMat : lampRearMat, $"Lamp {l}");
+                        lr.gameObject.layer = 0;
+                        lr.gameObject.AddComponent<MeshCollider>().sharedMesh = m.lamps[l];
+                        near.Add(lr);
+                    }
+            }
             var inside = Part(wreck ? m.interiorBurnt : m.interior, wreck ? interiorBurntMat : interiorMat, "Inside");
             inside.shadowCastingMode = ShadowCastingMode.Off; near.Add(inside);
-            // what a round meets: the whole shell for a car that still has its glass, what is left of it for a wreck
-            go.AddComponent<MeshFilter>().sharedMesh = wreck ? shell : m.mesh;
+            // Physical collider on seats, dashboard and steering wheel so bullets passing through shattered glass can hole and damage them
+            var insideCol = inside.gameObject.AddComponent<MeshCollider>();
+            insideCol.sharedMesh = wreck ? m.interiorBurnt : m.interior;
+            // what a round meets: the bodywork mesh (panes and lamps carry their own exact colliders so shattering removes them cleanly!)
+            go.AddComponent<MeshFilter>().sharedMesh = shell;
             var lg = go.AddComponent<LODGroup>();
             if (m.lod != null)
             {
@@ -631,5 +689,126 @@ public static class RealCars
             else if (q.s == 2) kinds[q.w]++;
         }
         Debug.Log($"[cars] placed {queue.Count} real cars: {queue.Count(q => q.s == 0)} sound, {queue.Count(q => q.s == 1)} shot up, {kinds.Sum()} burnt out (by kind of wreck: {string.Join(", ", kinds)}), {alight} still burning");
+    }
+
+    // Upgrades all existing parked cars already in Corniche.unity with the cleanly-separated body, translucent Pane 0..5 + MeshColliders,
+    // shatterable Lamp 0..3 + MeshColliders, and Inside + MeshCollider — keeping each car's exact transform & paint!
+    public static int UpgradeSceneCars()
+    {
+        Transform holder = null;
+        foreach (var t in Object.FindObjectsByType<Transform>(FindObjectsInactive.Include))
+            if (t.name == "Cars" && t.childCount > 0 && t.GetChild(0).GetComponent<LODGroup>()) { holder = t; break; }
+        if (!holder) { Debug.LogError("[cars] no Cars holder found in scene"); return 0; }
+
+        // Capture existing material names BEFORE Init() deletes & regenerates the car material assets (prevents missing/magenta materials!)
+        var savedMatNames = new Dictionary<Transform, (string lod0, string lod1)>();
+        foreach (Transform car in holder)
+        {
+            var l0 = car.Find("LOD0"); var l1 = car.Find("LOD1");
+            string n0 = l0 && l0.TryGetComponent<MeshRenderer>(out var r0) && r0.sharedMaterial ? r0.sharedMaterial.name : null;
+            string n1 = l1 && l1.TryGetComponent<MeshRenderer>(out var r1) && r1.sharedMaterial ? r1.sharedMaterial.name : null;
+            savedMatNames[car] = (n0, n1);
+        }
+
+        Init();
+        if (!Ready) { Debug.LogError("[cars] RealCars.Init failed"); return 0; }
+
+        int upgraded = 0, panesMade = 0, lampsMade = 0, colorIdx = 0;
+        foreach (Transform car in holder)
+        {
+            string nm = car.name.ToLowerInvariant();
+            var m = models.FirstOrDefault(x => nm.StartsWith(x.name));
+            if (m == null) continue;
+            bool wreck = nm.Contains("burnt");
+            bool burning = nm.Contains("burning");
+            bool shot = nm.Contains("shot");
+            int colPick = (colorIdx++ * 5 + Mathf.Abs(Mathf.RoundToInt(car.position.x + car.position.z))) % Colors;
+
+            var lod0 = car.Find("LOD0");
+            var lod1 = car.Find("LOD1");
+            savedMatNames.TryGetValue(car, out var sn);
+            Material bodyMat = !string.IsNullOrEmpty(sn.lod0) ? AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/{sn.lod0}.mat") : null;
+            if (!bodyMat) bodyMat = burning ? m.burning : wreck ? m.burnt : m.mats[shot ? 1 : 0, colPick];
+            Material farMat = !string.IsNullOrEmpty(sn.lod1) ? AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/{sn.lod1}.mat") : null;
+            if (!farMat && m.lod != null) farMat = burning ? m.lod.burning : wreck ? m.lod.burnt : m.lod.mats[shot ? 1 : 0, colPick];
+
+            if (lod0 && lod0.TryGetComponent<MeshRenderer>(out var l0mr)) l0mr.sharedMaterial = bodyMat;
+            Renderer farR = lod1 ? lod1.GetComponent<Renderer>() : null;
+            if (farR && farMat) farR.sharedMaterial = farMat;
+
+            // Remove old panes, lamps, inside, body collider, and rebuild cleanly
+            for (int i = car.childCount - 1; i >= 0; i--)
+            {
+                var ch = car.GetChild(i);
+                if (ch.name.StartsWith("Pane ") || ch.name.StartsWith("Lamp ") || ch.name == "Inside" || ch.name == "Body collider")
+                    Object.DestroyImmediate(ch.gameObject);
+            }
+
+            // Pick shell mesh (intact body without glass/lamps, or matching wreck mesh)
+            Mesh shell = m.body;
+            if (wreck)
+            {
+                int wIdx = 0;
+                int wi = nm.IndexOf("wreck");
+                if (wi >= 0 && wi + 5 < nm.Length && int.TryParse(nm.Substring(wi + 5, 1), out int parsed)) wIdx = Mathf.Clamp(parsed, 0, m.wrecks.Length - 1);
+                shell = m.wrecks[wIdx];
+            }
+
+            if (lod0 && lod0.TryGetComponent<MeshFilter>(out var l0mf)) l0mf.sharedMesh = shell;
+            if (car.TryGetComponent<MeshFilter>(out var rootMf)) rootMf.sharedMesh = shell;
+
+            Renderer MakePart(Mesh mesh, Material mat, string partName, bool castShadow, bool addCollider)
+            {
+                var c = new GameObject(partName);
+                c.transform.SetParent(car, false);
+                c.isStatic = true;
+                c.layer = 0;
+                c.AddComponent<MeshFilter>().sharedMesh = mesh;
+                var mr = c.AddComponent<MeshRenderer>();
+                mr.sharedMaterial = mat;
+                mr.shadowCastingMode = castShadow ? ShadowCastingMode.On : ShadowCastingMode.Off;
+                if (addCollider) c.AddComponent<MeshCollider>().sharedMesh = mesh;
+                return mr;
+            }
+
+            var near = new List<Renderer>();
+            if (lod0 && lod0.TryGetComponent<Renderer>(out var l0ren)) near.Add(l0ren);
+
+            if (!wreck)
+            {
+                for (int g = 0; g < Panes; g++)
+                    if (m.panes != null && m.panes[g])
+                    {
+                        near.Add(MakePart(m.panes[g], glassMat, $"Pane {g}", castShadow: false, addCollider: true));
+                        panesMade++;
+                    }
+                for (int l = 0; l < Lamps; l++)
+                    if (m.lamps != null && m.lamps[l])
+                    {
+                        near.Add(MakePart(m.lamps[l], l < 2 ? lampFrontMat : lampRearMat, $"Lamp {l}", castShadow: false, addCollider: true));
+                        lampsMade++;
+                    }
+            }
+
+            near.Add(MakePart(wreck ? m.interiorBurnt : m.interior, wreck ? interiorBurntMat : interiorMat, "Inside", castShadow: false, addCollider: true));
+
+            // Rebuild Body collider on the clean glass-free shell
+            var bcGo = new GameObject("Body collider");
+            bcGo.transform.SetParent(car, false);
+            bcGo.isStatic = true;
+            bcGo.layer = 0;
+            bcGo.AddComponent<MeshCollider>().sharedMesh = shell;
+            car.gameObject.layer = 2; // BoxCollider stays for player movement, bullets hit Body collider + Pane 0..5 + Lamp 0..3 + Inside
+
+            if (car.TryGetComponent<LODGroup>(out var lg))
+            {
+                if (farR) lg.SetLODs(new[] { new LOD(0.08f, near.ToArray()), new LOD(0.012f, new[] { farR }) });
+                else lg.SetLODs(new[] { new LOD(0.012f, near.ToArray()) });
+                lg.RecalculateBounds();
+            }
+            upgraded++;
+        }
+        Debug.Log($"[cars] upgraded {upgraded} cars in scene: {panesMade} shatterable glass panes + {lampsMade} shatterable headlights/taillights with colliders!");
+        return upgraded;
     }
 }

@@ -16,7 +16,7 @@ public static class Difficulty
 
     public struct Profile
     {
-        public string name, arabic, line;       // HUD name, the name on the menu, one line about it
+        public string name, arabic, line, arabicLine; // HUD/menu name + tactical description in EN & AR
         // the director: how many, how soon
         public int maxAlive;                    // enemies alive at once, at most (streets; open ground and buildings take a share of it)
         public int areaBudget;                  // men one stretch of streets sends at you before it is cleared (open ground x0.6, a building x0.5, more deeper in)
@@ -24,7 +24,9 @@ public static class Difficulty
         public float contactDist, contactTime;  // the quiet start ends this far from the start point, or this long after your first steps
         public int maxElevated;                 // men on roofs and balconies at once
         public float straggler;                 // seconds between the odd man who still turns up in a cleared area
+        public float waveScale;                 // scales Story Mode phase targets & reinforcement waves
         // the man: how well he fights
+        public float enemyHealth;               // HP per hostile (scales cleanly with chosen difficulty)
         public float react;                     // x reaction time
         public float tempo;                     // x pauses behind cover and between bursts
         public int burst;                       // rounds added to every burst
@@ -40,22 +42,30 @@ public static class Difficulty
 
     public static readonly Profile[] Profiles =
     {
-        new Profile { name = "BEGINNER", arabic = "مقاتل مبتدئ", line = "Few fighters, slower to react, poorer shots. They still come for you.",
-            maxAlive = 4, areaBudget = 5, interval = 7f, contactDist = 40f, contactTime = 30f, maxElevated = 1, straggler = 50f,
-            react = 1.6f, tempo = 1.4f, burst = -1, accuracy = 0.55f, missSpread = 1.4f, damageMin = 4f, damageMax = 6f,
-            advance = 0.35f, flank = 0.2f, huntAfter = 1.5f, longSight = 80f, grenades = 1 },
-        new Profile { name = "ADVANCED", arabic = "مقاتل متقدم", line = "A drilled enemy in fair numbers: he pins you from the front and comes round the side.",
-            maxAlive = 7, areaBudget = 9, interval = 5f, contactDist = 34f, contactTime = 24f, maxElevated = 2, straggler = 35f,
-            react = 1f, tempo = 1f, burst = 0, accuracy = 1f, missSpread = 1f, damageMin = 6f, damageMax = 10f,
-            advance = 0.65f, flank = 0.4f, huntAfter = 1f, longSight = 95f, grenades = 1 },
-        new Profile { name = "EXPERT", arabic = "مقاتل خبير", line = "More of them, quick and accurate. Roofs and balconies are held; every street is a trap.",
-            maxAlive = 10, areaBudget = 14, interval = 3.5f, contactDist = 28f, contactTime = 20f, maxElevated = 3, straggler = 25f,
-            react = 0.75f, tempo = 0.8f, burst = 0, accuracy = 1.25f, missSpread = 0.85f, damageMin = 8f, damageMax = 12f,
-            advance = 0.8f, flank = 0.6f, huntAfter = 0.8f, longSight = 105f, grenades = 1 },
-        new Profile { name = "YOU WILL NOT SURVIVE", arabic = "أنت لن تنجو", line = "The whole district is against you. Fast, accurate, relentless, from every side.",
-            maxAlive = 14, areaBudget = 22, interval = 2.2f, contactDist = 25f, contactTime = 16f, maxElevated = 4, straggler = 15f,
-            react = 0.55f, tempo = 0.62f, burst = 1, accuracy = 1.55f, missSpread = 0.7f, damageMin = 11f, damageMax = 16f,
-            advance = 0.95f, flank = 0.8f, huntAfter = 0.6f, longSight = 110f, grenades = 2 },
+        new Profile { name = "BEGINNER", arabic = "مقاتل مبتدئ",
+            line = "Fewer enemies (up to 4), slower reaction, lower damage & lighter armor — ideal to learn the streets.",
+            arabicLine = "عدد أقل من الخصوم (حتى 4 في وقت واحد)، رد فعل أبطأ وضرر أخف — مناسب للتعرّف على المحاور.",
+            maxAlive = 4, areaBudget = 8, interval = 7.0f, contactDist = 40f, contactTime = 26f, maxElevated = 1, straggler = 42f, waveScale = 0.65f,
+            enemyHealth = 70f, react = 1.85f, tempo = 1.55f, burst = -1, accuracy = 0.42f, missSpread = 1.55f, damageMin = 3f, damageMax = 5f,
+            advance = 0.35f, flank = 0.2f, huntAfter = 1.55f, longSight = 78f, grenades = 0 },
+        new Profile { name = "ADVANCED", arabic = "مقاتل متقدم",
+            line = "Balanced tactical combat (up to 6): disciplined cover use, fair accuracy and flanking.",
+            arabicLine = "قتال تكتيكي متوازن (حتى 6 خصوم): استخدام منظم للسواتر ودقة متوازنة والتفافات مدروسة.",
+            maxAlive = 6, areaBudget = 14, interval = 5.2f, contactDist = 34f, contactTime = 21f, maxElevated = 2, straggler = 30f, waveScale = 1.0f,
+            enemyHealth = 95f, react = 1.2f, tempo = 1.15f, burst = 0, accuracy = 0.78f, missSpread = 1.15f, damageMin = 5f, damageMax = 8f,
+            advance = 0.55f, flank = 0.38f, huntAfter = 1.15f, longSight = 90f, grenades = 1 },
+        new Profile { name = "EXPERT", arabic = "مقاتل خبير",
+            line = "Hardcore urban battle (up to 9): sharp rooftop marksmen, coordinated flanks and heavy fire.",
+            arabicLine = "معركة مدن شرسة (حتى 9 خصوم): قناصة أسطح حادّون، التفافات منسّقة ونيران كثيفة.",
+            maxAlive = 9, areaBudget = 22, interval = 3.6f, contactDist = 28f, contactTime = 16f, maxElevated = 3, straggler = 20f, waveScale = 1.35f,
+            enemyHealth = 115f, react = 0.85f, tempo = 0.85f, burst = 0, accuracy = 1.15f, missSpread = 0.88f, damageMin = 7f, damageMax = 11f,
+            advance = 0.78f, flank = 0.58f, huntAfter = 0.85f, longSight = 102f, grenades = 2 },
+        new Profile { name = "YOU WILL NOT SURVIVE", arabic = "أنت لن تنجو",
+            line = "Extreme siege (up to 13): relentless waves, lethal precision, grenades and constant pressure.",
+            arabicLine = "حصار عنيف للغاية (حتى 13 خصماً): موجات شرسة، دقة فتاكة وقنابل وضغط متواصل من كل الجهات.",
+            maxAlive = 13, areaBudget = 34, interval = 2.4f, contactDist = 22f, contactTime = 13f, maxElevated = 4, straggler = 14f, waveScale = 1.75f,
+            enemyHealth = 130f, react = 0.60f, tempo = 0.65f, burst = 1, accuracy = 1.48f, missSpread = 0.70f, damageMin = 10f, damageMax = 15f,
+            advance = 0.94f, flank = 0.78f, huntAfter = 0.65f, longSight = 112f, grenades = 3 },
     };
 
     public static Level Current { get; private set; } = Level.Advanced;

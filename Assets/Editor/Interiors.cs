@@ -437,22 +437,22 @@ public static class Interiors
             Mat("Wall2", new Color(0.5f, 0.54f, 0.6f), ph2: "damaged_plaster"),             // washed blue, peeling
         };
         mCeil = Mat("Ceiling", new Color(0.6f, 0.58f, 0.54f), ph: "plastered_wall_02");
-        mTile = Mat("FloorTiles", new Color(0.6f, 0.54f, 0.46f), smooth: 0.18f, ph: "large_grey_tiles", tile: 1.6f);
-        mConc = Mat("StairConcrete", new Color(0.5f, 0.48f, 0.45f), ph: "concrete_wall_008");
-        mWood = Mat("WoodDark", new Color(0.27f, 0.18f, 0.11f), smooth: 0.15f, tex: "NoiseGrey");
-        mWoodL = Mat("WoodPainted", new Color(0.5f, 0.45f, 0.36f), smooth: 0.12f, tex: "NoiseGrey");
+        mTile = Mat("FloorTiles", new Color(0.6f, 0.54f, 0.46f), smooth: 0.22f, ph: "worn_tile_floor", tile: 1.2f);
+        mConc = Mat("StairConcrete", new Color(0.7f, 0.68f, 0.64f), ph: "cracked_concrete_wall");
+        mWood = Mat("WoodDark", new Color(0.55f, 0.4f, 0.3f), smooth: 0.15f, ph: "rough_pine_door");
+        mWoodL = Mat("WoodPainted", new Color(0.82f, 0.78f, 0.68f), smooth: 0.12f, ph: "wood_peeling_paint_weathered");
         mFabric = Mat("Mattress", new Color(0.56f, 0.52f, 0.44f), smooth: 0.02f, tex: "NoiseGrey");
         mSofa = Mat("SofaCloth", new Color(0.3f, 0.2f, 0.17f), smooth: 0.02f, tex: "NoiseGrey");
-        mMetal = Mat("MetalFrame", new Color(0.4f, 0.38f, 0.36f), smooth: 0.3f, metal: 0.6f, tex: "Rust");
+        mMetal = Mat("MetalFrame", new Color(0.75f, 0.72f, 0.7f), smooth: 0.25f, metal: 0.6f, ph: "rusty_metal_02");
         mWhite = Mat("Enamel", new Color(0.66f, 0.66f, 0.62f), smooth: 0.35f, tex: "NoiseGrey");
         mCounter = Mat("CounterTop", new Color(0.56f, 0.54f, 0.5f), smooth: 0.3f, ph: "concrete_wall_008");
-        mRubble = Mat("Rubble", new Color(0.5f, 0.47f, 0.43f), smooth: 0.03f, ph: "concrete_wall_008");
+        mRubble = Mat("Rubble", new Color(0.85f, 0.82f, 0.76f), smooth: 0.03f, ph: "concrete_debris");
         mPlaster = Mat("PlasterChips", new Color(0.7f, 0.67f, 0.6f), smooth: 0.03f, ph: "plastered_wall_02");
         mPock = Mat("BulletPock", new Color(0.05f, 0.045f, 0.04f), smooth: 0f);
         mRug = Mat("Rug", new Color(0.33f, 0.1f, 0.09f), smooth: 0.02f, tex: "NoiseGrey");
         mCard = Mat("Cardboard", new Color(0.47f, 0.37f, 0.25f), smooth: 0.04f, tex: "NoiseGrey");
         mDark = Mat("DarkPlastic", new Color(0.05f, 0.05f, 0.055f), smooth: 0.3f);
-        mLeafIn = Mat("WoodDoorLeaf", new Color(0.42f, 0.36f, 0.27f), smooth: 0.12f, tex: "NoiseGrey");
+        mLeafIn = Mat("WoodDoorLeaf", new Color(0.8f, 0.72f, 0.62f), smooth: 0.12f, ph: "wood_peeling_paint_weathered");
         mStone = AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/Detail_KitStone.mat"); if (!mStone) mStone = mConc;
         mShopIn = AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/Detail_KitShopShutter.mat"); if (!mShopIn) mShopIn = mMetal;
         // the shell is drawn at any distance (through an opened window you must not see the sky); the dressing is not
