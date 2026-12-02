@@ -71,6 +71,8 @@ public static partial class CityDetail
         RealCars.Spawn(root.transform);
         foreach (var h in heroPlaced) if (h) h.transform.SetParent(root.transform, true);
         AtmosphereObject(root.transform);
+        Skyline(root.transform);
+        StreetProps(root.transform);     // dumpsters, skips and rubbish instead of the web barrels (CityDetail.Props.cs)         // the city past the map edge (CityDetail.Skyline.cs)
         CarColliders.Apply();           // the cars' real shape for bullets (holes on the bodywork, glass that breaks)
         foreach (var kv in carMarks)
         {
