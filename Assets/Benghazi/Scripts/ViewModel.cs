@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 
 // First-person weapon view (Call of Duty style): only the gun is drawn, held in front of the camera.
 // Everything is animated in code from key frames and springs:
@@ -84,7 +84,9 @@ public class ViewModel : MonoBehaviour
                 butt[i] = new Vector3(0, sight[i].y - 0.105f, whole.min.z + 0.012f);
                 magFront[i] = new Vector3(b.center.x, b.max.y, b.max.z); magRear[i] = new Vector3(b.center.x, b.max.y, b.min.z);
                 if (i == AK && GunFactory.RealAK) { magFront[i] = new Vector3(0, 0.032f, 0.205f); magRear[i] = new Vector3(0, 0.032f, 0.15f); magCentre[i] = new Vector3(0, -0.07f, 0.215f); }
-                if (i == AK && GunFactory.RealAK) MagTop(mag[i], magFront[i], magRear[i]);
+                // the pack rifle: its magazine is longer and sits a little further back (top front corner, top rear corner, where the hand takes it)
+                if (i == AK && GunFactory.SteinAK) { magFront[i] = new Vector3(0, 0.045f, 0.255f); magRear[i] = new Vector3(0, 0.045f, 0.125f); magCentre[i] = new Vector3(0, -0.06f, 0.2f); }
+                if (i == AK && GunFactory.RealAK && !GunFactory.SteinAK) MagTop(mag[i], magFront[i], magRear[i]);
                 spare[i] = Instantiate(mag[i].gameObject, mag[i].parent, false).transform; spare[i].name = "Spare mag";
                 spare[i].localPosition = magHome[i]; spare[i].localRotation = Quaternion.identity; spare[i].gameObject.SetActive(false);
             }

@@ -576,7 +576,7 @@ public class SquadMateAI : MonoBehaviour
         q.name = "SquadFlash"; flash = q.transform; flash.SetParent(muzzle, false); flash.localScale = Vector3.one * 0.42f;
         var mr = q.GetComponent<MeshRenderer>(); mr.material = new Material(Rp.Fx) { color = new Color(5.5f, 3.8f, 1.4f, 1f) };
         mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        var fl = q.AddComponent<Light>(); fl.type = LightType.Point; fl.range = 8f; fl.intensity = 4200f; fl.color = new Color(1f, 0.78f, 0.42f);
+        var fl = q.AddComponent<Light>(); fl.type = LightType.Point; fl.range = Rp.Light(8f, 5f); fl.intensity = Rp.Light(4200f, 4f); fl.color = new Color(1f, 0.78f, 0.42f);
         q.SetActive(false);
     }
 

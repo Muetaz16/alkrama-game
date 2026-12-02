@@ -156,8 +156,10 @@ public static class CarDamage
         for (int s = 0; s < mesh.subMeshCount; s++) { var sm = mesh.GetSubMesh(s); if (idx >= sm.indexStart && idx < sm.indexStart + sm.indexCount) { sub = s; break; } }
         tmpMats.Clear(); r.GetSharedMaterials(tmpMats);
         var mat = sub < tmpMats.Count ? tmpMats[sub] : null; tmpMats.Clear();
-        if (!mat || !mat.name.StartsWith("Facade") || !mat.HasProperty("_MaskMap")) { LastBuildingProbe = "not a facade"; return false; }
-        var mask = mat.GetTexture("_MaskMap") as Texture2D;
+        // the glass mask is in _MaskMap on HDRP and in _MetallicGlossMap on URP
+        string maskProp = mat && mat.HasProperty("_MetallicGlossMap") ? "_MetallicGlossMap" : "_MaskMap";
+        if (!mat || !mat.name.StartsWith("Facade") || !mat.HasProperty(maskProp)) { LastBuildingProbe = "not a facade"; return false; }
+        var mask = mat.GetTexture(maskProp) as Texture2D;
         if (!mask) { LastBuildingProbe = "facade without a glass mask"; return false; }
         if (!mask.isReadable) { LastBuildingProbe = "glass mask not readable (run GlassSetup.Run)"; return false; }
         if (!mesh.isReadable) { LastBuildingProbe = "building mesh not readable"; return false; }

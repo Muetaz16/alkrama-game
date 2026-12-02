@@ -415,10 +415,10 @@ public static class CombatFx
         var softTex = SoftTexture(64); var chunkTex = ChunkTexture(16); var starTex = StarTexture(64);
         softMat = Mat(shader, sprites, softTex, Color.white);
         var chunkMat = Mat(shader, sprites, chunkTex, Color.white);
-        var sparkMat = Mat(shader, sprites, softTex, new Color(7.5f, 4.4f, 1.8f, 1f));          // HDR bloom in HDRP exposure
-        var flashMat = Mat(shader, sprites, starTex, new Color(8.5f, 5.8f, 2.4f, 1f));
-        var fireMat = Mat(shader, sprites, softTex, new Color(4.8f, 2.3f, 0.8f, 1f));
-        tracerMat = Mat(shader, sprites, softTex, new Color(9.5f, 5.2f, 1.8f, 1f));
+        var sparkMat = Mat(shader, sprites, softTex, Rp.Glow(new Color(7.5f, 4.4f, 1.8f, 1f), new Color(4.5f, 2.8f, 1.2f, 1f)));          // HDR bloom in HDRP exposure
+        var flashMat = Mat(shader, sprites, starTex, Rp.Glow(new Color(8.5f, 5.8f, 2.4f, 1f), new Color(4.2f, 3.0f, 1.5f, 1f)));
+        var fireMat = Mat(shader, sprites, softTex, Rp.Glow(new Color(4.8f, 2.3f, 0.8f, 1f), new Color(3.2f, 1.7f, 0.6f, 1f)));
+        tracerMat = Mat(shader, sprites, softTex, Rp.Glow(new Color(9.5f, 5.2f, 1.8f, 1f), new Color(3.6f, 2.3f, 1.2f, 1f)));
 
         // soft: dust, smoke, mist. Swells, fades in and out, loses its speed quickly and drifts up a little
         soft = Make(root, "Fx soft", softMat, 900, -0.012f);

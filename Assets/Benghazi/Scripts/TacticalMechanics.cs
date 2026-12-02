@@ -172,7 +172,7 @@ public class TacticalMechanics : MonoBehaviour
         {
             // Bright HDRP flash light + shockwave + stun nearby enemies
             var lightGo = new GameObject("FlashBurst"); lightGo.transform.position = pos + Vector3.up * 0.4f;
-            var lt = lightGo.AddComponent<Light>(); lt.type = LightType.Point; lt.color = new Color(1f, 0.98f, 0.92f); lt.range = 24f; lt.intensity = 28000f;
+            var lt = lightGo.AddComponent<Light>(); lt.type = LightType.Point; lt.color = new Color(1f, 0.98f, 0.92f); lt.range = 24f; lt.intensity = Rp.Light(28000f, 40f);
             CombatFx.Explosion(pos);
             CombatAudio.Explosion(pos);
             CombatFx.Shake(0.45f, 0.32f);

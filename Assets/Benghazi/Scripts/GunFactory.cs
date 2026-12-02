@@ -788,6 +788,7 @@ public static class GunFactory
     // ---------- AK-47 (AKM) with a side-mounted red dot ----------
     // ---------- real models (Resources/Guns, CC0: AK-47 by Lamoot, VSS by OpenGameArt, KA-BAR knife by gamekorp) ----------
     public static bool RealAK { get; private set; }
+    public static bool SteinAK { get; private set; }      // the pack rifle is in use: its magazine is a closed, loaded one already
     // edges = with the worn-edge strips (first person and the player's own rifle; left off the rifles of the enemies)
     static Transform Real(Transform parent, string res, string name, bool ak, bool edges)
     {
@@ -814,6 +815,16 @@ public static class GunFactory
     public static Transform AK(Transform parent, bool redDot = true)
     {
         Init();
+        // The rifle of the Stein Games pack (CC0), made ready by WeaponImport: its own photographed-quality textures,
+        // parts under the same names and in the same places as the rifle below, which it replaces when it is there.
+        var stein = Resources.Load<GameObject>("Guns/ak_stein");
+        if (stein)
+        {
+            var si = Object.Instantiate(stein, parent, false); si.name = "AK-47";
+            si.transform.localPosition = Vector3.zero; si.transform.localRotation = Quaternion.identity; si.transform.localScale = Vector3.one;
+            RealAK = true; SteinAK = true;
+            return si.transform;
+        }
         var real = Real(parent, "Guns/gun_ak", "AK-47", true, redDot);       // the enemies ask for no red dot: they get the cheaper rifle
         if (real)
         {

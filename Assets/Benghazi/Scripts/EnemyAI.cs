@@ -44,10 +44,11 @@ public class EnemyAI : Damageable
 {
     public static readonly List<EnemyAI> All = new();
     public static int ShotsFired, GrenadesThrown;
+    public static int MateShots, MateHits;      // rounds fired at men of the player's squad, and those that hit
     public static int BlockedWallShots, VerifiedClearShots; // anti-wall telemetry verified during live playtests
     public static int BackTurns;            // times a man ran from you with his back turned in a fight: must stay 0
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetEnemyStatics() { All.Clear(); ShotsFired = GrenadesThrown = BlockedWallShots = VerifiedClearShots = BackTurns = 0; }
+    static void ResetEnemyStatics() { All.Clear(); MateShots = MateHits = 0; ShotsFired = GrenadesThrown = BlockedWallShots = VerifiedClearShots = BackTurns = 0; }
     const float Range = 60f, Hearing = 45f;
     const int Mag = 30;
     // paces chosen to sit on the clips (walk 1.92, run 4.8, sprint 7.2, crouch-walk 2.04 m/s) so the feet stay planted
@@ -288,9 +289,9 @@ public class EnemyAI : Damageable
             var q = GameObject.CreatePrimitive(PrimitiveType.Quad); Destroy(q.GetComponent<Collider>());
             q.name = "Flash"; flash = q.transform; flash.SetParent(muzzle, false); flash.localScale = Vector3.one * 0.56f;
             var mr = q.GetComponent<MeshRenderer>(); mr.material = new Material(Rp.Fx) { mainTexture = flashTex };
-            mr.material.SetColor("_Color", new Color(8.5f, 5.8f, 2.2f, 1f));
+            mr.material.SetColor("_Color", Rp.Glow(new Color(8.5f, 5.8f, 2.2f, 1f), new Color(4.2f, 3.0f, 1.5f, 1f)));
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            var fl = q.AddComponent<Light>(); fl.type = LightType.Point; fl.range = 12f; fl.intensity = 9000f; fl.color = new Color(1f, 0.76f, 0.36f);
+            var fl = q.AddComponent<Light>(); fl.type = LightType.Point; fl.range = Rp.Light(12f, 6f); fl.intensity = Rp.Light(9000f, 4f); fl.color = new Color(1f, 0.76f, 0.36f);
             q.SetActive(false);
         }
     }
@@ -332,6 +333,27 @@ public class EnemyAI : Damageable
         bool was = sees;
         // STRICT BI-DIRECTIONAL VISIBILITY: enemy only sees player if BOTH Eye->Player AND Player->Eye are clear (glass allowed, solid walls NEVER)
         sees = distToPlayer < sightRange && inView && ClearLineBothWays(Eye, pEye);
+        // The player does not come alone. A man who cannot see the player but can see one of his squad fights
+        // THAT man: turns on him, fires at him, hurts him. (He used to be blind to the squad - they shot him down
+        // from the open while he looked for a player who was round a corner, and he never fired a round.)
+        if (sees) mateTgt = null;
+        else if (Time.time >= mateLookAt)
+        {
+            mateLookAt = Time.time + 0.3f + R * 0.15f; mateTgt = null; float best = Mathf.Min(sightRange, 75f);
+            foreach (var m in SquadManager.Mates)
+            {
+                if (!m || m.IsDown) continue;
+                var mp = m.transform.position + Vector3.up * 1.25f; float d = Vector3.Distance(Eye, mp);
+                if (d >= best || !(alerted || d < 8f || Vector3.Angle(transform.forward, mp - Eye) < 75f)) continue;
+                if (ClearLineBothWays(Eye, mp)) { best = d; mateTgt = m; }
+            }
+            if (mateTgt)
+            {
+                if (!mateWas) { mateSeenAt = Time.time; settle = 0; }
+                alerted = true;
+            }
+            mateWas = mateTgt;
+        }
         // what the mates near him are doing (read by the cover logic: who is up and moving, who is peeking)
         int near = 0, holders = 0; mateMoving = false; matesPeek = matesCover = 0;
         foreach (var o in All)
@@ -722,6 +744,11 @@ public class EnemyAI : Damageable
             }
         }
         backing = away2;
+        if (!sees && mateTgt && !entering && Mode != State.Evade)
+        {
+            face = mateTgt.transform.position; canShoot = true; weaponUp = true;
+            if (speed > TacticalS) speed = TacticalS;                 // he does not sprint past a man who is shooting at him
+        }
 
         // stance: a round just cracked past - he gets small, unless he is running for it
         if (now < duckUntil && alerted && speed <= TacticalS + 0.1f) wantCrouch = true;
@@ -769,8 +796,8 @@ public class EnemyAI : Damageable
         else yawVel = 0;
 
         // where the rifle points: at you if he sees you, else at the last place he knew
-        hasAim = alerted && player && (sees || lastSeen.HasValue) && Mode != State.Evade;
-        if (hasAim) { aimPoint = sees ? PlayerTarget : lastSeen.Value + Vector3.up * 1.3f; hasAim = Flat(pos, aimPoint) > 2f; }
+        hasAim = alerted && player && (sees || lastSeen.HasValue || mateTgt) && Mode != State.Evade;
+        if (hasAim) { aimPoint = sees ? PlayerTarget : mateTgt ? mateTgt.transform.position + Vector3.up * 1.25f : lastSeen.Value + Vector3.up * 1.3f; hasAim = Flat(pos, aimPoint) > 2f; }
         raised = alerted && (canShoot || peeking || sees || weaponUp);
         aimErr = 180f;
         if (hasAim) { var to = aimPoint - pos; aimErr = Mathf.Abs(Mathf.DeltaAngle(yaw + twist, Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg)); }
@@ -861,7 +888,7 @@ public class EnemyAI : Damageable
         settle = onTarget ? Mathf.Min(moving ? 0.6f : 1f, settle + dt / SettleTime) : Mathf.Max(0, settle - dt * 3f);
         if (!canShoot) burst = 0;                                                          // lost the picture: the next burst starts afresh
         if (!onTarget || ammo <= 0 || reloadT > 0 || shootT > 0 || !player) return;
-        if (Time.time - firstSeen < react) return;                                        // reaction time
+        if (Time.time - (sees || !mateTgt ? firstSeen : mateSeenAt) < react) return;       // reaction time
         if (burst <= 0)
         {
             if (settle < 0.45f) return;                                                    // sights not on yet
@@ -933,8 +960,42 @@ public class EnemyAI : Damageable
     // Makes it mathematically impossible for any single-sided or double-sided wall to let an enemy see or shoot through it!
     public bool ClearLineBothWays(Vector3 a, Vector3 b) => ClearLineAllowGlass(a, b) && ClearLineAllowGlass(b, a);
 
+    SquadMateAI mateTgt; bool mateWas; float mateLookAt, mateSeenAt;
+
+    // a round at a man of the player's squad: the same rifle, tracer, sound and chances as a round at the player
+    void FireAtMate()
+    {
+        var m = mateTgt; if (!m || m.IsDown) return;
+        var from = muzzle ? muzzle.position : Eye; var target = m.transform.position + Vector3.up * 1.2f;
+        if (!ClearLineBothWays(from, target)) { BlockedWallShots++; ammo = Mathf.Min(Mag, ammo + 1); mateTgt = null; return; }
+        VerifiedClearShots++; ShotsFired++; MateShots++;
+        var dp = Difficulty.P; float dist = Vector3.Distance(from, target);
+        float c = Mathf.Lerp(AccNear, AccFar, Mathf.InverseLerp(10f, 60f, dist)) * Mathf.Lerp(0.55f, 1f, settle) * (1f - 0.1f * Mathf.Min(burstShot - 1, 4)) * (1f - 0.6f * supp);
+        if (Vel.sqrMagnitude > 0.25f) c *= 0.45f; else if (crouchT > 0.5f) c *= 1.15f;
+        bool hit = R < Mathf.Min(0.9f, c * dp.accuracy);
+        float wide = Mathf.Lerp(0.6f, 1.4f, dist / 50f) * dp.missSpread;
+        var end = hit ? target : target + new Vector3((R - 0.5f) * 2.5f, (R - 0.3f) * 1.5f, (R - 0.5f) * 2.5f) * wide;
+        var dir = (end - from).normalized; var stop = from + dir * 200f;
+        // His body is a trigger, which a ray does not meet: a round that was on him and met nothing nearer has hit him.
+        bool met = FirstHitSkip(from, stop, null, out var h);
+        if (hit && (!met || h.distance > dist - 0.4f)) { stop = target; MateHits++; m.TakeDamage(Mathf.Lerp(dp.damageMin, dp.damageMax, R)); }
+        else if (met)
+        {
+            stop = h.point;
+            var sq = h.collider.GetComponentInParent<SquadMateAI>();
+            if (sq && !sq.IsDown) sq.TakeDamage(Mathf.Lerp(dp.damageMin, dp.damageMax, R));
+            else if (!(player && h.collider.transform.IsChildOf(player)) && CarDamage.Hit(h, dir, false) == CarDamage.None) CombatFx.Impact(h, dir);
+        }
+        CombatFx.Tracer(from, stop, false, true);
+        CombatFx.Muzzle(from, dir, false, false);
+        CombatAudio.Shot(0, from, false);
+        if (flash) { flash.gameObject.SetActive(true); flashOff = Time.time + 0.06f; }
+        recoil = 1f;
+    }
+
     void Fire()
     {
+        if (!sees && mateTgt) { FireAtMate(); return; }
         if (!sees || !player) return;
         var dp = Difficulty.P;
         var from = muzzle ? muzzle.position : Eye;

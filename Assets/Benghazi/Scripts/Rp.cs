@@ -57,6 +57,11 @@ public static class Rp
         if (m.HasProperty("_Color")) m.SetColor("_Color", c);
     }
 
+    // Light and glow strengths. The shared scripts carry HDRP numbers (lumens, colours for HDRP's exposure);
+    // on URP those blow the whole picture out to white. Each place gives both, and this pipeline takes its own.
+    public static float Light(float hdrp, float urp) => urp;
+    public static Color Glow(Color hdrp, Color urp) => urp;
+
     public static bool DecalsReady => false;
     public static Material Decal(string name, Texture tex, Color tint, float smoothness = 0.1f) => null;
 }

@@ -474,7 +474,7 @@ public class WeaponController : MonoBehaviour
         go.transform.SetPositionAndRotation(at, Quaternion.LookRotation(dir) * Quaternion.Euler(90, 0, 0));
         go.transform.localScale = new Vector3(0.08f, 0.28f, 0.08f);
         go.GetComponent<MeshRenderer>().sharedMaterial = Rp.Lit("Rocket", new Color(0.24f, 0.29f, 0.18f), 0.3f, 0.35f);
-        var lt = go.AddComponent<Light>(); lt.type = LightType.Point; lt.color = new Color(1f, 0.65f, 0.25f); lt.range = 10f; lt.intensity = 3500f;
+        var lt = go.AddComponent<Light>(); lt.type = LightType.Point; lt.color = new Color(1f, 0.65f, 0.25f); lt.range = 10f; lt.intensity = Rp.Light(3500f, 4f);
         var rk = go.AddComponent<RpgRocket>();
         rk.Init(dir, transform);
     }

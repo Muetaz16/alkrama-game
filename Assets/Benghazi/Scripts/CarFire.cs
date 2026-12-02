@@ -83,7 +83,7 @@ public class CarFire : MonoBehaviour
 
         // its light on the street
         var lg = new GameObject("Fire light"); lg.transform.SetParent(transform, false); lg.transform.position = mid + Vector3.up * 0.9f;
-        glow = lg.AddComponent<Light>(); glow.type = LightType.Point; glow.color = new Color(1f, 0.52f, 0.2f); glow.range = 14f; glow.intensity = 1800f; glow.shadows = LightShadows.None;
+        glow = lg.AddComponent<Light>(); glow.type = LightType.Point; glow.color = new Color(1f, 0.52f, 0.2f); glow.range = 14f; glow.intensity = Rp.Light(1800f, 5f); glow.shadows = LightShadows.None;
 
         if (!crackle) crackle = Crackle();
         var au = gameObject.AddComponent<AudioSource>(); au.clip = crackle; au.loop = true; au.spatialBlend = 1f; au.rolloffMode = AudioRolloffMode.Linear;
@@ -99,7 +99,7 @@ public class CarFire : MonoBehaviour
         if (glow)
         {
             float t = Time.time * 7f + seed;
-            glow.intensity = 1400f + Mathf.PerlinNoise(t, seed) * 1100f + Mathf.PerlinNoise(t * 3.1f, seed + 9) * 500f;
+            glow.intensity = Rp.Light(1400f, 4.2f) + Mathf.PerlinNoise(t, seed) * Rp.Light(1100f, 3.2f) + Mathf.PerlinNoise(t * 3.1f, seed + 9) * Rp.Light(500f, 1.4f);
         }
         // too close: it burns
         if (player && health && Time.time > nextBurn)
