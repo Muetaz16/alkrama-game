@@ -68,7 +68,10 @@ public static partial class SoldierSetup
                 c.loopTime = loop; c.loopPose = loop;
                 c.lockRootRotation = !free; c.keepOriginalOrientation = true;
                 c.lockRootHeightY = true; c.keepOriginalPositionY = true;
-                c.lockRootPositionXZ = !free; c.keepOriginalPositionXZ = false;
+                // The travel in the clip is NOT kept in the pose (the code moves him): kept, the Mixamo runs carried
+                // their own wandering with them and the body swung up to a metre side to side over the capsule at a
+                // sprint (zig-zagging while he really ran straight). Only the deaths keep it, they fall away.
+                c.lockRootPositionXZ = !free && name.StartsWith("death"); c.keepOriginalPositionXZ = false;
             }
             mi.clipAnimations = clips;
             mi.SaveAndReimport();

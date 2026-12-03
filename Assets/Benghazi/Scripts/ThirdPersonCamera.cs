@@ -20,6 +20,7 @@ public class ThirdPersonCamera : MonoBehaviour
     public bool firstPerson = true;              // Call of Duty view: only the gun; V switches to over-the-shoulder
     public float eyeHeight = 1.62f, crouchEye = 1.08f, proneEye = 0.34f;
     float sprintFov, roll, startLean, eye = 1.62f, leanOff, leanRoll, turnRoll;
+    Vector3 followPos; float followVy; bool followSet;
 
     void Start()
     {
@@ -82,7 +83,14 @@ public class ThirdPersonCamera : MonoBehaviour
             return;
         }
         if (cam) cam.nearClipPlane = 0.2f;
-        var pivot = target.transform.position + Vector3.up * target.LandDip + Quaternion.Euler(0, yaw, 0) * (shoulder + bob);
+        // Over the shoulder the camera does NOT bob with the steps: the soldier's own body already runs, and a
+        // camera bouncing 8 cm a step 3 m behind him made the whole picture shake on every stride. It follows
+        // him steadily instead - the height eased a little so kerbs and step-ups do not jolt the view.
+        var at = target.transform.position;
+        if (!followSet || (at - followPos).sqrMagnitude > 4f) { followPos = at; followSet = true; }
+        followPos = new Vector3(at.x, Mathf.SmoothDamp(followPos.y, at.y, ref followVy, 0.07f, Mathf.Infinity, dt), at.z);
+        rot = Quaternion.Euler(pitch + startLean * 0.3f, yaw, roll * 0.5f + leanRoll + swimRoll);
+        var pivot = followPos + Vector3.up * target.LandDip + Quaternion.Euler(0, yaw, 0) * shoulder;
         var want = pivot - rot * Vector3.forward * distance;
         // keep the camera out of walls
         if (Physics.SphereCast(pivot, 0.2f, want - pivot, out var hit, distance, collideWith, QueryTriggerInteraction.Ignore)

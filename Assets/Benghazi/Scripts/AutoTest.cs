@@ -36,6 +36,7 @@ public class AutoTest : MonoBehaviour
         FindFeet(anim);
         slipDist = slipTime = strideDist = 0; slipFrom = Time.time + Mathf.Min(0.5f, secs * 0.4f); slipOn = true;      // not while he is still getting up to speed
         travel = new Vector3(move.x, 0, move.y);
+        swayMin = capMin = 1e9f; swayMax = capMax = -1e9f; yawMin = 1e9f; yawMax = -1e9f; swayStart = start; swaySide = player.transform.right;
         for (float t = 0; t < secs; t += Time.deltaTime)
         {
             frames++; worst = Mathf.Max(worst, Time.unscaledDeltaTime);
@@ -45,9 +46,13 @@ public class AutoTest : MonoBehaviour
         slipOn = false;
         var moved = Vector3.Distance(start, player.transform.position);
         var clip = anim.GetCurrentAnimatorClipInfo(0);
-        log.WriteLine($"{name}: {frames / Mathf.Max(0.01f, Time.realtimeSinceStartup - t0):F0} fps (worst frame {worst * 1000:F0} ms), moved {moved:F2} m in {secs}s ({moved / secs:F2} m/s), foot slip {(slipTime > 0 ? slipDist / slipTime : 0):F2} m/s, grounded {player.GetComponent<CharacterController>().isGrounded}, pos {player.transform.position}, clip {(clip.Length > 0 ? clip[0].clip.name : "-")}");
+        log.WriteLine($"{name}: {frames / Mathf.Max(0.01f, Time.realtimeSinceStartup - t0):F0} fps (worst frame {worst * 1000:F0} ms), moved {moved:F2} m in {secs}s ({moved / secs:F2} m/s), foot slip {(slipTime > 0 ? slipDist / slipTime : 0):F2} m/s, grounded {player.GetComponent<CharacterController>().isGrounded}, pos {player.transform.position}, clip {(clip.Length > 0 ? clip[0].clip.name : "-")}"
+            + (swayMax > swayMin ? $", body sways {(swayMax - swayMin) * 100:F0} cm side to side (hips yaw {yawMin:F0}..{yawMax:F0} deg), capsule weaves {(capMax - capMin) * 100:F0} cm" : ""));
         log.Flush();
     }
+    // How far the body swings side to side over the capsule while he runs, and how far the capsule itself
+    // weaves off a straight line (a runner's hips move a few centimetres; anything big looks like a drunk zig-zag).
+    float swayMin, swayMax, capMin, capMax, yawMin, yawMax; Vector3 swayStart, swaySide; Transform hipsT;
 
     // Foot slip: how fast a foot that is on the ground slides over it (0 = planted, as a real foot is).
     // Measured after the animator has posed the body, on the toe joint: the ball of the foot stays where it
@@ -82,6 +87,16 @@ public class AutoTest : MonoBehaviour
                 slipDist += d.magnitude; strideDist += dirL != Vector3.zero ? -Vector3.Dot(dl, dirL) : 0; slipTime += dt;
             }
             Foot(l, prevL, ll, prevLl); Foot(r, prevR, rl, prevRl);
+        }
+        if (slipOn && Time.time >= slipFrom)
+        {
+            if (!hipsT) hipsT = player.GetComponentInChildren<Animator>().GetBoneTransform(HumanBodyBones.Hips);
+            if (hipsT)
+            {
+                float side = pt.InverseTransformPoint(hipsT.position).x; swayMin = Mathf.Min(swayMin, side); swayMax = Mathf.Max(swayMax, side);
+                float yaw = Mathf.DeltaAngle(pt.eulerAngles.y, hipsT.eulerAngles.y); yawMin = Mathf.Min(yawMin, yaw); yawMax = Mathf.Max(yawMax, yaw);
+            }
+            float c = Vector3.Dot(pt.position - swayStart, swaySide); capMin = Mathf.Min(capMin, c); capMax = Mathf.Max(capMax, c);
         }
         prevL = l; prevR = r; prevLl = ll; prevRl = rl; slipPrev = slipOn;
     }

@@ -181,6 +181,8 @@ public static partial class CityDetail
         Debug.Log($"[hero] lighthouse field fenced: {posts} pillars");
     }
 
+    static bool GroundSurface(string m) => m.StartsWith("Promenade") || m.StartsWith("Asphalt") || m.StartsWith("SeaWall") || m.StartsWith("Sidewalk") || m.StartsWith("Kerb") || m.StartsWith("Pavement") || m.StartsWith("LighthouseBase") || m.StartsWith("Ground") || m.StartsWith("Sand") || m.StartsWith("Plaza") || m.StartsWith("Square");
+
     static void CutCity(GameObject city)
     {
         const float Reach = 6f;
@@ -215,6 +217,9 @@ public static partial class CityDetail
             var v = src.vertices; var subs = new List<int[]>(); int removed = 0;
             for (int s = 0; s < src.subMeshCount; s++)
             {
+                // ground surfaces are never cut with a building: the raised promenade, roads, pavements, sea wall, kerbs
+                var smr = mf.GetComponent<MeshRenderer>(); var smat = smr && s < smr.sharedMaterials.Length && smr.sharedMaterials[s] ? smr.sharedMaterials[s].name : "";
+                if (GroundSurface(smat)) { subs.Add(src.GetTriangles(s)); continue; }
                 var t = src.GetTriangles(s); var keep = new List<int>(t.Length);
                 int triN = t.Length / 3;
                 var drop = new bool[triN];

@@ -171,6 +171,7 @@ public class PlayerController : MonoBehaviour
     Vector3 velocity;        // horizontal, world space
     float vy, prevFwd, tacT, lastTap = -1, landVel;
     bool sprintHeldBefore, wasGrounded = true;
+    float airT;                                    // how long nothing has been under his feet (for the animator)
     static readonly int VelX = Animator.StringToHash("VelX"), VelZ = Animator.StringToHash("VelZ"),
         Grounded = Animator.StringToHash("Grounded"), Crouch = Animator.StringToHash("Crouch"), Jump = Animator.StringToHash("Jump"),
         AnimSpeed = Animator.StringToHash("AnimSpeed"), ProneId = Animator.StringToHash("Prone"), SlideId = Animator.StringToHash("Slide"),
@@ -412,7 +413,12 @@ public class PlayerController : MonoBehaviour
         if (turnRate > 0) animRate = Mathf.Lerp(animRate, Mathf.Clamp(turnRate * (lying ? 1.2f : crouch ? 1.27f : 1f) / 90f, 0.6f, 2.2f), Mathf.Abs(turnAnim));
         anim.SetFloat(AnimSpeed, animRate, 0.1f, dt);
         anim.SetFloat(TurnId, turnAnim);
-        anim.SetBool(Grounded, cc.isGrounded || Vaulting);
+        // Running off a kerb or a pavement edge the capsule is off the ground for a frame or two: that is not a
+        // fall, and it used to throw him into the jump-down clip mid-stride (the body jolted at every kerb). Only
+        // a real drop - nothing under the feet for half a metre, for more than a moment - is a fall.
+        if (cc.isGrounded || Vaulting || (vy <= 0.5f && GroundBelow(0.6f))) airT = 0;
+        else airT += dt;
+        anim.SetBool(Grounded, airT < 0.15f);
         anim.SetBool(Crouch, crouch && !prone);
         anim.SetBool(ProneId, lying);
         anim.SetBool(SlideId, Sliding);
@@ -427,6 +433,15 @@ public class PlayerController : MonoBehaviour
         if (anim.layerCount > 1) anim.SetLayerWeight(1, actW);
         var st = anim.GetCurrentAnimatorStateInfo(0);
         StepPhase = (st.normalizedTime % 1f) * Mathf.PI * 2f;
+    }
+
+    // something solid (not his own body) within this far under his feet
+    readonly RaycastHit[] groundHits = new RaycastHit[8];
+    bool GroundBelow(float reach)
+    {
+        int n = Physics.RaycastNonAlloc(transform.position + Vector3.up * 0.1f, Vector3.down, groundHits, reach + 0.1f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < n; i++) if (!groundHits[i].collider.transform.IsChildOf(transform)) return true;
+        return false;
     }
 
     /// <summary>The arms are busy with a reload or a throw (the body pose leaves them to the clip).</summary>
