@@ -223,6 +223,31 @@ model has loaded before exporting (it loads async; exporting early leaves it out
 - Realism is the goal (investor demo): the owner compares against Call of Duty / Battlefield and judges by feel.
 - Commit as `sd.team <sd.team@iph-ly.com>`; the repo uses Git LFS for `*.fbx`.
 
+### 8a. Strict rules of the game (must hold in every build)
+
+These are checked by the automated tests; a build that breaks one is not shown to the owner.
+
+1. **The player is never left unable to move.** Standing against, on, or inside any object (wreck, dumpster,
+   car, barrier, a prop that fell on him) must never freeze him. `PlayerController` keeps the physics push that
+   frees an overlapping capsule (limited to walking pace so it cannot launch him), and a watch (`StayFree`) puts
+   him on the nearest free ground if he asks to move, cannot, and is inside something or shut in on all sides.
+   Never "fix" a shove by restoring the previous position - that is what froze him.
+   Test: `Benghazi.exe -autotest -stuckonly` -> every `never stuck:` line must say PASS
+   (`-oldshove` runs the same test on the old behaviour, to show the test catches it).
+2. Things the player drops or that fly off (magazines, cases) carry **no collider and no rigidbody**.
+3. A mission holds at most **5 technicals** and **4 car bombs** (`EnemyThreats.MaxTechnicals / MaxCarBombs`).
+4. **No street without infantry**: 4 to 10 men on every street (`StreetGarrison`).
+5. **One man's load, and no more.** The player carries a machine gun (PKM or M249 SAW, each with iron sights, a
+   holographic sight or a red-dot sight), ONE second weapon, ONE kind of grenade (four of them) and the knife:
+   - machine gun + assault rifle (AK-47), or
+   - machine gun + RPG-7 with four rounds (one loaded, three on the back), or
+   - machine gun + sniper rifle (VSS);
+   - grenades: fragmentation OR stun OR smoke.
+   It is chosen in the armoury before the mission (`HeroRoster.MachineGun / SecondWeapon / Grenade`); a weapon that
+   is not on him cannot be drawn (`HeroRoster.Carries`, enforced in `WeaponController`), an ammunition crate fills
+   only what he carries. Only the test harness (`HeroRoster.Unrestricted`) carries everything.
+   Test: `Benghazi.exe -autotest -pkmonly` -> every `loadout:` line must say PASS.
+
 ---
 
 ## 9. Current state (Nov 2026)

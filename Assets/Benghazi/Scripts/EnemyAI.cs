@@ -1082,7 +1082,7 @@ public class EnemyAI : Damageable
         CombatFx.Muzzle(from, dir, false, false);
         if (flash) { flash.gameObject.SetActive(true); flashOff = Time.time + 0.075f; }
         recoil = 1f; hitVP -= 0.6f;
-        CombatAudio.Shot(0, from, false, !sees);                    // delayed by distance, a dull thump from far off or behind a wall
+        CombatAudio.Shot(roleBurst > 0 ? CombatAudio.Pkm : CombatAudio.Ak, from, false, !sees);                  // delayed by distance, a dull thump from far off or behind a wall
         // Check if this enemy bullet passed close to the player for Call of Duty directional threat arcs + compass red ping
         bool nearMiss = false;
         if (!confirmedHit && player)

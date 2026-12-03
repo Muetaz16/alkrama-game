@@ -30,10 +30,11 @@ public class WeaponController : MonoBehaviour
         new Weapon { name = "PKM LMG", auto = true, rpm = 660, damage = 44, spread = 1.6f, aimSpread = 0.14f, recoil = 1.15f, range = 600, muzzleVelocity = 825, magSize = 100, reserve = 300, reloadTime = 4.2f, aimFov = 52 },
         new Weapon { name = "RPG-7", auto = false, rpm = 20, damage = 260, spread = 0.5f, aimSpread = 0.04f, recoil = 4.5f, range = 350, muzzleVelocity = 95, magSize = 1, reserve = 5, reloadTime = 3.4f, aimFov = 48 },
     };
-    int VmSlot(int w) => w == 3 ? 0 : w == 4 ? ViewModel.Launcher : Mathf.Clamp(w, 0, 2);
+    int VmSlot(int w) => w == 3 ? ViewModel.PKM : w == 4 ? ViewModel.Launcher : Mathf.Clamp(w, 0, 2);
     public int current;
     public bool externalInput;                       // AutoTest drives these
     [HideInInspector] public bool frozen;            // dead: no shooting
+    public static int Refused;                       // times a weapon he does not carry was asked for
     public static float LastShotTime = -99;          // enemies hear this
     [HideInInspector] public bool fireHeld, aimHeld, reloadPressed, quickKnife, toggleView, holdBreath, supportShoulder; [HideInInspector] public int switchTo = -1;
 
@@ -46,7 +47,7 @@ public class WeaponController : MonoBehaviour
 
     PlayerController player; ThirdPersonCamera camRig; Camera cam; Animator anim; ViewModel vm; CharacterController cc;
     Transform rifle, sniper, knife, launcher, chest;
-    readonly Transform[] handGun = new Transform[4];
+    readonly Transform[] handGun = new Transform[5]; Transform pkm; int shownOptic = -1;
     float nextShot, reloadEnd, hitMarker, defaultFov, baseDistance;
     bool reloading, hitKill; int quickFrom = -1; float quickBack;
     // Call of Duty target-aware reticle: White (neutral) -> Red (enemy under crosshair, even behind glass!) -> Green (SWAT ally)
@@ -57,7 +58,7 @@ public class WeaponController : MonoBehaviour
     // sound is CombatAudio, flash / tracers / impacts / smoke are CombatFx
     readonly Queue<GameObject> holes = new();
     readonly Queue<KinematicDropProp> shells = new();
-    Material holeMat; Texture2D scopeTex, dotTex;
+    Material holeMat; Texture2D scopeTex, dotTex, holoTex; [HideInInspector] public bool cycleOptic;
     float aimT, breath;
 
     // the gun lives in the right hand (third person); its hold is measured once from the "idle aiming"
@@ -97,8 +98,11 @@ public class WeaponController : MonoBehaviour
         }
         // RPG-7: one round in the tube and four in the pack; thrown out at 115 m/s, the motor takes it to 295 (the sights
         // are worked out for the average of the two)
-        if (weapons.Length > 4) { var r = weapons[4]; r.reloadTime = 4.8f; r.reserve = 4; r.magSize = 1; r.muzzleVelocity = 190f; r.aimFov = 44f; r.rpm = 60; r.range = 500; }
+        if (weapons.Length > 4) { var r = weapons[4]; r.reloadTime = 4.8f; r.reserve = HeroRoster.RpgRounds - 1; r.magSize = 1; r.muzzleVelocity = 190f; r.aimFov = 44f; r.rpm = 60; r.range = 500; }
+        // PKM: changing the box and laying the belt takes about twice as long as changing a rifle magazine
+        if (weapons.Length > 3) weapons[3].reloadTime = 6.6f;
         foreach (var w in weapons) w.mag = w.magSize;
+        startReserve = System.Array.ConvertAll(weapons, w => w.reserve);
         weapons[2].range = 1.05f;        // the weapon table is stored in the scene: contact distance for the knife, whatever is saved there
 
         // third-person guns in the hand: the new models replace the old block rifle
@@ -111,6 +115,7 @@ public class WeaponController : MonoBehaviour
             sniper = Sibling("Sniper"); handGun[1] = GunFactory.Sniper(sniper);
             knife = Sibling("Knife"); handGun[2] = GunFactory.Knife(knife); handGun[2].localPosition = new Vector3(0, -0.04f, 0.0f);
             launcher = Sibling("Launcher"); handGun[3] = RpgModel.Build(launcher, false);
+            pkm = Sibling("PKM"); builtMg = Mathf.Clamp(HeroRoster.MachineGun, 0, 1); handGun[4] = GunFactory.MG(pkm, builtMg);
             BuildRocketPack();
         }
 
@@ -121,9 +126,43 @@ public class WeaponController : MonoBehaviour
         vm.onSound = OnVmSound; vm.onKnifeHit = MeleeHit; vm.onEject = () => Shell(1);
 
         holeMat = new Material(Rp.Fx) { name = "Bullet hole", mainTexture = HoleTexture(64) };
-        scopeTex = ScopeTexture(1024); dotTex = DotTexture(32);
+        scopeTex = ScopeTexture(1024); dotTex = DotTexture(32); holoTex = HoloTexture(160);
         SetView(camRig.firstPerson);
+        ApplyLoadout();
         ShowWeapon();
+    }
+
+    int builtMg = -1; int[] startReserve;
+    /// <summary>
+    /// What he chose in the armoury, put on him at the start of the mission: which machine gun (and so its numbers), every
+    /// weapon he carries loaded with its full reserve. The strict rule (HeroRoster.Carries): a machine gun, one second
+    /// weapon, one kind of grenade, a knife - nothing else can be drawn.
+    /// </summary>
+    public void ApplyLoadout()
+    {
+        if (weapons == null || weapons.Length < 5 || startReserve == null) return;
+        int kind = Mathf.Clamp(HeroRoster.MachineGun, 0, 1); var m = weapons[3];
+        // M249: 5.56 x 45 - lighter round, faster gun, less kick, a little less reach; PKM: 7.62 x 54R
+        if (kind == 1) { m.name = "M249 SAW"; m.rpm = 800; m.damage = 31; m.spread = 1.4f; m.aimSpread = 0.11f; m.recoil = 0.82f; m.range = 500; m.muzzleVelocity = 915; m.reloadTime = 5.8f; }
+        else { m.name = "PKM LMG"; m.rpm = 660; m.damage = 44; m.spread = 1.6f; m.aimSpread = 0.14f; m.recoil = 1.15f; m.range = 600; m.muzzleVelocity = 825; m.reloadTime = 6.6f; }
+        if (kind != builtMg)
+        {
+            builtMg = kind;
+            if (pkm) { for (int i = pkm.childCount - 1; i >= 0; i--) { var c = pkm.GetChild(i); c.SetParent(null); Destroy(c.gameObject); } handGun[4] = GunFactory.MG(pkm, kind); }
+            if (vm) vm.RebuildMg(kind);
+            shownOptic = -1;
+        }
+        for (int i = 0; i < weapons.Length; i++) { weapons[i].mag = weapons[i].magSize; weapons[i].reserve = startReserve[i]; }
+        reloading = false;
+        if (pack) pack.gameObject.SetActive(HeroRoster.Carries(4));
+        if (!HeroRoster.Carries(current)) switchTo = HeroRoster.StartWeapon;
+    }
+    public bool IsM249 => builtMg == 1;
+    // the next weapon he actually has, going round
+    int NextCarried(int dir)
+    {
+        for (int k = 1; k <= weapons.Length; k++) { int i = ((current + dir * k) % weapons.Length + weapons.Length) % weapons.Length; if (HeroRoster.Carries(i)) return i; }
+        return current;
     }
 
     // The rounds he carries: four at most, nose-up in the pack on his back behind the left shoulder, plus the one in
@@ -194,12 +233,19 @@ public class WeaponController : MonoBehaviour
             return;
         }
         if (!externalInput) ReadInput();
+        if (cycleOptic) { cycleOptic = false; if (current == 3 && !reloading && !vm.Busy) { HeroRoster.PkmOptic = (HeroRoster.PkmOptic + 1) % 3; nextShot = Mathf.Max(nextShot, Time.time + 0.35f); CombatAudio.Reload("magin"); } }
+        if (shownOptic != HeroRoster.PkmOptic && !reloading)
+        {
+            shownOptic = HeroRoster.PkmOptic; vm.SetPkmOptic(shownOptic);
+            if (handGun[4]) GunFactory.PkmSetOptic(handGun[4], shownOptic);
+        }
         if (Time.unscaledTime - GameStart.MenuClosedUnscaledAt < 0.22f) fireHeld = false;
         if (frozen || player.Swimming) { fireHeld = aimHeld = reloadPressed = quickKnife = false; switchTo = -1; }      // both hands are busy in the water
         if (toggleView) { SetView(!camRig.firstPerson); toggleView = false; }
         // quick knife: out, one slash, back to the gun
         if (quickKnife && !W.melee && !vm.Busy) { quickFrom = current; switchTo = 2; quickBack = Time.time + 0.75f; }
         quickKnife = false;
+        if (switchTo >= 0 && switchTo < weapons.Length && !HeroRoster.Carries(switchTo)) { Refused++; switchTo = -1; }      // not on him: the strict rule
         if (switchTo >= 0 && switchTo != current && switchTo < weapons.Length)
         {
             current = switchTo; reloading = false; burstCount = 0; vm.SwitchTo(VmSlot(current), quickFrom >= 0); ShowWeapon();
@@ -220,7 +266,7 @@ public class WeaponController : MonoBehaviour
         camRig.baseFov = defaultFov;
         camRig.aimingFov = aimT > 0.001f;
         float zoom = W.scope ? (aimT > 0.88f ? 1 : aimT * 0.25f) : Mathf.SmoothStep(0, 1, aimT);
-        if (camRig.aimingFov) cam.fieldOfView = Mathf.Lerp(defaultFov, W.melee ? defaultFov : W.aimFov, zoom);
+        if (camRig.aimingFov) cam.fieldOfView = Mathf.Lerp(defaultFov, W.melee ? defaultFov : AimFov, zoom);
         if (!camRig.firstPerson) camRig.distance = Mathf.Lerp(camRig.distance, Aiming ? (W.scope ? 0.6f : 1.9f) : baseDistance, 1 - Mathf.Exp(-12 * Time.deltaTime));
 
         // scope sway; Shift holds the breath
@@ -336,6 +382,9 @@ public class WeaponController : MonoBehaviour
         else if (dof.mode.value != DepthOfFieldMode.Off) dof.mode.Override(DepthOfFieldMode.Off);
     }
 
+    // the PKM's three sights: iron sights give no magnification and the widest view; the holographic window a
+    // little closer; the red-dot tube is the one for longer shots
+    float AimFov => current == 3 ? (HeroRoster.PkmOptic == 0 ? 54f : HeroRoster.PkmOptic == 1 ? 50f : 45f) : W.aimFov;
     bool tacticalReload;
     public bool LastReloadTactical => tacticalReload;
     // timed from the AK video the owner gave: about 3.5 s with the magazine empty (racking included), nearer
@@ -343,7 +392,7 @@ public class WeaponController : MonoBehaviour
     public float ReloadLen(bool tactical) => W.reloadTime * (tactical ? 1.3f : 0.97f);
     void StartReload()
     {
-        tacticalReload = W.mag > 0;                                 // rounds left: tactical; empty: emergency
+        tacticalReload = W.mag > 0 && current != 3;                 // rounds left: tactical; empty: emergency (a belt gun's box is simply changed)
         float t = ReloadLen(tacticalReload);
         reloading = true; reloadEnd = Time.time + t; vm.Reload(VmSlot(current), t, tacticalReload);
     }
@@ -383,6 +432,11 @@ public class WeaponController : MonoBehaviour
             float h = burstCount < 5 ? 0.12f : Mathf.Sin(burstCount * 0.9f) * 0.35f;
             k = new Vector2(h + Random.Range(-0.1f, 0.1f), v);
         }
+        // PKM: from the shoulder a long burst walks off the target - short bursts of three to five; lying behind it
+        // on the bipod it hardly moves
+        if (current == 3) k *= player.prone ? 0.35f : 0.8f + Mathf.Clamp(burstCount - 5, 0, 20) * 0.045f;
+        // M249: the 5.56 round kicks about half as hard as the 7.62x54R - it climbs less, even at 800 rounds a minute
+        if (current == 3 && builtMg == 1) k *= 0.55f;
         k *= mult;
         camRig.lookDelta += k; recoilDebt += k * 0.7f;               // 70% of it is pulled back down
     }
@@ -405,10 +459,10 @@ public class WeaponController : MonoBehaviour
         if (k != null && k.digit1Key.wasPressedThisFrame) switchTo = 0;
         if (k != null && k.digit2Key.wasPressedThisFrame) switchTo = 1;
         if (k != null && k.digit3Key.wasPressedThisFrame) switchTo = 2;
-        if (k != null && k.digit4Key.wasPressedThisFrame) switchTo = 3;
+        if (k != null && k.digit4Key.wasPressedThisFrame) { if (current == 3) cycleOptic = true; else switchTo = 3; }      // 4 again: the next sight
         if (k != null && k.digit5Key.wasPressedThisFrame) switchTo = 4;
-        if (g != null && g.buttonNorth.wasPressedThisFrame) switchTo = (current + 1) % weapons.Length;
-        if (m != null && Mathf.Abs(m.scroll.ReadValue().y) > 0.1f) switchTo = (current + (m.scroll.ReadValue().y < 0 ? 1 : weapons.Length - 1)) % weapons.Length;
+        if (g != null && g.buttonNorth.wasPressedThisFrame) switchTo = NextCarried(1);
+        if (m != null && Mathf.Abs(m.scroll.ReadValue().y) > 0.1f) switchTo = NextCarried(m.scroll.ReadValue().y < 0 ? 1 : -1);
         bool atClosedDoor = BuildingDoor.Nearest(transform.position, 2.2f) is { IsOpen: false };
         quickKnife = (!atClosedDoor && k != null && k.fKey.wasPressedThisFrame) || (g != null && g.rightStickButton.wasPressedThisFrame);
         toggleView = k != null && k.vKey.wasPressedThisFrame;
@@ -443,6 +497,7 @@ public class WeaponController : MonoBehaviour
         float spread = Aiming ? W.aimSpread * (1 + moving * 3f) : W.spread * (1 + moving * 0.6f);
         spread *= (1 + fatigue * 0.8f) * player.Unsteady * ((TryGetComponent<TacticalMechanics>(out var tmSpr) && tmSpr.IsMounted) ? 0.4f : 1f);
         spread += Mathf.Min(1.2f, Mathf.Max(0, burstCount) * (Aiming ? 0.05f : 0.12f));
+        if (current == 3 && player.prone) spread *= 0.45f;          // on the bipod
         if (burstCount == 0 && moving < 0.1f) spread *= 0.4f;
         dir = Quaternion.AngleAxis(Random.Range(-spread, spread), ct.up) * Quaternion.AngleAxis(Random.Range(-spread, spread), ct.right) * dir;
 
@@ -462,16 +517,16 @@ public class WeaponController : MonoBehaviour
             return;
         }
 
-        bool heavyRound = W.scope || current == 3; // Sniper & PKM 7.62x54R punch harder through glass & car interiors
+        bool heavyRound = W.scope || (current == 3 && builtMg == 0); // Sniper & PKM 7.62x54R punch harder through glass & car interiors
         var muzzle = Muzzle();
         bool hit = Ballistic(start, dir * v, out var h);
 
-        if (!(W.scope && Aiming)) CombatFx.Tracer(muzzle, hit ? h.point : origin + dir * 200, true, W.scope || current == 3);
+        if (!(W.scope && Aiming)) CombatFx.Tracer(muzzle, hit ? h.point : origin + dir * 200, true, heavyRound);
         CombatFx.Muzzle(muzzle, dir, heavyRound, true);
-        CombatAudio.Shot(heavyRound ? 1 : 0, muzzle, true);
+        CombatAudio.Shot(current == 3 ? (builtMg == 1 ? CombatAudio.Saw : CombatAudio.Pkm) : heavyRound ? CombatAudio.Heavy : CombatAudio.Ak, muzzle, true);
         Kick();
         vm.Fire(VmSlot(current), Aiming);
-        if (current == 0 || current == 3) Shell(0);
+        if (current == 0) Shell(0); else if (current == 3) Shell(ViewModel.PKM);
 
         // Multi-pass hit resolution: bullets penetrate car glass & building windows to strike car interiors (seats/dashboard/wheel) AND enemies standing behind the glass!
         if (hit)
@@ -643,7 +698,7 @@ public class WeaponController : MonoBehaviour
         var at = camRig.firstPerson ? vm.EjectPos(w) : (handGun[w] ? (GunFactory.Find(handGun[w], "Eject")?.position ?? Muzzle()) : Muzzle());
         sh.gameObject.SetActive(true);
         sh.transform.SetPositionAndRotation(at, ct.rotation * Quaternion.Euler(0, 90 + Random.Range(-20, 20), 0));
-        sh.Init(cc.velocity + ct.right * Random.Range(1.6f, 2.6f) + ct.up * Random.Range(1.1f, 1.8f) - ct.forward * Random.Range(0.1f, 0.5f),
+        sh.Init(cc.velocity + ct.right * Random.Range(1.6f, 2.6f) * (w == ViewModel.PKM && builtMg == 0 ? -1f : 1f) + ct.up * Random.Range(1.1f, 1.8f) - ct.forward * Random.Range(0.1f, 0.5f),
                 Random.insideUnitSphere * 720f, 0f, transform); // 0f lifetime = pooled, never destroyed
         CombatFx.ShellSmoke(sh.transform);
         CombatAudio.ShellDrop(at, transform.position.y, w == 1);
@@ -706,7 +761,7 @@ public class WeaponController : MonoBehaviour
     void Sling(bool on)
     {
         int s = VmSlot(current);
-        var g = s == 0 ? rifle : s == 1 ? sniper : s == 3 ? launcher : knife;
+        var g = s == 0 ? rifle : s == 1 ? sniper : s == 3 ? launcher : s == 4 ? pkm : knife;
         if (on == slung || !g || !chest) return;
         if (on)
         {
@@ -738,6 +793,7 @@ public class WeaponController : MonoBehaviour
         if (sniper) sniper.gameObject.SetActive(s == 1);
         if (knife) knife.gameObject.SetActive(s == 2);
         if (launcher) launcher.gameObject.SetActive(s == 3);
+        if (pkm) pkm.gameObject.SetActive(s == 4);
     }
 
     // (sounds: CombatAudio.cs; dust, tracers, flash: CombatFx.cs)
@@ -773,6 +829,26 @@ public class WeaponController : MonoBehaviour
         t.SetPixels32(px); t.Apply(true); return t;
     }
 
+    // The holographic sight's reticle: a ring (65 minutes of angle across) with four ticks and a dot (1 minute) in
+    // its middle. It is a hologram lit by a laser, so it is grainy - made of sparkling points - not a clean line.
+    static Texture2D HoloTexture(int n)
+    {
+        var t = new Texture2D(n, n, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+        var px = new Color[n * n]; var rnd = new System.Random(65); float c = (n - 1) * 0.5f, R = n * 0.36f, th = n * 0.022f;
+        for (int y = 0; y < n; y++) for (int x = 0; x < n; x++)
+        {
+            float dx = x - c, dy = y - c, d = Mathf.Sqrt(dx * dx + dy * dy);
+            float ring = Mathf.Clamp01(1 - Mathf.Abs(d - R) / th);
+            float tick = (Mathf.Abs(dx) < th * 0.9f || Mathf.Abs(dy) < th * 0.9f) && d > R && d < R + n * 0.085f ? 1 : 0;
+            float dotA = Mathf.Clamp01(1.6f - d / (n * 0.016f));
+            float a = Mathf.Max(ring, tick, dotA);
+            float grain = dotA > 0.3f ? 1f : 0.45f + 0.55f * (float)rnd.NextDouble();
+            float glow = Mathf.Clamp01(1 - Mathf.Abs(d - R) / (th * 4f)) * 0.13f;
+            px[y * n + x] = new Color(1f, 0.16f + 0.3f * a, 0.1f + 0.12f * a, Mathf.Clamp01(a * grain + glow));
+        }
+        t.SetPixels(px); t.Apply(); return t;
+    }
+
     static Texture2D DotTexture(int n)
     {
         var t = new Texture2D(n, n, TextureFormat.RGBA32, false);
@@ -806,6 +882,24 @@ public class WeaponController : MonoBehaviour
             float dotSz = reticleTarget == ReticleTarget.Enemy ? 5f : 3f;
             GUI.DrawTexture(new Rect(cx - dotSz * 0.5f, cy - dotSz * 0.5f, dotSz, dotSz), white);
             GUI.color = Color.black; GUI.DrawTexture(new Rect(0, 0, w, cy - r + 2), white); GUI.DrawTexture(new Rect(0, cy + r - 2, w, h - cy - r + 2), white);
+        }
+        else if (Aiming && current == 3 && camRig.firstPerson && aimT > 0.85f && HeroRoster.PkmOptic != 2)
+        {
+            if (HeroRoster.PkmOptic == 1 && !reloading)
+            {
+                // the holographic reticle, lying on the target: ring and dot. The ring is 65 minutes of angle across -
+                // a man's height at about 90 m - so it also tells the range
+                float deg = cam.fieldOfView, sz = h * (65f / 60f) / deg / 0.72f * 1.35f;      // the ring is 72% of the picture
+                bool on = reticleTarget == ReticleTarget.Enemy;
+                GUI.color = on ? new Color(1f, 0.85f, 0.8f, 1f) : new Color(1f, 1f, 1f, 0.92f);
+                GUI.DrawTexture(new Rect(cx - sz * 0.5f, cy - sz * 0.5f, sz, sz), holoTex);
+                GUI.color = new Color(1f, 0.2f, 0.14f, 1f); GUI.DrawTexture(new Rect(cx - 1.5f, cy - 1.5f, 3f, 3f), dotTex);
+            }
+            else if (HeroRoster.PkmOptic == 0 && reticleTarget == ReticleTarget.Enemy)
+            {
+                GUI.color = new Color(1f, 0.16f, 0.14f, 0.85f);
+                GUI.DrawTexture(new Rect(cx - 2f, cy - 2f, 4f, 4f), dotTex);
+            }
         }
         else if (Aiming && !W.melee && camRig.firstPerson && aimT > 0.85f && !(current == 0 && GunFactory.RealAK))
         {

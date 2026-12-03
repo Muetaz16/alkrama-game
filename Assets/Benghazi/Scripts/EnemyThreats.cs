@@ -29,6 +29,8 @@ public class EnemyThreats : MonoBehaviour
     readonly Dictionary<EnemyAI, float> nextRocket = new(), unseen = new(); public static int Pushed;
     readonly List<Mine> mines = new();
     CarBomb car; float nextCar, nextMine, nextRadio, nextTech, nextGarrison; bool off, probe; readonly List<Technical> techs = new(); int groundMen;
+    // A mission has at most five vehicles to destroy and at most four car bombs, whatever the level and however long it lasts
+    public const int MaxTechnicals = 5, MaxCarBombs = 4;
     int Level => (int)Difficulty.Current;                      // 0 beginner .. 3 "you will not survive"
 
     void Awake()
@@ -54,23 +56,14 @@ public class EnemyThreats : MonoBehaviour
         if (sp.Quiet) return;                                  // the landing is still quiet: nothing is thrown at you yet
         if (now >= nextMine) { nextMine = now + 3f; LayMines(); }
         Mines(now);
-        // Men dug in along the street ahead of you: behind the barriers and wrecks, at the corners, in the windows and
-        // on the roofs - there before you arrive, not sent for when you do
-        if (now >= nextGarrison && !sp.storyControlled)
-        {
-            nextGarrison = now + 4f;
-            var fwd = player.forward; fwd.y = 0; var ahead = player.position + fwd.normalized * 55f;
-            int near = EnemyAI.All.Count(e => e && !e.IsDead && Vector3.Distance(e.transform.position, ahead) < 70f);
-            int want = 5 + 2 * Level;
-            if (near < want) Garrisoned += sp.SpawnTacticalWave(ahead, want - near, 42f);
-        }
+        // (the men dug in along the streets are StreetGarrison's: four to ten on every street of the map)
         techs.RemoveAll(t => !t || t.Out);
-        if (now >= nextTech && techs.Count < (Level >= 2 ? 2 : 1) && sp.Where != EnemySpawner.Ground.Inside)
+        if (now >= nextTech && TechnicalsSent < MaxTechnicals && techs.Count < (Level >= 2 ? 2 : 1) && sp.Where != EnemySpawner.Ground.Inside)
         {
             nextTech = now + Mathf.Lerp(80f, 40f, Level / 3f) * Random.Range(0.8f, 1.25f);
             SendTechnical(Random.value < 0.35f);
         }
-        if (!car && now >= nextCar && sp.Where != EnemySpawner.Ground.Inside)
+        if (!car && now >= nextCar && CarBombsSent < MaxCarBombs && sp.Where != EnemySpawner.Ground.Inside)
         {
             nextCar = now + Mathf.Lerp(95f, 45f, Level / 3f) * Random.Range(0.8f, 1.25f);
             SendCarBomb();
@@ -98,7 +91,7 @@ public class EnemyThreats : MonoBehaviour
             // Nobody sits out the battle behind a wall: a man on the ground who has not had you in his sights for
             // a while leaves his cover and comes to where he can shoot (men on roofs stay where they are)
             if (e.SeesPlayer || !unseen.ContainsKey(e)) unseen[e] = now;
-            else if (!sp.Quiet && !e.Posted && !e.Entering && now - unseen[e] > 9f && (e.GetHashCode() & 3) != 0)     // one in four holds his barricade whatever happens
+            else if (!sp.Quiet && !e.Posted && !e.Entering && now - unseen[e] > 9f && (e.GetHashCode() & 3) != 0 && !StreetGarrison.Holds(e, player.position))     // one in four holds his barricade whatever happens
             {
                 unseen[e] = now - 3f; Pushed++;
                 e.Release(0f); e.Hunt(player.position);
@@ -226,6 +219,7 @@ public class EnemyThreats : MonoBehaviour
     // it can see you, stops, and rakes the street. Rifle fire into it will stop it in the end; a rocket does it at once.
     public bool SendTechnical(bool antiAircraft)
     {
+        if (TechnicalsSent >= MaxTechnicals) { StartWhy = $"the mission's {MaxTechnicals} vehicles have all been sent"; return false; }
         if (sp.spots == null || !StartPoint(70f, 150f, out var at)) return false;
         var carrier = new GameObject(antiAircraft ? "Technical (ZU-23-2)" : "Technical (KPV 14.5)"); carrier.transform.position = at;
         carrier.transform.rotation = Quaternion.LookRotation(Vector3.ProjectOnPlane(player.position - at, Vector3.up).normalized);
@@ -359,6 +353,7 @@ public class EnemyThreats : MonoBehaviour
     // ---------- car bombs ----------
     public bool SendCarBomb()
     {
+        if (CarBombsSent >= MaxCarBombs) { StartWhy = $"the mission's {MaxCarBombs} car bombs have all been sent"; return false; }
         // one of the cars of this street, started up out of your sight and driven at you
         var cars = FindObjectsByType<LODGroup>(FindObjectsInactive.Exclude).Where(l => l.transform.parent && l.transform.parent.name == "Cars" && !l.name.Contains("burnt") && !l.GetComponent<CarBomb>()).ToList();
         if (cars.Count == 0 || sp.spots == null) return false;
@@ -524,6 +519,12 @@ public class EnemyThreats : MonoBehaviour
         float t0 = Time.time, nextLine = 0; int shot = 0; var fallenSet = new HashSet<EnemyAI>(); bool mineTest = false, carTest = false, techTest = false, rpgTest = false; Mine test = null; float hp0 = ph.Health;
         IEnumerator Shot(string name) { yield return new WaitForEndOfFrame(); ScreenCapture.CaptureScreenshot(Path.Combine(dir, name)); yield return null; }
         yield return Drill(log, dir, gun, cam);
+        // the ammunition crates: how many, how far apart, and that one fills him up
+        {
+            var ak = gun.Get(0); ak.reserve = 0; ak.mag = 3; int got = AmmoCrates.UseNearest(true);
+            log.WriteLine($"      crates: {AmmoCrates.Crates.Count}, at least {AmmoCrates.MinSpacing:F0} m apart, from the player {string.Join(" / ", AmmoCrates.Crates.Select(c => Vector3.Distance(c.t.position, player.position).ToString("F0")))} m; filled up with {got} rounds: AK {ak.mag}+{ak.reserve}, launcher {gun.Get(4).mag}+{gun.Get(4).reserve}, uses {AmmoCrates.Uses}");
+            if (AmmoCrates.Crates.Count > 0) yield return Close(dir, "crate_close.png", AmmoCrates.Crates[0].t, 3.0f, 0.5f);
+        }
         t0 = Time.time;
         while (Time.time - t0 < 215f)
         {
@@ -575,7 +576,8 @@ public class EnemyThreats : MonoBehaviour
             yield return null;
         }
         yield return Shot("threat_end.png");
-        log.WriteLine($"SUMMARY: waves {sp.Wave}; machine gunners {MachineGunners}, snipers {Snipers}, RPG men {RpgMen}, rockets fired {RocketsFired}; mines laid {MinesLaid}, called on the radio {MinesCalled}, blown {MinesBlown}; car bombs sent {CarBombsSent}, blown {CarBombsBlown}, stopped {CarBombsStopped}; technicals sent {TechnicalsSent}, destroyed {TechnicalsDestroyed}, gunners killed {GunnersKilled}, their rounds {TechnicalRounds}, pauses {TechnicalPauses}; player rockets {WeaponController.RocketsFired} (hits {RpgRocket.Hits}, duds {RpgRocket.Duds}), grenades thrown {FragGrenade.Thrown}; men dug in ahead {Garrisoned}; enemy rounds {EnemyAI.ShotsFired}; player health {ph.Health:F0}");
+        foreach (var st in StreetGarrison.Streets) log.WriteLine($"      street \"{st.name}\" {st.length:F0} m: {st.Men} men, standing {st.Standing}, fallen {st.Down}");
+        log.WriteLine($"SUMMARY: waves {sp.Wave}; machine gunners {MachineGunners}, snipers {Snipers}, RPG men {RpgMen}, rockets fired {RocketsFired}; mines laid {MinesLaid}, called on the radio {MinesCalled}, blown {MinesBlown}; car bombs sent {CarBombsSent}, blown {CarBombsBlown}, stopped {CarBombsStopped}; technicals sent {TechnicalsSent}, destroyed {TechnicalsDestroyed}, gunners killed {GunnersKilled}, their rounds {TechnicalRounds}, pauses {TechnicalPauses}; player rockets {WeaponController.RocketsFired} (hits {RpgRocket.Hits}, duds {RpgRocket.Duds}), grenades thrown {FragGrenade.Thrown}; streets: {StreetGarrison.Summary}; enemy rounds {EnemyAI.ShotsFired}; player health {ph.Health:F0}");
         log.Close(); Application.Quit(0);
     }
 }
@@ -716,7 +718,7 @@ public class Technical : MonoBehaviour
             if (rh.collider.transform.IsChildOf(player)) { if (ph) ph.Damage(aa ? Random.Range(16f, 24f) : Random.Range(10f, 16f), transform.position); }
             else if (!rh.collider.transform.IsChildOf(transform) && CarDamage.Hit(rh, dir, true) == CarDamage.None) CombatFx.Impact(rh, dir);
         }
-        CombatFx.Tracer(mz.position, stop, false, true); CombatFx.Muzzle(mz.position, dir, true, false); CombatAudio.Shot(1, mz.position, false);
+        CombatFx.Tracer(mz.position, stop, false, true); CombatFx.Muzzle(mz.position, dir, true, false); CombatAudio.Shot(aa ? CombatAudio.Hmg : CombatAudio.Pkm, mz.position, false);
         EnemyThreats.TechnicalRounds++;
         if (--burst <= 0)
         {

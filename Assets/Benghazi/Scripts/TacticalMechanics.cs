@@ -39,11 +39,15 @@ public class TacticalMechanics : MonoBehaviour
         ApplyLoadoutGear();
     }
 
+    /// <summary>At an ammunition crate: smoke, flash and fragmentation grenades made up to what he set out with.</summary>
+    public void Resupply() { ApplyLoadoutGear(); }
+
+    // One kind of grenade, four of them (HeroRoster.Grenade): fragmentation, stun or smoke. Only the test harness has all three.
     public void ApplyLoadoutGear()
     {
-        if (HeroRoster.TacticalEquipment == 1) { SmokeCount = 3; FlashCount = 1; }
-        else if (HeroRoster.TacticalEquipment == 2) { SmokeCount = 1; FlashCount = 3; }
-        else { SmokeCount = 2; FlashCount = 2; }
+        if (HeroRoster.Unrestricted) { SmokeCount = 2; FlashCount = 2; FragCount = 4; return; }
+        int n = HeroRoster.GrenadeCount;
+        FragCount = HeroRoster.Grenade == 0 ? n : 0; FlashCount = HeroRoster.Grenade == 1 ? n : 0; SmokeCount = HeroRoster.Grenade == 2 ? n : 0;
     }
 
     void Update()
@@ -105,9 +109,12 @@ public class TacticalMechanics : MonoBehaviour
         // 6. Smoke (6) & Flashbang (7) — keys 1..5 are the 5 weapons (AK-47, VSS, Knife, PKM LMG, RPG-7)
         if (k != null && Time.time - lastThrow > 1.2f)
         {
-            if (k.digit6Key.wasPressedThisFrame && SmokeCount > 0) { SmokeCount--; lastThrow = Time.time; ThrowGrenade(isFlash: false); }
-            else if (k.digit7Key.wasPressedThisFrame && FlashCount > 0) { FlashCount--; lastThrow = Time.time; ThrowGrenade(isFlash: true); }
-            else if (k.digit8Key.wasPressedThisFrame) ThrowFrag();
+            // he has one kind on him: 6, 7 and 8 all throw it (the test harness has all three, one on each key)
+            bool k6 = k.digit6Key.wasPressedThisFrame, k7 = k.digit7Key.wasPressedThisFrame, k8 = k.digit8Key.wasPressedThisFrame;
+            if (!HeroRoster.Unrestricted && (k6 || k7 || k8)) { k6 = HeroRoster.Grenade == 2; k7 = HeroRoster.Grenade == 1; k8 = HeroRoster.Grenade == 0; }
+            if (k6 && SmokeCount > 0) { SmokeCount--; lastThrow = Time.time; ThrowGrenade(isFlash: false); }
+            else if (k7 && FlashCount > 0) { FlashCount--; lastThrow = Time.time; ThrowGrenade(isFlash: true); }
+            else if (k8) ThrowFrag();
         }
     }
 
@@ -165,6 +172,7 @@ public class TacticalMechanics : MonoBehaviour
         go.transform.localScale = new Vector3(0.065f, 0.09f, 0.065f);
         var mr = go.GetComponent<MeshRenderer>();
         mr.sharedMaterial = Rp.Lit(go.name, isFlash ? new Color(0.2f, 0.22f, 0.25f) : new Color(0.25f, 0.34f, 0.22f), 0.3f, 0.4f);
+        GunFactory.DressGrenade(go, isFlash ? 1 : 2);
         var rb = go.AddComponent<Rigidbody>();
         rb.mass = 0.45f; rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
         rb.linearVelocity = cam.transform.forward * 17f + Vector3.up * 3.8f;

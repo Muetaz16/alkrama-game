@@ -467,7 +467,11 @@ public class TacticalHud : MonoBehaviour
 
     void DrawRadio(float w, float h)
     {
-        float rw = w * 0.47f, rh = h * 0.088f, rx = 18f, ry = h * 0.34f;
+        // as wide as what is said (within limits); a longer message is set a little smaller so that it still fits
+        string said = Disp(currentRadio.text); var stSaid = UiKit.StHudSmall;
+        float need = stSaid.CalcSize(new GUIContent(said)).x, room = w * 0.70f - h * 0.088f * 0.5f - 40f;
+        if (need > room) { stSaid = new GUIStyle(stSaid) { fontSize = Mathf.Max(10, Mathf.FloorToInt(stSaid.fontSize * Mathf.Max(0.72f, room / need))), clipping = TextClipping.Clip }; need = room; }
+        float rh = h * 0.088f, rw = Mathf.Clamp(need + rh * 0.5f + 44f, w * 0.30f, w * 0.70f), rx = 18f, ry = h * 0.34f;
         var r = new Rect(rx, ry, rw, rh);
         UiKit.DrawGlassPanel(r, new Color(0.04f, 0.055f, 0.065f, 0.78f), new Color(UiKit.Emerald.r, UiKit.Emerald.g, UiKit.Emerald.b, 0.35f), UiKit.Emerald);
 
@@ -483,7 +487,7 @@ public class TacticalHud : MonoBehaviour
         float tw = rw - icSz - 36f;
         string prefix = Loc.T("لاسلكي  ·  ", "RADIO  ·  ");
         UiKit.LabelShadow(new Rect(tx, ry + 5, tw, rh * 0.42f), Disp(prefix + currentRadio.speaker), UiKit.StHudMed, UiKit.Gold);
-        UiKit.LabelShadow(new Rect(tx, ry + rh * 0.46f, tw, rh * 0.46f), Disp(currentRadio.text), UiKit.StHudSmall, UiKit.TextMain);
+        UiKit.LabelShadow(new Rect(tx, ry + rh * 0.46f, tw, rh * 0.46f), said, stSaid, UiKit.TextMain);
     }
 
     void DrawSquadPanel(float w, float h)
@@ -546,7 +550,9 @@ public class TacticalHud : MonoBehaviour
         string mountTag = tm && tm.IsMounted ? Loc.T("  ·  مثبّت", "  ·  MOUNTED") : "";
         UiKit.LabelShadow(new Rect(wx + 14, wy + wh * 0.49f, ww - 28, wh * 0.23f), Disp(Loc.WeaponName(wc.current, wep.name) + mountTag), UiKit.StHudMed, UiKit.Gold);
         int sm = tm ? tm.SmokeCount : 0, fl = tm ? tm.FlashCount : 0, fr = tm ? tm.FragCount : 0;
-        string gear = Loc.T($"[4] رشاش  ·  [5] RPG  ·  [6] دخان {sm}  ·  [7] فلاش {fl}  ·  [8] رمانة {fr}", $"[4] PKM  ·  [5] RPG  ·  [6] SMOKE {sm}  ·  [7] FLASH {fl}  ·  [8] FRAG {fr}");
+        string second = HeroRoster.SecondWeapon == 1 ? Loc.T("[5] RPG", "[5] RPG") : HeroRoster.SecondWeapon == 2 ? Loc.T("[2] قناصة", "[2] VSS") : Loc.T("[1] بندقية", "[1] AK");
+        string nade = HeroRoster.Grenade == 1 ? Loc.T($"[6] صوتية {fl}", $"[6] STUN {fl}") : HeroRoster.Grenade == 2 ? Loc.T($"[6] دخان {sm}", $"[6] SMOKE {sm}") : Loc.T($"[6] رمانة {fr}", $"[6] FRAG {fr}");
+        string gear = HeroRoster.Unrestricted ? $"[6] SMOKE {sm}  ·  [7] FLASH {fl}  ·  [8] FRAG {fr}" : Loc.T($"[4] رشاش  ·  {second}  ·  [3] سكين  ·  {nade}", $"[4] MG  ·  {second}  ·  [3] KNIFE  ·  {nade}");
         UiKit.LabelShadow(new Rect(wx + 14, wy + wh * 0.74f, ww - 28, wh * 0.22f), Disp(gear), UiKit.StHudSmall, UiKit.TextMuted);
     }
 

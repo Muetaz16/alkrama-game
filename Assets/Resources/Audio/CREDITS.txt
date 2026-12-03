@@ -2,3 +2,12 @@ Explosion sounds, all CC0 (public domain), from OpenGameArt.org:
   blast_big.mp3  = "Chunky Explosion" by Joth      https://opengameart.org/content/chunky-explosion
   blast_mine.wav = "Explosion" by TinyWorlds       https://opengameart.org/content/explosion-0
   blast_far.mp3  = "Explosion somewhere far" by pauliuw  https://opengameart.org/content/explosion-somewhere-far
+
+Gunshots in SFX/, CC0 (public domain), cut from "The Free Firearm Sound Library" (real firearms recorded by a
+team of college students, funded on Kickstarter in 2013), as published on OpenGameArt.org:
+  https://opengameart.org/content/the-free-firearm-sound-library
+  AkP, AkE   = AK-47        (C_28P, C_31P)
+  PkmP, PkmE = Mosin-Nagant (M_21P, M_26P) - the same 7.62x54R cartridge as the PKM, low end lifted
+  SawP, SawE = AR-15        (D_24P, D_32P) - the same 5.56x45 cartridge as the M249, crack lifted
+  Single shots only, 48 kHz mono; the *E takes are the same shots low-passed for enemy fire nearby.
+  The heavy anti-aircraft gun, the sniper rifle and the distant battle are still made in code (CombatAudio).

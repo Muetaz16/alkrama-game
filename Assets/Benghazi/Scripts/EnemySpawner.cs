@@ -324,7 +324,7 @@ public class EnemySpawner : MonoBehaviour
 
     void StockNearbyBuildings(Vector3 p)
     {
-        if (EnemyAI.All.Count >= Mathf.Max(2, prof.maxAlive)) return;
+        if (Mobile >= Mathf.Max(2, prof.maxAlive)) return;
         foreach (var d in BuildingDoor.All)
         {
             if (!d || d.IsOpen || stockedDoors.Contains(d)) continue;
@@ -337,7 +337,7 @@ public class EnemySpawner : MonoBehaviour
             int placed = 0;
             foreach (var dw in EnemyDoorway.All)
             {
-                if (placed >= want || EnemyAI.All.Count >= prof.maxAlive + 2) break;
+                if (placed >= want || Mobile >= prof.maxAlive + 2) break;
                 if (!dw || !dw.isActiveAndEnabled) continue;
                 if (Flat(dw.transform.position, d.Centre) > 16f) continue;
                 if (Crowded(dw.inside, 3f) || InSight(dw.inside, true, 0)) continue;
@@ -359,7 +359,7 @@ public class EnemySpawner : MonoBehaviour
         float minPlayerDist = preferInteriors ? 12f : 24f;
         for (int i = 0; i < count; i++)
         {
-            if (EnemyAI.All.Count >= cap) break;
+            if (Mobile >= cap) break;
             EnemyAI e = null; int way = 0;
             float roll = Random.value;
             // Choose tactical entry probability: Cover (concrete barrier / car / corner), Rooftop/Window, or Building Interior
@@ -667,6 +667,20 @@ public class EnemySpawner : MonoBehaviour
             }
         return null;
     }
+
+    /// <summary>A man of a street's garrison (StreetGarrison): at his place on the street, behind whatever stands there,
+    /// and he stays until you are close. He is not one of the wave's men and is not counted against any area.</summary>
+    public EnemyAI Garrison(Vector3 at, Vector3 facing, float top)
+    {
+        if (!enemyPrefab || !player) return null;
+        if (!begun) prof = Difficulty.P;
+        var e = Make(at, facing); if (!e) return null;
+        e.HoldAndFire(facing, top, 900f); e.LongRange(prof.longSight);
+        Spawned++; SpawnedCover++;
+        return e;
+    }
+    /// <summary>The men who are not standing on a street as its garrison: the ones the caps of the waves are about.</summary>
+    public static int Mobile => Mathf.Max(0, EnemyAI.All.Count - StreetGarrison.Alive);
 
     EnemyAI Make(Vector3 at, Vector3 facing)
     {

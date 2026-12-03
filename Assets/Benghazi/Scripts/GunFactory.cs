@@ -7,7 +7,7 @@ using UnityEngine.Rendering;
 // sniper rifle with a scope, and a combat knife. Units are metres; +z is the muzzle, +y up, +x right.
 // Gun origin = bottom of the receiver right above the pistol grip (where the hand holds it).
 // Named children the animations use: "Muzzle", "Magazine", "Bolt", "Eject", "Sight" (aim point).
-public static class GunFactory
+public static partial class GunFactory
 {
     static Material steel, steelWorn, wood, bakelite, polymer, olive, rubber, black, brass, glass, blade, edge, dot;
     static Mesh cube, cyl, sphere;
@@ -185,7 +185,7 @@ public static class GunFactory
     // blued / parkerised steel: a dark blue-grey oxide finish with a fine grain, thinned to bare metal in patches
     // and along handling scratches, a little brown where the finish is breaking up, a few pits.
     // wearAmt 0.15 = a looked-after receiver, 0.4 = a magazine, 0.95 = bare steel with stains (bolt handle)
-    internal static TexData SteelData(int n, float wearAmt, int seed, Color32 finish)
+    internal static TexData SteelData(int n, float wearAmt, int seed, Color32 finish, float finishMetal = 0.70f, float finishSmooth = 0.42f)
     {
         var rnd = new System.Random(seed);
         var micro = Fbm(n, n, n / 2, n / 2, 2, 0.6f, 1.5f, rnd);
@@ -207,8 +207,8 @@ public static class GunFactory
             float g = (finish.g * fin + (171f * br - finish.g * fin) * bare + 10f * rust) * dark;
             float b = (finish.b * fin + (173f * br - finish.b * fin) * bare - 8f * rust) * dark;
             d.albedo[i] = new Color32(B8(r), B8(g), B8(b), 255);
-            float a0 = 0.42f + 0.20f * oil[i], sm = a0 + (0.66f + 0.16f * streak[i] - a0) * bare - p * 0.25f - rust * 0.15f;
-            d.ms[i] = new Color32(B8((0.70f + 0.30f * bare - rust * 0.3f) * 255f), 255, 0, B8(sm * 255f));
+            float a0 = finishSmooth + 0.20f * oil[i], sm = a0 + (0.66f + 0.16f * streak[i] - a0) * bare - p * 0.25f - rust * 0.15f;
+            d.ms[i] = new Color32(B8((finishMetal + (1f - finishMetal) * bare - rust * 0.3f) * 255f), 255, 0, B8(sm * 255f));
             hgt[i] = (m - 0.5f) * (1 - 0.7f * bare) - s * 0.8f - wear * 0.2f - p;
         }
         d.normal = NormalMap(hgt, n, n, 0.9f);
@@ -249,7 +249,7 @@ public static class GunFactory
     }
 
     // moulded black polymer: fine pebble grain, polished shiny where hands rub it
-    internal static TexData PolymerData(int n, int seed)
+    internal static TexData PolymerData(int n, int seed, float cr = 1f, float cg = 1.01f, float cb = 1.05f)
     {
         var rnd = new System.Random(seed);
         var peb = Fbm(n, n, n / 3, n / 3, 2, 0.5f, 1.6f, rnd);
@@ -260,7 +260,7 @@ public static class GunFactory
         {
             float p = peb[i], rub = SS(0.55f, 0.75f, low[i]), s = scr[i];
             float v = (38f + 12f * p + 10f * low[i]) * (1 + 0.5f * s);
-            d.albedo[i] = new Color32(B8(v), B8(v * 1.01f), B8(v * 1.05f), 255);
+            d.albedo[i] = new Color32(B8(v * cr), B8(v * cg), B8(v * cb), 255);
             d.ms[i] = new Color32(0, 255, 0, B8((0.30f + 0.26f * rub - 0.08f * p - 0.1f * s) * 255f));
             hgt[i] = p * (1 - 0.65f * rub) - s * 0.6f;
         }

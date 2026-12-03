@@ -21,12 +21,26 @@ public static class Loc
 
     public static string T(string ar, string en) => IsArabic ? ar : en;
 
+    public static string PkmName(int optic) => optic switch
+    {
+        1 => T("رشاش PKM · هولوغرافي", "PKM · HOLOGRAPHIC"),
+        2 => T("رشاش PKM · نقطة حمراء", "PKM · RED DOT"),
+        _ => T("رشاش PKM · بدون ناظور", "PKM · IRON SIGHTS")
+    };
+
+    public static string MgName(int kind, int optic) => kind != 1 ? PkmName(optic) : optic switch
+    {
+        1 => T("رشاش M249 · هولوغرافي", "M249 SAW · HOLOGRAPHIC"),
+        2 => T("رشاش M249 · نقطة حمراء", "M249 SAW · RED DOT"),
+        _ => T("رشاش M249 · بدون ناظور", "M249 SAW · IRON SIGHTS")
+    };
+
     public static string WeaponName(int index, string fallback) => index switch
     {
         0 => T("بندقية AK-47", "AK-47 ASSAULT RIFLE"),
         1 => T("قناصة VSS", "VSS SNIPER RIFLE"),
         2 => T("سكين قتالي", "COMBAT KNIFE"),
-        3 => T("رشاش متوسط PKM", "PKM MEDIUM MG"),
+        3 => MgName(HeroRoster.MachineGun, HeroRoster.PkmOptic),
         4 => T("قاذف RPG-7", "RPG-7 LAUNCHER"),
         _ => fallback
     };

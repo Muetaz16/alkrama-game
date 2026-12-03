@@ -37,7 +37,8 @@ public static class CombatAudio
     {
         AkP, SnP, DryFire, MagOut, MagIn, BoltBack, BoltFwd, StepConcrete, StepAsphalt, StepSand, StepWater, Gear,
         ImpConcrete, ImpMetal, ImpSand, ImpWater, ImpFlesh, ImpWood, AkE, AkFar, Whiz, Rico, Shell, Swish, KnifeHard,
-        Jump, Land, BodyFall, NadeBounce, Explosion, Ring, Wind, Surf, FarBurst, FarBoom, Count
+        Jump, Land, BodyFall, NadeBounce, Explosion, Ring, Wind, Surf, FarBurst, FarBoom,
+        PkmP, SawP, PkmE, SawE, HmgE, HmgFar, Count
     }
 
     sealed class Job { public Id id; public int v, rate; public System.Func<float[]> gen; public float[] data; }
@@ -65,6 +66,7 @@ public static class CombatAudio
         started = failed = false; runner = null; world = local = null; windSrc = surfSrc = null; listener = null; lpf = null;
         done = new Queue<Job>(); pendCount = 0; duck = duckApplied = duckPeak = 0; pc = null; pcc = null; wasGrounded = true;
         for (int i = 0; i < bank.Length; i++) bank[i] = null;
+        for (int i = 0; i < recorded.Length; i++) recorded[i] = null;
     }
 
     public static void ClearSceneCaches()
@@ -114,14 +116,31 @@ public static class CombatAudio
 
     // ============================================================ public API ============================================================
 
-    /// <summary>A round fired. weapon 0 = AK, 1 = sniper. The player's own gun is 2D; enemy fire is placed in the
-    /// world, delayed by the speed of sound and turned into a dull thump + echo with distance (or behind a wall).</summary>
+    /// <summary>Weapon numbers for Shot: each has a voice of its own.</summary>
+    public const int Ak = 0, Heavy = 1, Pkm = 2, Saw = 3, Hmg = 4;
+
+    /// <summary>A round fired. weapon: Ak, Heavy (sniper / rocket), Pkm (7.62x54R), Saw (M249, 5.56) or Hmg (the heavy
+    /// anti-aircraft gun on a technical). The player's own gun is 2D; enemy fire is placed in the world, delayed by
+    /// the speed of sound and turned into a dull thump + echo with distance (or behind a wall).</summary>
     public static void Shot(int weapon, Vector3 pos, bool isPlayer, bool occluded = false)
     {
         if (!Ready()) return;
         if (isPlayer)
         {
-            PlayLocal(Pick(weapon == 1 ? Id.SnP : Id.AkP), WeaponLevel * (weapon == 1 ? 1.15f : 1f), Random.Range(0.965f, 1.035f), 0, 0);
+            Id pid = weapon == Heavy ? Id.SnP : weapon == Pkm ? Id.PkmP : weapon == Saw ? Id.SawP : weapon == Hmg ? Id.HmgE : Id.AkP;
+            float lv = weapon == Heavy ? 1.15f : weapon == Pkm ? 1.1f : weapon == Saw ? 0.95f : 1f;
+            PlayLocal(Pick(pid) ?? Pick(Id.AkP), WeaponLevel * lv, Random.Range(0.965f, 1.035f), 0, 0);
+            return;
+        }
+        if (weapon >= Pkm)
+        {
+            float dd = Vector3.Distance(lpos, pos), dl = dd / SpeedOfSound, gg = EnemyFireLevel * Atten(dd, weapon == Hmg ? 60f : 34f, weapon == Hmg ? 1400f : 800f);
+            float ff = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(30f, 110f, dd)), nn = 1f - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(50f, 130f, dd));
+            if (occluded) { nn *= 0.4f; ff = Mathf.Max(ff, 0.6f); gg *= 0.8f; }
+            float pp = Random.Range(0.95f, 1.04f);
+            Id ne = weapon == Pkm ? Id.PkmE : weapon == Saw ? Id.SawE : Id.HmgE, fe = weapon == Hmg ? Id.HmgFar : Id.AkFar;
+            if (nn > 0.06f) PlayWorld(Pick(ne), pos, Mathf.Min(1f, gg * nn * (weapon == Hmg ? 1.25f : 1f)), pp, dl, weapon == Hmg ? 30 : 40);
+            if (ff > 0.06f) PlayWorld(Pick(fe), pos, Mathf.Min(1f, gg * ff * 1.6f), pp * (weapon == Saw ? 1.08f : weapon == Hmg ? 0.8f : 0.95f), dl, 70);
             return;
         }
         float d = Vector3.Distance(lpos, pos), delay = d / SpeedOfSound, g = EnemyFireLevel * Atten(d, 28f, 600f);
@@ -234,11 +253,34 @@ public static class CombatAudio
 
     static float Atten(float d, float refD, float maxD) => refD / (refD + d) * (1f - Mathf.Clamp01((d - maxD * 0.6f) / (maxD * 0.4f)));
 
+    static readonly AudioClip[][] recorded = new AudioClip[(int)Id.Count][];
+    static readonly int[] lastRec = new int[(int)Id.Count];
+    static AudioClip[] Recorded(Id id)
+    {
+        var r = recorded[(int)id]; if (r != null) return r;
+        var list = new List<AudioClip>();
+        var first = RadioAudio.LoadOptional("Audio/SFX/" + id); if (first) list.Add(first);
+        for (int k = 2; k <= 12; k++) { var c = RadioAudio.LoadOptional("Audio/SFX/" + id + "_" + k); if (!c) break; list.Add(c); }
+        return recorded[(int)id] = list.ToArray();
+    }
+    /// <summary>How many real recordings each sound has (0 = made in code). For the test log.</summary>
+    public static string RecordedSummary()
+    {
+        var sb = new System.Text.StringBuilder();
+        for (int i = 0; i < (int)Id.Count; i++) { int n = Recorded((Id)i).Length; if (n > 0) sb.Append(((Id)i).ToString()).Append(' ').Append(n).Append("  "); }
+        return sb.Length == 0 ? "none" : sb.ToString();
+    }
+
     static AudioClip Pick(Id id)
     {
-        // Prefer any real recorded CC0 or studio SFX dropped into Resources/Audio/SFX/<IdName>.wav/.ogg
-        var ext = RadioAudio.LoadOptional("Audio/SFX/" + id);
-        if (ext) return ext;
+        // Prefer real recordings dropped into Resources/Audio/SFX: <IdName>, <IdName>_2, <IdName>_3 ... (several takes
+        // of one sound, played in turn so a burst never repeats the same shot twice running)
+        var takes = Recorded(id);
+        if (takes.Length > 0)
+        {
+            int m = takes.Length, q = Random.Range(0, m); if (m > 1 && q == lastRec[(int)id]) q = (q + 1) % m;
+            lastRec[(int)id] = q; return takes[q];
+        }
         var a = bank[(int)id]; if (a == null) return null;
         int n = a.Length, k = Random.Range(0, n); if (n > 1 && k == lastPick[(int)id]) k = (k + 1) % n;
         for (int i = 0; i < n; i++) { int j = (k + i) % n; if (a[j]) { lastPick[(int)id] = j; return a[j]; } }
@@ -463,6 +505,13 @@ public static class CombatAudio
         Def(list, Id.Surf, 1, 22050, v => GenSurf(710));
         Def(list, Id.FarBurst, 5, 22050, v => GenFarBurst(720 + v, v));
         Def(list, Id.FarBoom, 2, 22050, v => GenFarBoom(740 + v));
+        // the machine guns, each with a voice of its own (see GenGun)
+        Def(list, Id.PkmP, 4, 44100, v => GenGun(801 + v * 5, Voice.Pkm, false));
+        Def(list, Id.SawP, 4, 44100, v => GenGun(831 + v * 5, Voice.Saw, false));
+        Def(list, Id.PkmE, 3, 44100, v => GenGun(861 + v * 5, Voice.Pkm, true));
+        Def(list, Id.SawE, 3, 44100, v => GenGun(881 + v * 5, Voice.Saw, true));
+        Def(list, Id.HmgE, 4, 44100, v => GenGun(901 + v * 5, Voice.Hmg, true));
+        Def(list, Id.HmgFar, 2, 22050, v => GenHmgFar(931 + v));
 
         var arr = list.ToArray(); var q = done; int[] next = { -1 };
         clipsLeft = arr.Length;
@@ -656,6 +705,78 @@ public static class CombatAudio
         }
         Add(d, Burst(ref r, len - 0.05f, enemy ? 6.5f : 4.6f, 1500f, 160f, 0.025f), 0.03f, 0.15f);
         Norm(d, 0.95f); FadeOut(d, 0.1f);
+        return d;
+    }
+
+    // The machine guns. What tells them apart to the ear:
+    //   PKM 7.62x54R  a full-power rifle round: a hard crack, a deep chesty body round 45 Hz, a heavy bolt slamming
+    //                 home and the long-stroke piston clacking, a long roll off the buildings
+    //   M249 5.56x45  a small fast round: a sharper, higher, thinner crack, less low end, a quicker lighter action
+    //                 rattle and a shorter tail - at 800 rpm the shots run into each other
+    //   DShK / ZPU    12.7-14.5 mm on a truck: a slow pounding boom you feel more than hear, very low (28-34 Hz),
+    //                 the steel mount and the truck bed ringing under it, and a tail that rolls on for seconds
+    enum Voice { Pkm, Saw, Hmg }
+    static float[] GenGun(int seed, Voice k, bool enemy)
+    {
+        var r = new Rng(seed);
+        float crackDecay = k == Voice.Saw ? r.R(520f, 680f) : k == Voice.Pkm ? r.R(330f, 420f) : r.R(200f, 250f);
+        float crackLp = k == Voice.Saw ? 13000f : k == Voice.Pkm ? 11000f : 8500f;
+        float bodyDecay = k == Voice.Saw ? r.R(62f, 76f) : k == Voice.Pkm ? r.R(42f, 52f) : r.R(24f, 30f);
+        float sw0 = k == Voice.Saw ? r.R(230f, 260f) : k == Voice.Pkm ? r.R(165f, 190f) : r.R(105f, 125f);
+        float sw1 = k == Voice.Saw ? 72f : k == Voice.Pkm ? 48f : 30f;
+        float drySec = k == Voice.Hmg ? 0.9f : 0.5f;
+        var dry = new float[N(drySec)];
+        Add(dry, Burst(ref r, 0.035f, crackDecay, crackLp, k == Voice.Saw ? 2200f : 1500f), 0f, 1f);
+        Add(dry, Burst(ref r, k == Voice.Hmg ? 0.3f : 0.15f, bodyDecay, k == Voice.Saw ? 3200f : 2500f, k == Voice.Saw ? 600f : 380f), 0.0004f, k == Voice.Saw ? 0.65f : 0.85f);
+        Add(dry, Sweep(k == Voice.Hmg ? 0.75f : 0.32f, sw0, sw1, k == Voice.Hmg ? 16f : 30f, k == Voice.Saw ? 30f : k == Voice.Pkm ? 21f : 9f), 0f, k == Voice.Saw ? 0.7f : k == Voice.Pkm ? 1.05f : 1.25f);
+        Add(dry, Burst(ref r, k == Voice.Hmg ? 0.7f : 0.3f, k == Voice.Hmg ? 9f : 22f, k == Voice.Hmg ? 260f : 360f, k == Voice.Hmg ? 30f : 50f), 0.001f, k == Voice.Saw ? 0.45f : 0.8f);
+        // the action: bolt carrier and feed pawl (light and quick on the M249, a heavy clack on the PKM, the whole
+        // steel mount ringing on the truck)
+        float act = enemy ? 0.5f : 1f;
+        if (k == Voice.Saw)
+        {
+            Add(dry, Ping(ref r, 0.04f, r.R(2900f, 3400f), 210f, 3, 0.6f), 0.018f, 0.09f * act);
+            Add(dry, Ping(ref r, 0.04f, r.R(3800f, 4300f), 220f, 3, 0.6f), r.R(0.040f, 0.046f), 0.08f * act);
+        }
+        else if (k == Voice.Pkm)
+        {
+            Add(dry, Ping(ref r, 0.06f, r.R(1700f, 2100f), 150f, 3, 0.5f), 0.026f, 0.13f * act);
+            Add(dry, Ping(ref r, 0.07f, r.R(2400f, 2800f), 130f, 3, 0.6f), r.R(0.062f, 0.072f), 0.12f * act);
+        }
+        else
+        {
+            Add(dry, Ping(ref r, 0.25f, r.R(620f, 760f), 14f, 4, 0.4f), 0.012f, 0.16f);      // the mount and the truck bed
+            Add(dry, Ping(ref r, 0.08f, r.R(1300f, 1600f), 80f, 3, 0.6f), r.R(0.09f, 0.11f), 0.12f);
+        }
+        Drive(dry, k == Voice.Saw ? 2.3f : k == Voice.Pkm ? 3.0f : 3.6f);
+        float len = k == Voice.Hmg ? 2.8f : k == Voice.Pkm ? (enemy ? 1.2f : 1.6f) : (enemy ? 0.9f : 1.15f);
+        var d = new float[N(len)];
+        Add(d, dry, 0, 1f);
+        int echoes = k == Voice.Hmg ? 6 : k == Voice.Pkm ? 5 : 3;
+        float t = r.R(0.06f, 0.09f), g = k == Voice.Saw ? 0.2f : 0.27f;
+        for (int e = 0; e < echoes; e++)
+        {
+            Add(d, Filtered(dry, (k == Voice.Hmg ? 1800f : 2700f) / (1f + e * 0.7f)), t, g * r.R(0.8f, 1.2f));
+            t += r.R(0.05f, 0.12f) + e * 0.035f; g *= k == Voice.Hmg ? 0.74f : 0.68f;
+        }
+        Add(d, Burst(ref r, len - 0.05f, k == Voice.Hmg ? 2.2f : enemy ? 6f : 4.4f, k == Voice.Hmg ? 700f : 1500f, k == Voice.Hmg ? 60f : 150f, 0.025f), 0.03f, k == Voice.Hmg ? 0.24f : 0.15f);
+        Norm(d, 0.95f); FadeOut(d, 0.12f);
+        return d;
+    }
+
+    // the heavy gun from far off: a slow deep thud and a very long roll
+    static float[] GenHmgFar(int seed)
+    {
+        var r = new Rng(seed);
+        var dry = new float[N(0.8f)];
+        Add(dry, Sweep(0.6f, r.R(80f, 95f), 28f, 12f, 8f), 0f, 1f);
+        Add(dry, Burst(ref r, 0.6f, 8f, 320f, 30f, 0.004f), 0f, 0.9f);
+        Drive(dry, 2f);
+        var d = new float[N(2.6f)];
+        Add(d, dry, 0, 1f);
+        float t = r.R(0.14f, 0.2f), g = 0.45f;
+        for (int e = 0; e < 5; e++) { Add(d, Filtered(dry, 700f / (1f + e * 0.5f)), t, g); t += r.R(0.12f, 0.24f); g *= 0.72f; }
+        Norm(d, 0.95f); FadeOut(d, 0.3f);
         return d;
     }
 

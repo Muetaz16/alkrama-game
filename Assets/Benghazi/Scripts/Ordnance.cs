@@ -438,6 +438,7 @@ public class FragGrenade : MonoBehaviour
         // a full-arm throw: about 19 m/s; looking up lobs it, looking level sends it flat and far
         rb.linearVelocity = cam.transform.forward * 19f + Vector3.up * 4.5f + (cc ? cc.velocity * 0.6f : Vector3.zero);
         rb.angularVelocity = Random.insideUnitSphere * 12f;
+        GunFactory.DressGrenade(go, 0);
         var f = go.AddComponent<FragGrenade>(); f.fuse = 3.5f; f.thrower = thrower; Thrown++;
         return f;
     }

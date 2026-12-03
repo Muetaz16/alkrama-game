@@ -33,7 +33,22 @@ public static class HeroRoster
     public const int RosterCapacity = 100;
 
     // Player pre-mission deployment choices
-    public static int PrimaryWeapon = 0;                          // 0 = AK-47, 1 = VSS Sniper
+    public static int PrimaryWeapon = 0;                          // 0 = AK-47, 1 = VSS Sniper, 3 = PKM, 4 = RPG-7
+    public static int PkmOptic = 0;                               // the PKM he takes: 0 iron sights, 1 holographic sight, 2 red-dot sight
+    // THE STRICT RULE OF WHAT ONE MAN CARRIES (README 8a): a machine gun, ONE second weapon, ONE kind of grenade, a knife.
+    //   machine gun + assault rifle | machine gun + RPG-7 with four rounds | machine gun + sniper rifle
+    public static int MachineGun = 0;                             // 0 = PKM, 1 = M249 SAW (PkmOptic is the sight on whichever it is)
+    public static int SecondWeapon = 0;                           // 0 = AK-47, 1 = RPG-7 with four rounds, 2 = VSS
+    public static int Grenade = 0;                                // 0 = fragmentation, 1 = stun, 2 = smoke: four of the one kind
+    public const int GrenadeCount = 4, RpgRounds = 4;
+    /// <summary>The test harness alone carries everything (it has to try every weapon in one run).</summary>
+    public static bool Unrestricted = System.Environment.CommandLine.Contains("-autotest") || System.Environment.CommandLine.Contains("-fullplaytest")
+        || System.Environment.CommandLine.Contains("-threatprobe") || System.Environment.CommandLine.Contains("-squadprobe");
+    /// <summary>Is weapon w (0 AK, 1 VSS, 2 knife, 3 machine gun, 4 RPG-7) on him?</summary>
+    public static bool Carries(int w) => Unrestricted || w == 2 || w == 3 || (w == 0 && SecondWeapon == 0) || (w == 4 && SecondWeapon == 1) || (w == 1 && SecondWeapon == 2);
+    public static int SecondIndex => SecondWeapon == 1 ? 4 : SecondWeapon == 2 ? 1 : 0;
+    /// <summary>What is in his hands when the mission starts.</summary>
+    public static int StartWeapon => Carries(PrimaryWeapon) ? PrimaryWeapon : 3;
     public static int TacticalEquipment = 0;                      // 0 = Smoke + Flashbang, 1 = Extra Smoke, 2 = Extra Flash
     public static int StartTimeOfDay = 0;                         // 0 = DAWN (Vertical Slice default)
     public static MissionMode Mode = MissionMode.VerticalSlice;
@@ -64,7 +79,7 @@ public static class HeroRoster
     static void ResetStatics()
     {
         All = null; SelectedSquad.Clear();
-        PrimaryWeapon = 0; TacticalEquipment = 0; StartTimeOfDay = 0; Mode = MissionMode.VerticalSlice;
+        PrimaryWeapon = 0; MachineGun = 0; SecondWeapon = 0; Grenade = 0; PkmOptic = 0; TacticalEquipment = 0; StartTimeOfDay = 0; Mode = MissionMode.VerticalSlice;
     }
 
     public static void EnsureLoaded()

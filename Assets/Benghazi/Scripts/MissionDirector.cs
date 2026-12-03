@@ -186,7 +186,7 @@ public class MissionDirector : MonoBehaviour
 
             TeleportPlayer(startGroundPos, toLh);
             if (pc) { pc.externalInput = false; pc.frozen = false; }
-            if (wc) { wc.externalInput = false; wc.frozen = false; wc.switchTo = HeroRoster.PrimaryWeapon; }
+            if (wc) { wc.externalInput = false; wc.frozen = false; wc.switchTo = HeroRoster.StartWeapon; }
             if (rig) rig.externalInput = false;
         }
         else
@@ -201,7 +201,7 @@ public class MissionDirector : MonoBehaviour
             else resumeAnchor = startGroundPos;
             TeleportPlayer(resumeAnchor, toLh);
             if (pc) { pc.externalInput = false; pc.frozen = false; }
-            if (wc) { wc.externalInput = false; wc.frozen = false; wc.switchTo = HeroRoster.PrimaryWeapon; }
+            if (wc) { wc.externalInput = false; wc.frozen = false; wc.switchTo = HeroRoster.StartWeapon; }
             if (rig) rig.externalInput = false;
             if (SquadManager.Instance) SquadManager.Instance.SpawnSelectedSquad(resumeAnchor, toLh);
         }
@@ -298,7 +298,7 @@ public class MissionDirector : MonoBehaviour
         {
             int done = ph ? Mathf.Max(0, ph.Kills - startKills) : 0;
             float dist = pc ? Vector3.Distance(pc.transform.position, targetPos) : 0f;
-            if (Time.time >= nextReinforce && sent < requiredKills + 2 && EnemyAI.All.Count < dp.maxAlive)
+            if (Time.time >= nextReinforce && sent < requiredKills + 2 && EnemySpawner.Mobile < dp.maxAlive)
             {
                 nextReinforce = Time.time + dp.interval;
                 sent += SpawnTactical(targetPos, 2, sectorRadius, allowRooftops: true, preferInteriors: preferInteriors);

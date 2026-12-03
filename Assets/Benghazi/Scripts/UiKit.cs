@@ -1,10 +1,13 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-// Unified AAA Military UI Design System for Price of Dignity / ثمن الكرامة (Arabic RTL + English LTR).
-// Provides consistent modern typography (Dubai / Tahoma for Arabic, Bahnschrift / Segoe UI for English),
-// frosted obsidian-glass panels with top specular edges, L-shaped tactical corner brackets,
-// directional vignette backdrops, tapered gold dividers, and 2x2 supersampled vector icons.
+// The interface design system of Price of Dignity / ثمن الكرامة (Arabic right-to-left, English left-to-right).
+//
+// Type: IBM Plex Sans Arabic (Medium for running text, Bold for titles; SIL Open Font License, shipped in
+// Assets/Resources/Fonts) for Arabic, Bahnschrift for English. One scale of sizes, all a fraction of the screen
+// height, used by every menu and by the HUD - nothing sets a size of its own.
+// Surfaces: dark glass cards with rounded corners, a hairline border, a soft shadow under them and a slim accent bar
+// on the leading edge (right in Arabic). What is selected or under the pointer gets a gold border and a soft glow.
 public static class UiKit
 {
     public static readonly Color Gold = new(0.91f, 0.77f, 0.44f, 1f);
@@ -21,12 +24,13 @@ public static class UiKit
     public static readonly Color TextMuted = new(0.71f, 0.75f, 0.80f, 1f);
 
     public static Font ArFont { get; private set; }
+    public static Font ArFontBold { get; private set; }
     public static Font EnFont { get; private set; }
     public static Font ActiveFont => Loc.IsArabic ? ArFont : EnFont;
 
     // Shared styles (auto-rebuilt when screen height or language changes)
     public static GUIStyle StHero, StHeroAr, StHeroEn, StTitle, StSection, StBtn, StBtnLead, StSub, StSubLead,
-        StBodyRight, StBodyLeft, StSmall, StSmallLead, StMicroCenter, StHudTitle, StHudMed, StHudSmall, StHudCenter, StAmmoBig, StAmmoSub;
+        StBodyRight, StBodyLeft, StBodyLead, StSmall, StSmallLead, StSmallWrap, StMicroCenter, StMicroLead, StCardTitle, StTag, StBtnSmall, StCta, StHudTitle, StHudMed, StHudSmall, StHudCenter, StAmmoBig, StAmmoSub;
 
     // Procedural anti-aliased UI textures & icons
     public static Texture2D TexVignette, TexGradV, TexGradH, TexGradFadeBoth, TexChevron;
@@ -40,7 +44,7 @@ public static class UiKit
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetStatics()
     {
-        ArFont = EnFont = null;
+        ArFont = ArFontBold = EnFont = null;
         styledH = 0; builtTextures = false;
         shapedCache.Clear();
     }
@@ -57,44 +61,101 @@ public static class UiKit
 
     public static void Ensure(float screenH)
     {
-        // Tahoma guarantees 100% defect-free Arabic Presentation Forms kerning in Unity IMGUI;
-        // Bahnschrift delivers razor-sharp Call of Duty military condensed typography for English!
+        // The Arabic face must carry the presentation forms (U+FE80..) that ArabicText.Shape writes: IBM Plex Sans
+        // Arabic has all of them. If the font files are missing, Tahoma (which also has them) stands in.
+        if (!ArFont) ArFont = Resources.Load<Font>("Fonts/KaramaSansArabic-Medium");
+        if (!ArFontBold) ArFontBold = Resources.Load<Font>("Fonts/KaramaSansArabic-Bold");
         if (!ArFont) ArFont = Font.CreateDynamicFontFromOSFont(new[] { "Tahoma", "Arial" }, 48);
+        if (!ArFontBold) ArFontBold = ArFont;
         if (!EnFont) EnFont = Font.CreateDynamicFontFromOSFont(new[] { "Bahnschrift", "Segoe UI Semibold", "Arial" }, 48);
         if (!builtTextures) BuildTextures();
+        // every label that does not name a font of its own (the few drawn outside this kit) gets the same face
+        if (GUI.skin.font != ActiveFont) GUI.skin.font = ActiveFont;
 
         int key = Mathf.RoundToInt(screenH);
         if (StHero != null && styledH == key && styledLang == Loc.Current) return;
         styledH = key; styledLang = Loc.Current;
+        U = screenH / 1080f;
 
-        var f = ActiveFont;
         var lb = GUI.skin.label;
         var lead = Loc.IsArabic ? TextAnchor.MiddleRight : TextAnchor.MiddleLeft;
-        // Arabic Dubai/Tahoma has slightly taller ascenders than condensed Bahnschrift; calibrate scale harmoniously
-        float k = Loc.IsArabic ? 0.96f : 1.0f;
+        var trail = Loc.IsArabic ? TextAnchor.MiddleLeft : TextAnchor.MiddleRight;
+        // one style: its size as a fraction of the screen height, its weight, where it sits
+        GUIStyle Mk(float size, bool bold, TextAnchor at, bool wrap = false, Font face = null)
+        {
+            var st = new GUIStyle(lb) { fontSize = Mathf.Max(9, Mathf.RoundToInt(screenH * size * (Loc.IsArabic || face ? 1f : 0.86f)))      /* English is set in capitals, which run wider */, alignment = at, wordWrap = wrap, clipping = TextClipping.Overflow, richText = false };
+            if (face) { st.font = face; st.fontStyle = bold && face == EnFont ? FontStyle.Bold : FontStyle.Normal; }
+            else if (Loc.IsArabic) { st.font = bold ? ArFontBold : ArFont; st.fontStyle = bold && ArFontBold == ArFont ? FontStyle.Bold : FontStyle.Normal; }
+            else { st.font = EnFont; st.fontStyle = bold ? FontStyle.Bold : FontStyle.Normal; }
+            st.padding = new RectOffset(0, 0, 0, 0); st.margin = new RectOffset(0, 0, 0, 0);
+            return st;
+        }
+        var mid = TextAnchor.MiddleCenter;
 
-        StHero = new GUIStyle(lb) { font = f, fontSize = Mathf.RoundToInt(screenH * 0.064f * k), fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, wordWrap = false };
-        StHeroAr = new GUIStyle(lb) { font = ArFont, fontSize = Mathf.RoundToInt(screenH * 0.068f), fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, wordWrap = false };
-        StHeroEn = new GUIStyle(lb) { font = EnFont, fontSize = Mathf.RoundToInt(screenH * 0.038f), fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, wordWrap = false };
-        StTitle = new GUIStyle(lb) { font = f, fontSize = Mathf.RoundToInt(screenH * 0.036f * k), fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, wordWrap = false };
-        StSection = new GUIStyle(lb) { font = f, fontSize = Mathf.RoundToInt(screenH * 0.022f * k), fontStyle = FontStyle.Bold, alignment = lead, wordWrap = false };
-        StBtn = new GUIStyle(lb) { font = f, fontSize = Mathf.RoundToInt(screenH * 0.026f * k), fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, wordWrap = false };
-        StBtnLead = new GUIStyle(StBtn) { alignment = lead };
-        StSub = new GUIStyle(lb) { font = f, fontSize = Mathf.RoundToInt(screenH * 0.0195f * k), alignment = TextAnchor.MiddleCenter, wordWrap = true };
-        StSubLead = new GUIStyle(lb) { font = f, fontSize = Mathf.RoundToInt(screenH * 0.0185f * k), alignment = lead, wordWrap = false };
-        StBodyRight = new GUIStyle(lb) { font = f, fontSize = Mathf.RoundToInt(screenH * 0.0205f * k), alignment = TextAnchor.MiddleRight, wordWrap = false };
-        StBodyLeft = new GUIStyle(lb) { font = f, fontSize = Mathf.RoundToInt(screenH * 0.0205f * k), alignment = TextAnchor.MiddleLeft, wordWrap = false };
-        StSmall = new GUIStyle(lb) { font = f, fontSize = Mathf.RoundToInt(screenH * 0.0175f * k), alignment = TextAnchor.MiddleCenter, wordWrap = false };
-        StSmallLead = new GUIStyle(StSmall) { alignment = lead };
-        StMicroCenter = new GUIStyle(lb) { font = f, fontSize = Mathf.RoundToInt(screenH * 0.016f * k), fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, wordWrap = false };
+        // ---- the scale ----                 size     weight
+        StHero = Mk(0.080f, true, mid);                                   // the name of the game
+        StHeroAr = Mk(0.084f, true, mid, false, ArFontBold);
+        StHeroEn = Mk(0.040f, true, mid, false, EnFont);
+        StTitle = Mk(0.040f, true, mid);                                  // the title of a screen
+        StCardTitle = Mk(0.0335f, true, lead);                            // the title of a large card
+        StBtn = Mk(0.0295f, true, mid);                                   // buttons, card names
+        StBtnLead = Mk(0.0295f, true, lead);
+        StCta = Mk(0.034f, true, mid);                                    // the one button that starts things
+        StSection = Mk(0.0255f, true, lead);                              // the heading over a group
+        StBodyRight = Mk(0.0245f, false, TextAnchor.MiddleRight);         // running text
+        StBodyLeft = Mk(0.0245f, false, TextAnchor.MiddleLeft);
+        StBodyLead = Mk(0.0245f, false, lead);
+        StTag = Mk(0.0225f, true, trail);                                 // a status word at the far end of a card
+        StBtnSmall = Mk(0.0225f, true, mid);                              // the small buttons in a row
+        StSub = Mk(0.0225f, false, mid, true);                            // a paragraph
+        StSubLead = Mk(0.0215f, false, lead);
+        StSmall = Mk(0.0205f, false, mid);                                // secondary lines
+        StSmallLead = Mk(0.0205f, false, lead);
+        StSmallWrap = Mk(0.0205f, false, lead, true);
+        StMicroCenter = Mk(0.0185f, true, mid);                           // the smallest thing anywhere
+        StMicroLead = Mk(0.0185f, false, lead);
 
-        // Live HUD styles
-        StHudTitle = new GUIStyle(lb) { font = f, fontSize = Mathf.RoundToInt(screenH * 0.031f * k), fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, wordWrap = false };
-        StHudMed = new GUIStyle(lb) { font = f, fontSize = Mathf.RoundToInt(screenH * 0.019f * k), fontStyle = FontStyle.Bold, alignment = lead, wordWrap = false };
-        StHudSmall = new GUIStyle(lb) { font = f, fontSize = Mathf.RoundToInt(screenH * 0.0165f * k), alignment = lead, wordWrap = false };
-        StHudCenter = new GUIStyle(lb) { font = f, fontSize = Mathf.RoundToInt(screenH * 0.0165f * k), fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, wordWrap = false };
-        StAmmoBig = new GUIStyle(lb) { font = EnFont, fontSize = Mathf.RoundToInt(screenH * 0.044f), fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleRight, wordWrap = false };
-        StAmmoSub = new GUIStyle(lb) { font = EnFont, fontSize = Mathf.RoundToInt(screenH * 0.022f), fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft, wordWrap = false };
+        // ---- the same scale in the HUD ----
+        StHudTitle = Mk(0.034f, true, mid);
+        StHudMed = Mk(0.0225f, true, lead);
+        StHudSmall = Mk(0.0195f, false, lead);
+        StHudCenter = Mk(0.0205f, true, mid);
+        StAmmoBig = Mk(0.046f, true, TextAnchor.MiddleRight, false, EnFont);
+        StAmmoSub = Mk(0.023f, true, TextAnchor.MiddleLeft, false, EnFont);
+    }
+
+    /// <summary>One design unit: a pixel on a 1080-line screen.</summary>
+    public static float U { get; private set; } = 1f;
+
+    // a filled or outlined rounded rectangle (anti-aliased by the GUI shader itself)
+    public static void Fill(Rect r, Color c, float radius, Texture tex = null)
+    {
+        GUI.color = Color.white;
+        GUI.DrawTexture(r, tex ? tex : Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, c, 0f, radius);
+    }
+    public static void Stroke(Rect r, Color c, float width, float radius)
+    {
+        GUI.color = Color.white;
+        GUI.DrawTexture(r, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, c, width, radius);
+    }
+    public static float Radius(Rect r) => Mathf.Clamp(Mathf.Min(r.height, r.width) * 0.2f, 3f, 12f * U);
+
+    /// <summary>The heading over a group of controls: a short gold bar, then the words.</summary>
+    public static void Section(Rect r, string text)
+    {
+        float bw = 4f * U, bh = r.height * 0.56f;
+        Fill(new Rect(Loc.IsArabic ? r.xMax - bw : r.x, r.y + (r.height - bh) * 0.5f, bw, bh), Gold, bw * 0.5f);
+        var tr = Loc.IsArabic ? new Rect(r.x, r.y, r.width - 14f * U, r.height) : new Rect(r.x + 14f * U, r.y, r.width - 14f * U, r.height);
+        LabelShadow(tr, text, StSection, Gold);
+    }
+
+    /// <summary>A level bar (a weapon's damage, range, rate of fire): a track and how full it is.</summary>
+    public static void Meter(Rect r, float v, Color c)
+    {
+        Fill(r, new Color(1f, 1f, 1f, 0.10f), r.height * 0.5f);
+        float fw = Mathf.Max(r.height, r.width * Mathf.Clamp01(v));
+        Fill(new Rect(Loc.IsArabic ? r.xMax - fw : r.x, r.y, fw, r.height), c, r.height * 0.5f);
+        GUI.color = Color.white;
     }
 
     // ---- AAA Drawing Primitives ----
@@ -125,24 +186,24 @@ public static class UiKit
 
     public static void DrawGlassPanel(Rect r, Color fill, Color border, Color? leadingAccent = null, bool brackets = false, float borderThick = 1f)
     {
-        var w = Texture2D.whiteTexture;
-        // Frosted dark gradient body
-        GUI.color = fill;
-        GUI.DrawTexture(r, TexGradV ? TexGradV : w);
-        // 1px specular glass top edge
-        GUI.color = new Color(1f, 1f, 1f, 0.09f);
-        GUI.DrawTexture(new Rect(r.x + 1f, r.y + 1f, r.width - 2f, 1f), w);
-        // Outer border
-        GUI.color = border;
-        DrawBorder(r, borderThick);
-        // Leading edge accent bar (Right for Arabic RTL, Left for English LTR)
+        float rad = Radius(r);
+        // the shadow it casts on what is behind it
+        if (r.height > 30f * U) Fill(new Rect(r.x, r.y + 3f * U, r.width, r.height), new Color(0f, 0f, 0f, 0.30f * fill.a), rad);
+        // selected / under the pointer: a soft glow round it
+        if (brackets)
+        {
+            var g = leadingAccent ?? Gold; float o = 3f * U;
+            Stroke(new Rect(r.x - o, r.y - o, r.width + o * 2, r.height + o * 2), new Color(g.r, g.g, g.b, 0.16f), o, rad + o);
+        }
+        // the glass: a little lighter at the top
+        Fill(r, fill, rad, TexGradV);
+        Stroke(r, border, Mathf.Max(1f, Mathf.Round(borderThick * Mathf.Max(1f, U))), rad);
+        // the accent on the leading edge (right in Arabic, left in English)
         if (leadingAccent.HasValue)
         {
-            GUI.color = leadingAccent.Value;
-            float bx = Loc.IsArabic ? r.xMax - 4f : r.x;
-            GUI.DrawTexture(new Rect(bx, r.y, 4f, r.height), w);
+            float bw = Mathf.Max(3f, 4f * U), inset = Mathf.Max(rad * 0.9f, r.height * 0.2f);
+            Fill(new Rect(Loc.IsArabic ? r.xMax - bw - 5f * U : r.x + 5f * U, r.y + inset, bw, r.height - inset * 2f), leadingAccent.Value, bw * 0.5f);
         }
-        if (brackets) DrawBrackets(r, Gold, 10f, 2f);
         GUI.color = Color.white;
     }
 
@@ -188,8 +249,8 @@ public static class UiKit
 
     public static void LabelShadow(Rect r, string text, GUIStyle style, Color c, float offset = 1.5f)
     {
-        GUI.color = new Color(0f, 0f, 0f, 0.86f);
-        GUI.Label(new Rect(r.x + offset, r.y + offset, r.width, r.height), text, style);
+        GUI.color = new Color(0f, 0f, 0f, 0.70f * c.a);
+        GUI.Label(new Rect(r.x, r.y + offset * Mathf.Max(1f, U), r.width, r.height), text, style);
         GUI.color = c;
         GUI.Label(r, text, style);
         GUI.color = Color.white;

@@ -63,6 +63,76 @@ public class PlayerController : MonoBehaviour
 
     CharacterController cc;
     Animator anim;
+
+    // ---------- never stuck ----------
+    static readonly bool LegacyShove = System.Environment.CommandLine.Contains("-oldshove");
+    const float MaxPushPerFrame = 0.035f;          // metres a frame the physics may push him out of an overlap
+    /// <summary>Times he was found held fast and was put on free ground / times a push was slowed down (for the tests).</summary>
+    public static int Freed, PushesLimited;
+    float stuckT, freeCheckT; Vector3 lastFree; bool haveFree;
+    static readonly Collider[] hits = new Collider[16];
+
+    // is there something solid where his body would be, standing at p? (the ground and low kerbs do not count)
+    bool Blocked(Vector3 p, float grow)
+    {
+        float r = cc.radius * grow, lo = cc.stepOffset + r + 0.06f, hi = Mathf.Max(lo + 0.02f, cc.height - r);
+        int n = Physics.OverlapCapsuleNonAlloc(p + Vector3.up * lo, p + Vector3.up * hi, r, hits, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < n; i++) if (hits[i] && !hits[i].transform.IsChildOf(transform)) return true;
+        return false;
+    }
+
+    // The watch: he is asking to move and is not moving. If his body is inside something, or shut in on every side,
+    // he is stood on the nearest free ground - first choice the last place he stood free. Pressing against a wall is
+    // neither of these, and nothing happens.
+    void StayFree(Vector2 input, Vector3 wish, Vector3 deltaH, float intendLen, float dt)
+    {
+        if (frozen || Swimming) { stuckT = 0; return; }
+        var pos = transform.position;
+        freeCheckT -= dt;
+        bool trying = input.sqrMagnitude > 0.2f && wish.sqrMagnitude > 0.25f;
+        bool still = deltaH.magnitude < Mathf.Max(0.0004f, wish.magnitude * dt * 0.06f);
+        if (!trying || !still)
+        {
+            stuckT = 0;
+            if (freeCheckT <= 0 && cc.isGrounded) { freeCheckT = 0.2f; if (!Blocked(pos, 0.9f)) { lastFree = pos; haveFree = true; } }
+            return;
+        }
+        stuckT += dt;
+        if (stuckT < 0.3f) return;
+        stuckT = 0;
+        bool inside = Blocked(pos, 0.9f), shut = true;
+        if (!inside)
+            for (int k = 0; k < 8 && shut; k++)
+                if (!Blocked(pos + Quaternion.Euler(0, k * 45f, 0) * Vector3.forward * 0.14f, 0.95f)) shut = false;
+        if (!inside && !shut) return;                      // only leaning on a wall
+        if (FreeGround(pos, out var to))
+        {
+            cc.enabled = false; transform.position = to; cc.enabled = true;
+            velocity = Vector3.zero; vy = -2f; Freed++;
+            Debug.Log($"[player] held fast at {pos:F1} ({(inside ? "inside an object" : "shut in")}): stood free at {to:F1}, {Vector3.Distance(pos, to):F2} m away");
+        }
+    }
+
+    bool FreeGround(Vector3 pos, out Vector3 to)
+    {
+        // the way he came, if that is close
+        if (haveFree && (lastFree - pos).sqrMagnitude < 3f * 3f && Mathf.Abs(lastFree.y - pos.y) < 1.2f && !Blocked(lastFree, 1.05f)) { to = lastFree; return true; }
+        var back = haveFree ? lastFree - pos : -transform.forward; back.y = 0;
+        float a0 = back.sqrMagnitude > 1e-4f ? Mathf.Atan2(back.x, back.z) * Mathf.Rad2Deg : 0f;
+        foreach (float r in new[] { 0.25f, 0.45f, 0.7f, 1f, 1.4f, 1.9f, 2.6f })
+            for (int k = 0; k < 12; k++)
+            {
+                // fanning out from the way he came
+                float ang = a0 + (k % 2 == 0 ? 1 : -1) * ((k + 1) / 2) * 30f;
+                var p = pos + Quaternion.Euler(0, ang, 0) * Vector3.forward * r;
+                if (!Physics.Raycast(p + Vector3.up * 1.1f, Vector3.down, out var g, 2.6f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) continue;
+                if (g.collider.transform.IsChildOf(transform) || Mathf.Abs(g.point.y - pos.y) > 0.9f || g.normal.y < 0.6f) continue;
+                var q = g.point + Vector3.up * 0.03f;
+                if (Blocked(q, 1.05f)) continue;
+                to = q; return true;
+            }
+        to = pos; return false;
+    }
     Vector3 velocity;        // horizontal, world space
     float vy, prevFwd, tacT, lastTap = -1, landVel;
     bool sprintHeldBefore, wasGrounded = true;
@@ -162,25 +232,31 @@ public class PlayerController : MonoBehaviour
         var before = transform.position;
         var intendH = new Vector3(velocity.x, 0f, velocity.z) * dt;
         cc.Move((velocity + Vector3.up * vy) * dt);
-        // Keep only valid movement (slide along walls, no stored momentum) and STRICTLY reject any physics depenetration shove
+        // STRICT RULE 1 (README, "Strict rules of the game"): the player is never left unable to move.
+        // Where his capsule overlaps something (a wreck, a dumpster, a car that rolled on to him) the physics pushes
+        // him out of it. That push is kept - it is what frees him - but only at a walking pace, so it can never
+        // launch him. (It used to be cancelled and his old place restored, every frame: he stood frozen for good.)
         var deltaH = transform.position - before; deltaH.y = 0f;
-        float intendLen = intendH.magnitude;
-        bool shoved = intendLen < 0.006f
-            ? deltaH.magnitude > 0.025f
-            : (deltaH.magnitude > intendLen + 0.05f || Vector3.Dot(deltaH, intendH) < -0.02f * intendLen);
-        if (shoved)
+        float intendLen = intendH.magnitude, allow = intendLen + MaxPushPerFrame;
+        if (deltaH.magnitude > allow && LegacyShove)
         {
-            // Physics depenetration tried to shove/launch the player: cancel horizontal shove completely
+            // the old behaviour, kept only so the test can show that it freezes him ("-oldshove")
+            cc.enabled = false; transform.position = new Vector3(before.x, transform.position.y, before.z); cc.enabled = true; velocity *= 0.15f;
+        }
+        else if (deltaH.magnitude > allow)
+        {
+            var kept = deltaH * (allow / deltaH.magnitude);
             cc.enabled = false;
-            transform.position = new Vector3(before.x, transform.position.y, before.z);
+            transform.position = new Vector3(before.x + kept.x, transform.position.y, before.z + kept.z);
             cc.enabled = true;
-            velocity *= 0.15f;
+            deltaH = kept; PushesLimited++;
         }
         else
         {
             var moved = deltaH / dt;
             if (moved.magnitude < velocity.magnitude * 0.7f) velocity = Vector3.Lerp(velocity, moved, 0.5f);   // ran into a wall
         }
+        if (!LegacyShove) StayFree(input, wish, deltaH, intendLen, dt);
 
         // landing: dip the camera by how hard we hit the ground
         if (cc.isGrounded && !wasGrounded && landVel < -3f) LandDip = Mathf.Max(-0.35f, landVel * 0.025f);

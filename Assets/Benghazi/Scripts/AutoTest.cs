@@ -797,6 +797,158 @@ public class AutoTest : MonoBehaviour
         yield return new WaitForSeconds(2f);
     }
 
+    // STRICT RULE 1: the player is never left unable to move. (a) a solid object appears right on top of him - as
+    // when a wreck or a dumpster ends up overlapping his body: he must walk out of it. (b) he walks into a wall and
+    // keeps pushing: he must stay on his side of it, and must not be "freed" through it.
+    IEnumerator NeverStuck()
+    {
+        var cc = player.GetComponent<CharacterController>(); if (!cc) yield break;
+        cc.enabled = false; player.transform.position = startPos; cc.enabled = true;
+        cam.yaw = player.yaw = startYaw; player.moveInput = Vector2.zero;
+        yield return new WaitForSeconds(0.4f);
+        var fwd = Quaternion.Euler(0, startYaw, 0) * Vector3.forward;
+        int ok = 0, cases = 0;
+        foreach (var (name, size, off) in new[] { ("a 1.2 m block right on him", new Vector3(1.2f, 2f, 1.2f), 0f), ("a 1.6 m dumpster he is half inside", new Vector3(1.6f, 1.4f, 1.6f), 0.7f), ("a 3 m wreck on top of him", new Vector3(3f, 1.6f, 2f), 0.3f) })
+        {
+            cc.enabled = false; player.transform.position = startPos; cc.enabled = true;
+            yield return new WaitForSeconds(0.2f);
+            var at = player.transform.position;
+            var box = GameObject.CreatePrimitive(PrimitiveType.Cube); box.name = "Stuck test";
+            box.transform.SetPositionAndRotation(at + fwd * off + Vector3.up * size.y * 0.5f, Quaternion.Euler(0, startYaw + 20f, 0)); box.transform.localScale = size;
+            Physics.SyncTransforms();
+            int f0 = PlayerController.Freed; float best = 0, t = 0;
+            // he tries each way in turn, as a player would: forward, back, left, right
+            foreach (var dir in new[] { Vector2.up, Vector2.down, Vector2.left, Vector2.right })
+            {
+                player.moveInput = dir; t = 0;
+                while (t < 0.9f) { t += Time.deltaTime; yield return null; }
+                best = Mathf.Max(best, Vector3.Distance(player.transform.position, at));
+            }
+            player.moveInput = Vector2.zero;
+            bool free = best > 0.8f; cases++; if (free) ok++;
+            log.WriteLine($"never stuck: {name}: moved {best:F2} m in 3.6 s, stood free {PlayerController.Freed - f0} time(s) - {(free ? "PASS" : "FAIL")}");
+            Destroy(box); yield return null;
+        }
+        // (b) the wall
+        cc.enabled = false; player.transform.position = startPos; cc.enabled = true;
+        yield return new WaitForSeconds(0.2f);
+        var wall = GameObject.CreatePrimitive(PrimitiveType.Cube); wall.name = "Stuck test wall";
+        wall.transform.SetPositionAndRotation(startPos + fwd * 2.5f + Vector3.up * 1.5f, Quaternion.Euler(0, startYaw, 0)); wall.transform.localScale = new Vector3(8f, 3f, 0.5f);
+        Physics.SyncTransforms();
+        int f1 = PlayerController.Freed; float tw = 0; player.moveInput = Vector2.up;
+        while (tw < 2.5f) { tw += Time.deltaTime; yield return null; }
+        float along = Vector3.Dot(player.transform.position - startPos, fwd);
+        player.moveInput = Vector2.down; tw = 0;
+        while (tw < 1f) { tw += Time.deltaTime; yield return null; }
+        float backTo = Vector3.Dot(player.transform.position - startPos, fwd);
+        player.moveInput = Vector2.zero;
+        bool held = along < 2.25f && along > 1.2f && PlayerController.Freed == f1 && backTo < along - 0.8f; cases++; if (held) ok++;
+        log.WriteLine($"never stuck: pushing on a wall 2.25 m ahead for 2.5 s: stopped at {along:F2} m, moved by the watch {PlayerController.Freed - f1} time(s), walked back to {backTo:F2} m - {(held ? "PASS" : "FAIL")}");
+        Destroy(wall);
+        log.WriteLine($"never stuck: {ok} of {cases} passed (pushes slowed down {PlayerController.PushesLimited})");
+        cc.enabled = false; player.transform.position = startPos; cc.enabled = true;
+        yield return new WaitForSeconds(0.3f);
+    }
+
+    // The PKM in its three versions: held ready, aimed, fired in a burst; the box changed (cover up, belt laid, cover
+    // shut, handle drawn); then lying behind it on the bipod; then seen from outside.
+    IEnumerator Pkm(string tag = "pkm")
+    {
+        var gun = player.GetComponent<WeaponController>(); var cc = player.GetComponent<CharacterController>(); if (!gun || !cc) yield break;
+        gun.externalInput = true; gun.SetView(true);
+        cc.enabled = false; player.transform.position = startPos; cc.enabled = true;
+        cam.yaw = player.yaw = startYaw; cam.pitch = 0f; player.moveInput = Vector2.zero;
+        gun.switchTo = 3; yield return new WaitForSeconds(1.3f);
+        var w = gun.Get(3); string[] nm = { "iron", "holo", "dot" };
+        for (int o = 0; o < 3; o++)
+        {
+            HeroRoster.PkmOptic = o; cam.pitch = 0f; yield return new WaitForSeconds(0.6f);
+            yield return Shot($"{tag}_{nm[o]}_ready.png");
+            yield return Inspect($"{tag}_{nm[o]}_side.png", new Vector3(0.75f, 0.12f, 0.35f), new Vector3(0.0f, -0.1f, 0.4f));
+            gun.aimHeld = true; yield return new WaitForSeconds(0.8f);
+            yield return Shot($"{tag}_{nm[o]}_aim.png");
+            int m0 = w.mag; float p0 = cam.pitch; gun.fireHeld = true;
+            yield return new WaitForSeconds(0.3f);
+            yield return Shot($"{tag}_{nm[o]}_fire.png");
+            yield return new WaitForSeconds(0.25f);
+            gun.fireHeld = false; float climb = p0 - cam.pitch;
+            yield return new WaitForSeconds(0.5f);
+            log.WriteLine($"{tag} {nm[o]}: aimed burst of {m0 - w.mag} rounds in 0.6 s, muzzle climbed {Mathf.Abs(climb):F2} deg, field of view {Camera.main.fieldOfView:F0} deg, sight shown {gun.View.PkmOptic}");
+            gun.aimHeld = false; yield return new WaitForSeconds(0.4f);
+        }
+        // a long burst from the shoulder against the same from the bipod
+        HeroRoster.PkmOptic = 1; yield return new WaitForSeconds(0.3f);
+        float Climb0 = 0;
+        for (int pass = 0; pass < 2; pass++)
+        {
+            player.prone = pass == 1; player.crouch = false; cam.pitch = 0f;
+            yield return new WaitForSeconds(1.2f);
+            gun.aimHeld = true; yield return new WaitForSeconds(0.8f);
+            if (pass == 1) { yield return Shot(tag + "_prone_bipod_aim.png"); gun.aimHeld = false; yield return new WaitForSeconds(0.5f); yield return Shot(tag + "_prone_bipod.png"); gun.aimHeld = true; yield return new WaitForSeconds(0.6f); }
+            int m0 = w.mag; float p0 = cam.pitch, y0 = cam.yaw; gun.fireHeld = true;
+            yield return new WaitForSeconds(1.5f);
+            gun.fireHeld = false; float climb = Mathf.Abs(p0 - cam.pitch) + Mathf.Abs(Mathf.DeltaAngle(y0, cam.yaw));
+            if (pass == 0) Climb0 = climb;
+            log.WriteLine($"{tag} {(pass == 0 ? "standing" : "prone on the bipod")}: {m0 - w.mag} rounds in 1.5 s, the sights moved {climb:F2} deg" + (pass == 1 ? $" - {(climb < Climb0 * 0.6f ? "PASS" : "FAIL")} (steadier than standing)" : ""));
+            gun.aimHeld = false; yield return new WaitForSeconds(0.5f);
+        }
+        player.prone = false; cam.pitch = 0f; yield return new WaitForSeconds(1.2f);
+        // the box changed
+        int mBefore = w.mag; gun.reloadPressed = true; yield return null; yield return null;
+        float t0 = Time.time, len = gun.ReloadLen(false);
+        IEnumerator Until(float u) { while (Time.time - t0 < len * u) yield return null; }
+        yield return Until(ViewModel.PkmCoverOpenAt); yield return Shot(tag + "_reload_1_cover_open.png");
+        yield return Inspect(tag + "_reload_1_cover_open_side.png", new Vector3(0.7f, 0.25f, 0.3f), new Vector3(0.0f, -0.12f, 0.4f));
+        yield return Until(0.5f); yield return Shot(tag + "_reload_2_new_box.png");
+        yield return Until(ViewModel.PkmBeltAt); yield return Shot(tag + "_reload_3_belt_laid.png");
+        yield return Until(ViewModel.PkmRackAt); yield return Shot(tag + "_reload_4_handle.png");
+        while (gun.Reloading && Time.time - t0 < len + 2f) yield return null;
+        log.WriteLine($"{tag} reload: {mBefore} -> {w.mag} rounds in the box, {Time.time - t0:F1} s (planned {len:F1} s)");
+        yield return new WaitForSeconds(0.4f);
+        gun.SetView(false); yield return new WaitForSeconds(0.6f);
+        yield return Shot(tag + "_third_person.png");
+        yield return InspectBody(tag + "_third_person_side.png", new Vector3(2.0f, 1.45f, 0.6f), new Vector3(0f, 1.3f, 0.3f));
+        gun.SetView(true); HeroRoster.PkmOptic = 0; gun.switchTo = 0; yield return new WaitForSeconds(0.8f);
+    }
+
+    // THE STRICT RULE of what one man carries: a machine gun, one second weapon, one kind of grenade, a knife. For each
+    // of the three loads every weapon is asked for in turn: the ones on him come to hand, the others are refused.
+    IEnumerator Loadout()
+    {
+        var gun = player.GetComponent<WeaponController>(); var tm = player.GetComponent<TacticalMechanics>(); if (!gun) yield break;
+        gun.externalInput = true; bool was = HeroRoster.Unrestricted; HeroRoster.Unrestricted = false; int ok = 0, cases = 0;
+        string[] second = { "rifle", "RPG-7", "sniper rifle" }, nade = { "frag", "stun", "smoke" };
+        for (int sw = 0; sw < 3; sw++)
+        {
+            HeroRoster.SecondWeapon = sw; HeroRoster.Grenade = sw; HeroRoster.MachineGun = sw % 2; gun.ApplyLoadout(); if (tm) tm.ApplyLoadoutGear();
+            yield return new WaitForSeconds(0.8f);
+            string drawn = ""; bool good = true;
+            for (int w = 0; w < 5; w++)
+            {
+                gun.switchTo = w; yield return new WaitForSeconds(0.7f);
+                bool has = gun.current == w, should = HeroRoster.Carries(w); if (has != should) good = false; if (has) drawn += gun.Get(w).name + ", ";
+            }
+            int fr = tm ? tm.FragCount : 0, fl = tm ? tm.FlashCount : 0, sm = tm ? tm.SmokeCount : 0;
+            bool nadesOk = fr + fl + sm == HeroRoster.GrenadeCount && (sw == 0 ? fr : sw == 1 ? fl : sm) == HeroRoster.GrenadeCount;
+            bool rpgOk = sw != 1 || gun.Get(4).mag + gun.Get(4).reserve == HeroRoster.RpgRounds;
+            cases++; if (good && nadesOk && rpgOk) ok++;
+            log.WriteLine($"loadout: machine gun + {second[sw]} + {nade[sw]} grenades: drawn [{drawn.TrimEnd(',', ' ')}], grenades frag {fr} / stun {fl} / smoke {sm}" + (sw == 1 ? $", rockets {gun.Get(4).mag + gun.Get(4).reserve}" : "") + $" - {(good && nadesOk && rpgOk ? "PASS" : "FAIL")}");
+        }
+        log.WriteLine($"loadout: {ok} of {cases} passed (weapons refused {WeaponController.Refused})");
+        log.WriteLine("sounds recorded: " + CombatAudio.RecordedSummary());
+        HeroRoster.Unrestricted = was; HeroRoster.SecondWeapon = 0; HeroRoster.Grenade = 0; HeroRoster.MachineGun = 0; gun.ApplyLoadout(); if (tm) tm.ApplyLoadoutGear();
+        gun.switchTo = 0; yield return new WaitForSeconds(0.8f);
+    }
+
+    // the same drill with the M249 SAW in the hands
+    IEnumerator Saw()
+    {
+        var gun = player.GetComponent<WeaponController>(); if (!gun) yield break;
+        HeroRoster.MachineGun = 1; gun.ApplyLoadout(); yield return new WaitForSeconds(0.5f);
+        yield return Pkm("m249");
+        HeroRoster.MachineGun = 0; gun.ApplyLoadout(); yield return new WaitForSeconds(0.5f);
+    }
+
     IEnumerator Swim()
     {
         var hp = player.GetComponent<PlayerHealth>(); var gun = player.GetComponent<WeaponController>(); if (!hp || !gun) yield break;
@@ -927,6 +1079,15 @@ public class AutoTest : MonoBehaviour
             log.WriteLine("done"); log.Close();
             Application.Quit(); yield break;
         }
+        if (System.Environment.CommandLine.Contains("-stuckonly") || System.Environment.CommandLine.Contains("-pkmonly"))
+        {
+            foreach (var en in EnemyAI.All.ToArray()) if (en) Destroy(en.gameObject);
+            var sp2 = FindFirstObjectByType<EnemySpawner>(); if (sp2) sp2.enabled = false;
+            if (System.Environment.CommandLine.Contains("-pkmonly")) { yield return Pkm(); yield return Saw(); yield return Loadout(); } else
+            yield return NeverStuck();
+            log.WriteLine("done"); log.Close();
+            Application.Quit(); yield break;
+        }
         if (System.Environment.CommandLine.Contains("-timeshots"))
         {
             // the same two views at each time of day
@@ -984,6 +1145,7 @@ public class AutoTest : MonoBehaviour
         pcc.enabled = false; player.transform.position = startPos; pcc.enabled = true;
         player.moveInput = Vector2.zero;
         yield return new WaitForSeconds(0.3f);
+        yield return NeverStuck();
         var wcv = player.GetComponent<WeaponController>(); if (wcv) wcv.SetView(false);
         yield return new WaitForSeconds(0.4f);
         yield return Shot("play_start.png");
@@ -1025,6 +1187,7 @@ public class AutoTest : MonoBehaviour
         yield return BuildingGlass();
         yield return Showcase();
         yield return Wounds();
+        { yield return Pkm(); yield return Saw(); yield return Loadout(); }
         yield return Boundary();
         yield return Swim();
         log.WriteLine("done"); log.Close();

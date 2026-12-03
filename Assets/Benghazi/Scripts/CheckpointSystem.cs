@@ -16,6 +16,7 @@ public static class CheckpointSystem
         public string phaseTitleEn = "";
         public int difficultyLevel = 1;
         public int primaryWeapon = 0;
+        public int machineGun = 0, mgOptic = 0, secondWeapon = 0, grenade = 0;
         public int timeOfDay = 0;
         public int[] selectedSquad = new[] { 0, 1, 2 };
         public int killsAtCheckpoint = 0;
@@ -80,6 +81,7 @@ public static class CheckpointSystem
         d.phaseTitleEn = titleEn;
         d.difficultyLevel = (int)Difficulty.Current;
         d.primaryWeapon = HeroRoster.PrimaryWeapon;
+        d.machineGun = HeroRoster.MachineGun; d.mgOptic = HeroRoster.PkmOptic; d.secondWeapon = HeroRoster.SecondWeapon; d.grenade = HeroRoster.Grenade;
         d.timeOfDay = HeroRoster.StartTimeOfDay;
         d.selectedSquad = HeroRoster.SelectedSquad.Count == HeroRoster.SquadSize
             ? HeroRoster.SelectedSquad.ToArray()
@@ -119,6 +121,7 @@ public static class CheckpointSystem
         HeroRoster.EnsureLoaded();
         HeroRoster.Mode = HeroRoster.MissionMode.VerticalSlice;
         HeroRoster.PrimaryWeapon = d.primaryWeapon;
+        HeroRoster.MachineGun = Mathf.Clamp(d.machineGun, 0, 1); HeroRoster.PkmOptic = Mathf.Clamp(d.mgOptic, 0, 2); HeroRoster.SecondWeapon = Mathf.Clamp(d.secondWeapon, 0, 2); HeroRoster.Grenade = Mathf.Clamp(d.grenade, 0, 2);
         HeroRoster.StartTimeOfDay = d.timeOfDay;
         if (d.selectedSquad != null && d.selectedSquad.Length == HeroRoster.SquadSize)
         {
