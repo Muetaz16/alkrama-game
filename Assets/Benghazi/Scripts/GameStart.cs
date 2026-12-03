@@ -198,9 +198,6 @@ public class GameStart : MonoBehaviour
         if (Application.isFocused && !rigExt) { Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false; }
     }
 
-    // -menushot only: put the pointer at a point given in GUI coordinates (from the top left)
-    static void ShotPointer(float gx, float gy) { Mouse.current?.WarpCursorPosition(new Vector2(gx, Screen.height - gy)); }
-
     void Update()
     {
         var k = Keyboard.current; var m = Mouse.current; var g = Gamepad.current;
@@ -221,13 +218,9 @@ public class GameStart : MonoBehaviour
                 ("menu_1_main_en", () => { Loc.Set(Loc.Lang.English); screen = ScreenState.MainMenu; }),
                 ("menu_3_story_setup_en", () => screen = ScreenState.StorySetup),
                 ("menu_1_main_ar", () => { Loc.Set(Loc.Lang.Arabic); screen = ScreenState.MainMenu; }),
-                // the pointer on the second card (its hover look)
-                ("menu_1_main_ar_hover", () => { float mw = Mathf.Min(Screen.width * 0.47f, Screen.height * 0.84f); ShotPointer(Screen.width - mw * 0.5f - Screen.width * 0.06f, Screen.height * 0.573f); }),
-                ("menu_2_story_hub_ar", () => { ShotPointer(4f, 4f); screen = ScreenState.StoryHub; }),
+                ("menu_2_story_hub_ar", () => screen = ScreenState.StoryHub),
                 ("menu_3_story_setup_ar", () => screen = ScreenState.StorySetup),
-                // the pointer on the start button
-                ("menu_3_story_setup_ar_hover", () => ShotPointer(Screen.width * 0.5f, Screen.height * 0.931f)),
-                ("menu_3a_armory_pkm_iron_ar", () => { ShotPointer(4f, 4f); HeroRoster.MachineGun = 0; HeroRoster.PkmOptic = 0; armFocus = 0; screen = ScreenState.Armory; }),
+                ("menu_3a_armory_pkm_iron_ar", () => { HeroRoster.MachineGun = 0; HeroRoster.PkmOptic = 0; armFocus = 0; screen = ScreenState.Armory; }),
                 ("menu_3b_armory_pkm_holo_ar", () => { HeroRoster.PkmOptic = 1; }),
                 ("menu_3c_armory_pkm_dot_ar", () => { HeroRoster.PkmOptic = 2; }),
                 ("menu_3d_armory_m249_iron_ar", () => { HeroRoster.MachineGun = 1; HeroRoster.PkmOptic = 0; }),
@@ -285,7 +278,11 @@ public class GameStart : MonoBehaviour
             GUI.DrawTexture(new Rect(0, 0, w, h), Texture2D.whiteTexture);
             GUI.color = Color.white;
         }
-        else UiKit.DrawMenuBackdrop(w, h, showcaseSide: screen == ScreenState.MainMenu);
+        else
+        {
+            if (screen == ScreenState.Language || screen == ScreenState.MainMenu) DrawTitleBackground(w, h);
+            UiKit.DrawMenuBackdrop(w, h, showcaseSide: screen == ScreenState.MainMenu, light: screen == ScreenState.Language);
+        }
 
         switch (screen)
         {
@@ -304,50 +301,55 @@ public class GameStart : MonoBehaviour
     }
 
     // ---- SCREEN 0: CINEMATIC LANGUAGE SELECTION ----
+    // The title page: the name of the game in the middle and, low down, two small language pills. The picture
+    // behind it is Resources/UI/title_bg (any image dropped there is used, cropped to fill the screen); until there is
+    // one, the live seafront shows through the tint.
     void DrawLanguageScreen(float w, float h)
     {
-        if (UiKit.IcGlobe)
-        {
-            float gs = h * 0.068f;
-            GUI.color = UiKit.GoldSoft;
-            GUI.DrawTexture(new Rect((w - gs) * 0.5f, h * 0.105f, gs, gs), UiKit.IcGlobe, ScaleMode.ScaleToFit);
-        }
+        UiKit.LabelShadow(new Rect(0, h * 0.30f, w, h * 0.09f), UiKit.ShapeAr("ثمن الكرامة"), UiKit.StHeroAr, UiKit.TextMain, 2f);
+        var stEn = new GUIStyle(UiKit.StHeroEn) { fontSize = Mathf.RoundToInt(h * 0.022f) };
+        UiKit.LabelShadow(new Rect(0, h * 0.395f, w, h * 0.04f), "P R I C E   O F   D I G N I T Y", stEn, UiKit.Gold, 1.2f);
+        UiKit.DrawGoldDivider(w * 0.44f, h * 0.452f, w * 0.12f);
 
-        UiKit.LabelShadow(new Rect(0, h * 0.185f, w, h * 0.105f), UiKit.ShapeAr("ثمن الكرامة"), UiKit.StHeroAr, UiKit.TextMain, 2f);
-        UiKit.DrawGoldDivider(w * 0.34f, h * 0.305f, w * 0.32f);
-        UiKit.LabelShadow(new Rect(0, h * 0.325f, w, h * 0.06f), "PRICE OF DIGNITY", UiKit.StHeroEn, UiKit.Gold, 1.5f);
-
-        float cw = Mathf.Min(w * 0.58f, h * 0.98f), cx = (w - cw) * 0.5f;
-        float bw = cw * 0.465f, bh = h * 0.20f, by = h * 0.455f;
-        var rAr = new Rect(cx + cw - bw, by, bw, bh);
-        var rEn = new Rect(cx, by, bw, bh);
-
-        if (LangCard(rAr, UiKit.ShapeAr("العربية"), UiKit.ShapeAr("واجهة وقوائم عربية بالكامل"), UiKit.ArFontBold))
+        // the language choice: a quiet caption and two pills side by side
+        var stCap = new GUIStyle(UiKit.StMicroCenter) { font = UiKit.EnFont, fontStyle = FontStyle.Normal, fontSize = Mathf.RoundToInt(h * 0.0135f) };
+        UiKit.LabelShadow(new Rect(0, h * 0.792f, w, h * 0.026f), UiKit.ShapeAr("اختر اللغة") + "   ·   SELECT LANGUAGE", new GUIStyle(stCap) { font = UiKit.ArFont }, new Color(0.80f, 0.83f, 0.86f, 0.70f));
+        float pw = h * 0.150f, ph = h * 0.042f, gap = h * 0.016f, py = h * 0.826f, px = (w - pw * 2f - gap) * 0.5f;
+        if (LangPill(new Rect(px + pw + gap, py, pw, ph), "ع", UiKit.ShapeAr("العربية"), UiKit.ArFontBold, Loc.IsArabic))
         { Loc.Set(Loc.Lang.Arabic); screen = ScreenState.MainMenu; }
-        if (LangCard(rEn, "ENGLISH", "Full English Tactical Interface", UiKit.EnFont))
+        if (LangPill(new Rect(px, py, pw, ph), "EN", "ENGLISH", UiKit.EnFont, !Loc.IsArabic))
         { Loc.Set(Loc.Lang.English); screen = ScreenState.MainMenu; }
 
-        UiKit.LabelShadow(new Rect(0, h * 0.72f, w, h * 0.036f), "BENGHAZI · DERNA · AJDABIYA  |  2014 – 2018",
-            new GUIStyle(UiKit.StSmall) { font = UiKit.EnFont, fontStyle = FontStyle.Normal }, new Color(0.75f, 0.78f, 0.82f, 0.72f));
+        var stFoot = new GUIStyle(UiKit.StMicroCenter) { font = UiKit.EnFont, fontStyle = FontStyle.Normal, fontSize = Mathf.RoundToInt(h * 0.0125f) };
+        UiKit.LabelShadow(new Rect(0, h * 0.935f, w, h * 0.024f), "BENGHAZI  ·  DERNA  ·  AJDABIYA     2014 – 2018", stFoot, new Color(0.72f, 0.75f, 0.80f, 0.55f));
     }
 
-    bool LangCard(Rect r, string title, string sub, Font cardFont)
+    /// <summary>A small rounded language button: a code in a little gold disc, then the language's own name.</summary>
+    bool LangPill(Rect r, string code, string name, Font face, bool current)
     {
-        bool over = r.Contains(Event.current.mousePosition); float k = UiKit.Hover(r, over); bool down = over && UiKit.MouseHeld;
-        Color fill = Color.Lerp(UiKit.Obsidian, UiKit.HoverFill, k);
-        if (down) fill = new Color(fill.r * 0.8f, fill.g * 0.8f, fill.b * 0.8f, fill.a);
-        UiKit.DrawGlassPanel(r, fill, Color.Lerp(UiKit.BorderDim, UiKit.Gold, k), null, brackets: true, borderThick: 1f);
-        var c = down ? new Rect(r.x, r.y + Mathf.Max(1f, UiKit.U), r.width, r.height) : r;
-        float barW = c.width * 0.28f;
-        UiKit.Fill(new Rect(c.center.x - barW * 0.5f, c.yMax - 14f * UiKit.U, barW, 4f * UiKit.U), Color.Lerp(UiKit.A(UiKit.Gold, 0.28f), UiKit.Gold, k), 2f * UiKit.U);
-
-        bool en = cardFont == UiKit.EnFont;
-        var stBig = new GUIStyle(UiKit.StTitle) { font = cardFont, fontStyle = en ? FontStyle.Bold : FontStyle.Normal, fontSize = Mathf.RoundToInt(Screen.height * 0.048f) };
-        var stSm = new GUIStyle(UiKit.StSmall) { font = en ? UiKit.EnFont : UiKit.ArFont, fontStyle = FontStyle.Normal, fontSize = Mathf.RoundToInt(Screen.height * 0.0215f) };
-        UiKit.LabelShadow(new Rect(c.x + 12, c.y + c.height * 0.18f, c.width - 24, c.height * 0.42f), title, stBig, Color.Lerp(UiKit.TextMain, Color.white, k));
-        UiKit.LabelShadow(new Rect(c.x + 12, c.y + c.height * 0.60f, c.width - 24, c.height * 0.26f), sub, stSm, Color.Lerp(UiKit.TextMuted, UiKit.Gold, k));
+        bool hov = r.Contains(Event.current.mousePosition);
+        float rad = r.height * 0.5f;
+        UiKit.Fill(r, hov ? new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, 0.20f) : new Color(0.02f, 0.025f, 0.035f, 0.62f), rad);
+        UiKit.Stroke(r, hov ? UiKit.Gold : current ? new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, 0.55f) : new Color(1f, 1f, 1f, 0.22f), Mathf.Max(1f, UiKit.U), rad);
+        float d = r.height * 0.66f, inset = (r.height - d) * 0.5f;
+        var disc = new Rect(r.x + inset, r.y + inset, d, d);
+        UiKit.Fill(disc, hov ? UiKit.Gold : new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, 0.78f), d * 0.5f);
+        var stCode = new GUIStyle(UiKit.StMicroCenter) { font = code == "EN" ? UiKit.EnFont : UiKit.ArFontBold, fontStyle = code == "EN" ? FontStyle.Bold : FontStyle.Normal, fontSize = Mathf.RoundToInt(d * (code == "EN" ? 0.42f : 0.56f)) };
+        GUI.color = new Color(0.06f, 0.06f, 0.07f, 1f); GUI.Label(disc, code == "EN" ? code : UiKit.ShapeAr(code), stCode);
+        var stName = new GUIStyle(UiKit.StSmall) { font = face, fontStyle = face == UiKit.EnFont ? FontStyle.Bold : FontStyle.Normal, fontSize = Mathf.RoundToInt(r.height * 0.40f) };
+        UiKit.LabelShadow(new Rect(disc.xMax + 4f, r.y, r.xMax - disc.xMax - 4f - inset, r.height), name, stName, hov ? Color.white : new Color(0.90f, 0.92f, 0.94f, 0.92f), 1f);
         GUI.color = Color.white;
         return GUI.Button(r, GUIContent.none, GUIStyle.none);
+    }
+
+    static Texture2D titleBg; static bool titleBgTried;
+    /// <summary>The picture behind the title page and the main menu, if one has been put in Resources/UI/title_bg.</summary>
+    static void DrawTitleBackground(float w, float h)
+    {
+        if (!titleBgTried) { titleBgTried = true; titleBg = Resources.Load<Texture2D>("UI/title_bg"); }
+        if (!titleBg) return;
+        GUI.color = Color.white;
+        GUI.DrawTexture(new Rect(0, 0, w, h), titleBg, ScaleMode.ScaleAndCrop);
     }
 
     // ---- SCREEN 1: AAA ASYMMETRIC SHOWCASE MAIN MENU ----
@@ -357,66 +359,79 @@ public class GameStart : MonoBehaviour
         float mx = Loc.IsArabic ? w - mw - w * 0.06f : w * 0.06f;
 
         var headAlign = Loc.IsArabic ? TextAnchor.MiddleRight : TextAnchor.MiddleLeft;
-        var stBig = new GUIStyle(UiKit.StHero) { alignment = headAlign };
-        var stTag = new GUIStyle(UiKit.StSmall) { alignment = headAlign };
+        var stBig = new GUIStyle(UiKit.StHero) { alignment = headAlign, fontSize = Mathf.RoundToInt(h * 0.054f) };
+        var stTag = new GUIStyle(UiKit.StMicroLead) { alignment = headAlign };
 
-        UiKit.LabelShadow(new Rect(mx, h * 0.095f, mw, h * 0.032f),
-            Tx("القوات المسلحة العربية الليبية · الملحمة الوطنية", "LIBYAN SPECIAL FORCES · TACTICAL CAMPAIGN"), stTag, UiKit.Gold);
-        UiKit.LabelShadow(new Rect(mx, h * 0.125f, mw, h * 0.10f),
-            Tx("ثمن الكرامة", "PRICE OF DIGNITY"), stBig, UiKit.TextMain, 2f);
-        UiKit.DrawGoldDivider(mx, h * 0.238f, mw);
-        UiKit.LabelShadow(new Rect(mx, h * 0.252f, mw, h * 0.036f),
-            Tx("بنغازي  ·  درنة  ·  إجدابيا   (2014–2018)", "BENGHAZI  ·  DERNA  ·  AJDABIYA   (2014–2018)"), stTag, UiKit.TextMuted);
+        // the name, small and to one side, as the big shooters set it: the menu is the list, not a wall of cards
+        UiKit.LabelShadow(new Rect(mx, h * 0.12f, mw, h * 0.07f), Tx("ثمن الكرامة", "PRICE OF DIGNITY"), stBig, UiKit.TextMain, 2f);
+        UiKit.Fill(new Rect(Loc.IsArabic ? mx + mw - h * 0.07f : mx, h * 0.198f, h * 0.07f, Mathf.Max(2f, 2f * UiKit.U)), UiKit.Gold, 1f);
+        UiKit.LabelShadow(new Rect(mx, h * 0.208f, mw, h * 0.03f),
+            Tx("بنغازي  ·  درنة  ·  إجدابيا   2014–2018", "BENGHAZI  ·  DERNA  ·  AJDABIYA   2014–2018"), stTag, UiKit.TextMuted);
 
-        float my = h * 0.330f, bh = h * 0.146f, gap = h * 0.024f;
+        float iw = Mathf.Min(mw * 0.62f, h * 0.46f), ix = Loc.IsArabic ? mx + mw - iw : mx;
+        float my = h * 0.34f, ih = h * 0.052f, gap = h * 0.008f;
+        string about = null; int row = 0;
+        Rect Row() => new Rect(ix, my + (ih + gap) * row++, iw, ih);
 
-        if (IconMenuRow(new Rect(mx, my, mw, bh), UiKit.IcStory,
-            Tx("نمط القصة", "STORY MODE"),
-            Tx("بداية الملحمة  ·  استئناف المهمة الحالية  ·  اختيار مهمة", "Begin the Saga  ·  Resume Current Mission  ·  Mission Select"),
-            featured: true))
+        if (MenuItem(Row(), Tx("نمط القصة", "STORY MODE"),
+            Tx("بداية الملحمة  ·  استئناف المهمة الحالية  ·  اختيار مهمة", "Begin the saga  ·  Resume the current mission  ·  Mission select"), ref about))
             screen = ScreenState.StoryHub;
-
-        if (IconMenuRow(new Rect(mx, my + (bh + gap), mw, bh), UiKit.IcMulti,
-            Tx("اللعب الجماعي", "MULTIPLAYER"),
-            Tx("المعارك الجماعية عبر الشبكة  ·  ومناوشة فرقة المغاوير الحرة", "Online Tactical Co-op  ·  4-Man Commando Skirmish"),
-            featured: false))
+        if (MenuItem(Row(), Tx("اللعب الجماعي", "MULTIPLAYER"),
+            Tx("المعارك الجماعية عبر الشبكة ومناوشة فرقة المغاوير", "Online co-op  ·  4-man commando skirmish"), ref about))
             screen = ScreenState.Multiplayer;
-
-        if (IconMenuRow(new Rect(mx, my + (bh + gap) * 2f, mw, bh), UiKit.IcOptions,
-            Tx("خيارات اللعب", "GAME OPTIONS"),
-            Tx("الجرافيك  ·  الصعوبة  ·  توقيت الهجوم  ·  الصوت  ·  اللغة", "Graphics  ·  Difficulty  ·  Time of Day  ·  Audio  ·  Language"),
-            featured: false))
+        if (MenuItem(Row(), Tx("الخيارات", "OPTIONS"),
+            Tx("الجرافيك  ·  الصعوبة  ·  توقيت الهجوم  ·  الصوت  ·  اللغة", "Graphics  ·  Difficulty  ·  Time of day  ·  Audio  ·  Language"), ref about))
         { returnToPause = false; screen = ScreenState.Options; }
-
-        // Clean bottom utility bar (Language switch + Quit + Engine badge)
-        float fy = h * 0.868f, fh = h * 0.062f;
-        float langW = mw * 0.40f, quitW = mw * 0.26f, fg = 12f * UiKit.U;
-        var quitRed = new Color(0.85f, 0.25f, 0.22f);
-        var langR = new Rect(Loc.IsArabic ? mx + mw - langW : mx, fy, langW, fh);
-        var quitR = new Rect(Loc.IsArabic ? langR.x - fg - quitW : langR.xMax + fg, fy, quitW, fh);
-        if (SimpleBtn(langR, Tx("تغيير اللغة", "CHANGE LANGUAGE"), false, icon: UiKit.IcGlobe, iconCol: UiKit.GoldSoft))
+        if (MenuItem(Row(), Tx("اللغة", "LANGUAGE"), Tx("العربية  ·  English", "العربية  ·  English"), ref about))
             screen = ScreenState.Language;
-        if (SimpleBtn(quitR, Tx("خروج", "QUIT"), false, quitRed, icon: UiKit.IcPower, iconCol: UiKit.A(quitRed, 0.85f)))
+        row++;   // a gap before leaving the game
+        if (MenuItem(Row(), Tx("خروج", "QUIT"), Tx("الخروج إلى سطح المكتب", "Quit to desktop"), ref about, danger: true))
             Application.Quit();
 
-        float badgeX = Loc.IsArabic ? w * 0.04f : w * 0.56f;
-        float badgeW = w * 0.40f;
-        var stBadge = new GUIStyle(UiKit.StSmall) { alignment = Loc.IsArabic ? TextAnchor.MiddleLeft : TextAnchor.MiddleRight };
-        UiKit.LabelShadow(new Rect(badgeX, fy, badgeW, fh),
-            Tx("ثمن الكرامة  ·  النسخة القياسية (URP)", "PRICE OF DIGNITY  ·  UNIVERSAL RENDER PIPELINE"),
-            stBadge, new Color(0.75f, 0.78f, 0.82f, 0.78f));
+        // what the item under the pointer does, in one muted line under the list
+        var stAbout = new GUIStyle(UiKit.StSmallLead) { wordWrap = false };
+        UiKit.LabelShadow(new Rect(mx, my + (ih + gap) * row + h * 0.02f, mw, h * 0.03f),
+            about ?? Tx("بداية الملحمة  ·  استئناف المهمة الحالية  ·  اختيار مهمة", "Begin the saga  ·  Resume the current mission  ·  Mission select"),
+            stAbout, new Color(UiKit.TextMuted.r, UiKit.TextMuted.g, UiKit.TextMuted.b, 0.85f));
+
+        var stBadge = new GUIStyle(UiKit.StMicroLead) { alignment = Loc.IsArabic ? TextAnchor.MiddleLeft : TextAnchor.MiddleRight };
+        UiKit.LabelShadow(new Rect(w * 0.03f, h * 0.94f, w * 0.94f, h * 0.03f), Tx("ثمن الكرامة  ·  إصدار تجريبي", "PRICE OF DIGNITY  ·  PREVIEW BUILD"),
+            stBadge, new Color(0.75f, 0.78f, 0.82f, 0.55f));
+    }
+
+    /// <summary>One line of the main menu: the words alone until the pointer is on it, then a soft band behind them
+    /// and a short gold bar at the leading edge.</summary>
+    bool MenuItem(Rect r, string label, string about, ref string hoverAbout, bool danger = false)
+    {
+        bool hov = r.Contains(Event.current.mousePosition);
+        if (hov)
+        {
+            hoverAbout = about;
+            Color band = danger ? new Color(0.85f, 0.25f, 0.22f, 0.22f) : new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, 0.16f);
+            GUI.color = band;
+            if (Loc.IsArabic) GUI.DrawTextureWithTexCoords(r, UiKit.TexGradH ? UiKit.TexGradH : Texture2D.whiteTexture, new Rect(1, 0, -1, 1));
+            else GUI.DrawTexture(r, UiKit.TexGradH ? UiKit.TexGradH : Texture2D.whiteTexture);
+            float bw = Mathf.Max(3f, 3f * UiKit.U);
+            UiKit.Fill(new Rect(Loc.IsArabic ? r.xMax - bw : r.x, r.y + r.height * 0.18f, bw, r.height * 0.64f), danger ? new Color(0.92f, 0.30f, 0.26f) : UiKit.Gold, 1f);
+        }
+        float pad = 16f * UiKit.U;
+        var st = new GUIStyle(UiKit.StBtnLead);
+        Color c = danger ? (hov ? new Color(1f, 0.55f, 0.50f) : new Color(0.86f, 0.62f, 0.60f, 0.85f)) : hov ? Color.white : new Color(0.86f, 0.89f, 0.92f, 0.86f);
+        UiKit.LabelShadow(new Rect(r.x + pad, r.y, r.width - pad * 2f, r.height), label, st, c);
+        GUI.color = Color.white;
+        return GUI.Button(r, GUIContent.none, GUIStyle.none);
     }
 
     // ---- SCREEN 1B: STORY MODE SUB-MENU (BEGIN THE SAGA / RESUME CURRENT MISSION / MISSION SELECT) ----
     void DrawStoryHub(float w, float h)
     {
-        float pw = Mathf.Min(w * 0.76f, h * 1.28f), px = (w - pw) * 0.5f;
-        DrawTopBar(px, h * 0.045f, pw, h * 0.075f, Tx("نمط القصة  —  ثمن الكرامة", "STORY MODE  —  PRICE OF DIGNITY"));
+        float pw = Mathf.Min(w * 0.60f, h * 1.04f), px = (w - pw) * 0.5f;
+        DrawTopBar(px, h * 0.06f, pw, h * 0.058f, Tx("نمط القصة", "STORY MODE"));
 
         bool hasCp = CheckpointSystem.HasActiveCheckpoint;
         var cp = CheckpointSystem.Data;
 
-        float y = h * 0.175f, ch = h * 0.185f, gap = h * 0.032f;
+        float y = h * 0.20f, ch = h * 0.118f, gap = h * 0.016f;
 
         // Option 1: بداية الملحمة (Begin the Saga — starts fresh chronological campaign)
         if (StoryHubCard(new Rect(px, y, pw, ch),
@@ -465,25 +480,21 @@ public class GameStart : MonoBehaviour
 
     bool StoryHubCard(Rect r, string title, string sub, string badge, Color accent, bool enabled, bool featured)
     {
-        bool over = enabled && r.Contains(Event.current.mousePosition); float k = UiKit.Hover(r, over); bool down = over && UiKit.MouseHeld;
+        bool hov = enabled && r.Contains(Event.current.mousePosition);
         Color fill = !enabled ? new Color(0.05f, 0.055f, 0.065f, 0.72f)
-                   : Color.Lerp(featured ? new Color(0.085f, 0.105f, 0.115f, 0.92f) : UiKit.Obsidian, UiKit.HoverFill, k);
-        if (down) fill = new Color(fill.r * 0.8f, fill.g * 0.8f, fill.b * 0.8f, fill.a);
-        Color bdr = !enabled ? new Color(1f, 1f, 1f, 0.10f) : Color.Lerp(featured ? UiKit.A(accent, 0.55f) : UiKit.BorderDim, accent, k);
-        UiKit.DrawGlassPanel(r, fill, bdr, enabled ? accent : new Color(1f, 1f, 1f, 0.14f), brackets: featured, borderThick: 1.2f);
-        var c = down ? new Rect(r.x, r.y + Mathf.Max(1f, UiKit.U), r.width, r.height) : r;
+                   : hov ? UiKit.HoverFill
+                   : featured ? new Color(0.085f, 0.105f, 0.115f, 0.92f) : UiKit.Obsidian;
+        Color bdr = !enabled ? new Color(1f, 1f, 1f, 0.10f) : hov ? accent : featured ? new Color(accent.r, accent.g, accent.b, 0.55f) : UiKit.BorderDim;
+        UiKit.DrawGlassPanel(r, fill, bdr, enabled ? accent : new Color(1f, 1f, 1f, 0.14f), brackets: hov || featured, borderThick: hov ? 2f : 1.2f);
 
-        // an open card keeps room at its far end for the arrow
-        float pad = 34f * UiKit.U, room = enabled ? UiKit.GoArrowRoom : 0f;
-        var tr = new Rect(c.x + pad + (Loc.IsArabic ? room : 0f), c.y, c.width - pad * 2f - room, c.height);
-        var stTitle = r.height < Screen.height * 0.15f ? UiKit.StBtnLead : UiKit.StCardTitle;
+        float pad = 24f * UiKit.U;
+        var stTitle = r.height < Screen.height * 0.11f ? UiKit.StBtnLead : UiKit.StCardTitle;
         var stSub = UiKit.StSmallWrap;
         var stBadge = UiKit.StTag;
 
-        UiKit.LabelShadow(new Rect(tr.x, tr.y + tr.height * 0.14f, tr.width, tr.height * 0.34f), title, stTitle, enabled ? Color.Lerp(UiKit.TextMain, Color.white, k) : new Color(0.55f, 0.58f, 0.62f));
-        UiKit.LabelShadow(new Rect(tr.x, tr.y + tr.height * 0.14f, tr.width, tr.height * 0.34f), badge, stBadge, enabled ? accent : UiKit.TextMuted);
-        UiKit.LabelShadow(new Rect(tr.x, tr.y + tr.height * 0.52f, tr.width, tr.height * 0.38f), sub, stSub, enabled ? Color.Lerp(UiKit.TextMuted, UiKit.Gold, k) : new Color(0.45f, 0.48f, 0.52f));
-        if (enabled) UiKit.GoArrow(c, Mathf.Max(k, featured ? 0.4f : 0f), accent);
+        UiKit.LabelShadow(new Rect(r.x + pad, r.y + r.height * 0.14f, r.width - pad * 2f, r.height * 0.34f), title, stTitle, enabled ? (hov ? Color.white : UiKit.TextMain) : new Color(0.55f, 0.58f, 0.62f));
+        UiKit.LabelShadow(new Rect(r.x + pad, r.y + r.height * 0.14f, r.width - pad * 2f, r.height * 0.34f), badge, stBadge, enabled ? accent : UiKit.TextMuted);
+        UiKit.LabelShadow(new Rect(r.x + pad, r.y + r.height * 0.52f, r.width - pad * 2f, r.height * 0.38f), sub, stSub, enabled ? (hov ? UiKit.Gold : UiKit.TextMuted) : new Color(0.45f, 0.48f, 0.52f));
         GUI.color = Color.white;
         return enabled && GUI.Button(r, GUIContent.none, GUIStyle.none);
     }
@@ -491,8 +502,8 @@ public class GameStart : MonoBehaviour
     // ---- SCREEN 1C: MISSION SELECT (CHAPTER REPLAY ROADMAP) ----
     void DrawMissionSelect(float w, float h)
     {
-        float pw = Mathf.Min(w * 0.80f, h * 1.36f), px = (w - pw) * 0.5f;
-        DrawTopBar(px, h * 0.04f, pw, h * 0.072f, Tx("اختيار مهمة  —  مراحل ثمن الكرامة", "MISSION SELECT  —  PRICE OF DIGNITY CHAPTERS"), backTarget: ScreenState.StoryHub);
+        float pw = Mathf.Min(w * 0.64f, h * 1.12f), px = (w - pw) * 0.5f;
+        DrawTopBar(px, h * 0.06f, pw, h * 0.058f, Tx("اختيار مهمة", "MISSION SELECT"), backTarget: ScreenState.StoryHub);
 
         bool p1Open = CheckpointSystem.Data.part1Completed;
         var chapters = new (string titleAr, string titleEn, string descAr, string descEn, bool unlocked, bool soon)[]
@@ -509,7 +520,7 @@ public class GameStart : MonoBehaviour
              "اقتحام المرتفعات الجبلية وتحرير درنة وتثبيت دعائم الجيش الوطني", "Mountain approaches, liberation of Derna & forging the national army", false, true),
         };
 
-        float y = h * 0.145f, rh = h * 0.134f, gap = h * 0.018f;
+        float y = h * 0.17f, rh = h * 0.100f, gap = h * 0.012f;
         for (int i = 0; i < chapters.Length; i++)
         {
             var c = chapters[i];
@@ -527,36 +538,31 @@ public class GameStart : MonoBehaviour
 
     bool IconMenuRow(Rect r, Texture2D icon, string title, string sub, bool featured)
     {
-        bool over = r.Contains(Event.current.mousePosition); float k = UiKit.Hover(r, over); bool down = over && UiKit.MouseHeld;
-        Color fill = Color.Lerp(featured ? new Color(0.085f, 0.095f, 0.115f, 0.90f) : UiKit.Obsidian, UiKit.HoverFill, k);
-        if (down) fill = new Color(fill.r * 0.8f, fill.g * 0.8f, fill.b * 0.8f, fill.a);
-        Color border = Color.Lerp(featured ? UiKit.A(UiKit.Gold, 0.42f) : UiKit.BorderDim, UiKit.Gold, k);
-        Color leadBar = Color.Lerp(featured ? UiKit.GoldSoft : new Color(1, 1, 1, 0.16f), UiKit.Gold, k);
+        bool hov = r.Contains(Event.current.mousePosition);
+        Color fill = hov ? UiKit.HoverFill : featured ? new Color(0.085f, 0.095f, 0.115f, 0.90f) : UiKit.Obsidian;
+        Color border = hov ? UiKit.Gold : featured ? new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, 0.42f) : UiKit.BorderDim;
+        Color leadBar = hov ? UiKit.Gold : featured ? UiKit.GoldSoft : new Color(1, 1, 1, 0.16f);
 
-        UiKit.DrawGlassPanel(r, fill, border, leadBar, brackets: false, borderThick: 1f);
-        var c = down ? new Rect(r.x, r.y + Mathf.Max(1f, UiKit.U), r.width, r.height) : r;
+        UiKit.DrawGlassPanel(r, fill, border, leadBar, brackets: hov, borderThick: hov ? 1.8f : 1f);
 
-        float wellSz = c.height * 0.64f;
-        float wellX = Loc.IsArabic ? c.xMax - wellSz - 28f * UiKit.U : c.x + 28f * UiKit.U;
-        float wellY = c.y + (c.height - wellSz) * 0.5f;
+        float wellSz = r.height * 0.64f;
+        float wellX = Loc.IsArabic ? r.xMax - wellSz - 28f * UiKit.U : r.x + 28f * UiKit.U;
+        float wellY = r.y + (r.height - wellSz) * 0.5f;
         var wellR = new Rect(wellX, wellY, wellSz, wellSz);
-        UiKit.Fill(wellR, Color.Lerp(new Color(1, 1, 1, 0.06f), UiKit.A(UiKit.Gold, 0.18f), k), wellSz * 0.5f);
-        UiKit.Stroke(wellR, Color.Lerp(UiKit.BorderDim, UiKit.Gold, k), Mathf.Max(1f, UiKit.U), wellSz * 0.5f);
+        UiKit.Fill(wellR, hov ? new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, 0.18f) : new Color(1, 1, 1, 0.06f), wellSz * 0.5f);
+        UiKit.Stroke(wellR, hov ? UiKit.Gold : UiKit.BorderDim, Mathf.Max(1f, UiKit.U), wellSz * 0.5f);
 
         if (icon)
         {
             float pad = wellSz * 0.24f;
-            GUI.color = Color.Lerp(UiKit.TextMain, UiKit.Gold, k);
+            GUI.color = hov ? UiKit.Gold : UiKit.TextMain;
             GUI.DrawTexture(new Rect(wellX + pad, wellY + pad, wellSz - pad * 2f, wellSz - pad * 2f), icon, ScaleMode.ScaleToFit);
         }
 
-        // the words leave room at the far end for the arrow that says "this opens"
-        float room = UiKit.GoArrowRoom;
-        float tx = Loc.IsArabic ? c.x + 20f * UiKit.U + room : wellR.xMax + 22f * UiKit.U;
-        float tw = c.width - wellSz - 70f * UiKit.U - room;
-        UiKit.LabelShadow(new Rect(tx, c.y + c.height * 0.14f, tw, c.height * 0.40f), title, UiKit.StCardTitle, Color.Lerp(UiKit.TextMain, Color.white, k));
-        UiKit.LabelShadow(new Rect(tx, c.y + c.height * 0.56f, tw, c.height * 0.30f), sub, UiKit.StSmallLead, Color.Lerp(UiKit.TextMuted, UiKit.Gold, k));
-        UiKit.GoArrow(c, Mathf.Max(k, featured ? 0.4f : 0f), UiKit.Gold);
+        float tx = Loc.IsArabic ? r.x + 20f * UiKit.U : wellR.xMax + 22f * UiKit.U;
+        float tw = r.width - wellSz - 70f * UiKit.U;
+        UiKit.LabelShadow(new Rect(tx, r.y + r.height * 0.14f, tw, r.height * 0.40f), title, UiKit.StCardTitle, hov ? Color.white : UiKit.TextMain);
+        UiKit.LabelShadow(new Rect(tx, r.y + r.height * 0.56f, tw, r.height * 0.30f), sub, UiKit.StSmallLead, hov ? UiKit.Gold : UiKit.TextMuted);
 
         GUI.color = Color.white;
         return GUI.Button(r, GUIContent.none, GUIStyle.none);
@@ -585,7 +591,7 @@ public class GameStart : MonoBehaviour
         float bodyY = cy + headH + h * 0.006f, bodyH = h * 0.385f;
 
         // the weapon he sets out with: its picture, what it is, and the way into the armoury
-        UiKit.Section(new Rect(col1, cy, colW, headH), Tx("عتادك: رشاش + سلاح ثانٍ + قنابل + سكين", "YOUR LOAD: MG + SECOND WEAPON + GRENADES + KNIFE"));
+        UiKit.Section(new Rect(col1, cy, colW, headH), Tx("عتادك: رشاش + سلاح ثانٍ + قنابل + سكين", "YOUR LOAD: MACHINE GUN + SECOND WEAPON + GRENADES + KNIFE"));
         float g = h * 0.012f;
         {
             int ai = MgIndex; var info = Arm(ai);
@@ -596,13 +602,9 @@ public class GameStart : MonoBehaviour
             UiKit.Stroke(img, new Color(1, 1, 1, 0.10f), Mathf.Max(1f, u), 10f * u);
             float ty = img.yMax + card.height * 0.03f;
             UiKit.LabelShadow(new Rect(card.x + pad + 8 * u, ty, card.width - pad * 2 - 16 * u, card.height * 0.15f), info.name, UiKit.StCardTitle, Color.white);
-            // what goes with the gun named above it, in reading order ("+ second + grenades + knife"); the pieces are
-            // laid left to right, so in Arabic they go in backwards and the "+" that joins it to the gun ends up on the right
-            string second = Disp(Loc.WeaponName(HeroRoster.SecondIndex, "")) + (HeroRoster.SecondWeapon == 1 ? " ×4" : ""), nades = GrenadeName(HeroRoster.Grenade) + " ×4", knife = Tx("سكين", "knife");
-            string withIt = Loc.IsArabic ? knife + "   +  " + nades + "   +  " + second + "  +" : "+  " + second + "   +  " + nades + "   +  " + knife;
-            UiKit.LabelShadow(new Rect(card.x + pad + 8 * u, ty + card.height * 0.15f, card.width - pad * 2 - 16 * u, card.height * 0.11f), withIt, UiKit.StSmallLead, UiKit.Gold);
+            UiKit.LabelShadow(new Rect(card.x + pad + 8 * u, ty + card.height * 0.15f, card.width - pad * 2 - 16 * u, card.height * 0.11f), "+  " + Disp(Loc.WeaponName(HeroRoster.SecondIndex, "")) + (HeroRoster.SecondWeapon == 1 ? " ×4" : "") + "   +  " + GrenadeName(HeroRoster.Grenade) + " ×4   +  " + Tx("سكين", "knife"), UiKit.StSmallLead, UiKit.Gold);
             if (GUI.Button(card, GUIContent.none, GUIStyle.none)) screen = ScreenState.Armory;
-            if (SimpleBtn(new Rect(col1, bodyY + bodyH - pickW, colW, pickW), Tx("تغيير العتاد  ·  مستودع السلاح", "CHANGE LOADOUT  ·  THE ARMOURY"), false, UiKit.Gold, glyph: 1, action: true))
+            if (SimpleBtn(new Rect(col1, bodyY + bodyH - pickW, colW, pickW), Tx("تغيير العتاد  ·  مستودع السلاح", "CHANGE LOADOUT  ·  THE ARMOURY"), false, UiKit.Gold))
                 screen = ScreenState.Armory;
         }
 
@@ -625,12 +627,12 @@ public class GameStart : MonoBehaviour
             UiKit.LabelShadow(badge, (i + 2).ToString(), new GUIStyle(UiKit.StBtnSmall) { font = UiKit.EnFont, fontStyle = FontStyle.Bold }, roleCol);
         }
         var pickBtn = new Rect(col2, bodyY + bodyH - pickH, colW, pickH);
-        if (SimpleBtn(pickBtn, Tx("تغيير الرفاق الثلاثة  ·  قائمة الـ 100 بطل", "CHANGE THE THREE  ·  100-HERO ROSTER"), false, UiKit.Emerald, glyph: 1, action: true))
+        if (SimpleBtn(pickBtn, Tx("تغيير الرفاق الثلاثة  ·  قائمة الـ 100 بطل", "CHANGE THE THREE  ·  100-HERO ROSTER"), false, UiKit.Emerald))
             screen = ScreenState.SquadPicker;
 
         DrawDifficultyStrip(px, bodyY + bodyH + h * 0.024f, pw, h);
 
-        float lh = h * 0.086f, ly = h * 0.888f, lw = Mathf.Min(pw * 0.46f, w * 0.44f);
+        float lh = h * 0.058f, ly = h * 0.900f, lw = Mathf.Min(pw * 0.34f, w * 0.32f);
         if (CtaBtn(new Rect((w - lw) * 0.5f, ly, lw, lh), Tx("ابدأ المهمة  —  فجر المنارة", "LAUNCH MISSION"), UiKit.Crimson, UiKit.CrimsonHover))
             Deploy(HeroRoster.MissionMode.VerticalSlice, 1);
     }
@@ -730,9 +732,7 @@ public class GameStart : MonoBehaviour
     static string LoadoutLine()
     {
         string second = HeroRoster.SecondWeapon == 1 ? Tx("RPG-7 بأربع قذائف", "RPG-7 with 4 rounds") : HeroRoster.SecondWeapon == 2 ? Tx("قناصة VSS", "VSS rifle") : Tx("بندقية AK-47", "AK-47 rifle");
-        string[] parts = { Disp(Loc.MgName(HeroRoster.MachineGun, HeroRoster.PkmOptic)), second, GrenadeName(HeroRoster.Grenade) + " ×4", Tx("سكين", "knife") };
-        if (Loc.IsArabic) System.Array.Reverse(parts);              // laid left to right: Arabic reads from the right, gun first
-        return string.Join("   +   ", parts);
+        return Disp(Loc.MgName(HeroRoster.MachineGun, HeroRoster.PkmOptic)) + "   +   " + second + "   +   " + GrenadeName(HeroRoster.Grenade) + " ×4   +   " + Tx("سكين", "knife");
     }
     static void SetSecond(int k) { HeroRoster.SecondWeapon = k; HeroRoster.PrimaryWeapon = k == 0 ? 0 : 3; }
     static GUIStyle chipStyle;
@@ -752,8 +752,8 @@ public class GameStart : MonoBehaviour
         void Head(string t) { UiKit.Section(new Rect(listX, y, listW, headH), t); y += headH + g * 0.7f; }
         bool Row(string name, string sub, bool active)
         {
-            var r = new Rect(listX, y, listW, rowH); bool hov = r.Contains(Event.current.mousePosition); float k = UiKit.Hover(r, hov);
-            UiKit.DrawGlassPanel(r, active ? UiKit.ActiveFill : Color.Lerp(UiKit.Obsidian, UiKit.HoverFill, k), active ? UiKit.Gold : Color.Lerp(UiKit.BorderDim, UiKit.GoldSoft, k),
+            var r = new Rect(listX, y, listW, rowH); bool hov = r.Contains(Event.current.mousePosition);
+            UiKit.DrawGlassPanel(r, active ? UiKit.ActiveFill : hov ? UiKit.HoverFill : UiKit.Obsidian, active ? UiKit.Gold : hov ? UiKit.GoldSoft : UiKit.BorderDim,
                 active ? UiKit.Gold : new Color(1, 1, 1, 0.16f), brackets: active, borderThick: active ? 2f : 1f);
             float pad = 24 * u, rs = 18 * u;
             var ring = new Rect(Loc.IsArabic ? r.x + pad * 0.7f : r.xMax - pad * 0.7f - rs, r.y + (r.height - rs) * 0.5f, rs, rs);
@@ -770,9 +770,9 @@ public class GameStart : MonoBehaviour
             int n = labels.Length, picked = -1; float cg = 8 * u, cw = (listW - cg * (n - 1)) / n;
             for (int i = 0; i < n; i++)
             {
-                var r = new Rect(Loc.IsArabic ? listX + listW - cw - i * (cw + cg) : listX + i * (cw + cg), y, cw, chipH); bool on = active == i, hov = r.Contains(Event.current.mousePosition); float k = UiKit.Hover(r, hov);
-                UiKit.DrawGlassPanel(r, on ? UiKit.ActiveFill : Color.Lerp(UiKit.Obsidian, UiKit.HoverFill, k), on ? UiKit.Gold : Color.Lerp(UiKit.BorderDim, UiKit.GoldSoft, k), on ? UiKit.Gold : new Color(1, 1, 1, 0.16f), borderThick: on ? 2f : 1f);
-                UiKit.LabelShadow(r, labels[i], chipStyle, on ? UiKit.Gold : Color.Lerp(UiKit.TextMain, Color.white, k));
+                var r = new Rect(Loc.IsArabic ? listX + listW - cw - i * (cw + cg) : listX + i * (cw + cg), y, cw, chipH); bool on = active == i, hov = r.Contains(Event.current.mousePosition);
+                UiKit.DrawGlassPanel(r, on ? UiKit.ActiveFill : hov ? UiKit.HoverFill : UiKit.Obsidian, on ? UiKit.Gold : hov ? UiKit.GoldSoft : UiKit.BorderDim, on ? UiKit.Gold : new Color(1, 1, 1, 0.16f), borderThick: on ? 2f : 1f);
+                UiKit.LabelShadow(r, labels[i], chipStyle, on ? UiKit.Gold : hov ? Color.white : UiKit.TextMain);
                 GUI.color = Color.white;
                 if (GUI.Button(r, GUIContent.none, GUIStyle.none)) picked = i;
             }
@@ -832,8 +832,8 @@ public class GameStart : MonoBehaviour
         UiKit.LabelShadow(new Rect(strip.x + 22 * u + (Loc.IsArabic ? wcol : 0), strip.y, strip.width - 44 * u - wcol, strip.height), (Loc.IsArabic ? LoadoutLine() + "      " + Tx("عتادك:", "") : "YOU CARRY:  " + LoadoutLine()), UiKit.StSmallLead, UiKit.TextMain);
         UiKit.LabelShadow(new Rect(Loc.IsArabic ? strip.x + 14 * u : strip.xMax - 14 * u - wcol, strip.y, wcol, strip.height), Tx($"≈ {wgt:F0} كغ", $"≈ {wgt:F0} kg"), chipStyle, wgt > 34f ? new Color(1f, 0.55f, 0.35f) : UiKit.Gold);
 
-        float lh = h * 0.072f, ly = Mathf.Min(h * 0.915f, strip.yMax + h * 0.014f), lw = Mathf.Min(pw * 0.42f, w * 0.42f);
-        if (CtaBtn(new Rect((w - lw) * 0.5f, ly, lw, lh), Tx("تأكيد العتاد والعودة", "CONFIRM LOADOUT"), UiKit.Crimson, UiKit.CrimsonHover, goArrow: false))
+        float lh = h * 0.056f, ly = Mathf.Min(h * 0.925f, strip.yMax + h * 0.018f), lw = Mathf.Min(pw * 0.32f, w * 0.30f);
+        if (CtaBtn(new Rect((w - lw) * 0.5f, ly, lw, lh), Tx("تأكيد العتاد والعودة", "CONFIRM LOADOUT"), UiKit.Crimson, UiKit.CrimsonHover))
             screen = ScreenState.StorySetup;
     }
 
@@ -864,19 +864,15 @@ public class GameStart : MonoBehaviour
     }
 
     // the one button on a screen that starts things
-    bool CtaBtn(Rect r, string label, Color fill, Color fillHover, bool goArrow = true)
+    bool CtaBtn(Rect r, string label, Color fill, Color fillHover)
     {
-        bool over = r.Contains(Event.current.mousePosition); float k = UiKit.Hover(r, over); bool down = over && UiKit.MouseHeld;
-        float u = UiKit.U, rad = 12f * u;
-        float o = 4f * u;                                            // the halo brightens on hover, it does not grow
-        UiKit.Stroke(new Rect(r.x - o, r.y - o, r.width + o * 2, r.height + o * 2), new Color(fill.r, fill.g, fill.b, 0.20f + 0.14f * k), o, rad + o);
-        UiKit.Fill(new Rect(r.x, r.y + 4f * u, r.width, r.height), new Color(0, 0, 0, down ? 0.25f : 0.4f), rad);
-        // held down, it sinks onto its shadow
-        var body = down ? new Rect(r.x, r.y + 2f * u, r.width, r.height) : r;
-        Color f = Color.Lerp(fill, fillHover, k); if (down) f = new Color(f.r * 0.85f, f.g * 0.85f, f.b * 0.85f, f.a);
-        UiKit.Fill(body, f, rad, UiKit.TexGradV);
-        UiKit.Stroke(body, new Color(1f, 1f, 1f, 0.28f + 0.27f * k), Mathf.Max(1f, 1.5f * u), rad);
-        UiKit.ButtonContent(body, label, UiKit.StCta, Color.white, null, null, goArrow ? 1 : 0);
+        bool hov = r.Contains(Event.current.mousePosition); float u = UiKit.U, rad = 12f * u;
+        float o = (hov ? 6f : 4f) * u;
+        UiKit.Stroke(new Rect(r.x - o, r.y - o, r.width + o * 2, r.height + o * 2), new Color(fill.r, fill.g, fill.b, hov ? 0.34f : 0.20f), o, rad + o);
+        UiKit.Fill(new Rect(r.x, r.y + 4f * u, r.width, r.height), new Color(0, 0, 0, 0.4f), rad);
+        UiKit.Fill(r, hov ? fillHover : fill, rad, UiKit.TexGradV);
+        UiKit.Stroke(r, new Color(1f, 1f, 1f, hov ? 0.55f : 0.28f), Mathf.Max(1f, 1.5f * u), rad);
+        UiKit.LabelShadow(r, label, UiKit.StCta, Color.white, 2f);
         GUI.color = Color.white;
         return GUI.Button(r, GUIContent.none, GUIStyle.none);
     }
@@ -897,25 +893,11 @@ public class GameStart : MonoBehaviour
             Tx("مستوى صعوبة المعركة (قوة الخصوم وعددهم وشراستهم)", "COMBAT DIFFICULTY (ENEMY STRENGTH, NUMBERS & AGGRESSION)"));
         Color[] tierCols = { UiKit.Emerald, UiKit.Gold, new Color(0.96f, 0.56f, 0.20f), new Color(0.95f, 0.22f, 0.18f) };
         float gp = h * 0.012f, bw4 = (pw - gp * 3f) / 4f;
-        float u = UiKit.U;
         for (int i = 0; i < 4; i++)
         {
             float rx = Loc.IsArabic ? px + (3 - i) * (bw4 + gp) : px + i * (bw4 + gp);
-            var r = new Rect(rx, dy + h * 0.047f, bw4, h * 0.066f);
-            var b = UiKit.ButtonFrame(r, diffSel == i, tierCols[i]);
-            var c = b.content;
-            UiKit.ButtonContent(new Rect(c.x, c.y - c.height * 0.12f, c.width, c.height), Disp(Loc.DifficultyName((Difficulty.Level)i)), UiKit.StBtnSmall, b.text);
-            // how hard, in four steps in the colour of the level - so the four read as a ladder before they are read as words
-            float sw = 16f * u, sh = Mathf.Max(3f, 4f * u), sg = 5f * u, lw = sw * 4f + sg * 3f;
-            float lx = c.center.x - lw * 0.5f, ly = c.yMax - c.height * 0.22f;
-            for (int s = 0; s < 4; s++)
-            {
-                int step = Loc.IsArabic ? 3 - s : s;                    // the steps fill in reading direction
-                Color on = UiKit.A(tierCols[i], diffSel == i ? 1f : 0.50f + 0.40f * b.k);
-                UiKit.Fill(new Rect(lx + s * (sw + sg), ly, sw, sh), step <= i ? on : new Color(1f, 1f, 1f, 0.12f), sh * 0.5f);
-            }
-            GUI.color = Color.white;
-            if (GUI.Button(r, GUIContent.none, GUIStyle.none)) diffSel = i;
+            if (SimpleBtn(new Rect(rx, dy + h * 0.047f, bw4, h * 0.066f), Disp(Loc.DifficultyName((Difficulty.Level)i)), diffSel == i, tierCols[i]))
+                diffSel = i;
         }
         var dp = Difficulty.Profiles[Mathf.Clamp(diffSel, 0, Difficulty.Profiles.Length - 1)];
         string desc = Loc.IsArabic ? UiKit.ShapeAr(dp.arabicLine) : dp.line;
@@ -972,11 +954,10 @@ public class GameStart : MonoBehaviour
         }
 
         float py = gy + gh + h * 0.02f, ph = h * 0.068f;
-        // both arrows point outwards: left is "next" in Arabic and "previous" in English
-        if (SimpleBtn(new Rect(px, py, pw * 0.22f, ph), Tx("الصفحة التالية", "PREVIOUS"), false, glyph: Loc.IsArabic ? 1 : -1))
+        if (SimpleBtn(new Rect(px, py, pw * 0.22f, ph), Tx("الصفحة التالية", "PREVIOUS"), false))
             page = Loc.IsArabic ? Mathf.Min(maxPage, page + 1) : Mathf.Max(0, page - 1);
         UiKit.LabelShadow(new Rect(px + pw * 0.24f, py, pw * 0.30f, ph), Tx($"صفحة {page + 1} من {maxPage + 1}", $"PAGE {page + 1} OF {maxPage + 1}"), UiKit.StBtn, UiKit.Gold);
-        if (SimpleBtn(new Rect(px + pw * 0.55f, py, pw * 0.22f, ph), Tx("الصفحة السابقة", "NEXT"), false, glyph: Loc.IsArabic ? -1 : 1))
+        if (SimpleBtn(new Rect(px + pw * 0.55f, py, pw * 0.22f, ph), Tx("الصفحة السابقة", "NEXT"), false))
             page = Loc.IsArabic ? Mathf.Max(0, page - 1) : Mathf.Min(maxPage, page + 1);
         if (SimpleBtn(new Rect(px + pw * 0.79f, py, pw * 0.21f, ph), Tx("تأكيد والعودة", "CONFIRM SQUAD"), true, UiKit.Emerald))
             screen = ScreenState.StorySetup;
@@ -999,7 +980,7 @@ public class GameStart : MonoBehaviour
         DrawDifficultyStrip(px, h * 0.485f, pw, h);
 
         float skW = Mathf.Min(pw * 0.62f, w * 0.5f);
-        if (CtaBtn(new Rect((w - skW) * 0.5f, h * 0.74f, skW, h * 0.090f), Tx("بدء المناوشة الحرة مع فرقة المغاوير (4)", "LAUNCH 4-MAN COMMANDO SKIRMISH"), new Color(0.10f, 0.42f, 0.22f, 0.97f), new Color(0.13f, 0.52f, 0.27f, 0.99f)))
+        if (CtaBtn(new Rect((w - skW) * 0.5f, h * 0.74f, skW, h * 0.060f), Tx("بدء المناوشة الحرة مع فرقة المغاوير (4)", "LAUNCH 4-MAN COMMANDO SKIRMISH"), new Color(0.10f, 0.42f, 0.22f, 0.97f), new Color(0.13f, 0.52f, 0.27f, 0.99f)))
             Deploy(HeroRoster.MissionMode.FreeAssault, 1);
     }
 
@@ -1048,14 +1029,13 @@ public class GameStart : MonoBehaviour
 
     bool PauseActionBtn(Rect r, string label, Color accent, bool primary)
     {
-        bool over = r.Contains(Event.current.mousePosition); float k = UiKit.Hover(r, over); bool down = over && UiKit.MouseHeld;
+        bool hov = r.Contains(Event.current.mousePosition);
         Color fill = primary
-            ? Color.Lerp(new Color(0.09f, 0.21f, 0.13f, 0.94f), new Color(0.14f, 0.30f, 0.18f, 0.98f), k)
-            : Color.Lerp(UiKit.Obsidian, UiKit.HoverFill, k);
-        if (down) fill = new Color(fill.r * 0.8f, fill.g * 0.8f, fill.b * 0.8f, fill.a);
-        Color bdr = primary ? accent : Color.Lerp(UiKit.BorderDim, accent, k);
-        UiKit.DrawGlassPanel(r, fill, bdr, accent, brackets: primary, borderThick: primary ? 1.8f : 1f);
-        UiKit.LabelShadow(down ? new Rect(r.x, r.y + Mathf.Max(1f, UiKit.U), r.width, r.height) : r, label, UiKit.StBtn, primary ? Color.white : Color.Lerp(UiKit.TextMain, Color.white, k));
+            ? (hov ? new Color(0.14f, 0.30f, 0.18f, 0.98f) : new Color(0.09f, 0.21f, 0.13f, 0.94f))
+            : (hov ? UiKit.HoverFill : UiKit.Obsidian);
+        Color bdr = primary || hov ? accent : UiKit.BorderDim;
+        UiKit.DrawGlassPanel(r, fill, bdr, accent, brackets: primary || hov, borderThick: primary || hov ? 1.8f : 1f);
+        UiKit.LabelShadow(r, label, UiKit.StBtn, primary || hov ? Color.white : UiKit.TextMain);
         GUI.color = Color.white;
         return GUI.Button(r, GUIContent.none, GUIStyle.none);
     }
@@ -1142,16 +1122,18 @@ public class GameStart : MonoBehaviour
         UiKit.LabelShadow(new Rect(x, y, w, h), title, UiKit.StTitle, UiKit.TextMain);
         float bw = w * 0.12f, m = h * 0.16f;
         float bx = Loc.IsArabic ? x + m : x + w - bw - m;
-        if (SimpleBtn(new Rect(bx, y + m, bw, h - m * 2f), Tx("رجوع", "BACK"), false, glyph: -1))
+        if (SimpleBtn(new Rect(bx, y + m, bw, h - m * 2f), Tx("رجوع", "BACK"), false))
             screen = backTarget;
     }
 
-    // icon: drawn before the words; glyph: -1 a "back" arrow before them, +1 a "go on" arrow after them;
-    // action: a button that opens another screen - it carries its accent even at rest
-    bool SimpleBtn(Rect r, string label, bool active, Color? accentOpt = null, Texture2D icon = null, int glyph = 0, bool action = false, Color? iconCol = null)
+    bool SimpleBtn(Rect r, string label, bool active, Color? accentOpt = null)
     {
-        var b = UiKit.ButtonFrame(r, active, accentOpt ?? UiKit.Gold, action);
-        UiKit.ButtonContent(b.content, label, UiKit.StBtnSmall, b.text, icon, iconCol.HasValue ? Color.Lerp(iconCol.Value, b.text, b.k) : (Color?)null, glyph);
+        Color accent = accentOpt ?? UiKit.Gold;
+        bool hov = r.Contains(Event.current.mousePosition);
+        Color fill = active ? UiKit.ActiveFill : hov ? UiKit.HoverFill : UiKit.Obsidian;
+        Color bdr = active ? accent : hov ? new Color(accent.r, accent.g, accent.b, 0.7f) : UiKit.BorderDim;
+        UiKit.DrawGlassPanel(r, fill, bdr, active ? accent : (Color?)null, brackets: active, borderThick: active ? 1.8f : 1f);
+        UiKit.LabelShadow(r, label, UiKit.StBtnSmall, active || hov ? Color.white : UiKit.TextMain);
         GUI.color = Color.white;
         return GUI.Button(r, GUIContent.none, GUIStyle.none);
     }

@@ -93,27 +93,28 @@ public static class UiKit
         var mid = TextAnchor.MiddleCenter;
 
         // ---- the scale ----                 size     weight
-        StHero = Mk(0.080f, true, mid);                                   // the name of the game
-        StHeroAr = Mk(0.084f, true, mid, false, ArFontBold);
-        StHeroEn = Mk(0.040f, true, mid, false, EnFont);
-        StTitle = Mk(0.040f, true, mid);                                  // the title of a screen
-        StCardTitle = Mk(0.0335f, true, lead);                            // the title of a large card
-        StBtn = Mk(0.0295f, true, mid);                                   // buttons, card names
-        StBtnLead = Mk(0.0295f, true, lead);
-        StCta = Mk(0.034f, true, mid);                                    // the one button that starts things
-        StSection = Mk(0.0255f, true, lead);                              // the heading over a group
-        StBodyRight = Mk(0.0245f, false, TextAnchor.MiddleRight);         // running text
-        StBodyLeft = Mk(0.0245f, false, TextAnchor.MiddleLeft);
-        StBodyLead = Mk(0.0245f, false, lead);
-        StTag = Mk(0.0225f, true, trail);                                 // a status word at the far end of a card
-        StBtnSmall = Mk(0.0225f, true, mid);                              // the small buttons in a row
-        StSub = Mk(0.0225f, false, mid, true);                            // a paragraph
-        StSubLead = Mk(0.0215f, false, lead);
-        StSmall = Mk(0.0205f, false, mid);                                // secondary lines
-        StSmallLead = Mk(0.0205f, false, lead);
-        StSmallWrap = Mk(0.0205f, false, lead, true);
-        StMicroCenter = Mk(0.0185f, true, mid);                           // the smallest thing anywhere
-        StMicroLead = Mk(0.0185f, false, lead);
+        // A tighter scale than before, after the big shooters' menus: small, crisp type, a clear step between levels.
+        StHero = Mk(0.064f, true, mid);                                   // the name of the game
+        StHeroAr = Mk(0.072f, true, mid, false, ArFontBold);
+        StHeroEn = Mk(0.030f, true, mid, false, EnFont);
+        StTitle = Mk(0.030f, true, mid);                                  // the title of a screen
+        StCardTitle = Mk(0.0250f, true, lead);                            // the title of a large card
+        StBtn = Mk(0.0215f, true, mid);                                   // buttons, card names
+        StBtnLead = Mk(0.0215f, true, lead);
+        StCta = Mk(0.0250f, true, mid);                                   // the one button that starts things
+        StSection = Mk(0.0190f, true, lead);                              // the heading over a group
+        StBodyRight = Mk(0.0185f, false, TextAnchor.MiddleRight);         // running text
+        StBodyLeft = Mk(0.0185f, false, TextAnchor.MiddleLeft);
+        StBodyLead = Mk(0.0185f, false, lead);
+        StTag = Mk(0.0165f, true, trail);                                 // a status word at the far end of a card
+        StBtnSmall = Mk(0.0170f, true, mid);                              // the small buttons in a row
+        StSub = Mk(0.0170f, false, mid, true);                            // a paragraph
+        StSubLead = Mk(0.0165f, false, lead);
+        StSmall = Mk(0.0160f, false, mid);                                // secondary lines
+        StSmallLead = Mk(0.0160f, false, lead);
+        StSmallWrap = Mk(0.0160f, false, lead, true);
+        StMicroCenter = Mk(0.0140f, true, mid);                           // the smallest thing anywhere
+        StMicroLead = Mk(0.0140f, false, lead);
 
         // ---- the same scale in the HUD ----
         StHudTitle = Mk(0.034f, true, mid);
@@ -160,10 +161,11 @@ public static class UiKit
 
     // ---- AAA Drawing Primitives ----
 
-    public static void DrawMenuBackdrop(float w, float h, bool showcaseSide = false)
+    public static void DrawMenuBackdrop(float w, float h, bool showcaseSide = false, bool light = false)
     {
         // Soft cinematic dark tint + vignette so the live HDRP Corniche seafront still breathes behind the glass
-        GUI.color = new Color(0.018f, 0.024f, 0.034f, showcaseSide ? 0.56f : 0.78f);
+        // (lightest on the title page, whose picture is the point of it)
+        GUI.color = new Color(0.018f, 0.024f, 0.034f, light ? 0.30f : showcaseSide ? 0.56f : 0.78f);
         GUI.DrawTexture(new Rect(0, 0, w, h), Texture2D.whiteTexture);
         if (showcaseSide && TexGradH)
         {

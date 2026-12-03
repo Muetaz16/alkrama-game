@@ -468,6 +468,25 @@ public class ViewModel : MonoBehaviour
     }
     bool heavyKnife;
 
+    // A grenade in the knife hand instead of the knife (kind 0 frag, 1 stun, 2 smoke; -1 the knife again)
+    Transform nadeShown; int nadeKind = -1;
+    /// <summary>The grenade has left the hand (thrown): hide it until the next one is taken out.</summary>
+    public void GrenadeReleased(bool gone) { if (nadeShown) nadeShown.gameObject.SetActive(!gone); }
+    public void GrenadeInHand(int kind)
+    {
+        if (!holder[Knife] || kind == nadeKind) return;
+        nadeKind = kind;
+        if (nadeShown) { Destroy(nadeShown.gameObject); nadeShown = null; }
+        if (model[Knife]) model[Knife].gameObject.SetActive(kind < 0);
+        if (kind < 0) return;
+        nadeShown = new GameObject("Grenade in hand").transform; nadeShown.SetParent(holder[Knife], false);
+        nadeShown.localPosition = new Vector3(0f, 0.012f, 0.018f);
+        GunFactory.Grenade(nadeShown, kind);
+        int layer = holder[Knife].gameObject.layer;
+        foreach (var t in nadeShown.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = layer;
+        foreach (var r in nadeShown.GetComponentsInChildren<Renderer>(true)) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+    }
+
     public void SwitchTo(int w, bool fast = false)
     {
         if (w == Shown && !switching) return;

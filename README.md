@@ -247,6 +247,11 @@ These are checked by the automated tests; a build that breaks one is not shown t
    is not on him cannot be drawn (`HeroRoster.Carries`, enforced in `WeaponController`), an ammunition crate fills
    only what he carries. Only the test harness (`HeroRoster.Unrestricted`) carries everything.
    Test: `Benghazi.exe -autotest -pkmonly` -> every `loadout:` line must say PASS.
+   Weapon keys, in order (the mouse wheel and the pad's north button step through the same order, skipping what
+   he does not carry): **1** rifle, **2** machine gun (a second press with the VSS carried: the sniper rifle),
+   **3** RPG-7, **4** grenade in hand (left button throws, right button puts it away), **F** knife, **B** sight.
+6. **No stone where a stone cannot be.** A breakwater boulder stays only where it rests on the beach sand
+   (`StrayRocks`, at scene load; `LookPro.Rocks` places them by the same rule).
 
 ---
 

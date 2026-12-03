@@ -101,9 +101,10 @@ public static class RpgModel
     {
         if (tube) return;
         steel = Rp.Lit("RPG steel", new Color(0.06f, 0.062f, 0.068f), 0.75f, 0.42f);
-        timber = Rp.Lit("RPG wood", new Color(0.34f, 0.17f, 0.085f), 0f, 0.5f, Grain());
-        bakelite = Rp.Lit("RPG grip", new Color(0.21f, 0.1f, 0.055f), 0f, 0.55f);
-        olive = Rp.Lit("PG-7 olive", new Color(0.33f, 0.34f, 0.17f), 0.1f, 0.35f);
+        // varnished birch heat guard (a deep brown, not orange), dark brown bakelite grips, the warhead in olive drab
+        timber = Rp.Lit("RPG wood", new Color(0.20f, 0.10f, 0.055f), 0f, 0.55f, Grain());
+        bakelite = Rp.Lit("RPG grip", new Color(0.13f, 0.07f, 0.045f), 0f, 0.45f);
+        olive = Rp.Lit("PG-7 olive", new Color(0.20f, 0.22f, 0.12f), 0.15f, 0.32f);
         teal = Rp.Lit("PG-7 booster", new Color(0.05f, 0.42f, 0.4f), 0f, 0.3f);
         alu = Rp.Lit("PG-7 fuze", new Color(0.75f, 0.76f, 0.78f), 0.9f, 0.6f);
         tube = Shapes.Lathe(new Vector2[]
@@ -141,14 +142,8 @@ public static class RpgModel
         Shapes.Part("tube", root, tube, steel); Shapes.Part("heat guard", root, wood, timber);
         var cube = PrimitiveType.Cube;
         // trigger group: housing, trigger and guard, hammer; pistol grip and the second grip behind it
-        Shapes.Prim(cube, "trigger housing", root, steel, new Vector3(0, -0.048f, 0.0f), new Vector3(0.026f, 0.042f, 0.105f));
-        Shapes.Prim(cube, "trigger", root, steel, new Vector3(0, -0.079f, 0.03f), new Vector3(0.007f, 0.026f, 0.008f), new Vector3(-18, 0, 0));
-        Shapes.Prim(cube, "guard", root, steel, new Vector3(0, -0.097f, 0.03f), new Vector3(0.016f, 0.004f, 0.062f));
-        Shapes.Prim(cube, "guard front", root, steel, new Vector3(0, -0.083f, 0.06f), new Vector3(0.016f, 0.03f, 0.004f));
-        Shapes.Prim(cube, "hammer", root, steel, new Vector3(0, -0.04f, -0.06f), new Vector3(0.01f, 0.024f, 0.012f), new Vector3(20, 0, 0));
-        Shapes.Prim(cube, "grip", root, bakelite, new Vector3(0, -0.118f, -0.03f), new Vector3(0.028f, 0.105f, 0.04f), new Vector3(14, 0, 0));
-        Shapes.Prim(cube, "rear grip clamp", root, steel, new Vector3(0, -0.04f, -0.125f), new Vector3(0.024f, 0.026f, 0.04f));
-        Shapes.Prim(cube, "rear grip", root, bakelite, new Vector3(0, -0.108f, -0.13f), new Vector3(0.027f, 0.11f, 0.038f), new Vector3(12, 0, 0));
+        // (sculpted with rounded edges: GunFactory.RpgFiringGroup)
+        GunFactory.RpgFiringGroup(root, bakelite, steel);
         // iron sights, standing: the rear leaf with its notch, the front post in its guard
         Shapes.Prim(cube, "rear sight base", root, steel, new Vector3(0, 0.04f, 0.06f), new Vector3(0.03f, 0.014f, 0.045f));
         Shapes.Prim(cube, "rear leaf L", root, steel, new Vector3(-0.007f, 0.062f, 0.06f), new Vector3(0.008f, 0.03f, 0.004f));

@@ -35,6 +35,49 @@ public static class FloatDebug
         }
     }
 
+    // Every scanned boulder and every piece still wearing a rock / rubble material: where it is, how high its
+    // bottom is and how far down the first thing under it lies (its own colliders skipped).
+    public static void Boulders()
+    {
+        EditorSceneManager.OpenScene("Assets/Scenes/Corniche.unity"); Physics.SyncTransforms();
+        int n = 0, air = 0;
+        foreach (var r in Object.FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None))
+        {
+            if (!r.enabled || !r.sharedMaterial) continue;
+            string mn = r.sharedMaterial.name;
+            if (!(mn == "Boulder" || mn == "Rock" || mn.Contains("Rubble") || mn == "RuinStone" || mn.Contains("Detail_RubbleChunk"))) continue;
+            var b = r.bounds; n++;
+            var root = r.transform.parent && r.transform.parent.name.StartsWith("LOD") ? r.transform.parent : r.transform;
+            if (r.transform.parent && r.transform.parent.name == "Boulder") root = r.transform.parent;
+            float gap = 99f;
+            foreach (var h in Physics.RaycastAll(new Vector3(b.center.x, b.min.y + 0.3f, b.center.z), Vector3.down, 30f))
+            { if (h.collider.transform.IsChildOf(root)) continue; gap = Mathf.Min(gap, h.distance - 0.3f); }
+            if (gap > 0.5f || b.min.y > 1.8f) { air++; Debug.Log($"[boulder] {PathOf(r.transform)} mat={mn} center={b.center} size={b.size} minY={b.min.y:F2} gapBelow={gap:F2}"); }
+        }
+        Debug.Log($"[boulder] {n} rock/rubble renderers, {air} high or unsupported");
+        // what each breakwater boulder stands on: the first thing a ray from high above meets beside the boulder
+        var bw = GameObject.Find("Breakwater"); if (!bw) return;
+        var tally = new System.Collections.Generic.Dictionary<string, int>();
+        foreach (Transform t in bw.transform)
+        {
+            var rs = t.GetComponentsInChildren<Renderer>(); if (rs.Length == 0) continue;
+            var b = rs[0].bounds; foreach (var q in rs) b.Encapsulate(q.bounds);
+            string under = "nothing"; float hy = -99;
+            var hits = Physics.RaycastAll(new Vector3(b.center.x, 60f, b.center.z), Vector3.down, 120f);
+            System.Array.Sort(hits, (p, q) => p.distance.CompareTo(q.distance));
+            foreach (var hh in hits)
+            {
+                if (hh.collider.transform.IsChildOf(t)) continue;
+                var rr = hh.collider.GetComponent<Renderer>();
+                under = PathOf(hh.collider.transform).Split('/')[0] + ":" + (rr && rr.sharedMaterial ? rr.sharedMaterial.name : hh.collider.name); hy = hh.point.y; break;
+            }
+            string kind = b.min.y > 1.8f ? "HIGH" : "low";
+            tally[kind + " on " + under] = tally.TryGetValue(kind + " on " + under, out var c0) ? c0 + 1 : 1;
+            if (b.min.y > 1.8f || !under.Contains("Sand")) Debug.Log($"[boulder-on] {t.GetSiblingIndex()} {b.center} minY={b.min.y:F1} size={b.size.x:F1} on {under} at y={hy:F1}");
+        }
+        foreach (var kv in tally.OrderByDescending(k => k.Value)) Debug.Log($"[boulder-tally] {kv.Value,4} {kv.Key}");
+    }
+
     public static void AuditScene()
     {
         EditorSceneManager.OpenScene("Assets/Scenes/Corniche.unity");

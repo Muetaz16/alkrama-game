@@ -131,6 +131,7 @@ public class SquadManager : MonoBehaviour
         {
             foreach (Transform ch in bw.transform)
             {
+                if (!ch.gameObject.activeSelf) continue;      // taken out by StrayRocks (it was not on the beach)
                 float dd = Vector3.Distance(new Vector3(ch.position.x, 0f, ch.position.z), new Vector3(beachPos.x, 0f, beachPos.z));
                 if (dd < 32f && ch.position.y > -0.6f && ch.position.y < 2.2f)
                     nearRocks.Add(ch.position);

@@ -119,6 +119,7 @@ public class WeaponController : MonoBehaviour
             BuildRocketPack();
         }
 
+        TryGetComponent(out tm);
         // first-person gun
         vm = cam.gameObject.AddComponent<ViewModel>();
         vm.Init(player, camRig, cam);
@@ -151,6 +152,9 @@ public class WeaponController : MonoBehaviour
             if (pkm) { for (int i = pkm.childCount - 1; i >= 0; i--) { var c = pkm.GetChild(i); c.SetParent(null); Destroy(c.gameObject); } handGun[4] = GunFactory.MG(pkm, kind); }
             if (vm) vm.RebuildMg(kind);
             shownOptic = -1;
+            // the new gun in the body's hand is drawn like the rest of the body: only its shadow in first person
+            // (left fully drawn it showed as a second barrel beside the right hand when firing)
+            if (camRig && vm) SetView(camRig.firstPerson);
         }
         for (int i = 0; i < weapons.Length; i++) { weapons[i].mag = weapons[i].magSize; weapons[i].reserve = startReserve[i]; }
         reloading = false;
@@ -158,12 +162,35 @@ public class WeaponController : MonoBehaviour
         if (!HeroRoster.Carries(current)) switchTo = HeroRoster.StartWeapon;
     }
     public bool IsM249 => builtMg == 1;
-    // the next weapon he actually has, going round
+    // The order of the slots, for the number keys and the wheel: rifle, machine gun, sniper rifle, RPG-7, grenades.
+    // (The knife is on F, not in the round.)
+    public const int Nade = -2;
+    static readonly int[] Order = { 0, 3, 1, 4, Nade };
+    bool Has(int slot) => slot == Nade ? (tm && tm.CarriedLeft > 0) : HeroRoster.Carries(slot);
     int NextCarried(int dir)
     {
-        for (int k = 1; k <= weapons.Length; k++) { int i = ((current + dir * k) % weapons.Length + weapons.Length) % weapons.Length; if (HeroRoster.Carries(i)) return i; }
-        return current;
+        int at = System.Array.IndexOf(Order, nadeOut ? Nade : current); if (at < 0) at = 0;
+        for (int k = 1; k <= Order.Length; k++) { int s = Order[((at + dir * k) % Order.Length + Order.Length) % Order.Length]; if (Has(s)) return s; }
+        return nadeOut ? Nade : current;
     }
+    /// <summary>Take a slot in hand: a weapon index, or Nade for a grenade of the kind he carries.</summary>
+    public void SelectSlot(int slot)
+    {
+        if (slot == Nade)
+        {
+            if (nadeOut || !tm || tm.CarriedLeft <= 0) { if (!nadeOut) Refused++; return; }
+            nadeOut = true; nadeBackAt = 0; nadeFrom = current == 2 ? (quickFrom >= 0 ? quickFrom : HeroRoster.StartWeapon) : current;
+            quickFrom = -1; vm.GrenadeInHand(HeroRoster.Unrestricted ? 0 : HeroRoster.Grenade);
+            if (current != 2) switchTo = 2;
+            return;
+        }
+        if (nadeOut) EndNade();
+        switchTo = slot;
+    }
+    // the grenade in the hand: the knife's hand holds it, a click throws it (overarm), the right button puts it away
+    bool nadeOut; int nadeFrom = -1; float nadeBackAt, nadeNextAt; TacticalMechanics tm;
+    public bool GrenadeInHand => nadeOut;
+    void EndNade() { if (!nadeOut) return; nadeOut = false; nadeBackAt = 0; nadeNextAt = 0; if (vm) vm.GrenadeInHand(-1); }
 
     // The rounds he carries: four at most, nose-up in the pack on his back behind the left shoulder, plus the one in
     // the tube. Each one drawn for a reload is one fewer standing out of the pack.
@@ -243,7 +270,8 @@ public class WeaponController : MonoBehaviour
         if (frozen || player.Swimming) { fireHeld = aimHeld = reloadPressed = quickKnife = false; switchTo = -1; }      // both hands are busy in the water
         if (toggleView) { SetView(!camRig.firstPerson); toggleView = false; }
         // quick knife: out, one slash, back to the gun
-        if (quickKnife && !W.melee && !vm.Busy) { quickFrom = current; switchTo = 2; quickBack = Time.time + 0.75f; }
+        if (quickKnife && nadeOut) { int back = nadeFrom; EndNade(); quickFrom = back; switchTo = 2; quickBack = Time.time + 0.75f; if (current == 2) { nextShot = Time.time + 0.12f; pendingSlash = true; } }
+        else if (quickKnife && !W.melee && !vm.Busy) { quickFrom = current; switchTo = 2; quickBack = Time.time + 0.75f; }
         quickKnife = false;
         if (switchTo >= 0 && switchTo < weapons.Length && !HeroRoster.Carries(switchTo)) { Refused++; switchTo = -1; }      // not on him: the strict rule
         if (switchTo >= 0 && switchTo != current && switchTo < weapons.Length)
@@ -298,7 +326,24 @@ public class WeaponController : MonoBehaviour
         if (Aiming || fireHeld || Time.time - LastShotTime < 0.2f || reloading || EnemyAI.All.Exists(e => e && e.SeesPlayer)) vm.combatAt = Time.time;
 
         bool ready = !reloading && !vm.Busy && Time.time >= nextShot && !player.Sprinting && player.SprintLock <= 0 && player.StanceBusy <= 0 && !player.Vaulting;      // not while getting down, getting up or vaulting
-        if (W.melee)
+        if (nadeOut)
+        {
+            if (current != 2 && switchTo < 0 && !vm.Busy) EndNade();                     // put away by a weapon change
+            else if (nadeBackAt > 0) { if (Time.time >= nadeBackAt) { int back = nadeFrom; EndNade(); switchTo = back; } }
+            else if (nadeNextAt > 0 && Time.time >= nadeNextAt) { nadeNextAt = 0; vm.GrenadeReleased(false); }   // the next one in the hand
+            else if (nadeNextAt > 0) { }
+            else if (aimHeld && !fireHeld) { int back = nadeFrom; EndNade(); switchTo = back; }
+            else if (fireHeld && current == 2 && !vm.Busy && Time.time >= nextShot && tm && tm.ThrowCarried())
+            {
+                vm.KnifeAttack(ViewModel.CutDown, 1, 1);                                  // the overarm swing of the throw
+                vm.GrenadeReleased(true);                                                 // it has left the hand
+                nextShot = Time.time + 1.25f; nadeNextAt = Time.time + 0.9f;
+                // the last one gone: back to the gun once the arm has come through
+                if (tm.CarriedLeft <= 0) nadeBackAt = Time.time + 0.7f;
+            }
+            fireHeld = false;
+        }
+        else if (W.melee)
         {
             if ((fireHeld || aimHeld) && !vm.KnifeBusy && Time.time >= nextShot && quickFrom < 0) Knife(aimHeld && !fireHeld);
             fireHeld = false;
@@ -459,13 +504,15 @@ public class WeaponController : MonoBehaviour
         aimHeld = W.melee ? (m != null && locked && m.rightButton.wasPressedThisFrame) || (g != null && g.leftTrigger.wasPressedThisFrame)
                           : (m != null && m.rightButton.isPressed) || (g != null && g.leftTrigger.isPressed);
         reloadPressed = (k != null && k.rKey.wasPressedThisFrame) || (g != null && g.buttonWest.wasPressedThisFrame);
-        if (k != null && k.digit1Key.wasPressedThisFrame) switchTo = 0;
-        if (k != null && k.digit2Key.wasPressedThisFrame) switchTo = 1;
-        if (k != null && k.digit3Key.wasPressedThisFrame) switchTo = 2;
-        if (k != null && k.digit4Key.wasPressedThisFrame) { if (current == 3) cycleOptic = true; else switchTo = 3; }      // 4 again: the next sight
-        if (k != null && k.digit5Key.wasPressedThisFrame) switchTo = 4;
-        if (g != null && g.buttonNorth.wasPressedThisFrame) switchTo = NextCarried(1);
-        if (m != null && Mathf.Abs(m.scroll.ReadValue().y) > 0.1f) switchTo = NextCarried(m.scroll.ReadValue().y < 0 ? 1 : -1);
+        // 1 the rifle, 2 the machine gun (2 again: the sniper rifle, if that is what he carries), 3 the RPG-7,
+        // 4 the grenades; F the knife; B the next sight on the machine gun. The wheel goes round the same order.
+        if (k != null && k.digit1Key.wasPressedThisFrame) SelectSlot(0);
+        if (k != null && k.digit2Key.wasPressedThisFrame) SelectSlot(current == 3 && !nadeOut && HeroRoster.Carries(1) ? 1 : 3);
+        if (k != null && k.digit3Key.wasPressedThisFrame) SelectSlot(4);
+        if (k != null && k.digit4Key.wasPressedThisFrame) SelectSlot(Nade);
+        if (k != null && k.bKey.wasPressedThisFrame && current == 3) cycleOptic = true;
+        if (g != null && g.buttonNorth.wasPressedThisFrame) SelectSlot(NextCarried(1));
+        if (m != null && Mathf.Abs(m.scroll.ReadValue().y) > 0.1f) SelectSlot(NextCarried(m.scroll.ReadValue().y < 0 ? 1 : -1));
         bool atClosedDoor = BuildingDoor.Nearest(transform.position, 2.2f) is { IsOpen: false };
         quickKnife = (!atClosedDoor && k != null && k.fKey.wasPressedThisFrame) || (g != null && g.rightStickButton.wasPressedThisFrame);
         toggleView = k != null && k.vKey.wasPressedThisFrame;
@@ -983,7 +1030,7 @@ public class WeaponController : MonoBehaviour
         var small = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(h * 0.021f) };
         string ammo = W.melee ? "" : reloading ? "RELOADING" : $"{W.mag} / {W.reserve}";
         Shadowed(new Rect(w - 420, h - 110, 400, 90), $"{W.name}\n{ammo}", style);
-        Shadowed(new Rect(20, h - 70, 1500, 60), "LMB fire · RMB aim · R reload · Q/E lean · X shoulder · 1/2/3 weapon · F knife · V view · Shift sprint / hold breath · C crouch/slide · Z prone · Space jump · T time of day · F11 window" + (lastShot != "" ? $"   last: {lastShot}" : ""), small);
+        Shadowed(new Rect(20, h - 70, 1500, 60), "LMB fire · RMB aim · R reload · Q/E lean · X shoulder · 1 rifle 2 MG 3 RPG 4 grenade · B sight · F knife · V view · Shift sprint / hold breath · C crouch · Z prone · Space jump · T time of day · F11 window" + (lastShot != "" ? $"   last: {lastShot}" : ""), small);
     }
 
     // white text with a dark shadow so it reads on bright stone and sky

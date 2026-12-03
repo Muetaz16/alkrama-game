@@ -250,6 +250,17 @@ public static class LookPro
             r.enabled = false; var col = r.GetComponent<Collider>(); if (col) col.enabled = false;
             if (!held[i]) { floating++; Debug.Log($"[pro] breakwater: rock in the air left out at {b.center} (bottom {b.min.y:F1} m)"); continue; }
             if (OwnerRemovedRock(b, out var why)) { floating++; Debug.Log($"[pro] breakwater: rock at {b.center} left out - {why}"); continue; }
+            // a breakwater stone only on the beach: not up in the air, in a building or in a street
+            if (b.min.y > 1.8f) continue;
+            Physics.SyncTransforms();
+            var down = Physics.RaycastAll(new Vector3(b.center.x, 80f, b.center.z), Vector3.down, 160f);
+            System.Array.Sort(down, (p, q) => p.distance.CompareTo(q.distance));
+            var firstHit = System.Array.Find(down, hh => !hh.collider.transform.IsChildOf(root.transform));
+            if (firstHit.collider)
+            {
+                var hr = firstHit.collider.GetComponent<Renderer>();
+                if (!(hr && hr.sharedMaterial && hr.sharedMaterial.name.Contains("Sand"))) continue;
+            }
             float s = Mathf.Max(b.size.x, b.size.z) / Mathf.Max(size.x, size.z) * 1.15f;
             var go = new GameObject("Boulder"); go.transform.SetParent(root.transform, false); go.isStatic = true;
             go.transform.SetPositionAndRotation(new Vector3(b.center.x, b.min.y - 0.15f * s, b.center.z), Quaternion.Euler((float)rnd.NextDouble() * 20 - 10, (float)rnd.NextDouble() * 360, (float)rnd.NextDouble() * 20 - 10));

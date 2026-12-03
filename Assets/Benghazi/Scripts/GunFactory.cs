@@ -185,14 +185,14 @@ public static partial class GunFactory
     // blued / parkerised steel: a dark blue-grey oxide finish with a fine grain, thinned to bare metal in patches
     // and along handling scratches, a little brown where the finish is breaking up, a few pits.
     // wearAmt 0.15 = a looked-after receiver, 0.4 = a magazine, 0.95 = bare steel with stains (bolt handle)
-    internal static TexData SteelData(int n, float wearAmt, int seed, Color32 finish, float finishMetal = 0.70f, float finishSmooth = 0.42f)
+    internal static TexData SteelData(int n, float wearAmt, int seed, Color32 finish, float finishMetal = 0.70f, float finishSmooth = 0.42f, float scratchScale = 1f)
     {
         var rnd = new System.Random(seed);
         var micro = Fbm(n, n, n / 2, n / 2, 2, 0.6f, 1.5f, rnd);
         var low = Fbm(n, n, 6, 6, 5, 0.62f, 1.8f, rnd);
         var oil = Fbm(n, n, 3, 3, 3, 0.5f, 1.8f, rnd);
         var streak = Fbm(n, n, 2, 40, 3, 0.5f, 1.8f, rnd);
-        var scr = new float[n * n]; Scratches(scr, n, n, (int)(n * 0.2f * (0.4f + Mathf.Min(wearAmt, 1f))), 6, n / 4, 0.8f, 0.5f, rnd);
+        var scr = new float[n * n]; Scratches(scr, n, n, Mathf.Max(1, (int)(n * 0.2f * (0.4f + Mathf.Min(wearAmt, 1f)) * scratchScale)), 6, n / 4, 0.8f, 0.5f * Mathf.Min(1f, 0.4f + scratchScale), rnd);   // a finish kept in good order: fewer, fainter scratches
         var pit = new float[n * n]; Dots(pit, n, n, n / 6, 2.2f, rnd);
         float th = 0.80f - 0.52f * wearAmt;
         var d = new TexData { w = n, h = n, albedo = new Color32[n * n], ms = new Color32[n * n] }; var hgt = new float[n * n];
@@ -344,7 +344,13 @@ public static partial class GunFactory
 
         MakePlans();
         pAkSteel.mats = new[] { mSteel, mCover, mMag, mWood }; pAkWood.mats = new[] { mWood, mSteel }; pAkGrip.mats = new[] { mGrip }; pAkMag.mats = new[] { mMag }; pAkHandle.mats = new[] { mBare };
-        pVssSteel.mats = new[] { mSteel }; pVssStock.mats = new[] { mPoly }; pVssScope.mats = new[] { mScope }; pVssMag.mats = new[] { mPoly };
+        // VSS: a black phosphated receiver and suppressor (not the AK's lighter parkerising), the stock of red-brown
+        // laminated wood with its big thumb-hole, a black polymer ten-round magazine
+        var tVss = Upload(SteelData(512, -0.4f, 16, new Color32(36, 37, 40, 255), 0.45f, 0.30f, 0.12f)      /* below zero: no worn-bare patches at all */, "VssSteel");
+        var mVssSteel = Pbr("VssSteel", tVss, Color.white, 0.55f, 0.38f);      // matt phosphate: little gloss
+        var mVssWood = new Material(mWood) { name = "VssWood" }; mVssWood.SetColor("_BaseColor", new Color(0.56f, 0.38f, 0.31f));
+        var mVssMag = new Material(mPoly) { name = "VssMag" }; mVssMag.SetColor("_BaseColor", new Color(0.30f, 0.30f, 0.31f));
+        pVssSteel.mats = new[] { mVssSteel }; pVssStock.mats = new[] { mVssWood }; pVssScope.mats = new[] { mScope }; pVssMag.mats = new[] { mVssMag };
         pSteel.mats = new[] { mSteel }; pWood.mats = new[] { mWood }; pPoly.mats = new[] { mPoly };
     }
 
@@ -907,7 +913,7 @@ public static partial class GunFactory
     public static Transform Sniper(Transform parent)
     {
         Init();
-        var real = Real(parent, "Guns/gun_vss", "Sniper", false, true);
+        var real = Real(parent, "Guns/gun_vss", "Sniper", false, false);     // no bright edge strips: on this low-poly mesh they read as scratches all over
         if (real)
         {
             Part(real, cyl, mBore, new Vector3(0.002f, 0.029f, 0.6982f), new Vector3(0.0096f, 0.0002f, 0.0096f), new Vector3(90, 0, 0), "bore");   // the exit hole of the suppressor
