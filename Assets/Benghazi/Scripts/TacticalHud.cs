@@ -121,11 +121,12 @@ public class TacticalHud : MonoBehaviour
         UiKit.Ensure(h);
         GUI.depth = -100;
 
+        // The top compass strip and the top-right objective bar are gone (they repeated the minimap's compass);
+        // the objective is one quiet line under the minimap instead.
         DrawTacticalMinimap(w, h);
-        DrawCompass(w, h);
         DrawThreatArcs(w, h);
         DrawDoorHoldCircle(w, h);
-        DrawObjective(w, h);
+        DrawObjectiveLine(w, h);
         if (Time.time < checkpointToastUntil)
         {
             float cw = Mathf.Clamp(w * 0.25f, 250f, 320f), ch = h * 0.044f;
@@ -439,6 +440,24 @@ public class TacticalHud : MonoBehaviour
         }
     }
 
+    string lastObjective; float objectiveFreshUntil;
+
+    /// <summary>The current objective as one small line under the minimap: bright for a few seconds when it changes,
+    /// then dim, so it is there when looked for and out of the way the rest of the time.</summary>
+    void DrawObjectiveLine(float w, float h)
+    {
+        string obj = string.IsNullOrEmpty(ObjectiveText) ? Loc.T("تأمين محور كورنيش بنغازي والصابري", "SECURE BENGHAZI CORNICHE & AL-SABRI") : ObjectiveText;
+        if (obj != lastObjective) { lastObjective = obj; objectiveFreshUntil = Time.unscaledTime + 7f; }
+        if (Waypoint.HasValue && pc)
+            obj += Loc.T($"  {Mathf.RoundToInt(Vector3.Distance(pc.transform.position, Waypoint.Value))} م", $"  {Mathf.RoundToInt(Vector3.Distance(pc.transform.position, Waypoint.Value))}m");
+        float size = Mathf.Clamp(h * 0.24f, 154f, 232f);
+        var r = new Rect(18f, 16f + size + 24f, Mathf.Max(size * 1.9f, 300f), h * 0.03f);     // under the radar's bearing line
+        bool fresh = Time.unscaledTime < objectiveFreshUntil;
+        var st = new GUIStyle(UiKit.StHudSmall) { alignment = TextAnchor.MiddleLeft, wordWrap = false, clipping = TextClipping.Clip };
+        UiKit.Fill(new Rect(r.x, r.y + r.height * 0.2f, 2f, r.height * 0.6f), new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, fresh ? 0.95f : 0.5f), 1f);
+        UiKit.LabelShadow(new Rect(r.x + 8f, r.y, r.width - 8f, r.height), Disp(obj), st, new Color(1f, 1f, 1f, fresh ? 0.95f : 0.62f));
+    }
+
     void DrawObjective(float w, float h)
     {
         float bw = Mathf.Clamp(w * 0.39f, 410f, 620f), bh = h * 0.082f, bx = w - bw - 18f, by = h * 0.016f;
@@ -537,7 +556,13 @@ public class TacticalHud : MonoBehaviour
         UiKit.DrawGlassPanel(new Rect(wx, wy, ww, wh), new Color(0.038f, 0.050f, 0.064f, 0.76f), UiKit.BorderDim, UiKit.Gold);
 
         var wep = wc.W;
-        if (wep.melee)
+        bool nade = wc.GrenadeInHand;
+        if (nade)
+        {
+            int left = tm ? tm.CarriedLeft : 0;
+            UiKit.LabelShadow(new Rect(wx + 10, wy + 4, ww * 0.48f, wh * 0.46f), $"{left}", UiKit.StAmmoBig, left <= 1 ? new Color(1f, 0.30f, 0.24f) : UiKit.TextMain);
+        }
+        else if (wep.melee)
         {
             UiKit.LabelShadow(new Rect(wx + 14, wy + 6, ww - 28, wh * 0.44f), Disp(Loc.T("قتال قريب", "MELEE")), UiKit.StHudTitle, UiKit.TextMain);
         }
@@ -548,11 +573,14 @@ public class TacticalHud : MonoBehaviour
             UiKit.LabelShadow(new Rect(wx + ww * 0.54f, wy + 12, ww * 0.40f, wh * 0.36f), $"/  {wep.reserve}", UiKit.StAmmoSub, UiKit.Gold);
         }
         string mountTag = tm && tm.IsMounted ? Loc.T("  ·  مثبّت", "  ·  MOUNTED") : "";
-        UiKit.LabelShadow(new Rect(wx + 14, wy + wh * 0.49f, ww - 28, wh * 0.23f), Disp(Loc.WeaponName(wc.current, wep.name) + mountTag), UiKit.StHudMed, UiKit.Gold);
+        UiKit.LabelShadow(new Rect(wx + 14, wy + wh * 0.49f, ww - 28, wh * 0.23f), Disp((nade ? (HeroRoster.Grenade == 1 ? Loc.T("قنبلة صوتية", "STUN GRENADE") : HeroRoster.Grenade == 2 ? Loc.T("قنبلة دخانية", "SMOKE GRENADE") : Loc.T("قنبلة يدوية", "FRAG GRENADE")) : Loc.WeaponName(wc.current, wep.name)) + mountTag), UiKit.StHudMed, UiKit.Gold);
         int sm = tm ? tm.SmokeCount : 0, fl = tm ? tm.FlashCount : 0, fr = tm ? tm.FragCount : 0;
-        string second = HeroRoster.SecondWeapon == 1 ? Loc.T("[5] RPG", "[5] RPG") : HeroRoster.SecondWeapon == 2 ? Loc.T("[2] قناصة", "[2] VSS") : Loc.T("[1] بندقية", "[1] AK");
-        string nade = HeroRoster.Grenade == 1 ? Loc.T($"[6] صوتية {fl}", $"[6] STUN {fl}") : HeroRoster.Grenade == 2 ? Loc.T($"[6] دخان {sm}", $"[6] SMOKE {sm}") : Loc.T($"[6] رمانة {fr}", $"[6] FRAG {fr}");
-        string gear = HeroRoster.Unrestricted ? $"[6] SMOKE {sm}  ·  [7] FLASH {fl}  ·  [8] FRAG {fr}" : Loc.T($"[4] رشاش  ·  {second}  ·  [3] سكين  ·  {nade}", $"[4] MG  ·  {second}  ·  [3] KNIFE  ·  {nade}");
+        // the slots in the order of the keys: 1 rifle, 2 machine gun (or the sniper rifle), 3 RPG-7, 4 grenades, F knife
+        string mg = HeroRoster.SecondWeapon == 2 ? Loc.T("[2] رشاش / قناصة", "[2] MG / VSS") : Loc.T("[2] رشاش", "[2] MG");
+        string first = HeroRoster.SecondWeapon == 0 ? Loc.T("[1] بندقية  ·  ", "[1] AK  ·  ") : "";
+        string rpg = HeroRoster.SecondWeapon == 1 ? Loc.T("  ·  [3] آر بي جي", "  ·  [3] RPG") : "";
+        string nadeKey = HeroRoster.Grenade == 1 ? Loc.T($"[4] صوتية {fl}", $"[4] STUN {fl}") : HeroRoster.Grenade == 2 ? Loc.T($"[4] دخان {sm}", $"[4] SMOKE {sm}") : Loc.T($"[4] رمانة {fr}", $"[4] FRAG {fr}");
+        string gear = HeroRoster.Unrestricted ? $"[6] SMOKE {sm}  ·  [7] FLASH {fl}  ·  [8] FRAG {fr}" : Loc.T($"{first}{mg}{rpg}  ·  {nadeKey}  ·  [F] سكين", $"{first}{mg}{rpg}  ·  {nadeKey}  ·  [F] KNIFE");
         UiKit.LabelShadow(new Rect(wx + 14, wy + wh * 0.74f, ww - 28, wh * 0.22f), Disp(gear), UiKit.StHudSmall, UiKit.TextMuted);
     }
 

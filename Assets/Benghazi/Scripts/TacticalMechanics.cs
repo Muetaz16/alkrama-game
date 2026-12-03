@@ -106,7 +106,7 @@ public class TacticalMechanics : MonoBehaviour
             TacticalHud.PostRadio(Loc.T("أنت", "YOU"), Loc.T("اقتحام! الباب مفتوح، خشّوا!", "Breach! Door open, move in!"), 1f);
         }
 
-        // 6. Smoke (6) & Flashbang (7) — keys 1..5 are the 5 weapons (AK-47, VSS, Knife, PKM LMG, RPG-7)
+        // 6. Quick throw without taking the grenade in hand: 6, 7, 8 (keys 1-4 are rifle, machine gun, RPG-7, grenade in hand)
         if (k != null && Time.time - lastThrow > 1.2f)
         {
             // he has one kind on him: 6, 7 and 8 all throw it (the test harness has all three, one on each key)
@@ -149,6 +149,18 @@ public class TacticalMechanics : MonoBehaviour
         if (Mathf.Abs(groundHit.point.y - transform.position.y) > 0.9f) return false;
         landing = groundHit.point + Vector3.up * 0.05f;
         return true;
+    }
+
+    /// <summary>How many of the kind he carries are left (HeroRoster.Grenade; the test harness: fragmentation).</summary>
+    public int CarriedLeft => HeroRoster.Unrestricted || HeroRoster.Grenade == 0 ? FragCount : HeroRoster.Grenade == 1 ? FlashCount : SmokeCount;
+    /// <summary>Throw one of the kind he carries (the grenade in the hand, key 4). False if none left or too soon.</summary>
+    public bool ThrowCarried()
+    {
+        if (!cam || Time.time - lastThrow < 1.2f) return false;
+        int kind = HeroRoster.Unrestricted ? 0 : HeroRoster.Grenade;
+        if (kind == 0) return ThrowFrag();
+        if (kind == 1) { if (FlashCount <= 0) return false; FlashCount--; lastThrow = Time.time; ThrowGrenade(isFlash: true); return true; }
+        if (SmokeCount <= 0) return false; SmokeCount--; lastThrow = Time.time; ThrowGrenade(isFlash: false); return true;
     }
 
     // a fragmentation grenade: what kills the gunner of a technical when no rocket is left

@@ -227,8 +227,8 @@ public class MissionDirector : MonoBehaviour
             yield return RunCombatPhase(3, 6, breachPos1 - toLh * 15f, 10, 24f,
                 Loc.T("المرحلة 3/6 — التوغّل في شوارع الصابري ومقاومة الكمائن", "PHASE 3/6 — PUSH INTO AL-SABRI STREETS"),
                 Loc.T("سالم عفاريت", "Salem Afarit"),
-                Loc.T("الشوارع ملغّمة بالكمائن والقناصة! استعمل قاذف RPG-7 [5] لتدمير تجمعات العدو!",
-                      "Streets are crawling with ambushes! Use RPG-7 [5] to shatter fortified pockets!"));
+                Loc.T("الشوارع ملغّمة بالكمائن والقناصة! استعمل قاذف RPG-7 [3] لتدمير تجمعات العدو!",
+                      "Streets are crawling with ambushes! Use RPG-7 [3] to shatter fortified pockets!"));
         }
 
         // ---- PHASE 4: Dual Building Breach & Interior Clearing ----
