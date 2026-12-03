@@ -44,6 +44,41 @@ public class PlayerController : MonoBehaviour
     public float StepPhase { get; private set; }   // radians, two steps per locomotion cycle
     public float Twist { get; private set; }       // degrees the eyes are turned away from the feet (the torso takes it up)
     float bodyYaw; bool stepping;
+
+    // ---------- the second set of moves (SoldierMoves.cs) and the weight he carries ----------
+    public bool Vaulting { get; private set; }     // TacticalMechanics is carrying him over something
+    public bool Sliding => slideT > 0;
+    public float StanceBusy { get; private set; }  // seconds still to go getting down on to his front or up off it: no shooting
+    public float Stamina { get; private set; } = 1f;   // 0..1: sprinting, jumping, vaulting and sliding spend it; spent, he cannot sprint
+    public bool Exhausted { get; private set; }    // ran himself out: no sprint until he has his breath back (a third)
+    public float GearKg { get; private set; } = RefKg;
+    [HideInInspector] public float throwUntil;     // a grenade thrown lying down: his arm comes over until then
+    // the kit he set out with weighs about this (PKM and 200 rounds, AK and six magazines, four frags, plates,
+    // helmet, water, radio): the speeds above are for this load, a heavier one is slower and tires him sooner
+    public const float RefKg = 36.7f, SlideTime = 0.85f;
+    float slideT, slideCool, slideSpeed, staminaPause, turnAnim, actW, reloadClip = 3.3f, proneReloadClip = 6.4f;
+    float vaultSince;
+    Vector3 slideDir; bool crouchBefore, wasSprinting, wasProne, clipsRead;
+    WeaponController weapon;
+
+    static float KitKg()
+    {
+        if (HeroRoster.Unrestricted) return RefKg;                                   // the test harness: the reference load
+        float kg = 14f;                                                              // plates and helmet, water, radio, first aid
+        kg += HeroRoster.MachineGun == 1 ? 7.5f + 5.5f : 7.5f + 6f;                 // M249 or PKM, and 200 rounds
+        kg += HeroRoster.SecondWeapon switch { 1 => 6.3f + 2.6f * Mathf.Max(0, HeroRoster.RpgRounds - 1), 2 => 2.6f + 1.5f, _ => 3.5f + 3f };
+        kg += HeroRoster.GrenadeCount * (HeroRoster.Grenade == 0 ? 0.6f : 0.45f) + 0.3f;   // grenades, knife
+        return kg;
+    }
+    float KitSpeed => Mathf.Clamp(1f - (GearKg - RefKg) * 0.007f, 0.92f, 1.03f);
+    float KitAccel => Mathf.Clamp(1f - (GearKg - RefKg) * 0.012f, 0.85f, 1.05f);
+    float KitTire => Mathf.Clamp(1f + (GearKg - RefKg) * 0.03f, 0.85f, 1.4f);
+
+    void Spend(float amount) { Stamina = Mathf.Max(0, Stamina - amount * KitTire); staminaPause = 0.9f; }
+
+    /// <summary>TacticalMechanics starts a vault: the body goes over in the vault clip while it carries him across.</summary>
+    public void BeginVault() { Vaulting = true; vaultSince = Time.time; stepping = false; slideT = 0; Spend(0.06f); if (anim) { anim.ResetTrigger(Jump); anim.SetTrigger(VaultId); } }
+    public void EndVault(Vector3 carry) { Vaulting = false; velocity = carry; vy = -2f; }
     // "-legacygait" on the command line: the old leg animation (blend by raw speed, feet turn with every
     // glance), kept so the automated test can measure old against new in the same build
     public static readonly bool LegacyGait = System.Environment.CommandLine.Contains("-legacygait");
@@ -138,13 +173,16 @@ public class PlayerController : MonoBehaviour
     bool sprintHeldBefore, wasGrounded = true;
     static readonly int VelX = Animator.StringToHash("VelX"), VelZ = Animator.StringToHash("VelZ"),
         Grounded = Animator.StringToHash("Grounded"), Crouch = Animator.StringToHash("Crouch"), Jump = Animator.StringToHash("Jump"),
-        AnimSpeed = Animator.StringToHash("AnimSpeed");
+        AnimSpeed = Animator.StringToHash("AnimSpeed"), ProneId = Animator.StringToHash("Prone"), SlideId = Animator.StringToHash("Slide"),
+        VaultId = Animator.StringToHash("Vault"), TurnId = Animator.StringToHash("Turn"), FireId = Animator.StringToHash("Fire"),
+        ReloadingId = Animator.StringToHash("Reloading"), ThrowingId = Animator.StringToHash("Throwing"), ActSpeedId = Animator.StringToHash("ActSpeed");
 
     void Awake()
     {
         cc = GetComponent<CharacterController>();
         cc.minMoveDistance = 0f;   // at high frame rates each step is under a millimetre; never drop it
         anim = GetComponentInChildren<Animator>();
+        weapon = GetComponent<WeaponController>();
         yaw = bodyYaw = transform.eulerAngles.y;
     }
 
@@ -186,6 +224,33 @@ public class PlayerController : MonoBehaviour
         if (prone) crouch = false;
         float dt = Mathf.Max(Time.deltaTime, 1e-4f);
         var input = Vector2.ClampMagnitude(moveInput, 1f);
+        GearKg = KitKg();
+
+        // over a wall: TacticalMechanics carries him, the vault clip plays; nothing else moves him meanwhile
+        if (Vaulting && Time.time - vaultSince > TacticalMechanics.VaultTime + 0.8f) Vaulting = false;     // STRICT RULE 1: never left held by a vault
+        if (Vaulting) { jumpPressed = false; vy = -2f; Animate(dt); return; }
+
+        // getting down on to his front, or up off it, takes a moment (the clip runs 1.3 s): he hardly moves and
+        // cannot shoot until he is down (or up)
+        if (prone != wasProne && !Swimming) StanceBusy = prone ? 0.9f : 0.8f;
+        wasProne = prone;
+        StanceBusy = Mathf.Max(0, StanceBusy - dt);
+
+        // running slide: crouch at a sprint and he drops on to one hip and slides on, ending on a knee
+        slideCool -= dt;
+        if (crouch && !crouchBefore && wasSprinting && cc.isGrounded && slideCool <= 0 && Stamina > 0.1f && !Swimming && !prone)
+        {
+            slideT = SlideTime; slideCool = SlideTime + 0.6f; slideSpeed = Mathf.Max(Speed, JogSpeed + 1f);
+            slideDir = new Vector3(velocity.x, 0, velocity.z); slideDir = slideDir.sqrMagnitude > 0.01f ? slideDir.normalized : transform.forward;
+            Spend(0.1f);
+        }
+        crouchBefore = crouch;
+        if (slideT > 0)
+        {
+            slideT -= dt;
+            if (jumpPressed) { slideT = 0; crouch = false; }       // jump out of it
+            if (prone || Swimming || !cc.isGrounded) slideT = 0;
+        }
 
         // the sea: afloat once it reaches the chest, on his feet again when the bottom comes back up
         WaterDepth = Mathf.Max(0, WaterLevel - transform.position.y);
@@ -196,13 +261,18 @@ public class PlayerController : MonoBehaviour
         Shader.SetGlobalVector(SwimmerId, new Vector4(mid.x, mid.y, mid.z, Mathf.Clamp01(WaterDepth / 0.6f)));     // for the water round him (Water.shader)
         if (Swimming) { crouch = prone = false; jumpPressed = false; aiming = false; }
         // sprint: forward only, not while aiming; it stands you up from a crouch
-        if (sprint && input.y > 0.3f && crouch && !aiming) crouch = false;
-        bool sprinting = sprint && !aiming && input.y > 0.3f && !crouch && !prone;
+        if (sprint && input.y > 0.3f && crouch && !aiming && !Sliding) crouch = false;
+        bool sprinting = sprint && !aiming && input.y > 0.3f && !crouch && !prone && !Exhausted && !Sliding;
         // tactical sprint: double-tap Shift while sprinting
         if (sprint && !sprintHeldBefore) { if (Time.time - lastTap < 0.3f && sprinting) tacT = 6f; lastTap = Time.time; }
         sprintHeldBefore = sprint;
         if (!sprinting) tacT = 0; else tacT -= dt;
         bool tactical = tacT > 0;
+        // stamina: a full sprint lasts about 11 s, a tactical sprint 4.5 s (less with a heavier load); it comes
+        // back once he eases off, quickest down on a knee or lying, and the sights shake while he is blown
+        if (sprinting && Speed > JogSpeed) Spend(dt / (tactical ? 4.5f : 11f));
+        else if ((staminaPause -= dt) <= 0) Stamina = Mathf.Min(1f, Stamina + dt / (prone || crouch ? 5f : Speed > 3f ? 9f : 6.5f) / Mathf.Max(0.85f, KitTire));
+        if (Stamina <= 0.01f) Exhausted = true; else if (Exhausted && Stamina > 0.33f) Exhausted = false;
         SprintLock = sprinting && Speed > 1 ? 0.22f : Mathf.Max(0, SprintLock - dt);
         if (sprinting) combatUntil = 0;
 
@@ -210,16 +280,25 @@ public class PlayerController : MonoBehaviour
         Lean = Mathf.MoveTowards(Lean, sprinting || prone ? 0 : Mathf.Clamp(leanInput, -1, 1), dt / 0.18f);
         float top = prone ? (aiming ? ProneAimMove : ProneMove) : crouch ? (aiming ? CrouchAimMove : CrouchMove) : aiming ? AimMove : tactical ? TacticalMove : sprinting ? SprintMove : walk ? WalkSpeed : JogSpeed;
         top *= 1f - 0.35f * Mathf.Abs(Lean);
+        top *= KitSpeed;                                   // the load he carries
+        if (StanceBusy > 0) top *= 0.2f;                   // on the way down or up
         if (Swimming) { top = sprint && input.y > 0.3f ? SwimSprint : SwimSpeed; if (input.y < -0.1f) top *= 0.55f; sprinting = false; tactical = false; }
         else if (WaterDepth > 0.35f) top *= Mathf.Lerp(1f, 0.45f, Mathf.InverseLerp(0.35f, SwimDepth, WaterDepth));     // wading: the deeper, the slower
         var wish = Quaternion.Euler(0, yaw, 0) * new Vector3(input.x, 0, input.y);
         if (wish.sqrMagnitude > 1e-4f) wish = wish.normalized * top * input.magnitude;
-        float rate = Swimming ? (input.sqrMagnitude > 1e-4f ? 2.6f : 1.6f) : !cc.isGrounded ? airControl : input.sqrMagnitude > 1e-4f ? accel : decel;      // water: slow to get going, glides on
+        float rate = Swimming ? (input.sqrMagnitude > 1e-4f ? 2.6f : 1.6f) : !cc.isGrounded ? airControl : (input.sqrMagnitude > 1e-4f ? accel : decel) * KitAccel;      // water: slow to get going, glides on
+        if (slideT > 0)
+        {
+            // the slide carries him on the way he was running, slowing to a crouch-walk; he can only nudge it
+            float k = 1f - slideT / SlideTime;
+            wish = (slideDir + Quaternion.Euler(0, yaw, 0) * new Vector3(input.x, 0, 0) * 0.15f).normalized * Mathf.Lerp(slideSpeed, CrouchMove, k * k);
+            rate = 18f;
+        }
         velocity = Vector3.Lerp(velocity, wish, 1 - Mathf.Exp(-rate * dt));
 
         // gravity and jumping
         if (cc.isGrounded && vy < 0) vy = -2f;
-        if (jumpPressed && cc.isGrounded && !crouch) { vy = Mathf.Sqrt(2f * -gravity * jumpHeight); anim?.SetTrigger(Jump); }
+        if (jumpPressed && cc.isGrounded && !crouch) { vy = Mathf.Sqrt(2f * -gravity * jumpHeight); anim?.SetTrigger(Jump); Spend(0.07f); }
         jumpPressed = false;
         vy += gravity * dt;
         if (Swimming)
@@ -267,43 +346,91 @@ public class PlayerController : MonoBehaviour
         // Facing. On the move the feet follow the eyes (the 8-way mocap does the strafing / backpedal). Standing
         // still a man does not spin on the spot with every glance: the head and torso turn first, and only
         // past about 50 degrees do the feet step round to square up again.
+        // Lying down he cannot swing round: he shuffles round on his elbows, slowly, and only past 25 degrees.
         float offYaw = Mathf.DeltaAngle(bodyYaw, yaw);
         bool onTheMove = input.sqrMagnitude > 0.01f || velocity.sqrMagnitude > 0.25f || !cc.isGrounded || frozen;
+        float cap = prone && !Swimming ? 80f : float.MaxValue, turnRate = 0;
         if (LegacyGait) bodyYaw = Mathf.MoveTowardsAngle(bodyYaw, yaw, turnSpeed * dt);
-        else if (onTheMove) { stepping = false; bodyYaw = Mathf.MoveTowardsAngle(bodyYaw, yaw, Mathf.Max(240f, Mathf.Abs(offYaw) * 14f) * dt); }
+        else if (onTheMove) { stepping = false; bodyYaw = Mathf.MoveTowardsAngle(bodyYaw, yaw, Mathf.Min(cap, Mathf.Max(240f, Mathf.Abs(offYaw) * 14f)) * dt); }
         else
         {
-            if (Mathf.Abs(offYaw) > 50f) stepping = true;
-            if (stepping) { bodyYaw = Mathf.MoveTowardsAngle(bodyYaw, yaw, Mathf.Max(200f, Mathf.Abs(offYaw) * 6f) * dt); if (Mathf.Abs(Mathf.DeltaAngle(bodyYaw, yaw)) < 3f) stepping = false; }
+            if (Mathf.Abs(offYaw) > (prone ? 25f : 50f)) stepping = true;
+            if (stepping)
+            {
+                // the feet (or elbows) step round in the turn-on-the-spot clip while the body comes round
+                turnRate = Mathf.Min(cap, Mathf.Max(130f, Mathf.Abs(offYaw) * 4f));
+                bodyYaw = Mathf.MoveTowardsAngle(bodyYaw, yaw, turnRate * dt);
+                if (Mathf.Abs(Mathf.DeltaAngle(bodyYaw, yaw)) < 3f) stepping = false;
+            }
         }
+        turnAnim = Mathf.MoveTowards(turnAnim, stepping && !onTheMove ? Mathf.Sign(offYaw) : 0f, dt / 0.15f);
         Twist = Mathf.DeltaAngle(bodyYaw, yaw);
         transform.rotation = Quaternion.Euler(0, bodyYaw, 0);
 
         Speed = new Vector2(velocity.x, velocity.z).magnitude;
         Sprinting = !Swimming && sprinting && Speed > JogSpeed + 0.5f;
+        wasSprinting = Sprinting;                          // crouching next frame starts a slide
         Tactical = tactical && Sprinting;
-        var local = transform.InverseTransformDirection(velocity);                    // for the legs: relative to the feet
         var view = Quaternion.Inverse(Quaternion.Euler(0, yaw, 0)) * velocity;          // for the camera and the rifle: relative to the eyes
         AccelForward = Mathf.Lerp(AccelForward, (view.z - prevFwd) / dt, 1 - Mathf.Exp(-12 * dt));
         prevFwd = view.z;
         Strafe = view.x / SprintMove;
+        Animate(dt, turnRate);
+    }
 
-        if (anim)
+    void Animate(float dt, float turnRate = 0)
+    {
+        if (!anim) return;
+        if (!weapon) weapon = GetComponent<WeaponController>();
+        if (!clipsRead && anim.runtimeAnimatorController)
         {
-            // the blend tree tops out at the sprint clip's speed; beyond that play it faster
-            float ground = new Vector2(local.x, local.z).magnitude;
-            var dir = ground > 0.05f ? new Vector2(local.x, local.z) / ground : Vector2.zero;
-            float pace = Gait(ground, dir, crouch || prone, out float animRate);
-            if (LegacyGait || !CalibratedGait) { pace = Mathf.Min(ground, SprintSpeed); animRate = local.z > SprintSpeed ? local.z / SprintSpeed : 1f; }
+            clipsRead = true;
+            foreach (var c in anim.runtimeAnimatorController.animationClips)
+            { if (c.name == "reload") reloadClip = c.length; else if (c.name == "prone reload") proneReloadClip = c.length; }
+        }
+        var local = transform.InverseTransformDirection(velocity);                    // for the legs: relative to the feet
+        bool lying = prone && !Swimming;
+        // the blend tree tops out at the sprint clip's speed; beyond that play it faster
+        float ground = new Vector2(local.x, local.z).magnitude;
+        var dir = ground > 0.05f ? new Vector2(local.x, local.z) / ground : Vector2.zero;
+        float pace = Gait(ground, dir, crouch || prone, out float animRate);
+        if (LegacyGait || !CalibratedGait) { pace = Mathf.Min(ground, SprintSpeed); animRate = local.z > SprintSpeed ? local.z / SprintSpeed : 1f; }
+        if (lying)
+        {
+            // crawling: forward or back (sideways he crawls forward, there is no sideways crawl), the clip at the pace he goes
+            float z = Mathf.Abs(local.x) > Mathf.Abs(local.z) ? Mathf.Abs(local.x) : local.z;
+            anim.SetFloat(VelX, 0f, 0.08f, dt);
+            anim.SetFloat(VelZ, Mathf.Clamp(z, -ProneMove, ProneMove), 0.08f, dt);
+            animRate = ground > 0.1f ? Mathf.Clamp(ground / ProneMove, 0.5f, 1.4f) : 1f;
+        }
+        else
+        {
             anim.SetFloat(VelX, dir.x * pace, 0.08f, dt);
             anim.SetFloat(VelZ, dir.y * pace, 0.08f, dt);
-            anim.SetFloat(AnimSpeed, animRate, 0.1f, dt);
-            anim.SetBool(Grounded, cc.isGrounded);
-            anim.SetBool(Crouch, crouch || prone);        // no prone clips yet: the body (and its shadow) stays down on a knee
-            var st = anim.GetCurrentAnimatorStateInfo(0);
-            StepPhase = (st.normalizedTime % 1f) * Mathf.PI * 2f;
         }
+        // turning on the spot: each turn clip is a quarter turn, played at the pace the body comes round
+        if (turnRate > 0) animRate = Mathf.Lerp(animRate, Mathf.Clamp(turnRate * (lying ? 1.2f : crouch ? 1.27f : 1f) / 90f, 0.6f, 2.2f), Mathf.Abs(turnAnim));
+        anim.SetFloat(AnimSpeed, animRate, 0.1f, dt);
+        anim.SetFloat(TurnId, turnAnim);
+        anim.SetBool(Grounded, cc.isGrounded || Vaulting);
+        anim.SetBool(Crouch, crouch && !prone);
+        anim.SetBool(ProneId, lying);
+        anim.SetBool(SlideId, Sliding);
+        // lying still and firing, the shoulders take the kick
+        anim.SetFloat(FireId, lying && ground < 0.2f && Time.time - WeaponController.LastShotTime < 0.18f ? 1f : 0f, 0.06f, dt);
+        // the arms: a reload (fitted to the time the gun takes), or a grenade thrown lying down
+        bool reloading = weapon && weapon.Reloading && !Swimming && !Vaulting, throwing = lying && Time.time < throwUntil;
+        anim.SetBool(ReloadingId, reloading); anim.SetBool(ThrowingId, throwing);
+        if (throwing) anim.SetFloat(ActSpeedId, 1.5f);
+        else if (reloading) anim.SetFloat(ActSpeedId, Mathf.Clamp((lying ? proneReloadClip : reloadClip) / Mathf.Max(0.5f, weapon.ReloadDuration), 0.4f, 2.5f));
+        actW = Mathf.MoveTowards(actW, reloading || throwing ? 1f : 0f, dt / 0.2f);
+        if (anim.layerCount > 1) anim.SetLayerWeight(1, actW);
+        var st = anim.GetCurrentAnimatorStateInfo(0);
+        StepPhase = (st.normalizedTime % 1f) * Mathf.PI * 2f;
     }
+
+    /// <summary>The arms are busy with a reload or a throw (the body pose leaves them to the clip).</summary>
+    public bool ArmsBusy => actW > 0.05f;
 
     bool SeaBedWithin(float depth) => Physics.Raycast(new Vector3(transform.position.x, WaterLevel, transform.position.z), Vector3.down, depth + 0.3f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
 

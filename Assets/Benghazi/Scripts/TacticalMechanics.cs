@@ -8,8 +8,11 @@ using UnityEngine.InputSystem;
 //   - Door Kick Breach (F near a closed BuildingDoor): kicks the door wide open with breach impulse
 //   - Tactical Smoke Grenade (4 key): creates dense HDRP smoke cover across Benghazi streets
 //   - Tactical Flashbang (5 key): detonates with bright flash & stuns enemies inside rooms/streets
+[DefaultExecutionOrder(-50)]            // before PlayerController: a Space that starts a vault is not also a jump
 public class TacticalMechanics : MonoBehaviour
 {
+    /// <summary>Seconds from the hands going on to the wall to the feet landing (the vault clip is fitted to it).</summary>
+    public const float VaultTime = 0.6f;
     public bool IsMounted { get; private set; }
     public int SmokeCount { get; private set; } = 2;
     public int FlashCount { get; private set; } = 2;
@@ -52,6 +55,7 @@ public class TacticalMechanics : MonoBehaviour
 
     void Update()
     {
+        if (vaulting && pc && (pc.frozen || pc.externalInput)) { vaulting = false; pc.EndVault(Vector3.zero); }    // killed half way over
         if (GameStart.MenuOpen || !pc || pc.frozen || pc.externalInput) return;
         if (!cam) cam = Camera.main;
         var k = Keyboard.current; var m = Mouse.current;
@@ -59,12 +63,13 @@ public class TacticalMechanics : MonoBehaviour
         // 1. Vaulting arc in progress
         if (vaulting)
         {
-            vaultT += Time.deltaTime / 0.36f;
+            // the clip lifts the body over (its hips rise 0.6 m), so the capsule only needs a little arc to clear the top
+            vaultT += Time.deltaTime / VaultTime;
             float e = Mathf.SmoothStep(0, 1, Mathf.Clamp01(vaultT));
-            Vector3 p = Vector3.Lerp(vaultStart, vaultEnd, e) + Vector3.up * Mathf.Sin(e * Mathf.PI) * 0.32f;
+            Vector3 p = Vector3.Lerp(vaultStart, vaultEnd, e) + Vector3.up * Mathf.Sin(e * Mathf.PI) * 0.12f;
             if (cc && cc.enabled) cc.Move(p - transform.position);
             else transform.position = p;
-            if (vaultT >= 1f) { vaulting = false; }
+            if (vaultT >= 1f) { vaulting = false; var carry = vaultEnd - vaultStart; carry.y = 0; pc.EndVault(carry.normalized * 3.2f); }
             return;
         }
 
@@ -93,7 +98,7 @@ public class TacticalMechanics : MonoBehaviour
         // 4. Tactical Vault over low cover (Space while pressing forward into waist-high barrier)
         if (k != null && k.spaceKey.wasPressedThisFrame && pc.moveInput.y > 0.35f && !pc.prone && TryFindVault(out Vector3 land))
         {
-            IsMounted = false; vaulting = true; vaultT = 0f; vaultStart = transform.position; vaultEnd = land;
+            IsMounted = false; vaulting = true; vaultT = 0f; vaultStart = transform.position; vaultEnd = land; pc.BeginVault();
             CombatFx.Shake(0.14f, 0.16f);
             return;
         }
@@ -155,15 +160,19 @@ public class TacticalMechanics : MonoBehaviour
     public bool ThrowFrag()
     {
         if (!cam || FragCount <= 0 || Time.time - lastThrow < 1.2f) return false;
-        FragCount--; lastThrow = Time.time;
+        FragCount--; lastThrow = Time.time; ArmOver();
         FragGrenade.Throw(cam, transform, cc);
         TacticalHud.PostRadio(Loc.T("أنت", "YOU"), Loc.T("رمانة يدوية! احتموا!", "Frag out! Take cover!"), 1f);
         return true;
     }
 
+    // lying down, the throw is seen: he comes up on an elbow and the arm comes over (the prone throw clip)
+    void ArmOver() { if (pc && pc.prone) pc.throwUntil = Time.time + 1.2f; }
+
     void ThrowGrenade(bool isFlash)
     {
         if (!cam) return;
+        ArmOver();
         var go = GameObject.CreatePrimitive(PrimitiveType.Capsule);
         go.name = isFlash ? "Flashbang" : "SmokeGrenade";
         go.layer = 2;

@@ -201,7 +201,7 @@ public static partial class CityDetail
             return dCut + 0.05f < dKeep;
         }
         AssetDatabase.DeleteAsset(CutAsset);
-        if (cutPolys.Count == 0) return;
+        if (cutPolys.Count == 0 && OwnerRemovedPieces.Length == 0) return;
         var holder = new Mesh { name = "CityCut" }; AssetDatabase.CreateAsset(holder, CutAsset);
         int meshes = 0, tris = 0;
         foreach (var mf in city.GetComponentsInChildren<MeshFilter>(true))
@@ -210,7 +210,8 @@ public static partial class CityDetail
             var M = mf.transform.localToWorldMatrix;
             var wb = new Bounds(M.MultiplyPoint3x4(src.bounds.center), Vector3.zero);
             for (int i = 0; i < 8; i++) wb.Encapsulate(M.MultiplyPoint3x4(src.bounds.center + Vector3.Scale(src.bounds.extents, new Vector3(i % 2 * 2 - 1, i / 2 % 2 * 2 - 1, i / 4 * 2 - 1))));
-            if (wb.max.y < 1f || !cutPolys.Any(poly => poly.Min(p => p.x) - Reach < wb.max.x && poly.Max(p => p.x) + Reach > wb.min.x && poly.Min(p => p.z) - Reach < wb.max.z && poly.Max(p => p.z) + Reach > wb.min.z)) continue;   // overlap: small pieces (window surrounds) too
+            if (wb.max.y < 1f || (!cutPolys.Any(poly => poly.Min(p => p.x) - Reach < wb.max.x && poly.Max(p => p.x) + Reach > wb.min.x && poly.Min(p => p.z) - Reach < wb.max.z && poly.Max(p => p.z) + Reach > wb.min.z)
+                                  && !OwnerRemovedPieces.Any(bx => bx.box.Intersects(wb)))) continue;   // overlap: small pieces (window surrounds) too
             var v = src.vertices; var subs = new List<int[]>(); int removed = 0;
             for (int s = 0; s < src.subMeshCount; s++)
             {
@@ -223,7 +224,7 @@ public static partial class CityDetail
                 {
                     var p0 = wp[3 * ti]; var p1 = wp[3 * ti + 1]; var p2 = wp[3 * ti + 2];
                     var c = (p0 + p1 + p2) / 3f;
-                    if (c.y > 0.3f && Owned(c)) drop[ti] = true;
+                    if (c.y > 0.3f && (Owned(c) || InRemovedPiece(c))) drop[ti] = true;
                 }
                 // Never leave orphaned diagonal half-quad triangles hanging in mid-air: if one half of a wall quad is dropped,
                 // drop its coplanar partner sharing the diagonal edge too!
@@ -299,6 +300,7 @@ public static partial class CityDetail
         RestoreCut(city);
         ClearSeaside();
         UrbanRuin();                     // the owner's Blender building across the Corniche (CityDetail.UrbanRuin.cs)
+        RemoveOwnerMarked();             // buildings the owner marked to go (CityDetail.Removed.cs)
         Physics.SyncTransforms();
         var lh = SceneBuilder.FindLighthouse();
 

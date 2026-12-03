@@ -137,6 +137,7 @@ public class TacticalHud : MonoBehaviour
         if (Time.unscaledTime < currentRadio.until && !string.IsNullOrEmpty(currentRadio.text)) DrawRadio(w, h);
         DrawSquadPanel(w, h);
         DrawWeaponPanel(w, h);
+        DrawStamina(w, h);
 
         if (!string.IsNullOrEmpty(ContextPrompt))
         {
@@ -154,6 +155,26 @@ public class TacticalHud : MonoBehaviour
             UiKit.LabelShadow(new Rect(vr.x + 18, vr.y + vr.height * 0.58f, vr.width - 36, vr.height * 0.34f), Disp(VictorySub), UiKit.StHudCenter, UiKit.TextMain);
         }
         GUI.color = Color.white;
+    }
+
+    // ---- STAMINA: a thin bar under the sights, there only while he is short of breath ----
+    float staminaShow;
+    void DrawStamina(float w, float h)
+    {
+        if (!pc) return;
+        staminaShow = Mathf.MoveTowards(staminaShow, pc.Stamina < 0.98f ? 1f : 0f, Time.unscaledDeltaTime / (pc.Stamina < 0.98f ? 0.15f : 0.8f));
+        if (staminaShow < 0.01f) return;
+        float bw = Mathf.Clamp(w * 0.12f, 140f, 240f), bh = Mathf.Max(3f, h * 0.005f);
+        var r = new Rect((w - bw) * 0.5f, h * 0.62f, bw, bh);
+        var c = GUI.color;
+        GUI.color = UiKit.A(UiKit.ObsidianDeep, 0.7f * staminaShow); GUI.DrawTexture(new Rect(r.x - 1, r.y - 1, r.width + 2, r.height + 2), Texture2D.whiteTexture);
+        // spent: red until he has a third back and can sprint again
+        var fill = pc.Exhausted ? UiKit.Crimson : Color.Lerp(UiKit.Gold, UiKit.TextMain, Mathf.InverseLerp(0.3f, 0.8f, pc.Stamina));
+        float fw = r.width * pc.Stamina;
+        GUI.color = UiKit.A(fill, 0.85f * staminaShow);
+        // shrinks to the middle, so it reads the same in Arabic and English
+        GUI.DrawTexture(new Rect(r.x + (r.width - fw) * 0.5f, r.y, fw, r.height), Texture2D.whiteTexture);
+        GUI.color = c;
     }
 
     // ---- CALL OF DUTY CIRCULAR TACTICAL MINIMAP INSIDE COMPASS RING (Top-Left) ----

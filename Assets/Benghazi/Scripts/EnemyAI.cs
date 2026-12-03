@@ -129,8 +129,10 @@ public class EnemyAI : Damageable
                 }
                 if (m.HasProperty("_EmissiveColor")) m.SetColor("_EmissiveColor", new Color(0.032f, 0.027f, 0.02f));
             }
+        // his jalabiya, a plain colour of his own (EnemyRobe; the tint above is for the rest of his kit)
+        var robe = GetComponent<EnemyRobe>(); if (robe) robe.Colour();
         // Distinct light-sand headwrap/shemagh collar + chest contrast so hostiles read clearly against dark alleys and are unmistakably distinct from friendly SWAT
-        if (anim)
+        if (anim && !(robe && robe.wrap))     // the robed men have their own head cloth
         {
             var headB = anim.GetBoneTransform(HumanBodyBones.Head);
             if (headB)

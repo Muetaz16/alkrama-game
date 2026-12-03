@@ -34,7 +34,7 @@ public static class UiKit
 
     // Procedural anti-aliased UI textures & icons
     public static Texture2D TexVignette, TexGradV, TexGradH, TexGradFadeBoth, TexChevron;
-    public static Texture2D IcStory, IcMulti, IcOptions, IcGlobe, IcSquad, IcRadio;
+    public static Texture2D IcStory, IcMulti, IcOptions, IcGlobe, IcSquad, IcRadio, IcPower;
 
     static int styledH;
     static Loc.Lang styledLang;
@@ -46,7 +46,7 @@ public static class UiKit
     {
         ArFont = ArFontBold = EnFont = null;
         styledH = 0; builtTextures = false;
-        shapedCache.Clear();
+        shapedCache.Clear(); hoverT.Clear();
     }
 
     public static string ShapeAr(string ar)
@@ -256,6 +256,96 @@ public static class UiKit
         GUI.color = Color.white;
     }
 
+    // ---- How a control answers the hand ----
+    // Under the pointer it eases in (fast) and out (slower) instead of snapping; held down it sinks a pixel and darkens.
+
+    static readonly Dictionary<long, float> hoverT = new();
+
+    /// <summary>0..1: how far the control in r has come into its hover look (eased, per control).</summary>
+    public static float Hover(Rect r, bool on)
+    {
+        long key = ((long)Mathf.RoundToInt(r.x) * 73856093L) ^ ((long)Mathf.RoundToInt(r.y) * 19349663L)
+                 ^ ((long)Mathf.RoundToInt(r.width) * 83492791L) ^ Mathf.RoundToInt(r.height);
+        hoverT.TryGetValue(key, out float t);
+        if (Event.current.type == EventType.Repaint)
+        {
+            float target = on ? 1f : 0f, tau = on ? 0.05f : 0.11f;
+            t = Mathf.Lerp(t, target, 1f - Mathf.Exp(-Time.unscaledDeltaTime / tau));
+            if (Mathf.Abs(t - target) < 0.01f) t = target;
+            hoverT[key] = t;
+        }
+        return t;
+    }
+
+    public static bool MouseHeld => UnityEngine.InputSystem.Mouse.current != null && UnityEngine.InputSystem.Mouse.current.leftButton.isPressed;
+
+    public static Color A(Color c, float a) => new(c.r, c.g, c.b, a);
+
+    /// <summary>The fill of a selected control, tinted from its own accent (gold, green, red...).</summary>
+    public static Color SelectedFill(Color accent) => new(Mathf.Lerp(0.050f, accent.r, 0.19f), Mathf.Lerp(0.062f, accent.g, 0.19f), Mathf.Lerp(0.080f, accent.b, 0.19f), 0.97f);
+
+    public struct Btn { public bool over, down; public float k; public Rect content; public Color text; }
+
+    /// <summary>
+    /// The frame of every plain button: rest, hover (eased), held, selected. An "action" button (one that opens
+    /// another screen) shows its accent even at rest, so it never reads as a disabled box.
+    /// Draw the content into .content with .text, then take the click with GUI.Button(r, none, none).
+    /// </summary>
+    public static Btn ButtonFrame(Rect r, bool active, Color accent, bool action = false)
+    {
+        var b = new Btn { over = r.Contains(Event.current.mousePosition) };
+        b.k = Hover(r, b.over); b.down = b.over && MouseHeld;
+        Color rest = action ? new Color(Mathf.Lerp(Obsidian.r, accent.r, 0.07f), Mathf.Lerp(Obsidian.g, accent.g, 0.07f), Mathf.Lerp(Obsidian.b, accent.b, 0.07f), Obsidian.a) : Obsidian;
+        Color fill = active ? SelectedFill(accent) : Color.Lerp(rest, HoverFill, b.k);
+        if (b.down) fill = new Color(fill.r * 0.78f, fill.g * 0.78f, fill.b * 0.78f, fill.a);
+        Color bdr = active ? accent : Color.Lerp(action ? A(accent, 0.46f) : BorderDim, A(accent, 0.80f), b.k);
+        DrawGlassPanel(r, fill, bdr, active ? accent : (Color?)null, brackets: active, borderThick: active ? 1.8f : 1f);   // hover changes colour only, never size
+        b.content = b.down ? new Rect(r.x, r.y + Mathf.Max(1f, U), r.width, r.height) : r;
+        Color restText = action ? Color.Lerp(TextMain, accent, 0.30f) : TextMain;
+        b.text = active ? Color.white : Color.Lerp(restText, Color.white, b.k);
+        return b;
+    }
+
+    /// <summary>A button's words, centred, with an optional icon before them (on the leading side) and an optional
+    /// arrow: glyph -1 = "back" before the words, +1 = "go on" after them.</summary>
+    public static void ButtonContent(Rect r, string label, GUIStyle st, Color text, Texture2D icon = null, Color? iconCol = null, int glyph = 0)
+    {
+        float textW = st.CalcSize(new GUIContent(label)).x;
+        float iconSz = icon ? Mathf.Round(r.height * 0.44f) : glyph != 0 ? Mathf.Round(st.fontSize * 0.62f) : 0f;
+        float gap = iconSz > 0 ? Mathf.Round(st.fontSize * 0.55f) : 0f;
+        float total = iconSz + gap + textW, x0 = r.center.x - total * 0.5f;
+        // the icon/arrow sits before the words in reading order: on the right in Arabic, on the left in English;
+        // the "go on" arrow sits after them
+        bool slotRight = (glyph == 1) ? !Loc.IsArabic : Loc.IsArabic;
+        float slotX = slotRight ? x0 + total - iconSz : x0, textX = slotRight ? x0 : x0 + iconSz + gap;
+        LabelShadow(new Rect(textX, r.y, textW, r.height), label, st, text);     // st is a centred style (StBtnSmall, StBtn, StCta)
+        if (iconSz <= 0) return;
+        var slot = new Rect(slotX, r.center.y - iconSz * 0.5f, iconSz, iconSz);
+        if (icon) { GUI.color = iconCol ?? text; GUI.DrawTexture(slot, icon, ScaleMode.ScaleToFit); GUI.color = Color.white; }
+        else Chevron(slot.center, iconSz, iconCol ?? text, pointRight: glyph == 1 ? !Loc.IsArabic : Loc.IsArabic);
+    }
+
+    /// <summary>A drawn arrowhead (two strokes meeting at a tip), pointing right or left.</summary>
+    public static void Chevron(Vector2 c, float size, Color col, bool pointRight, float thick = 0f)
+    {
+        float t = thick > 0 ? thick : Mathf.Max(2f, size * 0.17f), len = size * 0.62f, dir = pointRight ? 1f : -1f;
+        var tip = new Vector2(c.x + dir * size * 0.22f, c.y);
+        var bar = pointRight ? new Rect(tip.x - len, tip.y - t * 0.5f, len + t * 0.35f, t) : new Rect(tip.x - t * 0.35f, tip.y - t * 0.5f, len + t * 0.35f, t);
+        var prev = GUI.matrix;
+        GUIUtility.RotateAroundPivot(45f, tip); Fill(bar, col, t * 0.5f); GUI.matrix = prev;
+        GUIUtility.RotateAroundPivot(-45f, tip); Fill(bar, col, t * 0.5f); GUI.matrix = prev;
+        GUI.color = Color.white;
+    }
+
+    /// <summary>The "this opens something" arrow at the trailing edge of a big card (left in Arabic, right in English).</summary>
+    public static void GoArrow(Rect card, float k, Color accent)
+    {
+        float sz = Mathf.Round(Mathf.Clamp(card.height * 0.20f, 14f * U, 26f * U)), inset = 22f * U;
+        var c = new Vector2(Loc.IsArabic ? card.x + inset + sz * 0.5f : card.xMax - inset - sz * 0.5f, card.center.y);
+        Chevron(c, sz, Color.Lerp(new Color(1f, 1f, 1f, 0.28f), accent, k), pointRight: !Loc.IsArabic);
+    }
+    public static float GoArrowRoom => 56f * U;
+
     // ---- Procedural Anti-Aliased Textures & Vector Icons ----
 
     static void BuildTextures()
@@ -362,6 +452,14 @@ public static class UiKit
             return (dot || wave1 || wave2) ? 1f : 0f;
         });
         IcSquad = IcMulti;
+        // the power mark (quit): a ring open at the top with a stroke down into it
+        IcPower = MakeIcon(64, (u, v) =>
+        {
+            float dx = u - 0.5f, dy = v - 0.46f, r = Mathf.Sqrt(dx * dx + dy * dy);
+            bool ring = r > 0.26f && r < 0.345f && !(dy > 0f && Mathf.Abs(dx) < 0.15f);
+            bool stem = Mathf.Abs(dx) < 0.042f && dy > 0.02f && dy < 0.42f;
+            return (ring || stem) ? 1f : 0f;
+        });
     }
 
     static Texture2D MakeIcon(int n, System.Func<float, float, float> fn)
