@@ -958,6 +958,9 @@ public class AutoTest : MonoBehaviour
         player.moveInput = Vector2.zero; player.sprint = false; player.crouch = false; player.prone = false;
         yield return new WaitForSeconds(0.6f);
         yield return Pic("1_stand", side, frontAt);
+        // the player from the front: whole, and his face
+        yield return InspectBody("move_0_front.png", new Vector3(0.25f, 1.3f, 3.1f), new Vector3(0f, 0.95f, 0f));
+        yield return InspectBody("move_0_face.png", new Vector3(0.12f, 1.62f, 0.95f), new Vector3(0f, 1.52f, 0f));
         // our uniform beside the enemy's (the enemy put there for the picture and stopped)
         var spn = FindFirstObjectByType<EnemySpawner>();
         if (spn && spn.enemyPrefab)
