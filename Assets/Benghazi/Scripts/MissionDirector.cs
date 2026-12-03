@@ -3,7 +3,7 @@ using UnityEngine;
 using UnityEngine.AI;
 
 // Sustained Multi-Phase Story Mission: "فجر المنارة — الجزء الأول" (Dawn of the Lighthouse — Part 1)
-// Designed as a long, intense multi-weapon urban assault (AK-47, PKM Medium MG, VSS Sniper, RPG-7, Smoke & Flash)
+// Designed as a long, intense multi-weapon urban assault (AK-47, PKM Medium MG, SVD Dragunov, RPG-7, Smoke & Flash)
 // across 6 fortified sectors of Benghazi Corniche & Al-Sabri — NO premature "district liberated" banner after 2 streets.
 public class MissionDirector : MonoBehaviour
 {
@@ -128,7 +128,7 @@ public class MissionDirector : MonoBehaviour
             if (SquadManager.Instance) SquadManager.Instance.BeginReconInsertion(startGroundPos, toLh);
             TeleportPlayer(overwatchPos, toLh);
             if (pc) { pc.externalInput = false; pc.frozen = false; }
-            if (wc) { wc.externalInput = false; wc.frozen = false; wc.switchTo = 1; } // VSS Sniper
+            if (wc) { wc.externalInput = false; wc.frozen = false; wc.switchTo = 1; } // SVD Dragunov
             if (rig) rig.externalInput = false;
 
             int startKills = ph ? ph.Kills : 0;

@@ -20,6 +20,9 @@ public class StreetGarrison : MonoBehaviour
     {
         public string name; public float width, length; public Vector3 mid;
         public readonly List<Vector3> posts = new(), facing = new(); public readonly List<float> top = new();
+        public readonly List<int> role = new();          // 0 on the street, 1 on a roof over it, 2 inside a building on it
+        public int Roofs => role.Count(r => r == 1);
+        public int Indoors => role.Count(r => r == 2);
         public EnemyAI[] man; public bool[] fallen;
         public int Men => posts.Count;
         public int Down => fallen.Count(f => f);
@@ -32,7 +35,7 @@ public class StreetGarrison : MonoBehaviour
     public static int Alive { get; private set; }
     public static int Placed { get; private set; }
     public static int TotalMen => Streets.Sum(s => s.Men);
-    public static string Summary => Streets.Count == 0 ? "no streets" : $"{Streets.Count} streets, {TotalMen} men ({Streets.Min(s => s.Men)}-{Streets.Max(s => s.Men)} to a street), placed so far {Placed}, standing now {Alive}";
+    public static string Summary => Streets.Count == 0 ? "no streets" : $"{Streets.Count} streets, {TotalMen} men ({Streets.Min(s => s.Men)}-{Streets.Max(s => s.Men)} to a street; {Streets.Sum(s => s.Roofs)} on roofs over {Streets.Count(s => s.Roofs > 0)} streets, {Streets.Sum(s => s.Indoors)} inside buildings on {Streets.Count(s => s.Indoors > 0)} streets), placed so far {Placed}, standing now {Alive}";
     /// <summary>A man of a street's garrison who is still too far from you to leave his post.</summary>
     public static bool Holds(EnemyAI e, Vector3 player) => e && mine.Contains(e) && (e.transform.position - player).sqrMagnitude > 50f * 50f;
     public static bool IsGarrison(EnemyAI e) => e && mine.Contains(e);
@@ -73,6 +76,7 @@ public class StreetGarrison : MonoBehaviour
         if (!txt) { Debug.LogWarning("[streets] Assets/Resources/streets.txt is missing: run Benghazi > Bake streets"); return; }
         var inv = CultureInfo.InvariantCulture; var taken = new List<Vector3>();
         var cover = sp.points.Where(p => p.kind == EnemySpawner.Kind.CoverCar || p.kind == EnemySpawner.Kind.CoverBarrier || p.kind == EnemySpawner.Kind.CoverCorner).ToList();
+        var roofs = sp.points.Where(p => p.kind == EnemySpawner.Kind.Elevated).ToList(); var takenDoors = new HashSet<EnemyDoorway>();
         var rnd = new System.Random(20140516);
         foreach (var raw in txt.text.Split('\n'))
         {
@@ -112,7 +116,7 @@ public class StreetGarrison : MonoBehaviour
                     }
                     if (taken.Any(t => Flat(t, at) < 5f)) continue;
                     if (Physics.CheckCapsule(at + Vector3.up * 0.55f, at + Vector3.up * 1.6f, 0.3f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) continue;
-                    st.posts.Add(at); st.facing.Add(face); st.top.Add(top); taken.Add(at); put = true;
+                    st.posts.Add(at); st.facing.Add(face); st.top.Add(top); st.role.Add(0); taken.Add(at); put = true;
                 }
             }
             if (st.Men < MinMen)
@@ -122,14 +126,35 @@ public class StreetGarrison : MonoBehaviour
                 {
                     if (st.Men >= MinMen) break;
                     if (taken.Any(t => Flat(t, c) < 4f) || Physics.CheckCapsule(c + Vector3.up * 0.55f, c + Vector3.up * 1.6f, 0.3f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) continue;
-                    st.posts.Add(c); st.facing.Add(along); st.top.Add(0.9f); taken.Add(c);
+                    st.posts.Add(c); st.facing.Add(along); st.top.Add(0.9f); st.role.Add(0); taken.Add(c);
                 }
             }
             if (st.Men == 0) continue;
+
+            // above it and inside it: men on the roofs that look down on this street, and men waiting in the
+            // ground floors that open on to it (doorways the interiors made, the shops the shop pass opened)
+            int wantRoofs = st.Men >= 7 ? 3 : 2, wantIn = st.Men >= 7 ? 2 : 1;
+            var roofPts = roofs.Where(q => !taken.Any(t => (t - q.pos).sqrMagnitude < 12f * 12f) && on.Any(o => Flat(o.p, q.pos) < 20f)).OrderBy(_ => rnd.Next()).ToList();
+            foreach (var q in roofPts)
+            {
+                if (st.Roofs >= wantRoofs) break;
+                if (st.posts.Any(t => t.y > 2f && (t - q.pos).sqrMagnitude < 12f * 12f)) continue;
+                var near = on.OrderBy(o => Flat(o.p, q.pos)).First().p; var look = near - q.pos; look.y = 0;
+                st.posts.Add(q.pos); st.facing.Add(look.sqrMagnitude > 0.01f ? look.normalized : q.facing); st.top.Add(0f); st.role.Add(1); taken.Add(q.pos);
+            }
+            var doors = EnemyDoorway.All.Where(d => d && !d.window && Vector3.Distance(d.inside, d.transform.position) > 0.3f
+                                              && !takenDoors.Contains(d) && on.Any(o => Flat(o.p, d.transform.position) < 14f)).OrderBy(_ => rnd.Next()).ToList();
+            foreach (var d in doors)
+            {
+                if (st.Indoors >= wantIn) break;
+                var look = d.transform.position - d.inside; look.y = 0;
+                st.posts.Add(d.inside); st.facing.Add(look.sqrMagnitude > 0.01f ? look.normalized : d.transform.forward); st.top.Add(0f); st.role.Add(2); takenDoors.Add(d);
+            }
             st.man = new EnemyAI[st.Men]; st.fallen = new bool[st.Men];
             Streets.Add(st);
         }
         Debug.Log("[streets] " + Summary);
+        Debug.Log("[shops] " + ShopFront.Summary);
     }
 
     static float Flat(Vector3 a, Vector3 b) { a.y = b.y = 0; return Vector3.Distance(a, b); }
@@ -164,7 +189,9 @@ public class StreetGarrison : MonoBehaviour
                 var at = s.posts[i]; float pd = Vector3.Distance(at, pp);
                 if (pd < 14f) continue;                                             // you are standing on his place
                 if (pd < 60f && Seen(eye, at)) continue;                            // not in front of your eyes: wait until you look away or he is behind something
-                var e = sp.Garrison(at, s.facing[i], s.top[i]);
+                int role = s.role[i];
+                if (role == 2 && EnemyAI.All.Any(o => o && !o.IsDead && (o.transform.position - at).sqrMagnitude < 9f)) continue;   // someone holds that room already
+                var e = role == 1 ? sp.Rooftop(at, s.facing[i]) : role == 2 ? sp.Holdout(at, s.facing[i]) : sp.Garrison(at, s.facing[i], s.top[i]);
                 if (!e) continue;
                 s.man[i] = e; mine.Add(e); Alive++; Placed++;
             }

@@ -123,6 +123,16 @@ public class ViewModel : MonoBehaviour
         BuildSlot(PKM);
     }
 
+    /// <summary>The other SVD in the hands (with or without the suppressor): the old model goes, the new one is measured afresh.</summary>
+    public void RebuildSniper()
+    {
+        if (!holder[Sniper]) return;
+        for (int k = holder[Sniper].childCount - 1; k >= 0; k--) DestroyImmediate(holder[Sniper].GetChild(k).gameObject);
+        if (reloadAnim.weapon == Sniper) reloadAnim.start = -1;
+        BuildSlot(Sniper);
+        var gl = GunFactory.Find(model[Sniper], "GripL"); if (gl) gripL[Sniper] = model[Sniper].InverseTransformPoint(gl.position);
+    }
+
     // ---------- the PKM: which sight is on it, its top cover, its belt and its bipod ----------
     Transform cover, coverGrip, belt, bipod, legL, legR; int pkmOptic, pkmEv; float bipodT; Renderer[] pkmStock;
     public int PkmOptic => pkmOptic;
@@ -170,12 +180,12 @@ public class ViewModel : MonoBehaviour
         else if (w == PKM) { recPV += new Vector3(Random.Range(-0.06f, 0.06f), 0.07f, -0.95f) * s; recRV += new Vector3(-62f, Random.Range(-26f, 26f), Random.Range(-34f, 34f)) * rs; }
         else if (w == AK) { recPV += new Vector3(Random.Range(-0.08f, 0.08f), 0.12f, -1.25f) * s; recRV += new Vector3(-95f, Random.Range(-35f, 35f), Random.Range(-45f, 45f)) * rs; }
         else { recPV += new Vector3(0, 0.35f, -3.2f) * s; recRV += new Vector3(-320f, Random.Range(-40f, 40f), Random.Range(-60f, 90f)) * rs; }
-        if (flash[w])
+        if (flash[w] && !(w == Sniper && HeroRoster.SvdSuppressed))          // the suppressor swallows the flame
         {
             flash[w].gameObject.SetActive(true); flashOff = Time.time + 0.035f;
             flash[w].localRotation = Quaternion.Euler(0, 0, Random.Range(0, 360f)); flash[w].localScale = Vector3.one * Random.Range(0.8f, 1.25f) * (w == Sniper ? 1.6f : 1f);
         }
-        if (w == Sniper) Play(boltAnim, Sniper, 0.85f, 0.14f);
+        if (w == Sniper) onEject?.Invoke();          // the SVD loads itself: the gas throws the case out, no hand goes to the bolt
     }
     float flashOff;
 
@@ -480,7 +490,10 @@ public class ViewModel : MonoBehaviour
         if (model[Knife]) model[Knife].gameObject.SetActive(kind < 0);
         if (kind < 0) return;
         nadeShown = new GameObject("Grenade in hand").transform; nadeShown.SetParent(holder[Knife], false);
-        nadeShown.localPosition = new Vector3(0f, 0.012f, 0.018f);
+        // seen this close, at the real size it read as a table-tennis ball in the fist: the frag is drawn the size of
+        // the palm or a little more; the stun and smoke cans are long and stand a quarter out above the fingers
+        nadeShown.localPosition = kind == 0 ? new Vector3(0f, 0.016f, 0.020f) : new Vector3(0f, 0.034f, 0.018f);
+        nadeShown.localScale = Vector3.one * (kind == 0 ? 1.5f : 1.35f);
         GunFactory.Grenade(nadeShown, kind);
         int layer = holder[Knife].gameObject.layer;
         foreach (var t in nadeShown.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = layer;
@@ -528,7 +541,7 @@ public class ViewModel : MonoBehaviour
     static readonly Key[] SnReloadMag = { Zero0, K(0.24f, 0, 0, 0, 0, 0, 0), K(0.38f, 0, -0.42f, 0.02f, -25, 0, 0, 2), K(0.48f, 0, -0.42f, -0.02f, 15, 0, 0), K(0.62f, 0, -0.02f, 0, 6, 0, 0, 1), K(0.68f, 0, 0, 0, 0, 0, 0, 1), Zero1 };
     static readonly Key[] SnReloadBolt = { Zero0, K(0.08f, 0, 0, 0, 0, 0, 0), K(0.14f, 0, 0, 0, 0, 0, 0), K(0.2f, 0, 0, -0.075f, 0, 0, 0, 1), K(0.78f, 0, 0, -0.075f, 0, 0, 0), K(0.84f, 0, 0, 0, 0, 0, 0, 2), Zero1 };
     static readonly Key[] SnReloadHandle = { Zero0, K(0.08f, 0, 0, 0, 0, 0, 0), K(0.14f, 0, 0, 0, 0, 0, -70, 1), K(0.84f, 0, 0, 0, 0, 0, -70), K(0.9f, 0, 0, 0, 0, 0, 0, 2), Zero1 };
-    // sniper bolt cycle after each shot
+    // a bolt cycle by hand (the SVD loads itself; kept for a bolt-action rifle)
     static readonly Key[] BoltGun = { Zero0, K(0.15f, -0.01f, 0.004f, -0.012f, -2, 5, 14), K(0.72f, -0.01f, 0.004f, -0.012f, -2, 5, 14), Zero1 };
     static readonly Key[] BoltSlide = { Zero0, K(0.2f, 0, 0, 0, 0, 0, 0), K(0.42f, 0, 0, -0.075f, 0, 0, 0, 1), K(0.62f, 0, 0, 0, 0, 0, 0, 2), Zero1 };
     static readonly Key[] BoltHandle = { Zero0, K(0.18f, 0, 0, 0, 0, 0, -70, 1), K(0.64f, 0, 0, 0, 0, 0, -70), K(0.8f, 0, 0, 0, 0, 0, 0, 2), Zero1 };
@@ -548,7 +561,7 @@ public class ViewModel : MonoBehaviour
     void Update()
     {
         if (!root) return;
-        // events in the animations (sounds, the knife hit, the case out of the sniper)
+        // events in the animations (sounds, the knife hit, a case thrown out by a hand on the bolt)
         if (Playing(reloadAnim) && reloadAnim.weapon == Launcher)
         {
             float u = U(reloadAnim);

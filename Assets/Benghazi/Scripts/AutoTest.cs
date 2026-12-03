@@ -1,5 +1,6 @@
 using System.Collections;
 using System.IO;
+using System.Linq;
 using UnityEngine;
 
 // Scripted test run so the game can be checked without a person at the keyboard.
@@ -304,7 +305,7 @@ public class AutoTest : MonoBehaviour
         // low ready after a quiet moment
         yield return new WaitForSeconds(3.2f);
         yield return Shot("fp_low_ready.png");
-        // sniper: farthest target, scope in, one shot, bolt cycle
+        // sniper (the SVD): farthest target, scope in (the PSO-1 reticle), one shot - it loads itself
         var far = targets[targets.Length - 1];
         gun.switchTo = 1;
         yield return new WaitForSeconds(0.6f);
@@ -320,7 +321,7 @@ public class AutoTest : MonoBehaviour
         gun.fireHeld = true; yield return null; yield return null;
         gun.aimHeld = false;
         yield return new WaitForSeconds(0.55f);
-        yield return Shot("fp_sniper_bolt.png");
+        yield return Shot("fp_sniper_after.png");
         log.WriteLine($"sniper at {Vector3.Distance(far.transform.position, player.transform.position):F0} m: {gun.hits - before} hits");
         gun.fireHeld = false;
         yield return new WaitForSeconds(0.8f);
@@ -768,7 +769,7 @@ public class AutoTest : MonoBehaviour
 
     // into the sea on his own feet: wade until the water is at his chest, then swim - rifle on his back,
     // head above water, no drowning - out to sea, back, and out onto the sand again
-    // the map edge: walk into the smoke band and stay - the warning and countdown, then health drains
+    // the map edge: walk into the smoke band and stay - the warning, no harm at all, and a gentle push back out
     IEnumerator Boundary()
     {
         var mb = FindFirstObjectByType<MapBoundary>(); var hp = player.GetComponent<PlayerHealth>(); var cc = player.GetComponent<CharacterController>();
@@ -779,19 +780,21 @@ public class AutoTest : MonoBehaviour
         foreach (var side in new[] { Vector3.right, Vector3.left, Vector3.forward, Vector3.back })
         {
             var p = startPos + side * 1000f; p.x = Mathf.Clamp(p.x, -mb.half, mb.half); p.z = Mathf.Clamp(p.z, -mb.half, mb.half);
-            p -= side * (mb.inset - 4f);
+            p -= side * (mb.inset - 8f);                 // 8 m into the band: past where the gentle push starts
             if (Physics.Raycast(new Vector3(p.x, 60, p.z), Vector3.down, out var g, 120f) && g.point.y > -0.1f) { best = g.point; ok = true; break; }
         }
         if (!ok) { log.WriteLine("boundary: no dry ground at the edge"); yield break; }
         cc.enabled = false; player.transform.position = best + Vector3.up * 0.1f; cc.enabled = true;
         hp.invulnerable = false; float h0 = hp.Health;
+        float d0 = mb.PlayerDepth;
         LookAt(best + (best - startPos).normalized * 20f + Vector3.up * 2f);
         yield return new WaitForSeconds(1.5f);
         yield return Shot("boundary_warning.png");
         float h1 = hp.Health;
         yield return new WaitForSeconds(4.5f);
-        yield return Shot("boundary_choking.png");
-        log.WriteLine($"boundary: in the smoke at {best}; health {h0:F0} -> {h1:F0} during the countdown -> {hp.Health:F0} after 6 s (dead {hp.Dead})");
+        yield return Shot("boundary_later.png");
+        float d1 = mb.PlayerDepth;
+        log.WriteLine($"boundary: in the smoke at {best}; health {h0:F0} -> {h1:F0} -> {hp.Health:F0} after 6 s (dead {hp.Dead}); depth in the band {d0:F1} -> {d1:F1} m - harmless {(hp.Health >= h0 && !hp.Dead ? "PASS" : "FAIL")}");
         hp.invulnerable = true;
         cc.enabled = false; player.transform.position = keep; cc.enabled = true;
         yield return new WaitForSeconds(2f);
@@ -1085,6 +1088,179 @@ public class AutoTest : MonoBehaviour
             var sp2 = FindFirstObjectByType<EnemySpawner>(); if (sp2) sp2.enabled = false;
             if (System.Environment.CommandLine.Contains("-pkmonly")) { yield return Pkm(); yield return Saw(); yield return Loadout(); } else
             yield return NeverStuck();
+            log.WriteLine("done"); log.Close();
+            Application.Quit(); yield break;
+        }
+        if (System.Environment.CommandLine.Contains("-shopshot"))
+        {
+            // the shops the shop pass opened: one of each trade, from the street and from inside; then the grenades in hand
+            foreach (var en in EnemyAI.All.ToArray()) if (en) Destroy(en.gameObject);
+            var sp0 = FindFirstObjectByType<EnemySpawner>(); if (sp0) sp0.enabled = false;
+            var pcc0 = player.GetComponent<CharacterController>();
+            log.WriteLine("[shops] " + ShopFront.Summary);
+            int walk = ShopFront.All.Count(s => UnityEngine.AI.NavMesh.SamplePosition(s.inside, out _, 0.6f, UnityEngine.AI.NavMesh.AllAreas));
+            log.WriteLine($"shops walkable inside: {walk} of {ShopFront.All.Count} - {(walk == ShopFront.All.Count ? "PASS" : "FAIL")}");
+            var picks = ShopFront.All.GroupBy(s => s.kind).Select(g => g.First()).Take(5).ToList();
+            int si = 0;
+            foreach (var s in picks)
+            {
+                var outv = s.transform.forward; outv.y = 0; outv.Normalize();
+                bool nav = UnityEngine.AI.NavMesh.SamplePosition(s.inside, out var nh, 0.6f, UnityEngine.AI.NavMesh.AllAreas);
+                log.WriteLine($"shop {si}: {s.kind} {s.mode} {s.width:F1} x {s.depth:F1} m at {s.transform.position.x:F0} {s.transform.position.z:F0}, walkable inside: {(nav ? "yes" : "NO")}");
+                foreach (var (tag, at, look) in new[] { ("street", s.transform.position + outv * 5.5f, -outv), ("inside", s.inside - outv * 0.2f, -outv), ("out", s.inside, outv) })
+                {
+                    pcc0.enabled = false; player.transform.position = at + Vector3.up * 0.05f; pcc0.enabled = true; player.moveInput = Vector2.zero;
+                    cam.yaw = Mathf.Atan2(look.x, look.z) * Mathf.Rad2Deg; cam.pitch = tag == "street" ? 6f : 0f;
+                    yield return new WaitForSeconds(1.0f);
+                    yield return Shot($"shop_{si}_{s.kind.ToString().ToLowerInvariant()}_{tag}.png");
+                }
+                si++;
+            }
+            // the grenades in hand, at their new size: frag, stun, smoke
+            var gunN = player.GetComponent<WeaponController>(); var tmN = player.GetComponent<TacticalMechanics>();
+            pcc0.enabled = false; player.transform.position = startPos; pcc0.enabled = true; cam.yaw = startYaw; cam.pitch = 0f;
+            bool wasU = HeroRoster.Unrestricted; HeroRoster.Unrestricted = false;
+            for (int g = 0; g < 3; g++)
+            {
+                HeroRoster.Grenade = g; if (tmN) tmN.ApplyLoadoutGear();
+                if (gunN) { gunN.SelectSlot(0); yield return new WaitForSeconds(1.2f); gunN.SelectSlot(WeaponController.Nade); }
+                yield return new WaitForSeconds(1.6f);
+                yield return Shot($"nade_in_hand_{g}.png");
+            }
+            HeroRoster.Unrestricted = wasU; HeroRoster.Grenade = 0;
+            log.WriteLine("done"); log.Close();
+            Application.Quit(); yield break;
+        }
+        if (System.Environment.CommandLine.Contains("-skyprobe"))
+        {
+            // anything drawn up in the air with nothing under it and nothing beside it, once the game has run a while
+            // (runtime pieces included), and a look up at each smoke column from the street
+            yield return new WaitForSeconds(20f);
+            foreach (var en in EnemyAI.All.ToArray()) if (en) Destroy(en.gameObject);
+            var spS = FindFirstObjectByType<EnemySpawner>(); if (spS) spS.enabled = false;
+            Physics.SyncTransforms();
+            int seen = 0, odd = 0;
+            foreach (var r in FindObjectsByType<Renderer>(FindObjectsSortMode.None))
+            {
+                if (!r.enabled || !r.gameObject.activeInHierarchy || r is ParticleSystemRenderer || r is TrailRenderer || r is LineRenderer) continue;
+                var b = r.bounds; if (b.min.y < 5f || b.size.magnitude > 80f) continue;
+                if (r.transform.IsChildOf(player.transform) || (Camera.main && r.transform.IsChildOf(Camera.main.transform))) continue;
+                seen++;
+                var self = r.transform;
+                bool under = false;
+                foreach (var o in new[] { Vector2.zero, new Vector2(-0.4f, -0.4f), new Vector2(0.4f, -0.4f), new Vector2(-0.4f, 0.4f), new Vector2(0.4f, 0.4f) })
+                {
+                    var p = new Vector3(b.center.x + o.x * b.size.x, b.min.y + 0.05f, b.center.z + o.y * b.size.z);
+                    foreach (var h in Physics.RaycastAll(p, Vector3.down, 1.25f)) if (!h.collider.transform.IsChildOf(self)) { under = true; break; }
+                    if (under) break;
+                }
+                if (under) continue;
+                bool beside = false;
+                foreach (var c in Physics.OverlapBox(b.center, b.extents + Vector3.one * 0.3f)) if (!c.transform.IsChildOf(self)) { beside = true; break; }
+                if (beside) continue;
+                var mf = r.GetComponent<MeshFilter>();
+                if (mf && mf.sharedMesh && mf.sharedMesh.vertexCount == 0) continue;
+                odd++;
+                string path = r.name; for (var t = r.transform.parent; t; t = t.parent) path = t.name + "/" + path;
+                log.WriteLine($"[sky] {path} | {r.GetType().Name} | mats={string.Join(",", r.sharedMaterials.Select(m => m ? m.name + "(" + (m.shader ? m.shader.name : "-") + ")" : "null"))} | mesh={(mf && mf.sharedMesh ? mf.sharedMesh.name + " v" + mf.sharedMesh.vertexCount : "-")} | y {b.min.y:F1}-{b.max.y:F1} size {b.size} centre {b.center}");
+            }
+            log.WriteLine($"[sky] {seen} renderers above 5 m, {odd} hanging in the air");
+            log.WriteLine($"[sky] hidden past the battle area: {MapBoundary.Hidden} renderers; orphan half-quad slivers taken out of cut city meshes: {CutSlivers.Removed} in {CutSlivers.Meshes} meshes");
+            var atm = FindFirstObjectByType<Atmosphere>();
+            var pccS = player.GetComponent<CharacterController>();
+            // fixed looks: the roofline where a cornice sliver stuck out, the balcony slabs over (12,-186), and north
+            // over the smoke towards where the far domed church stood (about 1 km out)
+            var looks = new[] { (new Vector3(3, 0, -176), new Vector3(14, 12.9f, -181), "sky_roof_plank.png"),
+                                (new Vector3(3, 0, -176), new Vector3(14, 9.6f, -185), "sky_balcony_slabs.png"),
+                                (new Vector3(20, 0, 205), new Vector3(314, 22f, 1012), "sky_north_over_smoke.png"),
+                                (new Vector3(160, 0, 205), new Vector3(314, 22f, 1012), "sky_north_over_smoke_b.png"),
+                                (new Vector3(-80, 0, 205), new Vector3(314, 22f, 1012), "sky_north_over_smoke_c.png") };
+            foreach (var (from, to0, file) in looks)
+            {
+                // a street spot with open sky over it (not the floor inside a closed building, whose walls face outwards and vanish from inside)
+                UnityEngine.AI.NavMeshHit nh0 = default; bool open = false;
+                for (int k = 0; k < 40 && !open; k++)
+                {
+                    var q = from + (k == 0 ? Vector3.zero : Quaternion.Euler(0, k * 37f, 0) * Vector3.forward * (2f + k * 0.6f));
+                    if (!UnityEngine.AI.NavMesh.SamplePosition(q, out nh0, 4f, UnityEngine.AI.NavMesh.AllAreas)) continue;
+                    open = !Physics.Raycast(nh0.position + Vector3.up * 2f, Vector3.up, 60f);
+                }
+                if (!open) { log.WriteLine($"[sky] {file}: no open street near {from}"); continue; }
+                pccS.enabled = false; player.transform.position = nh0.position + Vector3.up * 0.05f; pccS.enabled = true; player.moveInput = Vector2.zero;
+                var to = to0 - (nh0.position + Vector3.up * 1.7f);
+                cam.yaw = Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg; cam.pitch = -Mathf.Atan2(to.y, new Vector2(to.x, to.z).magnitude) * Mathf.Rad2Deg;
+                yield return new WaitForSeconds(1.2f);
+                log.WriteLine($"[sky] {file} from {nh0.position:F0}");
+                yield return Shot(file);
+                // what is under a few spots of the picture (fractions of the screen, from the top left)
+                var spots = file == "sky_roof_plank.png" ? new[] { new Vector2(0.21f, 0.56f), new Vector2(0.23f, 0.565f), new Vector2(0.19f, 0.55f), new Vector2(0.65f, 0.745f) }
+                          : file == "sky_north_over_smoke_b.png" ? new[] { new Vector2(0.5f, 0.05f), new Vector2(0.7f, 0.1f) }
+                          : file == "sky_column_0.png" ? new[] { new Vector2(0.5f, 0.2f) } : new Vector2[0];
+                if (Camera.main)
+                    foreach (var sp in spots)
+                    {
+                        var ray = Camera.main.ViewportPointToRay(new Vector3(sp.x, 1f - sp.y, 0));
+                        log.WriteLine($"[sky] ray {file} {sp}: {ray.origin.x:F3} {ray.origin.y:F3} {ray.origin.z:F3} {ray.direction.x:F5} {ray.direction.y:F5} {ray.direction.z:F5}");
+                        // triangle by triangle through every mesh that can be read at run time (made in play, not batched)
+                        float bestT = 1e9f; string bestN = "none";
+                        foreach (var mfr in FindObjectsByType<MeshFilter>(FindObjectsSortMode.None))
+                        {
+                            var rr = mfr.GetComponent<Renderer>(); var mm = mfr.sharedMesh;
+                            if (!rr || !rr.enabled || !mm || !mm.isReadable || !rr.bounds.IntersectRay(ray, out var bdd) || bdd > bestT) continue;
+                            var vv = mm.vertices; var M4 = mfr.transform.localToWorldMatrix;
+                            for (int sm = 0; sm < mm.subMeshCount; sm++)
+                            {
+                                var tt3 = mm.GetTriangles(sm);
+                                for (int q = 0; q < tt3.Length; q += 3)
+                                {
+                                    Vector3 A = M4.MultiplyPoint3x4(vv[tt3[q]]), B = M4.MultiplyPoint3x4(vv[tt3[q + 1]]), C = M4.MultiplyPoint3x4(vv[tt3[q + 2]]);
+                                    var e1 = B - A; var e2 = C - A; var pv = Vector3.Cross(ray.direction, e2); float det = Vector3.Dot(e1, pv);
+                                    if (Mathf.Abs(det) < 1e-9f) continue; float inv = 1f / det; var tv = ray.origin - A;
+                                    float u = Vector3.Dot(tv, pv) * inv; if (u < 0 || u > 1) continue;
+                                    var qv = Vector3.Cross(tv, e1); float wq = Vector3.Dot(ray.direction, qv) * inv; if (wq < 0 || u + wq > 1) continue;
+                                    float dq = Vector3.Dot(e2, qv) * inv; if (dq > 0.5f && dq < bestT)
+                                    {
+                                        bestT = dq; string pth2 = mfr.name; for (var tt = mfr.transform.parent; tt; tt = tt.parent) pth2 = tt.name + "/" + pth2;
+                                        bestN = $"{pth2} mesh={mm.name} mat={(rr.sharedMaterials.Length > sm && rr.sharedMaterials[sm] ? rr.sharedMaterials[sm].name : "-")} tri {A:F2} {B:F2} {C:F2}";
+                                    }
+                                }
+                            }
+                        }
+                        log.WriteLine($"[sky] trace {sp}: {(bestT < 1e8f ? bestT.ToString("F1") + " m " : "")}{bestN}");
+                        foreach (var r in FindObjectsByType<Renderer>(FindObjectsSortMode.None))
+                        {
+                            if (!r.enabled || r is ParticleSystemRenderer || !r.bounds.IntersectRay(ray, out var bd) || bd > 120f || r.bounds.size.magnitude > 60f) continue;
+                            string pth = r.name; for (var tt = r.transform.parent; tt; tt = tt.parent) pth = tt.name + "/" + pth;
+                            var mfp = r.GetComponent<MeshFilter>();
+                            log.WriteLine($"[sky] pick {sp}: {pth} | {r.GetType().Name} | mats={string.Join(",", r.sharedMaterials.Select(m => m ? m.name : "null"))} | mesh={(mfp && mfp.sharedMesh ? mfp.sharedMesh.name : "-")} | entry {bd:F1} m | bounds {r.bounds.center} {r.bounds.size}");
+                        }
+                    }
+            }
+            int ci = 0;
+            if (atm) foreach (var s in atm.smoke)
+            {
+                // a street point 25-45 m away with a clear view of the top of the column
+                Vector3 best = Vector3.zero; bool got = false;
+                for (int k = 0; k < 24 && !got; k++)
+                {
+                    float a = k * 15f * Mathf.Deg2Rad, d = 28f + (k % 3) * 8f;
+                    var q = new Vector3(s.x + Mathf.Cos(a) * d, 0, s.z + Mathf.Sin(a) * d);
+                    if (!UnityEngine.AI.NavMesh.SamplePosition(q, out var nh, 3f, UnityEngine.AI.NavMesh.AllAreas)) continue;
+                    var eye = nh.position + Vector3.up * 1.7f;
+                    if (Physics.Linecast(eye, s + Vector3.up * 8f)) continue;
+                    best = nh.position; got = true;
+                }
+                log.WriteLine($"[sky] smoke column {ci} at {s}: view from {(got ? best.ToString("F0") : "none")}");
+                if (got)
+                {
+                    pccS.enabled = false; player.transform.position = best + Vector3.up * 0.05f; pccS.enabled = true; player.moveInput = Vector2.zero;
+                    var to = s + Vector3.up * 8f - (best + Vector3.up * 1.7f);
+                    cam.yaw = Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg; cam.pitch = -Mathf.Atan2(to.y, new Vector2(to.x, to.z).magnitude) * Mathf.Rad2Deg;
+                    yield return new WaitForSeconds(1.2f);
+                    yield return Shot($"sky_column_{ci}.png");
+                }
+                ci++;
+            }
             log.WriteLine("done"); log.Close();
             Application.Quit(); yield break;
         }

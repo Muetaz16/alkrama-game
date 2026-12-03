@@ -280,14 +280,18 @@ public class EnemyThreats : MonoBehaviour
     }
 
     // ---------- mines ----------
-    class Mine { public GameObject go; public Vector3 at; public bool called; public Light lamp; }
+    class Mine { public GameObject go; public Vector3 at; public bool called, keep; public Light lamp; }
+
+    /// <summary>A mine laid for good at a fixed place (the floor of a booby-trapped shop): never lifted, not counted
+    /// against the mines laid in the streets.</summary>
+    public void LayFixedMine(Vector3 at) { var m = Lay(at); m.keep = true; }
 
     void LayMines()
     {
         mines.RemoveAll(m => !m.go);
         // old ones far behind you are lifted, so there are always some ahead
-        foreach (var m in mines.ToList()) if (Vector3.Distance(m.at, player.position) > 140f) { Destroy(m.go); mines.Remove(m); }
-        if (mines.Count >= 3 + Level || sp.spots == null || sp.spots.Length == 0) return;
+        foreach (var m in mines.ToList()) if (!m.keep && Vector3.Distance(m.at, player.position) > 140f) { Destroy(m.go); mines.Remove(m); }
+        if (mines.Count(m => !m.keep) >= 3 + Level || sp.spots == null || sp.spots.Length == 0) return;
         var cam = Camera.main; var fwd = player.forward; fwd.y = 0;
         for (int tries = 0; tries < 24; tries++)
         {
@@ -577,7 +581,7 @@ public class EnemyThreats : MonoBehaviour
         }
         yield return Shot("threat_end.png");
         foreach (var st in StreetGarrison.Streets) log.WriteLine($"      street \"{st.name}\" {st.length:F0} m: {st.Men} men, standing {st.Standing}, fallen {st.Down}");
-        log.WriteLine($"SUMMARY: waves {sp.Wave}; machine gunners {MachineGunners}, snipers {Snipers}, RPG men {RpgMen}, rockets fired {RocketsFired}; mines laid {MinesLaid}, called on the radio {MinesCalled}, blown {MinesBlown}; car bombs sent {CarBombsSent}, blown {CarBombsBlown}, stopped {CarBombsStopped}; technicals sent {TechnicalsSent}, destroyed {TechnicalsDestroyed}, gunners killed {GunnersKilled}, their rounds {TechnicalRounds}, pauses {TechnicalPauses}; player rockets {WeaponController.RocketsFired} (hits {RpgRocket.Hits}, duds {RpgRocket.Duds}), grenades thrown {FragGrenade.Thrown}; streets: {StreetGarrison.Summary}; enemy rounds {EnemyAI.ShotsFired}; player health {ph.Health:F0}");
+        log.WriteLine($"SUMMARY: waves {sp.Wave}; machine gunners {MachineGunners}, snipers {Snipers}, RPG men {RpgMen}, rockets fired {RocketsFired}; mines laid {MinesLaid}, called on the radio {MinesCalled}, blown {MinesBlown}; car bombs sent {CarBombsSent}, blown {CarBombsBlown}, stopped {CarBombsStopped}; technicals sent {TechnicalsSent}, destroyed {TechnicalsDestroyed}, gunners killed {GunnersKilled}, their rounds {TechnicalRounds}, pauses {TechnicalPauses}; player rockets {WeaponController.RocketsFired} (hits {RpgRocket.Hits}, duds {RpgRocket.Duds}), grenades thrown {FragGrenade.Thrown}; streets: {StreetGarrison.Summary}; vehicle sounds: {VehicleEngine.Sources}, alerts {VehicleEngine.Alerts}, close car-bomb alerts {VehicleEngine.CloseAlerts}; enemy rounds {EnemyAI.ShotsFired}; player health {ph.Health:F0}");
         log.Close(); Application.Quit(0);
     }
 }
@@ -614,6 +618,7 @@ public class CarBomb : MonoBehaviour
         agent.radius = 1.0f; agent.height = 1.6f; agent.speed = speed; agent.acceleration = 7f; agent.angularSpeed = 110f; agent.stoppingDistance = 0f; agent.autoBraking = false;
         agent.obstacleAvoidanceType = ObstacleAvoidanceType.LowQualityObstacleAvoidance;
         hp = gameObject.AddComponent<Damageable>(); hp.health = 260f; hp.fallsOver = false; hp.onHit = _ => { if (hp.health <= 0) Blow(true); };
+        VehicleEngine.Attach(gameObject, VehicleEngine.Kind.CarBomb, agent, player);       // heard coming: a flat-out old engine, the horn
     }
 
     void Update()
@@ -628,6 +633,7 @@ public class CarBomb : MonoBehaviour
     void Blow(bool stopped)
     {
         if (done) return; done = true;
+        var eng = GetComponent<VehicleEngine>(); if (eng) eng.Kill();
         var p = transform.position + Vector3.up * 0.8f;
         EnemyThreats.Blast(p, 15f, 150f, 12f);
         EnemyThreats.Blast(p + transform.forward * 1.5f + Vector3.up, 6f, 0f, 0f);         // a second fireball: fuel
@@ -666,6 +672,7 @@ public class Technical : MonoBehaviour
         agent.obstacleAvoidanceType = ObstacleAvoidanceType.LowQualityObstacleAvoidance;
         hp = gameObject.AddComponent<Damageable>(); hp.health = aa ? 520f : 420f; hp.fallsOver = false; hp.onHit = _ => { if (hp && hp.health <= 0) Wreck(); };
         gunnerHp = m.gunner.gameObject.AddComponent<Damageable>(); gunnerHp.health = 55f; gunnerHp.fallsOver = false; gunnerHp.onHit = _ => { if (gunnerHp && gunnerHp.health <= 0) GunnerDown(); };
+        VehicleEngine.Attach(gameObject, VehicleEngine.Kind.Technical, agent, player);     // heard coming: a deep diesel
     }
 
     void Update()
@@ -750,6 +757,7 @@ public class Technical : MonoBehaviour
     void Wreck()
     {
         if (done) return; done = true; Firing = false; EnemyThreats.TechnicalsDestroyed++;
+        var eng = GetComponent<VehicleEngine>(); if (eng) eng.Kill();
         EnemyThreats.Blast(transform.position + Vector3.up, 8f, 60f, 6f);
         if (agent) Destroy(agent);
         Slump(); TechnicalModel.Burn(transform);

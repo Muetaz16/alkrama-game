@@ -560,7 +560,7 @@ public class SquadMateAI : MonoBehaviour
         rifle.SetParent(hand, true);
         foreach (Transform c in rifle) Destroy(c.gameObject);
 
-        var gun = Profile.weaponIndex == 1 ? GunFactory.Sniper(rifle) : GunFactory.AK(rifle, false);
+        var gun = Profile.weaponIndex == 1 ? GunFactory.Svd(rifle, false) : GunFactory.AK(rifle, false);
         foreach (var r in gun.GetComponentsInChildren<Renderer>()) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
         muzzle = GunFactory.Find(gun, "Muzzle");
         gripL = GunFactory.Find(gun, "GripL");

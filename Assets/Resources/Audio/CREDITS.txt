@@ -11,3 +11,7 @@ team of college students, funded on Kickstarter in 2013), as published on OpenGa
   SawP, SawE = AR-15        (D_24P, D_32P) - the same 5.56x45 cartridge as the M249, crack lifted
   Single shots only, 48 kHz mono; the *E takes are the same shots low-passed for enemy fire nearby.
   The heavy anti-aircraft gun, the sniper rifle and the distant battle are still made in code (CombatAudio).
+
+Vehicle sounds in Vehicles/: the owner's own recordings, used with the owner's permission (veh_motor and
+veh_technical_1 looped as the car bomb's and the technicals' engines; veh_far_street, veh_accel_1 and
+veh_technical_2 as the warnings of a car bomb or a technical on its way; veh_accel_2 for a car bomb flooring it).

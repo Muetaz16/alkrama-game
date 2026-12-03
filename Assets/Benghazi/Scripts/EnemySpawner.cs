@@ -679,6 +679,35 @@ public class EnemySpawner : MonoBehaviour
         Spawned++; SpawnedCover++;
         return e;
     }
+    /// <summary>A man on a roof over a street (StreetGarrison): he stays up there and sees a long way.</summary>
+    public EnemyAI Rooftop(Vector3 at, Vector3 facing)
+    {
+        if (!enemyPrefab || !player) return null;
+        if (!begun) prof = Difficulty.P;
+        var e = Make(at, facing); if (!e) return null;
+        e.HoldPost(); e.LongRange(prof.longSight);
+        Spawned++; SpawnedElevated++;
+        return e;
+    }
+    /// <summary>A man waiting inside a ground floor (a doorway's room, a shop): he holds it and does not come out.</summary>
+    public EnemyAI Holdout(Vector3 at, Vector3 facing)
+    {
+        if (!enemyPrefab || !player) return null;
+        if (!begun) prof = Difficulty.P;
+        var e = Make(at, facing); if (!e) return null;
+        e.HoldPost();
+        Spawned++; SpawnedDoor++;
+        return e;
+    }
+    /// <summary>A man who comes out of a doorway (a shop's open shutter) and after you.</summary>
+    public EnemyAI Sortie(EnemyDoorway dw)
+    {
+        if (!enemyPrefab || !player || !dw) return null;
+        if (!begun) prof = Difficulty.P;
+        var e = Out(dw); if (!e) return null;
+        Spawned++; SpawnedDoor++;
+        return e;
+    }
     /// <summary>The men who are not standing on a street as its garrison: the ones the caps of the waves are about.</summary>
     public static int Mobile => Mathf.Max(0, EnemyAI.All.Count - StreetGarrison.Alive);
 

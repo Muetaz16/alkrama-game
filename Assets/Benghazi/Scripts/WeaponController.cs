@@ -4,7 +4,7 @@ using UnityEngine.InputSystem;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 
-// AK-47, bolt-action sniper and combat knife.
+// AK-47, the SVD Dragunov (self-loading, PSO-1 sight) and combat knife.
 // Left mouse / RT = fire (knife: slash), right mouse / LT = aim (sniper: scope; knife: heavy stab),
 // R / X = reload, 1-2-3 / Y / wheel = switch weapon, F / right stick = quick knife, V = first / third person,
 // Shift while scoped = hold breath.
@@ -25,7 +25,7 @@ public class WeaponController : MonoBehaviour
     public Weapon[] weapons =
     {
         new Weapon { name = "AK-47", auto = true, rpm = 600, damage = 34, spread = 1.1f, aimSpread = 0.06f, recoil = 0.9f, range = 450, muzzleVelocity = 715, magSize = 30, reserve = 240, reloadTime = 3.2f, aimFov = 50 },
-        new Weapon { name = "VSS SNIPER", auto = false, rpm = 48, damage = 125, spread = 4f, aimSpread = 0.012f, recoil = 3.8f, range = 1200, muzzleVelocity = 850, magSize = 10, reserve = 50, reloadTime = 2.7f, aimFov = 11, scope = true },
+        new Weapon { name = "SVD DRAGUNOV", auto = false, rpm = 110, damage = 130, spread = 4f, aimSpread = 0.012f, recoil = 3.8f, range = 1300, muzzleVelocity = 830, magSize = 10, reserve = 50, reloadTime = 2.7f, aimFov = 6.6f, scope = true },   // self-loading: a round each pull of the trigger; the PSO-1 is 4x with a 6 degree field
         new Weapon { name = "KNIFE", melee = true, rpm = 140, damage = 100, range = 1.05f },
         new Weapon { name = "PKM LMG", auto = true, rpm = 660, damage = 44, spread = 1.6f, aimSpread = 0.14f, recoil = 1.15f, range = 600, muzzleVelocity = 825, magSize = 100, reserve = 300, reloadTime = 4.2f, aimFov = 52 },
         new Weapon { name = "RPG-7", auto = false, rpm = 20, damage = 260, spread = 0.5f, aimSpread = 0.04f, recoil = 4.5f, range = 350, muzzleVelocity = 95, magSize = 1, reserve = 5, reloadTime = 3.4f, aimFov = 48 },
@@ -36,6 +36,7 @@ public class WeaponController : MonoBehaviour
     [HideInInspector] public bool frozen;            // dead: no shooting
     public static int Refused;                       // times a weapon he does not carry was asked for
     public static float LastShotTime = -99;          // enemies hear this
+    public static float LastShotHeard = 45f;         // how far that shot carries to them (the suppressed SVD much less)
     [HideInInspector] public bool fireHeld, aimHeld, reloadPressed, quickKnife, toggleView, holdBreath, supportShoulder; [HideInInspector] public int switchTo = -1;
 
     public bool Aiming { get; private set; }
@@ -112,7 +113,7 @@ public class WeaponController : MonoBehaviour
             CalibrateHold(rifle);
             foreach (Transform c in rifle) Destroy(c.gameObject);
             handGun[0] = GunFactory.AK(rifle);
-            sniper = Sibling("Sniper"); handGun[1] = GunFactory.Sniper(sniper);
+            sniper = Sibling("Sniper"); builtSvd = HeroRoster.SvdSuppressed ? 1 : 0; handGun[1] = GunFactory.Sniper(sniper);
             knife = Sibling("Knife"); handGun[2] = GunFactory.Knife(knife); handGun[2].localPosition = new Vector3(0, -0.04f, 0.0f);
             launcher = Sibling("Launcher"); handGun[3] = RpgModel.Build(launcher, false);
             pkm = Sibling("PKM"); builtMg = Mathf.Clamp(HeroRoster.MachineGun, 0, 1); handGun[4] = GunFactory.MG(pkm, builtMg);
@@ -133,7 +134,7 @@ public class WeaponController : MonoBehaviour
         ShowWeapon();
     }
 
-    int builtMg = -1; int[] startReserve;
+    int builtMg = -1, builtSvd = -1; int[] startReserve;
     /// <summary>
     /// What he chose in the armoury, put on him at the start of the mission: which machine gun (and so its numbers), every
     /// weapon he carries loaded with its full reserve. The strict rule (HeroRoster.Carries): a machine gun, one second
@@ -156,6 +157,16 @@ public class WeaponController : MonoBehaviour
             // (left fully drawn it showed as a second barrel beside the right hand when firing)
             if (camRig && vm) SetView(camRig.firstPerson);
         }
+        // the SVD he chose: with its flash hider or with the suppressor - the same rifle, the other muzzle
+        int svd = HeroRoster.SvdSuppressed ? 1 : 0;
+        if (svd != builtSvd)
+        {
+            builtSvd = svd;
+            if (sniper) { for (int i = sniper.childCount - 1; i >= 0; i--) { var c = sniper.GetChild(i); c.SetParent(null); Destroy(c.gameObject); } handGun[1] = GunFactory.Sniper(sniper); }
+            if (vm) vm.RebuildSniper();
+            if (camRig && vm) SetView(camRig.firstPerson);
+        }
+        weapons[1].name = HeroRoster.SvdSuppressed ? "SVD DRAGUNOV (SUPPRESSED)" : "SVD DRAGUNOV";
         for (int i = 0; i < weapons.Length; i++) { weapons[i].mag = weapons[i].magSize; weapons[i].reserve = startReserve[i]; }
         reloading = false;
         if (pack) pack.gameObject.SetActive(HeroRoster.Carries(4));
@@ -527,7 +538,7 @@ public class WeaponController : MonoBehaviour
 
     void Fire()
     {
-        W.mag--; LastShotTime = Time.time;
+        W.mag--; LastShotTime = Time.time; LastShotHeard = W.scope && HeroRoster.SvdSuppressed ? 14f : 45f;
         var origin = cam.transform.position; var ct = cam.transform;
         var aimDir = cam.ViewportPointToRay(new Vector3(0.5f, 0.5f)).direction;
         // the bore is 6.5 cm under the sight line and the rifle is zeroed (AK 100 m, sniper 200 m): close up the
@@ -569,8 +580,9 @@ public class WeaponController : MonoBehaviour
         bool hit = Ballistic(start, dir * v, out var h);
 
         if (!(W.scope && Aiming)) CombatFx.Tracer(muzzle, hit ? h.point : origin + dir * 200, true, heavyRound);
-        CombatFx.Muzzle(muzzle, dir, heavyRound, true);
-        CombatAudio.Shot(current == 3 ? (builtMg == 1 ? CombatAudio.Saw : CombatAudio.Pkm) : heavyRound ? CombatAudio.Heavy : CombatAudio.Ak, muzzle, true);
+        bool quiet = W.scope && HeroRoster.SvdSuppressed;                     // the SVD with its suppressor: no flame at the muzzle, a muffled report
+        if (!quiet) CombatFx.Muzzle(muzzle, dir, heavyRound, true);
+        CombatAudio.Shot(current == 3 ? (builtMg == 1 ? CombatAudio.Saw : CombatAudio.Pkm) : W.scope ? (quiet ? CombatAudio.SvdQuiet : CombatAudio.Svd) : heavyRound ? CombatAudio.Heavy : CombatAudio.Ak, muzzle, true);
         Kick();
         vm.Fire(VmSlot(current), Aiming);
         if (current == 0) Shell(0); else if (current == 3) Shell(ViewModel.PKM);
@@ -846,6 +858,64 @@ public class WeaponController : MonoBehaviour
     // (sounds: CombatAudio.cs; dust, tracers, flash: CombatFx.cs)
 
     // scope picture: clear circle, black outside with a soft dark rim
+    // The PSO-1 reticle, m = pixels per thousandth (1/6000 of a turn, 0.06 degree):
+    //   the aiming chevron, its point the point of aim (zeroed with the sight's drum);
+    //   three smaller chevrons under it, the holds for 1100, 1200 and 1300 m;
+    //   the windage scale level with the point, ticks every thousandth to 10 either side, longer at 5 and 10;
+    //   the range-finder at the lower left: under a man of 1.7 m his feet on the line, the top of his head touches
+    //   the curve at his range (2 = 200 m ... 10 = 1000 m).
+    // Black lines; the main chevron turns red over an enemy (the game's aid, as on the other sights).
+    static GUIStyle psoNum;
+    void Pso1(float cx, float cy, float h, float m)
+    {
+        float th = Mathf.Max(1.6f, h * 0.0022f);
+        var ink = new Color(0.02f, 0.02f, 0.02f, 0.96f);
+        void Line(Vector2 a, Vector2 b, float t)
+        {
+            var d = b - a; float len = d.magnitude; if (len < 0.5f) return;
+            var keep = GUI.matrix;
+            GUIUtility.RotateAroundPivot(Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg, a);
+            GUI.DrawTexture(new Rect(a.x, a.y - t * 0.5f, len, t), Texture2D.whiteTexture);
+            GUI.matrix = keep;
+        }
+        Vector2 P(float x, float y) => new Vector2(cx + x * m, cy + y * m);
+        void Chevron(float y, float half, float tall, float t) { Line(P(-half, y + tall), P(0, y), t); Line(P(0, y), P(half, y + tall), t); }
+        // the chevrons
+        GUI.color = reticleTarget == ReticleTarget.Enemy ? new Color(0.95f, 0.12f, 0.08f, 1f) : ink;
+        Chevron(0f, 0.75f, 1.5f, th * 1.25f);
+        GUI.color = ink;
+        foreach (float y in new[] { 3.0f, 5.0f, 7.0f }) Chevron(y, 0.5f, 1.0f, th);
+        // the windage scale, open in the middle round the main chevron
+        Line(P(-10f, 0), P(-1.6f, 0), th); Line(P(1.6f, 0), P(10f, 0), th);
+        for (int k = 2; k <= 10; k++) foreach (int sg in new[] { -1, 1 })
+        {
+            float len = k == 10 ? 1.4f : k == 5 ? 1.0f : 0.55f;
+            Line(P(sg * k, 0), P(sg * k, len), th * 0.85f);
+        }
+        if (psoNum == null || psoNum.fontSize != Mathf.RoundToInt(Mathf.Max(10f, m * 1.25f)))
+            psoNum = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(Mathf.Max(10f, m * 1.25f)), alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
+        psoNum.normal.textColor = ink;
+        foreach (int sg in new[] { -1, 1 }) GUI.Label(new Rect(cx + sg * 10f * m - m * 2f, cy - m * 2.6f, m * 4f, m * 2f), "10", psoNum);
+        // the range-finder: base line, the curve 1.7 m / range above it, the figures under it
+        float bx0 = -17f, bx1 = -7f, by = 9f;
+        Line(P(bx0, by), P(bx1, by), th);
+        Vector2 prev = Vector2.zero;
+        for (int i = 0; i <= 32; i++)
+        {
+            float range = Mathf.Lerp(200f, 1000f, i / 32f), x = Mathf.Lerp(bx0, bx1, i / 32f), hgt = 1.7f / range * 1000f / 1.0472f;   // thousandths of 1/6000
+            var q = P(x, by - hgt);
+            if (i > 0) Line(prev, q, th * 0.9f);
+            prev = q;
+        }
+        for (int k = 1; k <= 5; k++)
+        {
+            float x = Mathf.Lerp(bx0, bx1, (k * 200f - 200f) / 800f);
+            Line(P(x, by), P(x, by + 0.5f), th * 0.85f);
+            GUI.Label(new Rect(cx + x * m - m * 2f, cy + (by + 0.6f) * m, m * 4f, m * 2f), (k * 2).ToString(), psoNum);
+        }
+        GUI.color = Color.white;
+    }
+
     static Texture2D ScopeTexture(int n)
     {
         var t = new Texture2D(n, n, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
@@ -910,24 +980,12 @@ public class WeaponController : MonoBehaviour
         var white = Texture2D.whiteTexture;
         if (Aiming && W.scope && aimT > 0.88f)
         {
-            // scope: round view, black around it, duplex cross-hair with mil dots
+            // the PSO-1: a round view, black around it, and its reticle to true scale (1 "thousandth" = 0.06 degree)
             float r = h * 0.47f;
             GUI.color = Color.black;
             GUI.DrawTexture(new Rect(0, 0, cx - r + 1, h), white); GUI.DrawTexture(new Rect(cx + r - 1, 0, w - cx - r + 1, h), white);
             GUI.color = Color.white; GUI.DrawTexture(new Rect(cx - r, cy - r, 2 * r, 2 * r), scopeTex);
-            GUI.color = new Color(0, 0, 0, 0.95f);
-            float thick = Mathf.Max(3, h * 0.006f), inner = r * 0.32f;
-            GUI.DrawTexture(new Rect(cx - r, cy - thick / 2, r - inner, thick), white); GUI.DrawTexture(new Rect(cx + inner, cy - thick / 2, r - inner, thick), white);
-            GUI.DrawTexture(new Rect(cx - thick / 2, cy + inner, thick, r - inner), white); GUI.DrawTexture(new Rect(cx - thick / 2, cy - r, thick, r - inner), white);
-            GUI.DrawTexture(new Rect(cx - inner, cy - 0.5f, 2 * inner, 1.2f), white); GUI.DrawTexture(new Rect(cx - 0.5f, cy - inner, 1.2f, 2 * inner), white);
-            for (int i = -4; i <= 4; i++) if (i != 0)
-            {
-                GUI.DrawTexture(new Rect(cx + i * inner / 5 - 2, cy - 2, 4, 4), white);
-                GUI.DrawTexture(new Rect(cx - 2, cy + i * inner / 5 - 2, 4, 4), white);
-            }
-            GUI.color = reticleTarget == ReticleTarget.Enemy ? new Color(1f, 0.14f, 0.12f, 1f) : new Color(1, 0.2f, 0.15f, 0.9f);
-            float dotSz = reticleTarget == ReticleTarget.Enemy ? 5f : 3f;
-            GUI.DrawTexture(new Rect(cx - dotSz * 0.5f, cy - dotSz * 0.5f, dotSz, dotSz), white);
+            Pso1(cx, cy, h, h / Mathf.Max(1f, cam.fieldOfView) * 0.06f);
             GUI.color = Color.black; GUI.DrawTexture(new Rect(0, 0, w, cy - r + 2), white); GUI.DrawTexture(new Rect(0, cy + r - 2, w, h - cy - r + 2), white);
         }
         else if (Aiming && current == 3 && camRig.firstPerson && aimT > 0.85f && HeroRoster.PkmOptic != 2)

@@ -37,9 +37,10 @@ public static partial class GunFactory
         dotGlass = new Material(Rp.Fx) { name = "DotGlass", color = new Color(0.95f, 0.6f, 0.3f, 0.05f) };
         // the PKM's finish is a black oxide under baked enamel: darker than the AK's parkerising, a soft sheen, grey
         // steel where it is rubbed through
-        var tPk = Upload(SteelData(512, 0.07f, 41, new Color32(38, 39, 43, 255), 0.72f, 0.50f), "PkmSteel");
+        // (below zero: no worn-bare patches; the few scratches are fine and faint - they read as white flakes before)
+        var tPk = Upload(SteelData(512, -0.4f, 41, new Color32(33, 34, 38, 255), 0.72f, 0.47f, 0.18f), "PkmSteel");
         // the ammunition box: olive paint on stamped steel (the paint is not a metal; the steel under it is)
-        var tOlive = Upload(SteelData(512, 0.12f, 42, new Color32(60, 66, 44, 255), 0.04f, 0.26f), "PkmOlive");
+        var tOlive = Upload(SteelData(512, 0.03f, 42, new Color32(60, 66, 44, 255), 0.04f, 0.26f, 0.5f), "PkmOlive");
         mPkSteel = Pbr("PkmSteel", tPk, Color.white, 1f, 0.35f);
         mPkCover = Pbr("PkmCover", tPk, new Color(0.9f, 0.91f, 0.95f), 1f, 0.3f);
         mPkOlive = Pbr("PkmOlive", tOlive, Color.white, 0.9f, 0.6f);
@@ -53,7 +54,7 @@ public static partial class GunFactory
         pkBrass = Plan(mPkBrass, 0.1f, 0.1f, false); pkCopper = Plan(mPkCopper, 0.1f, 0.1f, false); pkLink = Plan(mMag, 0.08f, 0.08f, false);
         pkOptic = Plan(mScope, 0.16f, 0.16f, true); pkBlack = Plan(mBore, 0.1f, 0.1f, false);
         // M249: charcoal manganese phosphate, flatter than the PKM's enamel; black polymer furniture; an olive nylon pouch
-        var tSaw = Upload(SteelData(512, 0.025f, 43, new Color32(46, 47, 49, 255), 0.62f, 0.40f, 0.3f), "SawSteel");
+        var tSaw = Upload(SteelData(512, -0.4f, 43, new Color32(41, 42, 44, 255), 0.60f, 0.40f, 0.14f), "SawSteel");
         var tPouch = Upload(PolymerData(256, 44, 1.25f, 1.30f, 0.92f), "SawPouch");
         mSawSteel = Pbr("SawSteel", tSaw, Color.white, 0.70f, 0.45f);
         mSawPouch = Pbr("SawPouch", tPouch, Color.white, 0.45f, 1.6f);
@@ -72,7 +73,7 @@ public static partial class GunFactory
         // ---- receiver ----
         Emit(g, "pkm receiver", pkSteel, s =>
         {
-            s.Slab(P(-0.146f, -0.010f, 0.192f, -0.010f, 0.222f, 0.000f, 0.222f, 0.069f, -0.146f, 0.069f), 0.050f, 0.0014f);
+            s.Slab(Fillet(P(-0.146f, -0.010f, 0.192f, -0.010f, 0.222f, 0.000f, 0.222f, 0.069f, -0.146f, 0.069f), 0.0035f, 2), 0.050f, 0.0024f, 2);
             s.Box(V3(0, 0.030f, -0.150f), V3(0.046f, 0.078f, 0.012f), 0.0015f);                 // the block the stock is pinned to
             s.Box(V3(0, 0.034f, 0.232f), V3(0.054f, 0.074f, 0.026f), 0.003f);                   // barrel socket
             foreach (int sx in S)
@@ -123,7 +124,7 @@ public static partial class GunFactory
         var cover = Node(g, "Cover", new Vector3(0, 0.07f, 0.2f));
         Emit(cover, "pkm top cover", pkCover, s =>
         {
-            s.Slab(P(-0.342f, -0.006f, 0.006f, -0.006f, 0.006f, 0.020f, -0.012f, 0.027f, -0.215f, 0.027f, -0.238f, 0.0195f, -0.342f, 0.0195f), 0.053f, 0.003f, 2);
+            s.Slab(P(-0.342f, -0.006f, 0.006f, -0.006f, 0.006f, 0.020f, -0.012f, 0.027f, -0.215f, 0.027f, -0.238f, 0.0195f, -0.342f, 0.0195f), 0.053f, 0.0042f, 3);
             foreach (int sx in S) s.Box(V3(sx * 0.013f, 0.0271f, -0.115f), V3(0.008f, 0.0026f, 0.172f), 0.0012f);       // pressed ribs
             s.Cyl(V3(-0.027f, 0.006f, 0.008f), V3(0.027f, 0.006f, 0.008f), 0.0062f, 0.0008f);                           // hinge
             s.Box(V3(0.0268f, 0.010f, -0.14f), V3(0.004f, 0.015f, 0.08f), 0.0012f);                                     // feed lever housing
@@ -144,6 +145,7 @@ public static partial class GunFactory
         // ---- barrel, gas system, front sight, flash hider, carrying handle ----
         Emit(g, "pkm barrel", pkSteel, s =>
         {
+            s.seg = 32;
             s.Rev(0, by, 0.222f, 0.0185f, 0.246f, 0.0185f, 0.246f, 0.0205f, 0.258f, 0.0205f, 0.258f, 0.0165f, 0.2625f, 0.0165f);
             s.Fluted(0, by, 0.262f, 0.354f, 0.0165f, 8, 0.0032f, 0.008f);
             s.Rev(0, by, 0.3535f, 0.0165f, 0.362f, 0.0165f, 0.374f, 0.0128f, 0.49f, 0.0120f, 0.49f, 0.0155f, 0.523f, 0.0155f, 0.523f, 0.0118f,
@@ -189,33 +191,48 @@ public static partial class GunFactory
         // ---- pistol grip ----
         Emit(g, "pkm grip", pkGrip, s => s.Slab(Fillet(P(-0.046f, -0.006f, -0.056f, -0.050f, -0.076f, -0.108f, -0.128f, -0.116f, -0.132f, -0.100f, -0.116f, -0.045f, -0.110f, -0.006f), 0.009f), 0.031f, 0.005f, 3));
 
-        // ---- laminated stock with its cut-out, steel ferrule and butt plate ----
-        Emit(g, "stock wood", pkWood, s => s.Slab(
-            Fillet(P(-0.150f, 0.064f, -0.150f, -0.018f, -0.200f, -0.034f, -0.485f, -0.120f, -0.503f, -0.120f, -0.503f, 0.036f, -0.480f, 0.042f, -0.300f, 0.054f, -0.200f, 0.063f), 0.008f),
-            0.036f, 0.005f, 3,
-            Fillet(P(-0.215f, 0.030f, -0.215f, -0.006f, -0.290f, -0.030f, -0.425f, -0.070f, -0.440f, -0.058f, -0.440f, 0.004f, -0.420f, 0.012f), 0.010f)));
+        // ---- the laminated skeleton stock of the photographs: the comb runs straight back from the top of the
+        //      receiver, falling a little to the heel; the lower bar leaves the receiver just behind the pistol grip
+        //      and runs DEAD STRAIGHT down to the toe; between them the big opening - rounded at the front where the
+        //      thumb goes through, its top parallel to the comb, its bottom parallel to the bar, square at the back
+        //      where the solid butt begins; the steel ferrule at the receiver, the butt plate with its shoulder rest ----
+        Emit(g, "pkm stock wood", pkWood, s => s.Slab(
+            Fillet(P(-0.150f, 0.064f, -0.150f, -0.012f, -0.166f, -0.031f, -0.488f, -0.113f, -0.500f, -0.111f, -0.500f, 0.046f,
+                     -0.489f, 0.053f, -0.300f, 0.058f, -0.200f, 0.062f), 0.008f),
+            0.038f, 0.0055f, 3,
+            Fillet(P(-0.214f, 0.027f, -0.207f, 0.004f, -0.213f, -0.014f, -0.234f, -0.0215f, -0.438f, -0.0725f, -0.446f, -0.066f,
+                     -0.446f, 0.016f, -0.437f, 0.024f, -0.300f, 0.026f), 0.011f)));
         Emit(g, "stock ferrule", pkSteel, s => s.Box(V3(0, 0.023f, -0.158f), V3(0.039f, 0.088f, 0.02f), 0.0015f));
-        Emit(g, "butt plate", pkSteel, s =>
+        Emit(g, "pkm butt plate", pkSteel, s =>
         {
-            s.Slab(Fillet(RectZY(-0.511f, -0.502f, -0.122f, 0.038f), 0.002f, 2), 0.036f, 0.0012f);
-            s.Box(V3(0, 0.0425f, -0.487f), V3(0.026f, 0.003f, 0.036f), 0.001f);                   // the shoulder rest, folded
-            s.Cyl(V3(-0.014f, 0.042f, -0.505f), V3(0.014f, 0.042f, -0.505f), 0.003f);
+            s.Slab(Fillet(RectZY(-0.511f, -0.500f, -0.115f, 0.050f), 0.004f, 2), 0.039f, 0.0016f, 2);
+            s.Box(V3(0, 0.0545f, -0.487f), V3(0.026f, 0.003f, 0.036f), 0.001f);                   // the shoulder rest, folded
+            s.Cyl(V3(-0.014f, 0.054f, -0.505f), V3(0.014f, 0.054f, -0.505f), 0.003f);
+            foreach (float y in new[] { -0.092f, 0.022f }) s.Dome(V3(0, y, -0.5115f), V3(0, 0, -1), 0.0032f, 0.0011f);   // the two screws
         });
 
         // ---- the box of 100 rounds under the receiver, and the belt coming up out of it into the right side of the gun ----
-        var mag = Node(g, "Magazine", new Vector3(0, -0.0085f, 0.085f));
-        Emit(mag, "pkm ammo box", pkOlive, s =>
+        // the real 100-round box: the rounds lie in it along the gun, so the box is NARROW along the gun (about 9 cm,
+        // a cartridge and a little), TALL (about 13 cm) and WIDE across it (about 13 cm): from the side you see its
+        // narrow edge. It hangs from its bracket just ahead of the trigger guard, the lid hinged at the back, the latch
+        // and the folding carrying handle on the front face; it is turned 15 degrees on its bracket (to the right,
+        // the side the belt goes in).
+        var mag = Node(g, "Magazine", new Vector3(0, -0.0085f, 0.080f));
+        var box = Node(mag, "box turned", Vector3.zero, new Vector3(0, 15f, 0));
+        Emit(box, "pkm ammo box tall", pkOlive, s =>
         {
-            // laid along the gun like the real one: long, low and thick (it was standing on end)
-            s.Slab(Fillet(RectZY(-0.115f, 0.115f, -0.112f, -0.010f), 0.010f, 3), 0.090f, 0.0035f, 2);
-            s.Slab(Fillet(RectZY(-0.1175f, 0.1175f, -0.013f, -0.001f), 0.004f, 2), 0.094f, 0.0018f);                      // lid
-            foreach (int sx in S) foreach (int k in S) s.Box(V3(sx * 0.0452f, -0.062f, k * 0.056f), V3(0.0026f, 0.072f, 0.092f), 0.0013f);   // pressed panels
-            foreach (int sx in S) s.Box(V3(sx * 0.0452f, -0.062f, 0), V3(0.0022f, 0.078f, 0.006f), 0.001f);                // the rib between them
-            s.Cyl(V3(-0.034f, -0.004f, -0.1185f), V3(0.034f, -0.004f, -0.1185f), 0.004f);                                 // lid hinge
-            s.Box(V3(0, -0.062f, 0.1165f), V3(0.056f, 0.006f, 0.003f), 0.001f);                                           // folding handle
-            foreach (int sx in S) s.Box(V3(sx * 0.029f, -0.040f, 0.1165f), V3(0.004f, 0.050f, 0.003f), 0.001f);
+            s.Slab(Fillet(RectZY(-0.044f, 0.044f, -0.142f, -0.012f), 0.0085f, 3), 0.128f, 0.0040f, 3);
+            s.Slab(Fillet(RectZY(-0.0465f, 0.0465f, -0.0145f, -0.002f), 0.0045f, 2), 0.132f, 0.0020f, 2);                 // lid
+            foreach (int sz in S) s.Box(V3(0, -0.079f, sz * 0.0442f), V3(0.100f, 0.098f, 0.0026f), 0.0016f);              // the pressed panel on the broad faces
+            foreach (int sz in S) s.Box(V3(0, -0.079f, sz * 0.0452f), V3(0.080f, 0.078f, 0.0016f), 0.0010f);              // and its inner step
+            foreach (int sx in S) s.Box(V3(sx * 0.0642f, -0.078f, 0), V3(0.0026f, 0.100f, 0.060f), 0.0014f);              // the narrow side faces, pressed too
+            foreach (int sz in S) s.Box(V3(0, -0.139f, sz * 0.0438f), V3(0.120f, 0.004f, 0.0022f), 0.001f);               // the rolled seam along the bottom
+            s.Cyl(V3(-0.054f, -0.004f, -0.0465f), V3(0.054f, -0.004f, -0.0465f), 0.0042f, 0.0007f, 16);                  // lid hinge
+            s.Box(V3(0, -0.058f, 0.0478f), V3(0.064f, 0.0062f, 0.0032f), 0.0012f);                                        // folding handle
+            foreach (int sx in S) s.Box(V3(sx * 0.0335f, -0.038f, 0.0478f), V3(0.0045f, 0.044f, 0.0032f), 0.0012f);
+            s.Box(V3(0, -0.0055f, 0), V3(0.024f, 0.009f, 0.050f), 0.0018f);                                              // the bracket that slides on under the receiver
         });
-        Emit(mag, "pkm box latch", pkBare, s => s.Box(V3(0, -0.016f, 0.1185f), V3(0.026f, 0.02f, 0.004f), 0.001f));
+        Emit(box, "pkm box latch tall", pkBare, s => s.Box(V3(0, -0.017f, 0.0476f), V3(0.026f, 0.020f, 0.0042f), 0.0012f));
         var belt = Node(g, "Belt", Vector3.zero);
         var run = new List<Vector2>(); var tray = new List<Vector2>();
         for (int i = 0; i < 6; i++) run.Add(new Vector2(0.0335f - Mathf.Max(0, i - 4) * 0.004f, -0.006f + i * 0.0135f));
@@ -299,7 +316,7 @@ public static partial class GunFactory
         // ---- receiver ----
         Emit(g, "saw receiver", pkSaw, s =>
         {
-            s.Slab(P(-0.146f, -0.012f, 0.200f, -0.012f, 0.222f, 0.004f, 0.222f, 0.066f, -0.146f, 0.066f), 0.052f, 0.002f, 2);
+            s.Slab(Fillet(P(-0.146f, -0.012f, 0.200f, -0.012f, 0.222f, 0.004f, 0.222f, 0.066f, -0.146f, 0.066f), 0.004f, 2), 0.052f, 0.0028f, 3);
             s.Box(V3(0, 0.030f, -0.150f), V3(0.048f, 0.074f, 0.012f), 0.002f);                   // back plate
             s.Box(V3(0, 0.034f, 0.232f), V3(0.056f, 0.070f, 0.024f), 0.004f);                    // barrel socket
             foreach (int sx in S)
@@ -342,17 +359,18 @@ public static partial class GunFactory
         });
         Node(g, "Eject", new Vector3(0.034f, 0.0f, 0.06f));       // cases and links drop out low on the right
         var bolt = Node(g, "Bolt", new Vector3(0.027f, 0.034f, 0.045f));
-        Emit(bolt, "handle", pkPoly, s =>
+        // its own mesh (a shared name took the PKM's), but the node keeps the name "handle" the view model looks for
+        Emit(bolt, "saw handle", pkPoly, s =>
         {
             s.Box(V3(0.001f, 0, 0), V3(0.016f, 0.007f, 0.011f), 0.0012f);
             s.Box(V3(0.011f, 0, 0.001f), V3(0.007f, 0.018f, 0.024f), 0.003f);                    // the cocking handle's grip
-        }, new Vector3(0.007f, 0, 0));
+        }, new Vector3(0.007f, 0, 0)).name = "handle";
 
         // ---- feed cover (lifts): the rail along it, the aperture rear sight at its back ----
         var cover = Node(g, "Cover", new Vector3(0, 0.07f, 0.2f));
         Emit(cover, "saw feed cover", pkSaw, s =>
         {
-            s.Slab(P(-0.342f, -0.006f, 0.006f, -0.006f, 0.006f, 0.016f, -0.010f, 0.0245f, -0.245f, 0.0245f, -0.262f, 0.0185f, -0.342f, 0.0185f), 0.054f, 0.0035f, 2);
+            s.Slab(P(-0.342f, -0.006f, 0.006f, -0.006f, 0.006f, 0.016f, -0.010f, 0.0245f, -0.245f, 0.0245f, -0.262f, 0.0185f, -0.342f, 0.0185f), 0.054f, 0.0046f, 3);
             RailOn(s);
             s.Cyl(V3(-0.028f, 0.004f, 0.008f), V3(0.028f, 0.004f, 0.008f), 0.0062f, 0.0008f);                           // hinge
             foreach (int sx in S) s.Box(V3(sx * 0.0272f, 0.006f, -0.31f), V3(0.004f, 0.012f, 0.03f), 0.0012f);          // the two latches
@@ -371,7 +389,7 @@ public static partial class GunFactory
         // ---- barrel under its heat shield, gas cylinder, front sight on the gas block, flash hider, carrying handle ----
         Emit(g, "saw barrel", pkSaw, s =>
         {
-            s.seg = 28;
+            s.seg = 32;
             s.Rev(0, by, 0.222f, 0.0178f, 0.240f, 0.0178f, 0.240f, 0.0128f, 0.455f, 0.0120f, 0.455f, 0.0148f, 0.487f, 0.0148f, 0.487f, 0.0112f,
                 0.612f, 0.0102f, 0.612f, 0.0114f, 0.6282f, 0.0114f);
             s.Rev(0, 0.016f, 0.222f, 0.0116f, 0.470f, 0.0116f, 0.470f, 0.0092f, 0.500f, 0.0092f, 0.502f, 0.0078f);        // gas cylinder and regulator
@@ -422,32 +440,46 @@ public static partial class GunFactory
         }
         Node(g, "GripL", new Vector3(0, -0.02f, 0.31f));          // the support hand: under the handguard
 
-        // ---- the skeleton polymer stock of the later guns: a block at the receiver, a top comb with the cheek riser
-        //      on it, a lower strut sloping down to the butt, an upright at the back; open between them ----
-        Emit(g, "stock poly", pkPoly, s =>
+        // ---- the tubular STEEL stock of the photographs (the Para's sliding stock): a cast block on the back of the
+        //      receiver with the release latch under it, two PARALLEL tubes straight back - the upper at the line of the
+        //      bore for the cheek, the lower from the bottom of the block - into a stamped butt frame, a black rubber pad ----
+        Emit(g, "saw stock steel", pkSaw, s =>
         {
-            s.Slab(Fillet(P(-0.150f, 0.060f, -0.150f, -0.010f, -0.206f, -0.016f, -0.206f, 0.060f), 0.006f), 0.040f, 0.004f, 3);                       // the block at the receiver
-            s.Slab(Fillet(P(-0.200f, 0.060f, -0.200f, 0.030f, -0.412f, 0.030f, -0.412f, 0.060f, -0.362f, 0.060f, -0.346f, 0.073f, -0.252f, 0.073f, -0.236f, 0.060f), 0.006f), 0.038f, 0.004f, 3);   // comb and cheek riser
-            s.Slab(Fillet(P(-0.200f, -0.010f, -0.200f, -0.036f, -0.262f, -0.070f, -0.300f, -0.088f, -0.412f, -0.088f, -0.412f, -0.066f, -0.302f, -0.066f, -0.262f, -0.048f), 0.006f), 0.032f, 0.004f, 3); // lower strut
-            s.Slab(Fillet(P(-0.398f, 0.060f, -0.398f, -0.088f, -0.432f, -0.086f, -0.432f, 0.058f), 0.006f), 0.040f, 0.004f, 3);                       // the upright at the butt
-            s.Cyl(V3(-0.012f, -0.076f, -0.350f), V3(0.012f, -0.076f, -0.350f), 0.0045f, 0.0008f, 12);                                                // sling loop pin
+            s.Slab(Fillet(P(-0.150f, 0.062f, -0.150f, -0.014f, -0.196f, -0.020f, -0.204f, -0.012f, -0.204f, 0.056f, -0.196f, 0.062f), 0.006f), 0.042f, 0.004f, 3);   // the block
+            s.Box(V3(0, -0.020f, -0.176f), V3(0.016f, 0.008f, 0.030f), 0.0025f);                                                                    // the release latch
+            s.seg = 20;
+            s.Cyl(V3(0, 0.044f, -0.200f), V3(0, 0.044f, -0.416f), 0.0100f, 0.0010f, 20);                                                            // upper tube
+            s.Cyl(V3(0, -0.004f, -0.200f), V3(0, -0.004f, -0.416f), 0.0092f, 0.0010f, 20);                                                          // lower tube, parallel to it
+            foreach (float y in new[] { 0.044f, -0.004f }) s.Cyl(V3(0, y, -0.204f), V3(0, y, -0.216f), y > 0 ? 0.0124f : 0.0116f, 0.0014f, 20);    // the collars where they leave the block
+            s.Box(V3(0, 0.0565f, -0.312f), V3(0.028f, 0.0045f, 0.130f), 0.0018f);                                                                 // the cheek piece on the upper tube
+            foreach (int sx in S) s.Box(V3(sx * 0.0128f, 0.0505f, -0.312f), V3(0.0034f, 0.011f, 0.122f), 0.0012f);
+            // the butt frame: a stamped plate, the two tubes welded into it, a lightening slot between them
+            s.Slab(Fillet(P(-0.412f, 0.060f, -0.412f, -0.052f, -0.420f, -0.060f, -0.434f, -0.060f, -0.434f, 0.064f, -0.424f, 0.068f), 0.005f), 0.046f, 0.0032f, 3,
+                   Fillet(RectZY(-0.428f, -0.418f, -0.040f, 0.030f), 0.0035f, 2));
+            s.Cyl(V3(-0.013f, -0.040f, -0.398f), V3(0.013f, -0.040f, -0.398f), 0.0042f, 0.0008f, 14);                                               // sling loop
+            s.Box(V3(0, -0.047f, -0.398f), V3(0.010f, 0.009f, 0.016f), 0.0022f);
         });
-        Emit(g, "butt plate", pkSaw, s =>
+        Emit(g, "saw butt plate", pkPoly, s =>
         {
-            s.Slab(Fillet(RectZY(-0.440f, -0.431f, -0.086f, 0.060f), 0.002f, 2), 0.040f, 0.0012f);
-            s.Box(V3(0, 0.0635f, -0.415f), V3(0.028f, 0.003f, 0.04f), 0.001f);                    // the shoulder rest, folded
+            s.Slab(Fillet(RectZY(-0.448f, -0.433f, -0.064f, 0.070f), 0.007f, 3), 0.048f, 0.0042f, 3);                                               // rubber butt pad
+            for (int k = 0; k < 6; k++) s.Box(V3(0, -0.050f + k * 0.022f, -0.4485f), V3(0.042f, 0.0024f, 0.002f), 0.0007f);                          // its ribs
         });
 
         // ---- the 100-round soft pouch, and the belt coming up out of it into the LEFT side of the gun ----
-        var mag = Node(g, "Magazine", new Vector3(0, -0.0085f, 0.085f));
-        Emit(mag, "saw pouch", pkPouch, s =>
+        // the soft pouch: like the PKM's box, NARROW along the gun (about 8 cm: a 5.56 round and a little), TALL (about
+        // 12.5 cm) and WIDE across it (about 12 cm), hung just ahead of the trigger guard; turned 15 degrees to the left,
+        // the side the belt goes in
+        var mag = Node(g, "Magazine", new Vector3(0, -0.0085f, 0.078f));
+        var pouch = Node(mag, "box turned", Vector3.zero, new Vector3(0, -15f, 0));
+        Emit(pouch, "saw pouch tall", pkPouch, s =>
         {
-            s.Slab(Fillet(RectZY(-0.092f, 0.094f, -0.124f, -0.014f), 0.012f, 3), 0.088f, 0.006f, 3);
-            s.Slab(Fillet(RectZY(-0.095f, 0.097f, -0.052f, -0.008f), 0.008f, 2), 0.092f, 0.004f, 2);                      // flap
-            s.Box(V3(0, -0.078f, 0.0955f), V3(0.026f, 0.076f, 0.003f), 0.001f);                                           // strap
-            foreach (int sx in S) s.Box(V3(sx * 0.0445f, -0.086f, 0.0f), V3(0.003f, 0.05f, 0.12f), 0.0015f);              // the stitched panel on each face
+            s.Slab(Fillet(RectZY(-0.040f, 0.040f, -0.140f, -0.014f), 0.012f, 3), 0.120f, 0.0065f, 3);
+            s.Slab(Fillet(RectZY(-0.0425f, 0.0425f, -0.052f, -0.008f), 0.008f, 2), 0.124f, 0.0045f, 2);                   // flap
+            s.Box(V3(0, -0.084f, 0.0415f), V3(0.026f, 0.068f, 0.003f), 0.0012f);                                           // strap
+            foreach (int sz in S) s.Box(V3(0, -0.094f, sz * 0.0405f), V3(0.096f, 0.070f, 0.003f), 0.0016f);               // the stitched panel on each broad face
+            foreach (int sx in S) s.Box(V3(sx * 0.0605f, -0.090f, 0), V3(0.003f, 0.074f, 0.056f), 0.0014f);               // and on the narrow sides
         });
-        Emit(mag, "saw pouch top", pkPoly, s => { s.Box(V3(0, -0.006f, 0.0f), V3(0.074f, 0.012f, 0.168f), 0.003f); s.Box(V3(0, -0.058f, 0.0975f), V3(0.028f, 0.012f, 0.004f), 0.0015f); });
+        Emit(pouch, "saw pouch top tall", pkPoly, s => { s.Box(V3(0, -0.006f, 0.0f), V3(0.024f, 0.012f, 0.060f), 0.003f); s.Box(V3(0, -0.050f, 0.0425f), V3(0.028f, 0.012f, 0.004f), 0.0015f); });
         var belt = Node(g, "Belt", Vector3.zero);
         var run = new List<Vector2>(); var tray = new List<Vector2>();
         for (int i = 0; i < 6; i++) run.Add(new Vector2(-0.0335f + Mathf.Max(0, i - 4) * 0.004f, -0.006f + i * 0.0118f));

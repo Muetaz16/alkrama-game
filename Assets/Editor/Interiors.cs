@@ -26,7 +26,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
 
-public static class Interiors
+public static partial class Interiors
 {
     const string Root = "Assets/Benghazi", MatDir = Root + "/Materials", PH = Root + "/Textures/PolyHaven", PH2 = Root + "/Textures/PolyHaven2k", Gen = Root + "/Textures/Generated";
     const string MeshAsset = Root + "/Detail/Interiors.asset", ScenePath = "Assets/Scenes/Corniche.unity", RootName = "Interiors";
@@ -101,6 +101,8 @@ public static class Interiors
                 tris += bd.tris; shell.buildings.Add(line);
                 Debug.Log("[interiors] " + line);
             }
+            // the street shops behind half-raised shutters, all over the map: opened, stocked, and given what waits inside
+            Debug.Log("[shops] " + ShopFronts(root.transform, holder, remove, walls, plans, blds, city.transform));
             Carve(city, walls, remove, shell, holder, root.transform);
             AssetDatabase.SaveAssets();
             Physics.SyncTransforms();

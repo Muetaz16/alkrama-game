@@ -389,7 +389,7 @@ public class EnemyAI : Damageable
             foreach (var o in All)                                       // shouts it to his mates
                 if (o != this && !o.dead && Flat(o.transform.position, transform.position) < 35f) o.Alert(player.position);
         }
-        else if (Time.time - WeaponController.LastShotTime < 0.3f && distToPlayer < Hearing) { alerted = true; Known(player.position); }
+        else if (Time.time - WeaponController.LastShotTime < 0.3f && distToPlayer < Mathf.Min(Hearing, WeaponController.LastShotHeard)) { alerted = true; Known(player.position); }
     }
 
     bool AtCover => hasCover && Flat(transform.position, cover.pos) < 0.9f;

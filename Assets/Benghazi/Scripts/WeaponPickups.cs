@@ -5,7 +5,7 @@ using UnityEngine.InputSystem;
 // A dead fighter's rifle falls out of his hands and can be taken (G): what is in it is whatever he had
 // left - a part-used magazine and a random number of spare ones. The player already carries an AK, so the
 // rifle itself is stripped: the rounds go into the reserve - of the weapon they fit, and only that one.
-// An AK's 7.62x39 goes to the AK; it is no use to the 9x39 sniper rifle, and the other way round.
+// An AK's 7.62x39 goes to the AK; it is no use to the SVD's 7.62x54R, and the other way round.
 // Nothing in the scene refers to this: it starts itself and watches EnemyAI.All for men who have died.
 public class WeaponPickups : MonoBehaviour
 {
@@ -14,7 +14,7 @@ public class WeaponPickups : MonoBehaviour
 
     public class Drop { public Transform gun; public int magRounds, spareMags, magSize, weapon; public string calibre; public float until; public int Rounds => magRounds + spareMags * magSize; }
     // cartridge of each of the player's weapons (index as in WeaponController.weapons); a knife takes none
-    public static readonly string[] Calibre = { "7.62x39", "9x39", null };
+    public static readonly string[] Calibre = { "7.62x39", "7.62x54R", null };
     /// <summary>The player's weapon this cartridge feeds, or -1 if he carries nothing that takes it.</summary>
     public static int WeaponFor(string calibre) { for (int i = 0; i < Calibre.Length; i++) if (Calibre[i] != null && Calibre[i] == calibre) return i; return -1; }
     static string CalibreOf(Transform rifle) => rifle.name == "Sniper" ? Calibre[1] : Calibre[0];      // the fighters carry AKs
