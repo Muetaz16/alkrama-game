@@ -13,6 +13,7 @@ public class TacticalMechanics : MonoBehaviour
     public bool IsMounted { get; private set; }
     public int SmokeCount { get; private set; } = 2;
     public int FlashCount { get; private set; } = 2;
+    public int FragCount { get; private set; } = 4;          // fragmentation grenades (key 8)
 
     PlayerController pc; CharacterController cc; WeaponController wc; Camera cam;
     Vector3 mountAnchor;
@@ -106,6 +107,7 @@ public class TacticalMechanics : MonoBehaviour
         {
             if (k.digit6Key.wasPressedThisFrame && SmokeCount > 0) { SmokeCount--; lastThrow = Time.time; ThrowGrenade(isFlash: false); }
             else if (k.digit7Key.wasPressedThisFrame && FlashCount > 0) { FlashCount--; lastThrow = Time.time; ThrowGrenade(isFlash: true); }
+            else if (k.digit8Key.wasPressedThisFrame) ThrowFrag();
         }
     }
 
@@ -139,6 +141,16 @@ public class TacticalMechanics : MonoBehaviour
         if (!Physics.Raycast(over, Vector3.down, out var groundHit, 2.8f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) return false;
         if (Mathf.Abs(groundHit.point.y - transform.position.y) > 0.9f) return false;
         landing = groundHit.point + Vector3.up * 0.05f;
+        return true;
+    }
+
+    // a fragmentation grenade: what kills the gunner of a technical when no rocket is left
+    public bool ThrowFrag()
+    {
+        if (!cam || FragCount <= 0 || Time.time - lastThrow < 1.2f) return false;
+        FragCount--; lastThrow = Time.time;
+        FragGrenade.Throw(cam, transform, cc);
+        TacticalHud.PostRadio(Loc.T("أنت", "YOU"), Loc.T("رمانة يدوية! احتموا!", "Frag out! Take cover!"), 1f);
         return true;
     }
 

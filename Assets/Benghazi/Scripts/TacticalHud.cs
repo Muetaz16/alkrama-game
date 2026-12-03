@@ -545,8 +545,8 @@ public class TacticalHud : MonoBehaviour
         }
         string mountTag = tm && tm.IsMounted ? Loc.T("  ·  مثبّت", "  ·  MOUNTED") : "";
         UiKit.LabelShadow(new Rect(wx + 14, wy + wh * 0.49f, ww - 28, wh * 0.23f), Disp(Loc.WeaponName(wc.current, wep.name) + mountTag), UiKit.StHudMed, UiKit.Gold);
-        int sm = tm ? tm.SmokeCount : 0, fl = tm ? tm.FlashCount : 0;
-        string gear = Loc.T($"[4] رشاش  ·  [5] RPG  ·  [6] دخان {sm}  ·  [7] فلاش {fl}", $"[4] PKM  ·  [5] RPG  ·  [6] SMOKE {sm}  ·  [7] FLASH {fl}");
+        int sm = tm ? tm.SmokeCount : 0, fl = tm ? tm.FlashCount : 0, fr = tm ? tm.FragCount : 0;
+        string gear = Loc.T($"[4] رشاش  ·  [5] RPG  ·  [6] دخان {sm}  ·  [7] فلاش {fl}  ·  [8] رمانة {fr}", $"[4] PKM  ·  [5] RPG  ·  [6] SMOKE {sm}  ·  [7] FLASH {fl}  ·  [8] FRAG {fr}");
         UiKit.LabelShadow(new Rect(wx + 14, wy + wh * 0.74f, ww - 28, wh * 0.22f), Disp(gear), UiKit.StHudSmall, UiKit.TextMuted);
     }
 

@@ -1,4 +1,4 @@
-﻿using UnityEngine;
+using UnityEngine;
 
 // First-person weapon view (Call of Duty style): only the gun is drawn, held in front of the camera.
 // Everything is animated in code from key frames and springs:
@@ -10,24 +10,24 @@
 //   gun pulled back when you stand against a wall.
 public class ViewModel : MonoBehaviour
 {
-    public const int AK = 0, Sniper = 1, Knife = 2;
+    public const int AK = 0, Sniper = 1, Knife = 2, Launcher = 3; const int Slots = 4;
 
     PlayerController player; ThirdPersonCamera rig; Camera cam;
     Transform root;
-    readonly Transform[] holder = new Transform[3], model = new Transform[3], mag = new Transform[3], bolt = new Transform[3],
-        handle = new Transform[3], muzzle = new Transform[3], eject = new Transform[3], flash = new Transform[3];
-    readonly Vector3[] butt = new Vector3[3];
+    readonly Transform[] holder = new Transform[Slots], model = new Transform[Slots], mag = new Transform[Slots], bolt = new Transform[Slots],
+        handle = new Transform[Slots], muzzle = new Transform[Slots], eject = new Transform[Slots], flash = new Transform[Slots];
+    readonly Vector3[] butt = new Vector3[Slots];
     float deadT; public float DeadT => deadT;
-    readonly Vector3[] sight = new Vector3[3], magHome = new Vector3[3], boltHome = new Vector3[3], handleAt = new Vector3[3];
-    Renderer[][] renderers = new Renderer[3][];
+    readonly Vector3[] sight = new Vector3[Slots], magHome = new Vector3[Slots], boltHome = new Vector3[Slots], handleAt = new Vector3[Slots];
+    Renderer[][] renderers = new Renderer[Slots][];
 
     // hip poses (camera space) and how far in front of the eye the sight sits when aiming
     // Shouldered ready: the fighter stands square to the threat and the stock sits in the shoulder pocket
     // under the cheek, so the rifle runs almost straight out from under the eye - not canted across the
     // body with the butt out past the shoulder.
-    static readonly Vector3[] HipPos = { new(0.078f, -0.15f, 0.32f), new(0.08f, -0.158f, 0.32f), new(0.15f, -0.17f, 0.36f) };
-    static readonly Vector3[] HipRot = { new(0.5f, -0.8f, 1f), new(0.5f, -0.8f, 1f), new(-24f, -12f, -18f) };
-    static readonly float[] AdsDist = { 0.27f, 0.05f, 0f };
+    static readonly Vector3[] HipPos = { new(0.078f, -0.15f, 0.32f), new(0.08f, -0.158f, 0.32f), new(0.15f, -0.17f, 0.36f), new(0.08f, -0.16f, 0.3f) };
+    static readonly Vector3[] HipRot = { new(0.5f, -0.8f, 1f), new(0.5f, -0.8f, 1f), new(-24f, -12f, -18f), new(0.5f, -0.8f, 1f) };
+    static readonly float[] AdsDist = { 0.27f, 0.05f, 0f, 0.17f };
     float AdsDistance(int w) => w == AK && GunFactory.RealAK ? 0.21f : AdsDist[w];      // iron sights sit closer to the eye than a red dot
     Vector3 Hip(int w) => w == AK && GunFactory.RealAK ? new Vector3(0.076f, -0.152f, 0.34f) : HipPos[w];   // the real AK's stock is long: hold it further out
 
@@ -59,10 +59,10 @@ public class ViewModel : MonoBehaviour
         player = p; rig = r; cam = c;
         root = new GameObject("ViewModel").transform;
         root.SetParent(cam.transform, false);
-        for (int i = 0; i < 3; i++)
+        for (int i = 0; i < Slots; i++)
         {
             holder[i] = new GameObject("Hold " + i).transform; holder[i].SetParent(root, false);
-            model[i] = i == AK ? GunFactory.AK(holder[i]) : i == Sniper ? GunFactory.Sniper(holder[i]) : GunFactory.Knife(holder[i]);
+            model[i] = i == Launcher ? RpgModel.Build(holder[i], true) : i == AK ? GunFactory.AK(holder[i]) : i == Sniper ? GunFactory.Sniper(holder[i]) : GunFactory.Knife(holder[i]);
             mag[i] = GunFactory.Find(model[i], "Magazine"); bolt[i] = GunFactory.Find(model[i], "Bolt");
             handle[i] = bolt[i] ? GunFactory.Find(bolt[i], "handle") : null;
             muzzle[i] = GunFactory.Find(model[i], "Muzzle"); eject[i] = GunFactory.Find(model[i], "Eject");
@@ -74,6 +74,7 @@ public class ViewModel : MonoBehaviour
                 var hmf = bolt[i].GetComponentInChildren<MeshFilter>();
                 handleAt[i] = hmf && hmf.sharedMesh ? bolt[i].InverseTransformPoint(hmf.transform.TransformPoint(hmf.sharedMesh.bounds.center)) : Vector3.zero;
             }
+            if (i == Launcher) { butt[i] = RpgModel.Shoulder; rocket = GunFactory.Find(model[i], "Rocket"); }
             if (i != Knife) flash[i] = BuildFlash(muzzle[i]);
             if (i != Knife && mag[i])
             {
@@ -105,7 +106,9 @@ public class ViewModel : MonoBehaviour
     {
         lastFireT = Time.time;
         float s = aiming ? 0.55f : 1f, rs = aiming ? 0.35f : 1f;
-        if (w == AK) { recPV += new Vector3(Random.Range(-0.08f, 0.08f), 0.12f, -1.25f) * s; recRV += new Vector3(-95f, Random.Range(-35f, 35f), Random.Range(-45f, 45f)) * rs; }
+        // the launcher is recoilless: what the firer feels is the blast, a shove and a jump of the muzzle
+        if (w == Launcher) { recPV += new Vector3(0, 0.3f, -1.1f); recRV += new Vector3(-150f, Random.Range(-30f, 30f), Random.Range(-40f, 40f)); }
+        else if (w == AK) { recPV += new Vector3(Random.Range(-0.08f, 0.08f), 0.12f, -1.25f) * s; recRV += new Vector3(-95f, Random.Range(-35f, 35f), Random.Range(-45f, 45f)) * rs; }
         else { recPV += new Vector3(0, 0.35f, -3.2f) * s; recRV += new Vector3(-320f, Random.Range(-40f, 40f), Random.Range(-60f, 90f)) * rs; }
         if (flash[w])
         {
@@ -122,8 +125,8 @@ public class ViewModel : MonoBehaviour
     // paddle release, stripping the old mag out; the fresh mag goes in front lug first and is rocked back.
     //   emergency (empty): the old mag drops to the ground; rifle rolled left, support hand racks the handle
     //   tactical (rounds left): a round stays chambered; the old mag is kept in the hand and stowed
-    readonly Transform[] spare = new Transform[3];
-    readonly Vector3[] magFront = new Vector3[3], magRear = new Vector3[3], magCentre = new Vector3[3], magSize = new Vector3[3];
+    readonly Transform[] spare = new Transform[Slots];
+    readonly Vector3[] magFront = new Vector3[Slots], magRear = new Vector3[Slots], magCentre = new Vector3[Slots], magSize = new Vector3[Slots];
     bool tacReload, dropped, rackJolt; int lhA, lhB; float lhK, rackLag;
     Vector3 spOff, oldOff; float spAng, oldAng;
     // the magazine pouches on the chest rig, in camera space: low on the support side, out of sight - you
@@ -222,6 +225,40 @@ public class ViewModel : MonoBehaviour
     static float Sm(float x, float a, float b) => Mathf.SmoothStep(0, 1, Mathf.InverseLerp(a, b, x));
     // a hand never moves in a straight line: out of the pouch and round to the rifle on an arc
     static Vector3 Arc(Vector3 a, Vector3 c, Vector3 b, float t) => (1 - t) * (1 - t) * a + 2 * t * (1 - t) * c + t * t * b;
+
+    // The tube holds ONE round; the others (four at most) ride nose-up in the pack on his back.
+    // RPG-7, loaded from the muzzle (as in the owner's video): the launcher comes off the shoulder and is stood
+    // muzzle-up in front of the firer; the left hand reaches back over the shoulder and draws a round out of the pack - its booster charge already screwed
+    // on -, feeds booster and motor tube down the bore until the warhead meets the muzzle, and turns the round until
+    // its stud drops into the notch; the launcher goes back on to the shoulder and the thumb draws the hammer back.
+    Transform rocket; [HideInInspector] public bool launcherLoaded;
+    public bool LauncherRoundOut => Playing(reloadAnim) && reloadAnim.weapon == Launcher && U(reloadAnim) >= RpgTakeAt;
+    public const float RpgTakeAt = 0.3f, RpgSeatAt = 0.64f, RpgCockAt = 0.93f;
+    void LauncherReload(float u, ref Vector3 pos, ref Vector3 rot)
+    {
+        float down = Sm(u, 0f, 0.14f) * (1 - Sm(u, 0.76f, 0.9f));
+        pos += new Vector3(-0.13f, -0.2f, -0.13f) * down; rot += new Vector3(-44f, -13f, 14f) * down;
+        float cock = Mathf.Sin(Sm(u, 0.9f, 0.99f) * Mathf.PI); rot += new Vector3(2.5f, 0, -2.5f) * cock; pos += new Vector3(0, -0.004f, 0) * cock;
+        if (rocket)
+        {
+            var seated = new Vector3(0, 0, RpgModel.MuzzleZ); bool inHand = u >= RpgTakeAt;
+            rocket.gameObject.SetActive(inHand);
+            if (inHand)
+            {
+                // from the pack to the mouth of the tube, half a metre out along the bore; then down the bore; then the turn
+                var fromPack = model[Launcher].InverseTransformPoint(cam.transform.TransformPoint(new Vector3(-0.2f, 0.05f, -0.12f)));       // behind the left shoulder, where the pack is
+                var atMouth = seated + new Vector3(0, 0, 0.52f);
+                float bring = Sm(u, RpgTakeAt, 0.5f), push = Sm(u, 0.52f, RpgSeatAt);
+                var p = Arc(fromPack, model[Launcher].InverseTransformPoint(cam.transform.TransformPoint(new Vector3(-0.24f, 0.2f, 0.25f))), atMouth, bring);     // drawn up out of the pack and over the shoulder
+                rocket.localPosition = Vector3.Lerp(p, seated, push);
+                float roll = 40f * (1 - Sm(u, RpgSeatAt, 0.72f));
+                rocket.localRotation = Quaternion.Slerp(Quaternion.Euler(-55f, -20f, 0), Quaternion.identity, Sm(u, 0.36f, 0.5f)) * Quaternion.Euler(0, 0, roll);
+            }
+        }
+        if (u < RpgTakeAt) { lhA = 0; lhB = 8; lhK = Sm(u, 0.05f, 0.26f); }
+        else if (u < 0.74f) { lhA = lhB = 7; lhK = 0; }
+        else { lhA = 7; lhB = 0; lhK = Sm(u, 0.74f, 0.9f); }
+    }
 
     void ReloadPose(int w, float u, float a, ref Vector3 pos, ref Vector3 rot)
     {
@@ -433,7 +470,13 @@ public class ViewModel : MonoBehaviour
     {
         if (!root) return;
         // events in the animations (sounds, the knife hit, the case out of the sniper)
-        if (Playing(reloadAnim))
+        if (Playing(reloadAnim) && reloadAnim.weapon == Launcher)
+        {
+            float u = U(reloadAnim);
+            if (reloadAnim.fired == 0 && u > 0.635f) { reloadAnim.fired = 1; onSound?.Invoke("magin"); }          // the round home against the muzzle
+            if (reloadAnim.fired == 1 && u > 0.93f) { reloadAnim.fired = 2; onSound?.Invoke("boltback"); }        // the hammer drawn back
+        }
+        else if (Playing(reloadAnim))
         {
             float u = U(reloadAnim);
             var ev = tacReload ? EvTac : EvEmpty;
@@ -483,7 +526,7 @@ public class ViewModel : MonoBehaviour
         // back of the receiver cover coming up into the bottom of the picture, the sights a few centimetres
         // under the line of sight. Aiming is then only a small drop of the head onto them - not a swing in
         // from the side. The firing hand is under the stock, almost out of sight.
-        var ready = w == Knife ? HipPos[w] : adsPos + new Vector3(0.026f, -0.06f, 0.32f);        // far enough out to see the whole receiver cover and the first of the wooden stock behind it       // the eye a hand's breadth behind the receiver cover: its back end and the comb of the stock fill the bottom of the view
+        var ready = w == Knife ? HipPos[w] : adsPos + (w == Launcher ? new Vector3(0.014f, -0.032f, 0.04f) : new Vector3(0.026f, -0.06f, 0.32f));        // far enough out to see the whole receiver cover and the first of the wooden stock behind it       // the eye a hand's breadth behind the receiver cover: its back end and the comb of the stock fill the bottom of the view
         var readyRot = w == Knife ? HipRot[w] : new Vector3(0.4f, -0.6f, 1.2f);
         var pos = Vector3.Lerp(ready, adsPos, a);
         var rot = Vector3.Lerp(readyRot, Vector3.zero, a);
@@ -544,7 +587,9 @@ public class ViewModel : MonoBehaviour
         Vector3 p, r;
         bool reloadingW = Playing(reloadAnim) && reloadAnim.weapon == w;
         if (!reloadingW) { if (spare[w]) spare[w].gameObject.SetActive(false); if (mag[w] && !mag[w].gameObject.activeSelf) mag[w].gameObject.SetActive(true); }
-        if (reloadingW) ReloadPose(w, U(reloadAnim), a, ref pos, ref rot);
+        if (w == Launcher && rocket && !reloadingW) { rocket.gameObject.SetActive(launcherLoaded); rocket.localPosition = new Vector3(0, 0, RpgModel.MuzzleZ); rocket.localRotation = Quaternion.identity; }
+        if (reloadingW && w == Launcher) LauncherReload(U(reloadAnim), ref pos, ref rot);
+        else if (reloadingW) ReloadPose(w, U(reloadAnim), a, ref pos, ref rot);
         else if (Playing(boltAnim) && boltAnim.weapon == w)
         {
             float u = U(boltAnim);
@@ -573,7 +618,7 @@ public class ViewModel : MonoBehaviour
         // close quarters: near a wall, a doorway or an enemy close in front, the rifle is pulled back into a
         // compressed ready (stock high in the shoulder, muzzle still level on the threat); only right against
         // the wall does the muzzle come up to high port
-        float reach = w == Sniper ? 1.05f : w == AK ? 0.9f : 0.45f, d = reach;
+        float reach = w == Sniper ? 1.05f : w == AK ? 0.9f : w == Launcher ? 0.8f : 0.45f, d = reach;
         foreach (var h in Physics.SphereCastAll(cam.transform.position, 0.07f, cam.transform.forward, reach, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
             if (!h.collider.transform.IsChildOf(player.transform) && h.distance < d) d = h.distance;
         float near = 0;
@@ -637,7 +682,7 @@ public class ViewModel : MonoBehaviour
     readonly Transform[] midH = new Transform[2], idxH = new Transform[2], litH = new Transform[2];
     readonly Transform[][][] fing = new Transform[2][][];                          // [hand][index, middle, ring, little, thumb][3 joints]
     readonly Quaternion[][][] fingRest = new Quaternion[2][][];
-    readonly Vector3[] gripR = new Vector3[3], gripL = new Vector3[3];
+    readonly Vector3[] gripR = new Vector3[Slots], gripL = new Vector3[Slots];
     const float ArmScale = 1.34f, HandScale = 0.88f;       // viewmodel arms are a little long, as in every shooter; the gloves are not
     [HideInInspector] public bool leftShoulder;            // rifle on the support-side shoulder (set by the weapon: left lean / X)
     float shoulderT = 1, trigT, lastFireT = -9;            // +1 strong side .. -1 support side
@@ -662,7 +707,7 @@ public class ViewModel : MonoBehaviour
         if (!src || !root) return;
         var go = Instantiate(src.gameObject, root, true); go.name = "FP Arms";
         foreach (var t in go.GetComponentsInChildren<Transform>(true))
-            if (t && (t.name == "Rifle" || t.name == "Sniper" || t.name == "Knife")) { t.gameObject.SetActive(false); Destroy(t.gameObject); }
+            if (t && (t.name == "Rifle" || t.name == "Sniper" || t.name == "Knife" || t.name == "Launcher")) { t.gameObject.SetActive(false); Destroy(t.gameObject); }
         foreach (var c in go.GetComponentsInChildren<Collider>(true)) Destroy(c);
         var a = go.GetComponent<Animator>(); if (!a) { Destroy(go); return; }
         Transform B(HumanBodyBones b) => a.GetBoneTransform(b);
@@ -712,6 +757,7 @@ public class ViewModel : MonoBehaviour
         var gl = GunFactory.Find(model[Sniper], "GripL");
         gripL[Sniper] = gl ? model[Sniper].InverseTransformPoint(gl.position) : new Vector3(0, -0.01f, 0.25f);
         gripR[Knife] = new Vector3(0, 0, -0.005f);
+        gripR[Launcher] = RpgModel.GripR; gripL[Launcher] = RpgModel.GripL;
     }
 
     // a hand with nothing left in it: fallen to the side, fingers half open, swinging to rest (side +1 = the right arm)
@@ -754,6 +800,28 @@ public class ViewModel : MonoBehaviour
         var gm = model[w]; var ct = cam.transform; Vector3 f = gm.forward, u = gm.up, rs = gm.right * s;
         var g = new Grip { pole = -ct.up - ct.right * 0.6f * s - ct.forward * 0.2f };
         var held = kind == 2 ? spare[w] : kind == 3 ? mag[w] : null;
+        if (w == Launcher && kind == 8)
+        {
+            // reaching back over the shoulder for a round: the hand goes up past the ear to the noses standing out of the pack
+            g.wrist = ct.TransformPoint(new Vector3(-0.2f * s, 0.0f, -0.06f)); g.pole = -ct.up * 0.4f - ct.right * s + ct.forward * 0.5f;
+            g.rot = Basis(-ct.forward * 0.75f + ct.up * 0.55f, ct.right * s + ct.up * 0.3f);
+            g.i = g.m = g.r = g.l = 0.4f; g.t = 0.2f; return g;
+        }
+        if (w == Launcher && kind == 7 && rocket)
+        {
+            // the round in the hand: held round the back of the warhead, where it is thickest, nose away from the palm
+            Vector3 rf = rocket.forward, ru = rocket.up, rr = rocket.right * s;
+            var c = rocket.TransformPoint(new Vector3(0, 0, 0.12f)); Vector3 fingers = rr * 0.72f + ru * 0.5f;
+            g.wrist = c - fingers.normalized * 0.05f - ru * 0.05f; g.rot = Basis(fingers, rf);
+            g.i = 0.8f; g.m = 0.88f; g.r = 0.88f; g.l = 0.84f; g.t = 0.35f; return g;
+        }
+        if (w == Launcher && kind == 0)
+        {
+            // the second grip, behind the trigger group: a fist round it, as the firing hand has the first
+            var g0 = gm.TransformPoint(gripL[w]); Vector3 fingers = f * 0.85f + rs * 0.35f;
+            g.wrist = g0 - fingers.normalized * 0.062f - rs * 0.028f + u * 0.032f - f * 0.022f; g.rot = Basis(fingers, u * 0.9f + f * 0.25f);
+            g.i = 1.15f; g.m = 1.2f; g.r = 1.26f; g.l = 1.3f; g.t = 0.98f; return g;
+        }
         if (kind == 1)
         {
             // reaching into the mag pouch on the chest rig: hand turned to take the magazine, fingers opening

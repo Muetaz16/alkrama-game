@@ -30,7 +30,7 @@ public class WeaponController : MonoBehaviour
         new Weapon { name = "PKM LMG", auto = true, rpm = 660, damage = 44, spread = 1.6f, aimSpread = 0.14f, recoil = 1.15f, range = 600, muzzleVelocity = 825, magSize = 100, reserve = 300, reloadTime = 4.2f, aimFov = 52 },
         new Weapon { name = "RPG-7", auto = false, rpm = 20, damage = 260, spread = 0.5f, aimSpread = 0.04f, recoil = 4.5f, range = 350, muzzleVelocity = 95, magSize = 1, reserve = 5, reloadTime = 3.4f, aimFov = 48 },
     };
-    int VmSlot(int w) => w == 3 ? 0 : w == 4 ? 1 : Mathf.Clamp(w, 0, 2);
+    int VmSlot(int w) => w == 3 ? 0 : w == 4 ? ViewModel.Launcher : Mathf.Clamp(w, 0, 2);
     public int current;
     public bool externalInput;                       // AutoTest drives these
     [HideInInspector] public bool frozen;            // dead: no shooting
@@ -38,14 +38,15 @@ public class WeaponController : MonoBehaviour
     [HideInInspector] public bool fireHeld, aimHeld, reloadPressed, quickKnife, toggleView, holdBreath, supportShoulder; [HideInInspector] public int switchTo = -1;
 
     public bool Aiming { get; private set; }
+    public bool Reloading => reloading;
     public bool FirstPerson => camRig && camRig.firstPerson;
     public Weapon W => weapons[current];
     public Weapon Get(int i) => weapons[i];
     public ViewModel View => vm;
 
     PlayerController player; ThirdPersonCamera camRig; Camera cam; Animator anim; ViewModel vm; CharacterController cc;
-    Transform rifle, sniper, knife, chest;
-    readonly Transform[] handGun = new Transform[3];
+    Transform rifle, sniper, knife, launcher, chest;
+    readonly Transform[] handGun = new Transform[4];
     float nextShot, reloadEnd, hitMarker, defaultFov, baseDistance;
     bool reloading, hitKill; int quickFrom = -1; float quickBack;
     // Call of Duty target-aware reticle: White (neutral) -> Red (enemy under crosshair, even behind glass!) -> Green (SWAT ally)
@@ -94,6 +95,9 @@ public class WeaponController : MonoBehaviour
             if (expanded.Count == 4) expanded.Add(new Weapon { name = "RPG-7", auto = false, rpm = 20, damage = 260, spread = 0.5f, aimSpread = 0.04f, recoil = 4.5f, range = 350, muzzleVelocity = 95, magSize = 1, reserve = 5, reloadTime = 3.4f, aimFov = 48 });
             weapons = expanded.ToArray();
         }
+        // RPG-7: one round in the tube and four in the pack; thrown out at 115 m/s, the motor takes it to 295 (the sights
+        // are worked out for the average of the two)
+        if (weapons.Length > 4) { var r = weapons[4]; r.reloadTime = 4.8f; r.reserve = 4; r.magSize = 1; r.muzzleVelocity = 190f; r.aimFov = 44f; r.rpm = 60; r.range = 500; }
         foreach (var w in weapons) w.mag = w.magSize;
         weapons[2].range = 1.05f;        // the weapon table is stored in the scene: contact distance for the knife, whatever is saved there
 
@@ -106,6 +110,8 @@ public class WeaponController : MonoBehaviour
             handGun[0] = GunFactory.AK(rifle);
             sniper = Sibling("Sniper"); handGun[1] = GunFactory.Sniper(sniper);
             knife = Sibling("Knife"); handGun[2] = GunFactory.Knife(knife); handGun[2].localPosition = new Vector3(0, -0.04f, 0.0f);
+            launcher = Sibling("Launcher"); handGun[3] = RpgModel.Build(launcher, false);
+            BuildRocketPack();
         }
 
         // first-person gun
@@ -118,6 +124,48 @@ public class WeaponController : MonoBehaviour
         scopeTex = ScopeTexture(1024); dotTex = DotTexture(32);
         SetView(camRig.firstPerson);
         ShowWeapon();
+    }
+
+    // The rounds he carries: four at most, nose-up in the pack on his back behind the left shoulder, plus the one in
+    // the tube. Each one drawn for a reload is one fewer standing out of the pack.
+    public const int RpgSpare = 4;
+    readonly Transform[] packRounds = new Transform[RpgSpare]; Transform pack;
+    void BuildRocketPack()
+    {
+        if (!chest) return;
+        pack = new GameObject("RPG pack").transform; pack.SetParent(chest, false);
+        float k = 1f / Mathf.Max(0.01f, chest.lossyScale.x); pack.localScale = Vector3.one * k;
+        pack.SetPositionAndRotation(chest.position - transform.forward * 0.135f - transform.right * 0.04f + transform.up * 0.0f, Quaternion.LookRotation(transform.up, -transform.forward));
+        var canvas = Rp.Lit("RPG pack canvas", new Color(0.24f, 0.26f, 0.17f), 0f, 0.15f);
+        Shapes.Prim(PrimitiveType.Cube, "pack body", pack, canvas, new Vector3(0, -0.02f, -0.1f), new Vector3(0.31f, 0.09f, 0.4f));
+        Shapes.Prim(PrimitiveType.Cube, "pack flap", pack, canvas, new Vector3(0, -0.07f, 0.0f), new Vector3(0.28f, 0.02f, 0.18f));
+        for (int i = 0; i < RpgSpare; i++)
+        {
+            // the motor tube is down in its pocket; the warhead stands out of the top of the pack
+            var r = RpgModel.Round(pack, false); r.name = "Spare round " + i; r.localPosition = new Vector3(-0.11f + i * 0.073f, 0.045f + (i % 2) * 0.02f, -0.08f); r.localScale = Vector3.one * 0.98f;
+            packRounds[i] = r;
+        }
+    }
+    void LateRocketPack()
+    {
+        if (weapons.Length <= 4) return;
+        var w = weapons[4]; if (w.reserve > RpgSpare) w.reserve = RpgSpare;
+        // a round being loaded has already left the pack
+        int inPack = Mathf.Clamp(w.reserve - (reloading && current == 4 && vm && vm.LauncherRoundOut ? 1 : 0), 0, RpgSpare);
+        for (int i = 0; i < RpgSpare; i++) if (packRounds[i] && packRounds[i].gameObject.activeSelf != (i < inPack)) packRounds[i].gameObject.SetActive(i < inPack);
+        // On the shoulder (third person and the shadow): the tube lies on the right shoulder with the heat guard against
+        // the cheek, grips under it in front of the chest, the warhead out ahead - not held out in the hands like a rifle
+        if (launcher && launcher.gameObject.activeSelf && !slung && anim)
+        {
+            var sh = anim.GetBoneTransform(HumanBodyBones.RightUpperArm); var head = anim.GetBoneTransform(HumanBodyBones.Head);
+            if (sh)
+            {
+                var aim = Quaternion.Euler(camRig.pitch * 0.6f, transform.eulerAngles.y, 0);
+                var top = sh.position + Vector3.up * 0.085f - transform.right * 0.045f;
+                if (head) top.y = Mathf.Min(top.y, head.position.y - 0.07f);
+                launcher.SetPositionAndRotation(top - aim * RpgModel.Shoulder + aim * new Vector3(0, -0.035f, 0), aim);
+            }
+        }
     }
 
     Transform Sibling(string name)
@@ -163,7 +211,7 @@ public class WeaponController : MonoBehaviour
 
         // which shoulder: a corner on the left is taken from the left shoulder, so only the muzzle and one
         // eye show round it; leaning sets it, X keeps it there (or brings it back) when you are not leaning
-        vm.leftShoulder = !W.melee && (player.leanInput < -0.5f || (player.leanInput < 0.5f && supportShoulder));
+        vm.leftShoulder = !W.melee && current != 4 && (player.leanInput < -0.5f || (player.leanInput < 0.5f && supportShoulder));
         Aiming = aimHeld && !reloading && !player.Sprinting && !W.melee;
         player.aiming = Aiming;
         // zoom in/out smoothly; while it runs the weapon owns the field of view
@@ -182,7 +230,10 @@ public class WeaponController : MonoBehaviour
             camRig.lookDelta += new Vector2((Mathf.Sin(t1 * 0.9f) - Mathf.Sin(t0 * 0.9f)) * amp, (Mathf.Sin(t1 * 1.4f + 1) - Mathf.Sin(t0 * 1.4f + 1)) * amp * 0.8f);
         }
 
-        if (reloadPressed && !W.melee && !reloading && !vm.Busy && W.mag <= W.magSize && W.reserve > 0) StartReload();
+        vm.launcherLoaded = weapons.Length > 4 && weapons[4].mag > 0;
+        // the launcher takes one round: it is loaded again as soon as it has been fired, and only when it is empty
+        if (current == 4 && W.mag == 0 && W.reserve > 0 && !reloading && !vm.Busy && Time.time > nextShot) reloadPressed = true;
+        if (reloadPressed && !W.melee && !reloading && !vm.Busy && W.mag <= W.magSize && W.reserve > 0 && (current != 4 || W.mag == 0)) StartReload();
         reloadPressed = false;
         if (reloading && Time.time >= reloadEnd)
         {
@@ -404,7 +455,9 @@ public class WeaponController : MonoBehaviour
             CombatAudio.Explosion(muzzleR + dir * 1.5f);
             Kick();
             vm.Fire(VmSlot(current), Aiming);
-            SpawnRocket(muzzleR + dir * 0.4f, dir);
+            Backblast(dir);
+            SpawnRocket(muzzleR + dir * 0.45f, dir);
+            RocketsFired++;
             lastShot = "RPG-7";
             return;
         }
@@ -467,16 +520,35 @@ public class WeaponController : MonoBehaviour
         return any;
     }
 
+    public static int RocketsFired;
     void SpawnRocket(Vector3 at, Vector3 dir)
     {
-        var go = GameObject.CreatePrimitive(PrimitiveType.Capsule);
-        go.name = "RPG_Rocket"; go.layer = 2; Destroy(go.GetComponent<Collider>());
-        go.transform.SetPositionAndRotation(at, Quaternion.LookRotation(dir) * Quaternion.Euler(90, 0, 0));
-        go.transform.localScale = new Vector3(0.08f, 0.28f, 0.08f);
-        go.GetComponent<MeshRenderer>().sharedMaterial = Rp.Lit("Rocket", new Color(0.24f, 0.29f, 0.18f), 0.3f, 0.35f);
+        var go = new GameObject("RPG_Rocket"); go.layer = 2;
+        go.transform.SetPositionAndRotation(at, Quaternion.LookRotation(dir));
+        RpgModel.Round(go.transform, false);
         var lt = go.AddComponent<Light>(); lt.type = LightType.Point; lt.color = new Color(1f, 0.65f, 0.25f); lt.range = 10f; lt.intensity = Rp.Light(3500f, 4f);
-        var rk = go.AddComponent<RpgRocket>();
-        rk.Init(dir, transform);
+        go.AddComponent<RpgRocket>().Init(dir, transform);
+    }
+
+    // What comes out of the back of the tube: a jet of flame and gas thirty metres long. Anyone close behind the
+    // firer is hit by it; fired with a wall right behind him, it comes back off the wall on to the firer himself.
+    void Backblast(Vector3 dir)
+    {
+        var rear = cam.transform.position - dir * 0.75f - cam.transform.up * 0.1f;
+        CombatFx.Muzzle(rear, -dir, true, true); CombatFx.Muzzle(rear - dir * 1.2f, -dir, true, true);
+        CombatFx.Shake(1.4f, 0.35f);
+        for (int i = EnemyAI.All.Count - 1; i >= 0; i--)
+        {
+            var e = EnemyAI.All[i]; if (!e || e.IsDead) continue;
+            var to = e.transform.position + Vector3.up - rear; float d = to.magnitude;
+            if (d < 10f && Vector3.Dot(to / Mathf.Max(d, 0.01f), -dir) > 0.82f) e.Hit(Mathf.Lerp(160f, 30f, d / 10f), e.transform.position + Vector3.up, -dir);
+        }
+        if (RayNotSelf(rear, -dir, 2.6f, out var wall))
+        {
+            var ph = GetComponent<PlayerHealth>(); if (ph) ph.Damage(Mathf.Lerp(28f, 8f, wall.distance / 2.6f), wall.point);
+            CombatFx.Impact(wall, -dir, true);
+            TacticalHud.PostRadio(Loc.T("الفرقة", "SQUAD"), Loc.T("لا ترمِ القاذف وظهرك إلى جدار! اللهب يرتدّ عليك!", "Never fire the launcher with a wall behind you! The backblast comes back!"), 1f);
+        }
     }
 
     // ---------- knife ----------
@@ -634,7 +706,7 @@ public class WeaponController : MonoBehaviour
     void Sling(bool on)
     {
         int s = VmSlot(current);
-        var g = s == 0 ? rifle : s == 1 ? sniper : knife;
+        var g = s == 0 ? rifle : s == 1 ? sniper : s == 3 ? launcher : knife;
         if (on == slung || !g || !chest) return;
         if (on)
         {
@@ -651,6 +723,7 @@ public class WeaponController : MonoBehaviour
     void LateUpdate()
     {
         if (player.Swimming != slung) Sling(player.Swimming);
+        LateRocketPack();
         if (chest && !camRig.firstPerson)
         {
             chest.rotation = Quaternion.AngleAxis(camRig.pitch * 0.55f, transform.right) * chest.rotation;
@@ -664,6 +737,7 @@ public class WeaponController : MonoBehaviour
         if (rifle) rifle.gameObject.SetActive(s == 0);
         if (sniper) sniper.gameObject.SetActive(s == 1);
         if (knife) knife.gameObject.SetActive(s == 2);
+        if (launcher) launcher.gameObject.SetActive(s == 3);
     }
 
     // (sounds: CombatAudio.cs; dust, tracers, flash: CombatFx.cs)
@@ -823,51 +897,37 @@ public class WeaponController : MonoBehaviour
     }
 }
 
+// The PG-7V in flight. The booster charge throws it out of the tube at 115 m/s; eleven metres out - far enough not
+// to burn the firer - the rocket motor lights and drives it to 295 m/s. The fuze is not armed for the first five
+// metres: a round that hits something closer than that does not go off. If it meets nothing it destroys itself
+// after four and a half seconds, about 900 m out.
 public class RpgRocket : MonoBehaviour
 {
-    Vector3 vel; Transform owner; float life = 4.5f;
-    public void Init(Vector3 dir, Transform shooter) { vel = dir.normalized * 88f; owner = shooter; }
+    Vector3 vel; Transform owner; float life = 4.5f, flown; bool motor;
+    public static int Hits, Duds; public static string LastHit = "";
+    public void Init(Vector3 dir, Transform shooter) { vel = dir.normalized * 115f; owner = shooter; }
 
     void Update()
     {
         float dt = Time.deltaTime; life -= dt;
-        vel += Vector3.down * 4.2f * dt;
+        if (!motor && flown > 11f) { motor = true; CombatFx.Muzzle(transform.position - vel.normalized * 0.4f, -vel.normalized, true, true); CombatAudio.Shot(1, transform.position, true); }
+        if (motor && vel.magnitude < 295f) vel += vel.normalized * 330f * dt;
+        vel += Vector3.down * 9.81f * dt;
         Vector3 step = vel * dt;
-        if (Physics.Raycast(transform.position, vel.normalized, out var h, step.magnitude + 0.35f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
+        if (Physics.Raycast(transform.position, vel.normalized, out var h, step.magnitude + 0.4f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
             && (!owner || !h.collider.transform.IsChildOf(owner)))
         {
-            Detonate(h.point, h.normal);
-            return;
+            if (flown + h.distance < 5f) { Duds++; CombatFx.Impact(h, vel.normalized, true); Destroy(gameObject); return; }
+            Hits++; LastHit = $"{h.collider.name}<{h.collider.transform.root.name}> after {flown + h.distance:F0} m";
+            // on a vehicle it is the hollow charge that does the work: whatever it lands on takes it all
+            var dm = h.collider.GetComponentInParent<Damageable>(); if (dm && !(dm is EnemyAI)) dm.Hit(900f, h.point, vel.normalized);
+            PlayerOrdnance.Explode(h.point + h.normal * 0.15f, 9.5f, 280f, 700f, 110f, owner);
+            Destroy(gameObject); return;
         }
-        transform.position += step;
-        transform.rotation = Quaternion.LookRotation(vel) * Quaternion.Euler(90, 0, 0);
-        CombatFx.Tracer(transform.position - vel.normalized * 1.4f, transform.position, true, true);
-        if (life <= 0f) Detonate(transform.position, Vector3.up);
-    }
-
-    void Detonate(Vector3 p, Vector3 n)
-    {
-        CombatFx.Explosion(p);
-        CombatAudio.Explosion(p);
-        CombatFx.Shake(1.6f, 0.55f);
-        // Massive anti-fortification blast: eliminates ambushes & blows out nearby car glass/tyres
-        for (int i = EnemyAI.All.Count - 1; i >= 0; i--)
-        {
-            var e = EnemyAI.All[i]; if (!e || e.IsDead) continue;
-            float d = Vector3.Distance(e.transform.position, p);
-            if (d < 10.5f) e.Hit(Mathf.Lerp(260f, 65f, d / 10.5f), e.transform.position + Vector3.up, (e.transform.position - p).normalized);
-        }
-        foreach (var col in Physics.OverlapSphere(p, 7.5f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
-        {
-            if (col.name == "Body collider" || col.name.StartsWith("Pane ") || col.name.StartsWith("Lamp "))
-            {
-                Vector3 dir = (col.bounds.center - p).normalized;
-                if (dir.sqrMagnitude < 1e-4f) dir = Vector3.up;
-                if (Physics.Raycast(p + Vector3.up * 0.4f, dir, out var ch, 9f))
-                    CarDamage.Hit(ch, dir, true);
-            }
-        }
-        Destroy(gameObject);
+        transform.position += step; flown += step.magnitude;
+        transform.rotation = Quaternion.LookRotation(vel);
+        CombatFx.Tracer(transform.position - vel.normalized * 1.6f, transform.position - vel.normalized * 0.2f, true, true);
+        if (life <= 0f) { PlayerOrdnance.Explode(transform.position, 9.5f, 280f, 700f, 110f, owner); Destroy(gameObject); }
     }
 }
 

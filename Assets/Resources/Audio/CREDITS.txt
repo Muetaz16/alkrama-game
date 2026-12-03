@@ -1,0 +1,4 @@
+Explosion sounds, all CC0 (public domain), from OpenGameArt.org:
+  blast_big.mp3  = "Chunky Explosion" by Joth      https://opengameart.org/content/chunky-explosion
+  blast_mine.wav = "Explosion" by TinyWorlds       https://opengameart.org/content/explosion-0
+  blast_far.mp3  = "Explosion somewhere far" by pauliuw  https://opengameart.org/content/explosion-somewhere-far

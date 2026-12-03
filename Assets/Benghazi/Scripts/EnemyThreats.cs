@@ -18,17 +18,17 @@ using UnityEngine.AI;
 public class EnemyThreats : MonoBehaviour
 {
     public enum Role { Rifle, MachineGun, Sniper, Rpg }
-    public static int MachineGunners, Snipers, RpgMen, RocketsFired, MinesLaid, MinesCalled, MinesBlown, CarBombsSent, CarBombsBlown, CarBombsStopped;
+    public static int MachineGunners, Snipers, RpgMen, RocketsFired, MinesLaid, MinesCalled, MinesBlown, CarBombsSent, CarBombsBlown, CarBombsStopped, TechnicalsSent, TechnicalsDestroyed, TechnicalRounds, TechnicalPauses, Garrisoned;
     public static EnemyThreats Instance { get; private set; }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetStatics() { MachineGunners = Snipers = RpgMen = RocketsFired = MinesLaid = MinesCalled = MinesBlown = CarBombsSent = CarBombsBlown = CarBombsStopped = 0; Instance = null; }
+    static void ResetStatics() { MachineGunners = Snipers = RpgMen = RocketsFired = MinesLaid = MinesCalled = MinesBlown = CarBombsSent = CarBombsBlown = CarBombsStopped = TechnicalsSent = TechnicalsDestroyed = TechnicalRounds = TechnicalPauses = GunnersKilled = Garrisoned = Pushed = 0; Instance = null; clips = null; }
 
     EnemySpawner sp; Transform player; PlayerHealth ph; PlayerController pc;
     readonly Dictionary<EnemyAI, Role> roles = new();
     readonly Dictionary<EnemyAI, float> nextRocket = new(), unseen = new(); public static int Pushed;
     readonly List<Mine> mines = new();
-    CarBomb car; float nextCar, nextMine, nextRadio; bool off, probe;
+    CarBomb car; float nextCar, nextMine, nextRadio, nextTech, nextGarrison; bool off, probe; readonly List<Technical> techs = new(); int groundMen;
     int Level => (int)Difficulty.Current;                      // 0 beginner .. 3 "you will not survive"
 
     void Awake()
@@ -42,7 +42,7 @@ public class EnemyThreats : MonoBehaviour
     void Start()
     {
         pc = FindFirstObjectByType<PlayerController>(); if (pc) { player = pc.transform; ph = pc.GetComponent<PlayerHealth>(); }
-        nextCar = Time.time + 50f; nextMine = Time.time + 4f;
+        nextCar = Time.time + 50f; nextMine = Time.time + 4f; nextTech = Time.time + 30f;
         if (probe) StartCoroutine(Probe());
     }
 
@@ -54,6 +54,22 @@ public class EnemyThreats : MonoBehaviour
         if (sp.Quiet) return;                                  // the landing is still quiet: nothing is thrown at you yet
         if (now >= nextMine) { nextMine = now + 3f; LayMines(); }
         Mines(now);
+        // Men dug in along the street ahead of you: behind the barriers and wrecks, at the corners, in the windows and
+        // on the roofs - there before you arrive, not sent for when you do
+        if (now >= nextGarrison && !sp.storyControlled)
+        {
+            nextGarrison = now + 4f;
+            var fwd = player.forward; fwd.y = 0; var ahead = player.position + fwd.normalized * 55f;
+            int near = EnemyAI.All.Count(e => e && !e.IsDead && Vector3.Distance(e.transform.position, ahead) < 70f);
+            int want = 5 + 2 * Level;
+            if (near < want) Garrisoned += sp.SpawnTacticalWave(ahead, want - near, 42f);
+        }
+        techs.RemoveAll(t => !t || t.Out);
+        if (now >= nextTech && techs.Count < (Level >= 2 ? 2 : 1) && sp.Where != EnemySpawner.Ground.Inside)
+        {
+            nextTech = now + Mathf.Lerp(80f, 40f, Level / 3f) * Random.Range(0.8f, 1.25f);
+            SendTechnical(Random.value < 0.35f);
+        }
         if (!car && now >= nextCar && sp.Where != EnemySpawner.Ground.Inside)
         {
             nextCar = now + Mathf.Lerp(95f, 45f, Level / 3f) * Random.Range(0.8f, 1.25f);
@@ -73,22 +89,29 @@ public class EnemyThreats : MonoBehaviour
                 // more of them the harder the level
                 float x = Random.value; float heavy = Mathf.Lerp(0.3f, 0.55f, Level / 3f);
                 r = e.Posted ? (x < 0.5f ? Role.Sniper : x < 0.75f ? Role.MachineGun : Role.Rifle)
-                             : (x < heavy * 0.6f ? Role.MachineGun : x < heavy ? Role.Rpg : Role.Rifle);
+                             : (x < heavy * 0.6f ? Role.MachineGun : x < heavy * 0.85f ? Role.Rpg : Role.Rifle);
+                // one man in every eight on the ground carries the launcher, whatever the dice said
+                if (!e.Posted && ++groundMen % 8 == 3) r = Role.Rpg;
                 roles[e] = r; Equip(e, r);
-                if (r == Role.Rpg) nextRocket[e] = now + Random.Range(3f, 7f);
+                if (r == Role.Rpg) nextRocket[e] = now + Random.Range(2f, 4.5f);
             }
             // Nobody sits out the battle behind a wall: a man on the ground who has not had you in his sights for
             // a while leaves his cover and comes to where he can shoot (men on roofs stay where they are)
             if (e.SeesPlayer || !unseen.ContainsKey(e)) unseen[e] = now;
-            else if (!sp.Quiet && !e.Posted && !e.Entering && now - unseen[e] > 9f)
+            else if (!sp.Quiet && !e.Posted && !e.Entering && now - unseen[e] > 9f && (e.GetHashCode() & 3) != 0)     // one in four holds his barricade whatever happens
             {
                 unseen[e] = now - 3f; Pushed++;
                 e.Release(0f); e.Hunt(player.position);
             }
-            if (r == Role.Rpg && now >= nextRocket[e] && e.SeesPlayer)
+            if (r == Role.Rpg && now >= nextRocket[e])
             {
+                // he needs a clear line from his shoulder to you - no more than that (he used to wait until the strict
+                // "sees you" test passed, which a man on the move seldom does, and never fired)
                 float d = Vector3.Distance(e.transform.position, player.position);
-                if (d > 16f && d < 120f) { nextRocket[e] = now + Random.Range(9f, 15f) * Mathf.Lerp(1.3f, 0.8f, Level / 3f); Rocket(e); }
+                var sh = e.transform.position + Vector3.up * 1.5f; var tgt = player.position + Vector3.up * 1.0f;
+                bool line = !Physics.Linecast(sh + (tgt - sh).normalized * 0.8f, tgt, out var lh, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) || lh.collider.transform.IsChildOf(player);
+                if (!line) nextRocket[e] = now + 0.4f;
+                else if (d > 14f && d < 130f) { nextRocket[e] = now + Random.Range(9f, 15f) * Mathf.Lerp(1.3f, 0.8f, Level / 3f); Rocket(e); }
             }
         }
         if (roles.Count > 64) foreach (var k in roles.Keys.Where(k => !k).ToList()) { roles.Remove(k); nextRocket.Remove(k); unseen.Remove(k); }
@@ -115,10 +138,8 @@ public class EnemyThreats : MonoBehaviour
             var anim = e.GetComponentInChildren<Animator>(); var chest = anim ? anim.GetBoneTransform(HumanBodyBones.Chest) : null;
             if (chest)
             {
-                var tube = Prim(PrimitiveType.Cylinder, "RPG tube", chest, new Color(0.2f, 0.24f, 0.15f));
-                tube.localPosition = new Vector3(0f, 0.08f, -0.17f); tube.localRotation = Quaternion.Euler(0f, 0f, 62f); tube.localScale = new Vector3(0.07f, 0.48f, 0.07f) / Mathf.Max(0.01f, chest.lossyScale.x);
-                var head = Prim(PrimitiveType.Sphere, "warhead", tube, new Color(0.16f, 0.2f, 0.12f));
-                head.localPosition = new Vector3(0f, 1.15f, 0f); head.localScale = new Vector3(1.7f, 0.42f, 1.7f);
+                var tube = RpgModel.Build(chest, false); float k = 1f / Mathf.Max(0.01f, chest.lossyScale.x);
+                tube.localScale = Vector3.one * k; tube.localPosition = new Vector3(0.04f, 0.1f, -0.2f) * k; tube.localRotation = Quaternion.Euler(-62f, 90f, 0f);
             }
         }
     }
@@ -137,9 +158,7 @@ public class EnemyThreats : MonoBehaviour
         // aimed at the ground at your feet, and not very well: a rocket is an area weapon
         var at = player.position + new Vector3(Random.Range(-1f, 1f), 0f, Random.Range(-1f, 1f)) * Mathf.Lerp(4.5f, 2f, Level / 3f);
         var dir = (at + Vector3.up * 0.4f - from).normalized;
-        var go = GameObject.CreatePrimitive(PrimitiveType.Capsule); go.name = "Enemy rocket"; go.layer = 2; Destroy(go.GetComponent<Collider>());
-        go.transform.SetPositionAndRotation(from, Quaternion.LookRotation(dir) * Quaternion.Euler(90, 0, 0)); go.transform.localScale = new Vector3(0.08f, 0.3f, 0.08f);
-        go.GetComponent<MeshRenderer>().sharedMaterial = Rp.Lit("Rocket", new Color(0.24f, 0.29f, 0.18f), 0.3f, 0.35f);
+        var go = new GameObject("Enemy rocket"); go.layer = 2; go.transform.SetPositionAndRotation(from, Quaternion.LookRotation(dir)); RpgModel.Round(go.transform, false);
         go.AddComponent<EnemyRocket>().Init(dir, e.transform);
         RocketsFired++;
         CombatAudio.Shot(1, from, false); CombatFx.Muzzle(from, dir, true, false);
@@ -150,11 +169,14 @@ public class EnemyThreats : MonoBehaviour
     public static void Blast(Vector3 p, float radius, float atCentre, float atEdge, Transform spare = null)
     {
         CombatFx.Explosion(p); CombatAudio.Explosion(p);
+        Boom(p, radius);
         var inst = Instance; var pl = inst ? inst.player : null;
         if (pl)
         {
             float d = Vector3.Distance(pl.position + Vector3.up * 0.9f, p);
-            CombatFx.Shake(Mathf.Lerp(2.2f, 0.3f, d / (radius * 3f)), 0.6f);
+            // the ground comes up through your boots: harder and longer the bigger the charge and the nearer you are
+            float k = Mathf.Clamp01(1f - d / (radius * 4f));
+            CombatFx.Shake(Mathf.Lerp(0.4f, radius >= 12f ? 6.5f : 3.6f, k * k), Mathf.Lerp(0.4f, radius >= 12f ? 1.5f : 0.9f, k));
             // a wall between you and it takes most of it
             if (d < radius && inst.ph)
             {
@@ -177,8 +199,78 @@ public class EnemyThreats : MonoBehaviour
             }
     }
 
+    // recorded explosions (CC0, see Resources/Audio/CREDITS.txt) over the game's own: a mine or a rocket, a car bomb, and
+    // the long roll of a big one heard from far off. Loud; the sound arrives after the flash, by the distance.
+    static AudioClip[] clips; static readonly List<AudioSource> voices = new();
+    public static void Boom(Vector3 p, float radius)
+    {
+        clips ??= new[] { Resources.Load<AudioClip>("Audio/blast_mine"), Resources.Load<AudioClip>("Audio/blast_big"), Resources.Load<AudioClip>("Audio/blast_far") };
+        var cam = Camera.main; if (!cam) return;
+        float d = Vector3.Distance(cam.transform.position, p); bool big = radius >= 12f;
+        void Play(AudioClip c, float vol, float pitch)
+        {
+            if (!c || vol < 0.02f) return;
+            voices.RemoveAll(v => !v);
+            var src = voices.FirstOrDefault(v => !v.isPlaying);
+            if (!src) { var go = new GameObject("Blast voice"); src = go.AddComponent<AudioSource>(); src.spatialBlend = 0f; src.priority = 0; voices.Add(src); }
+            src.clip = c; src.volume = Mathf.Clamp01(vol); src.pitch = pitch; src.PlayDelayed(d / 343f);
+        }
+        float near = Mathf.Clamp01(1f - d / (big ? 260f : 150f));
+        Play(big ? clips[1] : clips[0], (big ? 1f : 0.9f) * Mathf.Lerp(0.15f, 1f, near * near), big ? Random.Range(0.8f, 0.9f) : Random.Range(0.9f, 1.05f));
+        if (big) Play(clips[0], 0.8f * near, 0.7f);                                  // the crack on top of the roar
+        if (d > 60f || big) Play(clips[2], big ? 0.9f : 0.6f, Random.Range(0.9f, 1.05f));      // rolling round the streets
+    }
+
+    // ---------- technicals ----------
+    // A four-wheel-drive with a heavy machine gun or a twin anti-aircraft gun on it. It comes up the road to where
+    // it can see you, stops, and rakes the street. Rifle fire into it will stop it in the end; a rocket does it at once.
+    public bool SendTechnical(bool antiAircraft)
+    {
+        if (sp.spots == null || !StartPoint(70f, 150f, out var at)) return false;
+        var carrier = new GameObject(antiAircraft ? "Technical (ZU-23-2)" : "Technical (KPV 14.5)"); carrier.transform.position = at;
+        carrier.transform.rotation = Quaternion.LookRotation(Vector3.ProjectOnPlane(player.position - at, Vector3.up).normalized);
+        var t = carrier.AddComponent<Technical>(); t.Init(this, player, antiAircraft, Level); techs.Add(t);
+        TechnicalsSent++; nextRadio = 0;
+        Radio(antiAircraft ? Loc.T($"بيك أب بمدفع 23 مضاد للطيران {Side(player, at)}! احتمِ بساتر صلب، واضربه بالقاذف أو برمانة!", $"Pickup with a twin 23 mm {Side(player, at)}! Hard cover - hit it with the launcher or a grenade!")
+                           : Loc.T($"بيك أب برشاش 14.5 {Side(player, at)}! اضرب الرامي حين يتوقف عن الرمي!", $"Pickup with a 14.5 {Side(player, at)}! Hit the gunner when he stops firing!"), 6f);
+        return true;
+    }
+
+    public static int GunnersKilled;
+    public void GunnerDown() { GunnersKilled++; nextRadio = 0; Radio(Loc.T("سقط رامي المدفع! العربة صامتة!", "Gunner down! The gun is silent!"), 3f); }
+    public void BeltChange() => Radio(Loc.T("الرامي يبدّل شريط الذخيرة! الآن، اضربه!", "He is changing belts! Hit him now!"), 5f);
+
+    // Where a vehicle starts from: a street spot at that distance with a whole road from it to you, out of your
+    // sight if there is one (if every such spot is in view, the farthest of them: it is seen coming a long way off).
+    // Every spot in the ring is tried, nearest the middle of it first - picking a few at random used to miss them all.
+    public static string StartWhy = "";
+    bool StartPoint(float min, float max, out Vector3 at)
+    {
+        at = default; var cam = Camera.main; int ring = 0, onMap = 0, road = 0; Vector3 seen = default; float seenD = 0; var path = new NavMeshPath();
+        var from = new List<Vector3>(sp.spots);
+        // the men's own places count too: wherever one of them stands, the road reaches
+        foreach (var e in EnemyAI.All) if (e && !e.IsDead && !e.Posted) from.Add(e.transform.position);
+        int tested = 0; var goal = NavMesh.SamplePosition(player.position, out var ph0, 8f, NavMesh.AllAreas) ? ph0.position : player.position;
+        foreach (var s in from.OrderBy(x => Random.value))
+        {
+            float dist = Vector3.Distance(s, player.position); if (dist < min || dist > max) continue; ring++;
+            if (!NavMesh.SamplePosition(s, out var nh, 4f, NavMesh.AllAreas)) continue; onMap++;
+            if (++tested > 60) break;
+            // a road to you - or, when you stand off the walkable map (rocks, a roof, the water's edge), to within a few metres of you
+            if (!NavMesh.CalculatePath(nh.position, goal, NavMesh.AllAreas, path) || path.corners.Length < 2) continue;
+            if (path.status != NavMeshPathStatus.PathComplete && Vector3.Distance(path.corners[path.corners.Length - 1], player.position) > 14f) continue;
+            road++;
+            bool hidden = !cam || Physics.Linecast(cam.transform.position, nh.position + Vector3.up * 1.2f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            if (hidden) { at = nh.position; StartWhy = $"{sp.spots.Length} spots, {ring} in the ring, {onMap} on the map, {road} with a road: one out of sight {dist:F0} m off"; return true; }
+            if (dist > seenD) { seenD = dist; seen = nh.position; }
+        }
+        StartWhy = $"{sp.spots.Length} spots, {ring} in the ring {min:F0}-{max:F0} m, {onMap} on the map, {road} with a road, none out of sight" + (seenD > 0 ? $": the farthest in view taken, {seenD:F0} m off" : "");
+        if (seenD > 0) { at = seen; return true; }
+        return false;
+    }
+
     // ---------- the radio ----------
-    void Radio(string text, float gap)
+    public void Radio(string text, float gap)
     {
         if (Time.time < nextRadio) return;
         nextRadio = Time.time + gap;
@@ -270,14 +362,9 @@ public class EnemyThreats : MonoBehaviour
         // one of the cars of this street, started up out of your sight and driven at you
         var cars = FindObjectsByType<LODGroup>(FindObjectsInactive.Exclude).Where(l => l.transform.parent && l.transform.parent.name == "Cars" && !l.name.Contains("burnt") && !l.GetComponent<CarBomb>()).ToList();
         if (cars.Count == 0 || sp.spots == null) return false;
-        var cam = Camera.main;
-        for (int tries = 0; tries < 40; tries++)
+        if (!StartPoint(55f, 130f, out var at)) return false;
         {
-            var s = sp.spots[Random.Range(0, sp.spots.Length)]; float dist = Vector3.Distance(s, player.position);
-            if (dist < 55f || dist > 120f || !NavMesh.SamplePosition(s, out var nh, 3f, NavMesh.AllAreas)) continue;
-            if (cam && !Physics.Linecast(cam.transform.position, nh.position + Vector3.up * 1.2f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) continue;
-            var path = new NavMeshPath();
-            if (!NavMesh.CalculatePath(nh.position, player.position, NavMesh.AllAreas, path) || path.status != NavMeshPathStatus.PathComplete) continue;
+            var nh = new NavMeshHit { position = at };
             var src = cars[Random.Range(0, cars.Count)];
             var carrier = new GameObject("Car bomb"); carrier.transform.position = nh.position;
             carrier.transform.rotation = Quaternion.LookRotation(Vector3.ProjectOnPlane(player.position - nh.position, Vector3.up).normalized);
@@ -289,12 +376,141 @@ public class EnemyThreats : MonoBehaviour
             Radio(Loc.T($"سيارة مفخخة تندفع نحوك {Side(player, nh.position)}! أوقفها بالنار أو ابتعد عن طريقها!", $"Car bomb coming at you {Side(player, nh.position)}! Stop it with fire or get out of its way!"), 6f);
             return true;
         }
-        return false;
     }
 
     public void CarBombDone(bool stopped) { if (stopped) { CarBombsStopped++; Radio(Loc.T("تم إيقاف السيارة المفخخة!", "Car bomb stopped!"), 3f); } else CarBombsBlown++; }
 
     // ---------- the probe ----------
+    // The player against a technical, as the probe plays it: a picture of the truck from close by; wait for the gun
+    // to fall silent; rifle fire at the gunner in that pause; a rocket into the truck with the RPG-7 (pictures of the
+    // launcher on the shoulder, of the shot, and of the next round going in at the muzzle); a grenade at the second.
+    bool heavyBusy, heavyDone;
+    IEnumerator Heavy(StreamWriter log, string dir, WeaponController gun, ThirdPersonCamera cam, Technical tk, float t0)
+    {
+        float T() => Time.time - t0;
+        void AimAt(Vector3 w) { var d = w - Camera.main.transform.position; cam.yaw = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg; cam.pitch = -Mathf.Atan2(d.y, new Vector2(d.x, d.z).magnitude) * Mathf.Rad2Deg; }
+        IEnumerator Shot(string name) { yield return new WaitForEndOfFrame(); ScreenCapture.CaptureScreenshot(Path.Combine(dir, name)); yield return null; }
+        IEnumerator Hold(float seconds, System.Func<Vector3> at, System.Action each = null) { float e = Time.time + seconds; while (Time.time < e) { if (at != null) AimAt(at()); each?.Invoke(); yield return null; } }
+        pc.moveInput = Vector2.zero;
+        log.WriteLine($"{T(),5:F0} s  HEAVY: technical {tk.name} {Vector3.Distance(tk.transform.position, player.position):F0} m away, firing {tk.Firing}, paused {tk.Paused}");
+        yield return Close(dir, "threat_technical_close.png", tk.transform, 7.5f, 1.5f);
+        yield return Close(dir, "threat_technical_gun.png", tk.Gunner ? tk.Gunner : tk.transform, 3.2f, 0.5f);
+        // 1. the pause
+        float w0 = Time.time; while (tk && !tk.Out && !tk.Paused && Time.time - w0 < 14f) { AimAt(tk.transform.position + Vector3.up * 1.2f); yield return null; }
+        log.WriteLine($"{T(),5:F0} s  HEAVY: the gun fell silent after {Time.time - w0:F1} s of watching (pauses so far {TechnicalPauses}, its rounds {TechnicalRounds})");
+        // 2. the rifle at the gunner while he is off the gun
+        if (tk && !tk.Out && tk.Gunner)
+        {
+            gun.switchTo = 0; yield return Hold(0.5f, () => tk.Gunner.position + Vector3.up * 0.5f);
+            int before = GunnersKilled; gun.aimHeld = true;
+            { var o = Camera.main.transform.position; var gp = tk.Gunner.position + Vector3.up * 0.5f; string first = "nothing";
+              foreach (var rh in Physics.RaycastAll(o, (gp - o).normalized, Vector3.Distance(o, gp) + 1f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore).OrderBy(x => x.distance)) if (!rh.collider.transform.IsChildOf(player)) { first = $"{rh.collider.name}<{rh.collider.transform.root.name}> at {rh.distance:F0} m"; break; }
+              log.WriteLine($"{T(),5:F0} s  HEAVY: the line from the eye to the gunner meets first: {first}"); }
+            yield return Hold(0.5f, () => tk.Gunner.position + Vector3.up * 0.5f);
+            yield return Shot("threat_gunner_in_sights.png");
+            float e = Time.time + 3.5f; while (Time.time < e && tk && tk.GunnerAlive) { AimAt(tk.Gunner.position + Vector3.up * 0.5f); gun.fireHeld = true; yield return null; }
+            gun.fireHeld = false; gun.aimHeld = false;
+            log.WriteLine($"{T(),5:F0} s  HEAVY: rifle at the gunner from {Vector3.Distance(tk.transform.position, player.position):F0} m: gunners killed {GunnersKilled - before}");
+            yield return Close(dir, "threat_gunner_down.png", tk.Gunner, 3.2f, 0.5f);
+        }
+        // 3. the launcher at the truck
+        gun.switchTo = 4; yield return Hold(1.1f, () => tk ? tk.transform.position + Vector3.up * 1.0f : player.position + player.forward * 30f);
+        yield return Shot("threat_rpg_ready.png");
+        gun.aimHeld = true; yield return Hold(0.7f, () => tk ? tk.transform.position + Vector3.up * 1.0f : player.position + player.forward * 30f);
+        yield return Shot("threat_rpg_aim.png");
+        int destroyed = TechnicalsDestroyed, hits = RpgRocket.Hits; float dist = tk ? Vector3.Distance(tk.transform.position, player.position) : -1;
+        gun.fireHeld = true; yield return null; gun.fireHeld = false;
+        yield return new WaitForSeconds(0.06f); yield return Shot("threat_rpg_fired.png");
+        gun.aimHeld = false;
+        float reloadStart = Time.time; while (!gun.Reloading && Time.time - reloadStart < 3f) yield return null;
+        float len = gun.ReloadLen(false); float r0 = Time.time;
+        while (Time.time - r0 < len * 0.2f) yield return null; yield return Shot("threat_rpg_reload_1_pack.png");
+        while (Time.time - r0 < len * 0.47f) yield return null; yield return Shot("threat_rpg_reload_2_to_muzzle.png");
+        while (Time.time - r0 < len * 0.62f) yield return null; yield return Shot("threat_rpg_reload_3_seated.png");
+        while (Time.time - r0 < len + 0.4f) yield return null; yield return Shot("threat_rpg_reload_4_ready.png");
+        log.WriteLine($"{T(),5:F0} s  HEAVY: rocket fired at {dist:F0} m: rockets {WeaponController.RocketsFired}, hits {RpgRocket.Hits - hits} (on {RpgRocket.LastHit}), duds {RpgRocket.Duds}, technicals destroyed {TechnicalsDestroyed - destroyed}, launcher loaded again {gun.Get(4).mag} (in the pack {gun.Get(4).reserve})");
+        if (tk) yield return Close(dir, "threat_technical_wreck.png", tk.transform, 8f, 1.5f);
+        // 4. a grenade at the other one, or at the nearest man
+        var other = techs.FirstOrDefault(x => x && !x.Out);
+        Vector3 mark = other ? other.transform.position : EnemyAI.All.Where(x => x && !x.IsDead).OrderBy(x => (x.transform.position - player.position).sqrMagnitude).Select(x => x.transform.position).FirstOrDefault();
+        if (mark != default)
+        {
+            var d = mark - player.position; d.y = 0; cam.yaw = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg; cam.pitch = -24f; yield return null;
+            var tm = pc.GetComponent<TacticalMechanics>(); int burstBefore = FragGrenade.Burst, vh = PlayerOrdnance.VehiclesHit, gh = PlayerOrdnance.GunnersHit; int alive = EnemyAI.All.Count(x => x && !x.IsDead);
+            bool thrown = tm && tm.ThrowFrag();
+            yield return new WaitForSeconds(1.0f); yield return Shot("threat_grenade_flight.png");
+            yield return new WaitForSeconds(2.7f); yield return Shot("threat_grenade_burst.png");
+            log.WriteLine($"{T(),5:F0} s  HEAVY: grenade thrown {thrown} at a mark {d.magnitude:F0} m away: burst {FragGrenade.Burst - burstBefore}, vehicles hit {PlayerOrdnance.VehiclesHit - vh}, gunners hit {PlayerOrdnance.GunnersHit - gh}, men alive {alive} -> {EnemyAI.All.Count(x => x && !x.IsDead)}, grenades left {(tm ? tm.FragCount : -1)}, player health {ph.Health:F0}");
+        }
+        gun.switchTo = 0; heavyBusy = false; heavyDone = true;
+    }
+
+    // the launcher on its own, in the open, before anything else happens: on the shoulder, in the sights, the shot, and
+    // the next round going in at the muzzle
+    bool drillBusy;
+    IEnumerator Drill(StreamWriter log, string dir, WeaponController gun, ThirdPersonCamera cam)
+    {
+        drillBusy = true;
+        IEnumerator Shot(string name) { yield return new WaitForEndOfFrame(); ScreenCapture.CaptureScreenshot(Path.Combine(dir, name)); yield return null; }
+        cam.pitch = -2f; gun.switchTo = 4; yield return new WaitForSeconds(1.3f);
+        yield return Shot("rpg_1_on_the_shoulder.png");
+        // the firer seen from his right side and from behind (the body is drawn for these two pictures only)
+        foreach (var r in pc.GetComponentsInChildren<Renderer>(true)) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+        yield return null;
+        yield return Outside(dir, "rpg_0_firer_from_the_side.png", pc.transform.right * 1.9f + pc.transform.forward * 0.25f + Vector3.up * 1.45f, 1.35f);
+        yield return Outside(dir, "rpg_0_firer_from_behind.png", -pc.transform.forward * 1.7f - pc.transform.right * 0.7f + Vector3.up * 1.75f, 1.3f);
+        foreach (var r in pc.GetComponentsInChildren<Renderer>(true)) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly;
+        gun.aimHeld = true; yield return new WaitForSeconds(0.7f); yield return Shot("rpg_2_in_the_sights.png");
+        gun.fireHeld = true; yield return null; gun.fireHeld = false;
+        yield return new WaitForSeconds(0.05f); yield return Shot("rpg_3_fired.png");
+        gun.aimHeld = false;
+        float w0 = Time.time; while (!gun.Reloading && Time.time - w0 < 3f) yield return null;
+        float len = gun.ReloadLen(false), r0 = Time.time;
+        while (Time.time - r0 < len * 0.22f) yield return null; yield return Shot("rpg_4_hand_to_the_pack.png");
+        while (Time.time - r0 < len * 0.45f) yield return null; yield return Shot("rpg_5_round_to_the_muzzle.png");
+        while (Time.time - r0 < len * 0.6f) yield return null; yield return Shot("rpg_6_down_the_bore.png");
+        while (Time.time - r0 < len * 0.7f) yield return null; yield return Shot("rpg_7_seated.png");
+        while (Time.time - r0 < len + 0.5f) yield return null; yield return Shot("rpg_8_loaded_again.png");
+        log.WriteLine($"      launcher drill: rockets fired {WeaponController.RocketsFired}, loaded again {gun.Get(4).mag}, in the pack {gun.Get(4).reserve}, reload {len:F1} s");
+        gun.switchTo = 0; yield return new WaitForSeconds(0.6f); drillBusy = false;
+    }
+
+    IEnumerator Outside(string dir, string file, Vector3 offset, float lookHeight)
+    {
+        yield return new WaitForEndOfFrame();
+        var go = new GameObject("Probe camera"); var c = go.AddComponent<Camera>(); RenderTexture rt = null; Texture2D tex = null;
+        try
+        {
+            c.CopyFrom(Camera.main); c.fieldOfView = 40f; c.nearClipPlane = 0.05f; c.enabled = false;
+            go.transform.position = pc.transform.position + offset; go.transform.rotation = Quaternion.LookRotation(pc.transform.position + Vector3.up * lookHeight - go.transform.position);
+            rt = new RenderTexture(1600, 900, 24); c.targetTexture = rt; c.Render();
+            RenderTexture.active = rt; tex = new Texture2D(1600, 900, TextureFormat.RGB24, false);
+            tex.ReadPixels(new Rect(0, 0, 1600, 900), 0, 0); tex.Apply();
+            File.WriteAllBytes(Path.Combine(dir, file), tex.EncodeToPNG());
+        }
+        finally { RenderTexture.active = null; if (rt) rt.Release(); if (tex) Destroy(tex); Destroy(go); }
+    }
+
+    // a picture of a thing from beside it, with a camera of its own
+    IEnumerator Close(string dir, string file, Transform what, float back, float up)
+    {
+        yield return new WaitForEndOfFrame();
+        if (!what || !Camera.main) yield break;
+        var go = new GameObject("Probe camera"); var c = go.AddComponent<Camera>(); RenderTexture rt = null; Texture2D tex = null;
+        try
+        {
+            c.CopyFrom(Camera.main); c.fieldOfView = 46f; c.nearClipPlane = 0.1f; c.enabled = false;
+            var to = Vector3.ProjectOnPlane(player.position - what.position, Vector3.up).normalized; var side = Vector3.Cross(Vector3.up, to);
+            go.transform.position = what.position + (to * 0.75f + side * 0.65f).normalized * back + Vector3.up * (up + back * 0.16f);
+            go.transform.rotation = Quaternion.LookRotation(what.position + Vector3.up * up * 0.6f - go.transform.position);
+            rt = new RenderTexture(1600, 900, 24); c.targetTexture = rt; c.Render();
+            RenderTexture.active = rt; tex = new Texture2D(1600, 900, TextureFormat.RGB24, false);
+            tex.ReadPixels(new Rect(0, 0, 1600, 900), 0, 0); tex.Apply();
+            File.WriteAllBytes(Path.Combine(dir, file), tex.EncodeToPNG());
+        }
+        finally { RenderTexture.active = null; if (rt) rt.Release(); if (tex) Destroy(tex); Destroy(go); }
+    }
+
     IEnumerator Probe()
     {
         string dir = Path.GetFullPath(Path.Combine(Application.dataPath, "../../../unity_shots_urp")); Directory.CreateDirectory(dir);
@@ -305,12 +521,21 @@ public class EnemyThreats : MonoBehaviour
         yield return new WaitForSecondsRealtime(1.0f);
         var gun = pc.GetComponent<WeaponController>(); var cam = FindFirstObjectByType<ThirdPersonCamera>();
         pc.externalInput = true; if (gun) gun.externalInput = true; if (cam) cam.externalInput = true; ph.invulnerable = true;
-        float t0 = Time.time, nextLine = 0; int shot = 0; bool mineTest = false, carTest = false; Mine test = null; float hp0 = ph.Health;
+        float t0 = Time.time, nextLine = 0; int shot = 0; var fallenSet = new HashSet<EnemyAI>(); bool mineTest = false, carTest = false, techTest = false, rpgTest = false; Mine test = null; float hp0 = ph.Health;
         IEnumerator Shot(string name) { yield return new WaitForEndOfFrame(); ScreenCapture.CaptureScreenshot(Path.Combine(dir, name)); yield return null; }
-        while (Time.time - t0 < 150f)
+        yield return Drill(log, dir, gun, cam);
+        t0 = Time.time;
+        while (Time.time - t0 < 215f)
         {
             float t = Time.time - t0;
             pc.moveInput = t > 10f && t < 30f ? new Vector2(0, 1) : Vector2.zero;
+            foreach (var e in EnemyAI.All) if (e && e.IsDead) fallenSet.Add(e);
+            // after the mine: into the streets, towards the nearest of them, to within 30 m
+            if (t > 64f && !heavyBusy)
+            {
+                var foe = EnemyAI.All.Where(x => x && !x.IsDead).OrderBy(x => (x.transform.position - player.position).sqrMagnitude).FirstOrDefault();
+                if (foe) { var d = foe.transform.position - player.position; d.y = 0; if (cam) cam.yaw = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg; pc.moveInput = d.magnitude > 30f ? new Vector2(0, 1) : Vector2.zero; }
+            }
             // a mine straight ahead: the squad must call it, then walk on to it
             if (!mineTest && t > 34f)
             {
@@ -323,22 +548,34 @@ public class EnemyThreats : MonoBehaviour
                 if (shot == 0) { shot = 1; yield return Shot("threat_mine_called.png"); }
                 var d = test.at - player.position; d.y = 0; if (cam) cam.yaw = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg; pc.moveInput = new Vector2(0, 1);
             }
-            if (!carTest && t > 62f) { carTest = true; if (car) { Destroy(car.gameObject); car = null; } bool ok = SendCarBomb(); log.WriteLine($"{t,5:F0} s  car bomb sent: {ok}"); }
+            if (!carTest && t > 62f) { carTest = true; if (car) { Destroy(car.gameObject); car = null; } bool ok = SendCarBomb(); log.WriteLine($"{t,5:F0} s  car bomb sent: {ok} ({StartWhy})"); }
             if (carTest && car && shot < 2 && Vector3.Distance(car.transform.position, player.position) < 28f)
             {
                 var d = car.transform.position - player.position; d.y = 0; if (cam) cam.yaw = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg;
                 yield return null; shot = 2; yield return Shot("threat_car_bomb.png");
             }
+            if (!techTest && t > 84f) { techTest = true; bool ok = SendTechnical(false); bool ok2 = SendTechnical(true); log.WriteLine($"{t,5:F0} s  technicals sent: MG {ok}, AA {ok2} ({StartWhy})"); }
+            if (techTest && !heavyBusy && !heavyDone && t > 88f)
+            {
+                var tk = techs.FirstOrDefault(x => x && !x.Out && (x.Firing || x.Paused)) ?? (t > 120f ? techs.FirstOrDefault(x => x && !x.Out) : null);
+                if (tk) { heavyBusy = true; StartCoroutine(Heavy(log, dir, gun, cam, tk, t0)); }
+            }
+            if (!rpgTest && t > 100f)
+            {
+                // make the nearest man on the ground an RPG man, to see a rocket fly
+                var e = EnemyAI.All.Where(x => x && !x.IsDead && !x.Posted).OrderBy(x => (x.transform.position - player.position).sqrMagnitude).FirstOrDefault();
+                if (e) { rpgTest = true; if (RoleOf(e) != Role.Rpg) { roles[e] = Role.Rpg; Equip(e, Role.Rpg); } nextRocket[e] = Time.time; log.WriteLine($"{t,5:F0} s  nearest ground man made an RPG man, {Vector3.Distance(e.transform.position, player.position):F0} m away"); }
+            }
             if (t >= nextLine)
             {
                 nextLine += 5f; EnemyAI.DebugSight = true;
                 foreach (var e in EnemyAI.All.Where(x => x && !x.IsDead).OrderBy(x => (x.transform.position - player.position).sqrMagnitude).Take(3)) log.WriteLine($"         {RoleOf(e)} {e.Mode}: {e.SightDebug}");
-                log.WriteLine($"{t,5:F0} s  {sp.StateLabel}, wave {sp.Wave}, alive {EnemyAI.All.Count(e => e && !e.IsDead)} | machine gunners {MachineGunners}, snipers {Snipers}, RPG men {RpgMen}, rockets {RocketsFired} | mines laid {MinesLaid}, called {MinesCalled}, blown {MinesBlown} | car bombs sent {CarBombsSent}, blown {CarBombsBlown}, stopped {CarBombsStopped}{(car ? $", one {Vector3.Distance(car.transform.position, player.position):F0} m away" : "")} | enemy rounds {EnemyAI.ShotsFired}, sent forward {Pushed}, player health {ph.Health:F0}");
+                log.WriteLine($"{t,5:F0} s  {sp.StateLabel}, wave {sp.Wave}, alive {EnemyAI.All.Count(e => e && !e.IsDead)} | machine gunners {MachineGunners}, snipers {Snipers}, RPG men {RpgMen}, rockets {RocketsFired} | mines laid {MinesLaid}, called {MinesCalled}, blown {MinesBlown} | car bombs sent {CarBombsSent}, blown {CarBombsBlown}, stopped {CarBombsStopped}{(car ? $", one {Vector3.Distance(car.transform.position, player.position):F0} m away" : "")} | technicals {TechnicalsSent}, destroyed {TechnicalsDestroyed}, their rounds {TechnicalRounds} | dug in ahead {Garrisoned}, fallen {fallenSet.Count} (yours {ph.Kills}) | enemy rounds {EnemyAI.ShotsFired} (at the squad {EnemyAI.MateShots}), sent forward {Pushed}, player health {ph.Health:F0}");
             }
             yield return null;
         }
         yield return Shot("threat_end.png");
-        log.WriteLine($"SUMMARY: waves {sp.Wave}; machine gunners {MachineGunners}, snipers {Snipers}, RPG men {RpgMen}, rockets fired {RocketsFired}; mines laid {MinesLaid}, called on the radio {MinesCalled}, blown {MinesBlown}; car bombs sent {CarBombsSent}, blown {CarBombsBlown}, stopped {CarBombsStopped}; enemy rounds {EnemyAI.ShotsFired}");
+        log.WriteLine($"SUMMARY: waves {sp.Wave}; machine gunners {MachineGunners}, snipers {Snipers}, RPG men {RpgMen}, rockets fired {RocketsFired}; mines laid {MinesLaid}, called on the radio {MinesCalled}, blown {MinesBlown}; car bombs sent {CarBombsSent}, blown {CarBombsBlown}, stopped {CarBombsStopped}; technicals sent {TechnicalsSent}, destroyed {TechnicalsDestroyed}, gunners killed {GunnersKilled}, their rounds {TechnicalRounds}, pauses {TechnicalPauses}; player rockets {WeaponController.RocketsFired} (hits {RpgRocket.Hits}, duds {RpgRocket.Duds}), grenades thrown {FragGrenade.Thrown}; men dug in ahead {Garrisoned}; enemy rounds {EnemyAI.ShotsFired}; player health {ph.Health:F0}");
         log.Close(); Application.Quit(0);
     }
 }
@@ -355,8 +592,8 @@ public class EnemyRocket : MonoBehaviour
         var step = vel * dt;
         if (Physics.Raycast(transform.position, vel.normalized, out var h, step.magnitude + 0.3f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) && (!owner || !h.collider.transform.IsChildOf(owner)))
         { EnemyThreats.Blast(h.point, 7f, 75f, 8f, owner); Destroy(gameObject); return; }
-        transform.position += step; transform.rotation = Quaternion.LookRotation(vel) * Quaternion.Euler(90, 0, 0);
-        CombatFx.Tracer(transform.position - vel.normalized * 1.6f, transform.position, false, true);
+        transform.position += step; transform.rotation = Quaternion.LookRotation(vel);
+        CombatFx.Tracer(transform.position - vel.normalized * 1.6f, transform.position - vel.normalized * 0.2f, false, true);
         if (life <= 0f) { EnemyThreats.Blast(transform.position, 7f, 75f, 8f, owner); Destroy(gameObject); }
     }
 }
@@ -400,5 +637,122 @@ public class CarBomb : MonoBehaviour
         var body = transform.childCount > 0 ? transform.GetChild(0).gameObject : gameObject;
         if (!body.GetComponent<CarFire>()) body.AddComponent<CarFire>();
         Destroy(hp); Destroy(this);
+    }
+}
+
+// A "technical": a pickup with a heavy gun in its bed and a gunner on the seat. It drives up to where it has the
+// street, turns broadside (the gun cannot fire through its own cab), and rakes the street in bursts. BETWEEN bursts
+// the gun is silent for a few seconds while the gunner finds you again, and after every fourth burst for longer
+// while he changes belts - that is when to shoot him, or to put a rocket or a grenade into the truck.
+// The gunner sits in the open and is a target of his own: with him dead the gun does not fire again.
+public class Technical : MonoBehaviour
+{
+    EnemyThreats owner; Transform player; NavMeshAgent agent; Damageable hp, gunnerHp; PlayerHealth ph; TechnicalModel.Built m;
+    bool aa, done, silenced; int level, burst, bursts; float nextPath, nextShot, pauseUntil, born, yawA, pitchA;
+    public bool Firing { get; private set; }
+    public bool Paused => Time.time < pauseUntil;
+    public bool GunnerAlive => !silenced && !done;
+    public bool Out => done || silenced;
+    public Transform Gunner => m?.gunner;
+
+    public void Init(EnemyThreats o, Transform p, bool antiAircraft, int lvl)
+    {
+        owner = o; player = p; aa = antiAircraft; level = lvl; born = Time.time; ph = p.GetComponent<PlayerHealth>();
+        m = TechnicalModel.Build(transform, aa);
+        agent = gameObject.AddComponent<NavMeshAgent>();
+        agent.radius = 1.1f; agent.height = 1.9f; agent.speed = 9f; agent.acceleration = 6f; agent.angularSpeed = 100f; agent.stoppingDistance = 2f;
+        agent.obstacleAvoidanceType = ObstacleAvoidanceType.LowQualityObstacleAvoidance;
+        hp = gameObject.AddComponent<Damageable>(); hp.health = aa ? 520f : 420f; hp.fallsOver = false; hp.onHit = _ => { if (hp && hp.health <= 0) Wreck(); };
+        gunnerHp = m.gunner.gameObject.AddComponent<Damageable>(); gunnerHp.health = 55f; gunnerHp.fallsOver = false; gunnerHp.onHit = _ => { if (gunnerHp && gunnerHp.health <= 0) GunnerDown(); };
+    }
+
+    void Update()
+    {
+        if (done || silenced || !player) return;
+        float now = Time.time;
+        var tgt = player.position + Vector3.up * 1.0f; var eye = m.yaw.position + Vector3.up * 0.25f; float dist = Vector3.Distance(eye, tgt);
+        bool line = !Physics.Linecast(eye, tgt, out var h, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) || h.collider.transform.IsChildOf(player) || h.collider.transform.IsChildOf(transform);
+        bool stand = line && dist < 80f;
+        // comes on until it has the street, then stands; moves again if you get out of its sight
+        if (now >= nextPath && agent && agent.isOnNavMesh)
+        {
+            nextPath = now + 0.4f; agent.isStopped = stand; agent.updateRotation = !stand;
+            if (!stand) agent.SetDestination(player.position);
+        }
+        var flat = Vector3.ProjectOnPlane(tgt - transform.position, Vector3.up).normalized;
+        if (stand && flat != Vector3.zero)
+        {
+            // broadside on: whichever side is nearer
+            var side = Vector3.Cross(Vector3.up, flat); if (Vector3.Dot(side, transform.forward) < 0) side = -side;
+            transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(side), 38f * Time.deltaTime);
+        }
+        // the gun: round on its pedestal, up and down in its cradle
+        var local = m.body.InverseTransformDirection((tgt - m.yaw.position).normalized);
+        float wantYaw = Mathf.Atan2(local.x, local.z) * Mathf.Rad2Deg, wantPitch = Mathf.Clamp(-Mathf.Asin(Mathf.Clamp(local.y, -1, 1)) * Mathf.Rad2Deg, -70f, 12f);
+        bool changing = now < pauseUntil && pauseUntil - now > 0.6f && beltChange;
+        yawA = Mathf.MoveTowardsAngle(yawA, wantYaw, (changing ? 0f : 65f) * Time.deltaTime);
+        pitchA = Mathf.MoveTowards(pitchA, changing ? -18f : wantPitch, 45f * Time.deltaTime);       // muzzles up while he works on the feed
+        m.yaw.localRotation = Quaternion.Euler(0, yawA, 0); m.cradle.localRotation = Quaternion.Euler(pitchA, 0, 0);
+        // the gunner: into the gun while it fires, back off it in the pauses, over to the ammunition box for a belt
+        float lean = now < pauseUntil ? (beltChange ? 1f : 0.45f) : 0f; gunnerLean = Mathf.MoveTowards(gunnerLean, lean, Time.deltaTime * 2.5f);
+        m.gunner.localRotation = Quaternion.Euler(-9f * gunnerLean, (aa ? -1 : 1) * 24f * (beltChange ? gunnerLean : 0), 0);
+        bool overCab = Mathf.Abs(Mathf.DeltaAngle(yawA, 0)) < 28f && pitchA > -14f;
+        Firing = line && dist < 170f && !overCab && Mathf.Abs(Mathf.DeltaAngle(yawA, wantYaw)) < 5f && Mathf.Abs(pitchA - wantPitch) < 5f;
+        if (now < pauseUntil) { Firing = false; return; }
+        beltChange = false;
+        if (!Firing || now < nextShot) { if (now - born > 240f && !line) Wreck(); return; }
+        if (burst <= 0) burst = aa ? Random.Range(12, 20) : Random.Range(8, 14);
+        nextShot = now + (aa ? 0.085f : 0.105f);
+        var mz = (burst & 1) == 0 ? m.muzzleA : m.muzzleB;
+        // a heavy gun on a rocking truck: it walks its fire on to you; cover stops it
+        float chance = Mathf.Lerp(0.2f, 0.04f, Mathf.InverseLerp(25f, 150f, dist)) * Mathf.Lerp(0.7f, 1.3f, level / 3f);
+        var pc = player.GetComponent<PlayerController>(); if (pc && pc.crouch) chance *= 0.6f; if (pc && pc.Speed > 3f) chance *= 0.7f;
+        bool hit = Random.value < chance;
+        var end = hit ? tgt : tgt + new Vector3(Random.Range(-1f, 1f), Random.Range(-0.6f, 0.9f), Random.Range(-1f, 1f)) * Mathf.Lerp(1.2f, 4f, dist / 120f);
+        var dir = (end - mz.position).normalized; var stop = mz.position + dir * 260f;
+        if (Physics.Raycast(mz.position, dir, out var rh, 260f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+        {
+            stop = rh.point;
+            if (rh.collider.transform.IsChildOf(player)) { if (ph) ph.Damage(aa ? Random.Range(16f, 24f) : Random.Range(10f, 16f), transform.position); }
+            else if (!rh.collider.transform.IsChildOf(transform) && CarDamage.Hit(rh, dir, true) == CarDamage.None) CombatFx.Impact(rh, dir);
+        }
+        CombatFx.Tracer(mz.position, stop, false, true); CombatFx.Muzzle(mz.position, dir, true, false); CombatAudio.Shot(1, mz.position, false);
+        EnemyThreats.TechnicalRounds++;
+        if (--burst <= 0)
+        {
+            // the pause: a few seconds to find you again; every fourth time, a new belt
+            bursts++; beltChange = bursts % 4 == 0;
+            pauseUntil = now + (beltChange ? Random.Range(6.5f, 9f) : Random.Range(2.6f, 4.4f)) * Mathf.Lerp(1.15f, 0.9f, level / 3f);
+            EnemyThreats.TechnicalPauses++;
+            if (beltChange && owner) owner.BeltChange();
+        }
+    }
+    bool beltChange; float gunnerLean;
+
+    void Slump()
+    {
+        if (!m.gunner) return;
+        var col = m.gunner.GetComponent<Collider>(); if (col) col.enabled = false;
+        m.gunner.localRotation = Quaternion.Euler(38f, 0, (aa ? -1 : 1) * 62f); m.gunner.localPosition += new Vector3(0, -0.12f, 0);
+        m.cradle.localRotation = Quaternion.Euler(-26f, 0, 0);
+    }
+
+    void GunnerDown()
+    {
+        if (done || silenced) return; silenced = true; Firing = false;
+        Slump(); if (agent && agent.isOnNavMesh) agent.isStopped = true;
+        if (gunnerHp) Destroy(gunnerHp);
+        if (owner) owner.GunnerDown();
+    }
+
+    void Wreck()
+    {
+        if (done) return; done = true; Firing = false; EnemyThreats.TechnicalsDestroyed++;
+        EnemyThreats.Blast(transform.position + Vector3.up, 8f, 60f, 6f);
+        if (agent) Destroy(agent);
+        Slump(); TechnicalModel.Burn(transform);
+        if (m.body && !m.body.GetComponent<CarFire>()) m.body.gameObject.AddComponent<CarFire>();
+        if (gunnerHp) Destroy(gunnerHp);
+        Destroy(hp);
     }
 }

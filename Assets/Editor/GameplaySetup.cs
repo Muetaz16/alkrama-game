@@ -12,6 +12,7 @@ public static class GameplaySetup
         if (!player.GetComponent<MarkerTool>()) player.AddComponent<MarkerTool>();
         if (!player.GetComponent<PlayerHealth>()) player.AddComponent<PlayerHealth>();
         ClearToyProps();
+        MarketClear.Apply();          // the web city's fruit market: out, barriers and wrecks in
         BakeNavMesh();
         Enemies(player.transform.position);
 
@@ -94,6 +95,7 @@ public static class GameplaySetup
     {
         var scene = UnityEditor.SceneManagement.EditorSceneManager.OpenScene("Assets/Scenes/Corniche.unity");
         ClearToyProps();
+        MarketClear.Apply();          // the web city's fruit market: out, barriers and wrecks in
         UnityEditor.SceneManagement.EditorSceneManager.SaveScene(scene);
     }
 
