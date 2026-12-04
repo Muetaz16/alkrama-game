@@ -166,46 +166,13 @@ public class SquadManager : MonoBehaviour
         var root = new GameObject("Commando_RHIB_Boat").transform;
         root.SetPositionAndRotation(pos, Quaternion.LookRotation(bowDir, Vector3.up));
 
-        Material mTube = Rp.Lit("RHIB_Tube", new Color(0.11f, 0.13f, 0.14f), 0.32f, 0.08f);
-        Material mDeck = Rp.Lit("RHIB_Deck", new Color(0.17f, 0.18f, 0.19f), 0.18f, 0.25f);
-        Material mMetal = Rp.Lit("RHIB_Metal", new Color(0.24f, 0.25f, 0.26f), 0.48f, 0.72f);
-        Material mStrap = Rp.Lit("RHIB_Accent", new Color(0.58f, 0.46f, 0.22f), 0.2f, 0.1f);
-
-        void Part(PrimitiveType pt, string nm, Vector3 lp, Vector3 sc, Vector3 rot, Material mat)
-        {
-            var g = GameObject.CreatePrimitive(pt);
-            g.name = nm;
-            Destroy(g.GetComponent<Collider>());
-            g.transform.SetParent(root, false);
-            g.transform.localPosition = lp;
-            g.transform.localEulerAngles = rot;
-            g.transform.localScale = sc;
-            g.GetComponent<MeshRenderer>().sharedMaterial = mat;
-        }
-
-        // Ribbed hull deck & keel
-        Part(PrimitiveType.Cube, "HullDeck", new Vector3(0f, 0.18f, 0f), new Vector3(1.65f, 0.24f, 4.4f), Vector3.zero, mDeck);
-        // Port & Starboard inflated Zodiac pontoons
-        Part(PrimitiveType.Capsule, "PortTube", new Vector3(-0.92f, 0.34f, -0.05f), new Vector3(0.56f, 2.25f, 0.56f), new Vector3(90f, 0f, 0f), mTube);
-        Part(PrimitiveType.Capsule, "StbdTube", new Vector3(0.92f, 0.34f, -0.05f), new Vector3(0.56f, 2.25f, 0.56f), new Vector3(90f, 0f, 0f), mTube);
-        // Raised curved tactical bow collar
-        Part(PrimitiveType.Capsule, "BowCollarL", new Vector3(-0.46f, 0.42f, 2.08f), new Vector3(0.52f, 0.85f, 0.52f), new Vector3(82f, 34f, 0f), mTube);
-        Part(PrimitiveType.Capsule, "BowCollarR", new Vector3(0.46f, 0.42f, 2.08f), new Vector3(0.52f, 0.85f, 0.52f), new Vector3(82f, -34f, 0f), mTube);
-        // Helm console, steering grab-rail & benches
-        Part(PrimitiveType.Cube, "Console", new Vector3(0f, 0.64f, -0.45f), new Vector3(0.76f, 0.72f, 0.58f), Vector3.zero, mMetal);
-        Part(PrimitiveType.Cube, "BenchFront", new Vector3(0f, 0.44f, 0.85f), new Vector3(1.48f, 0.12f, 0.38f), Vector3.zero, mDeck);
-        Part(PrimitiveType.Cube, "BenchRear", new Vector3(0f, 0.44f, -1.45f), new Vector3(1.48f, 0.12f, 0.38f), Vector3.zero, mDeck);
-        // Tactical grab straps along tubes
-        Part(PrimitiveType.Cube, "StrapL", new Vector3(-1.18f, 0.56f, 0.3f), new Vector3(0.06f, 0.05f, 2.4f), Vector3.zero, mStrap);
-        Part(PrimitiveType.Cube, "StrapR", new Vector3(1.18f, 0.56f, 0.3f), new Vector3(0.06f, 0.05f, 2.4f), Vector3.zero, mStrap);
-        // Stern twin outboard motor housing
-        Part(PrimitiveType.Cube, "Outboard", new Vector3(0f, 0.55f, -2.35f), new Vector3(0.48f, 0.72f, 0.42f), new Vector3(-8f, 0f, 0f), mMetal);
-        Part(PrimitiveType.Cylinder, "EngineShaft", new Vector3(0f, 0.10f, -2.42f), new Vector3(0.16f, 0.45f, 0.16f), Vector3.zero, mMetal);
+        // the 7.8 m black RHIB of the photographs (CommandoBoat): hypalon tube, deep-V hull, wheelhouse, jockey seats
+        CommandoBoat.Build(root);
 
         // Sea-foam wake spray behind stern
         var wakeGo = new GameObject("BoatWake");
         wakeGo.transform.SetParent(root, false);
-        wakeGo.transform.localPosition = new Vector3(0f, 0.08f, -2.5f);
+        wakeGo.transform.localPosition = new Vector3(0f, 0.08f, -3.9f);
         boatWake = wakeGo.AddComponent<ParticleSystem>();
         var main = boatWake.main;
         main.simulationSpace = ParticleSystemSimulationSpace.World;
@@ -214,7 +181,18 @@ public class SquadManager : MonoBehaviour
         var em = boatWake.emission; em.rateOverTime = 24f;
         var shp = boatWake.shape; shp.shapeType = ParticleSystemShapeType.Cone; shp.angle = 26f; shp.radius = 0.65f;
         var pr = wakeGo.GetComponent<ParticleSystemRenderer>();
-        pr.sharedMaterial = new Material(Rp.Fx) { mainTexture = Texture2D.whiteTexture, color = new Color(0.9f, 0.95f, 1f, 0.45f) };
+        // a soft round puff of spray (a plain white texture drew hard white squares)
+        var puff = new Texture2D(64, 64, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, name = "WakePuff" };
+        var px = new Color32[64 * 64];
+        for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++)
+        {
+            float dx = (x - 31.5f) / 31.5f, dy = (y - 31.5f) / 31.5f, r = Mathf.Sqrt(dx * dx + dy * dy);
+            float n = Mathf.PerlinNoise(x * 0.18f, y * 0.18f) * 0.5f + 0.5f;
+            float a = Mathf.Clamp01(1f - r); a = a * a * (3f - 2f * a) * n;
+            px[y * 64 + x] = new Color32(255, 255, 255, (byte)(a * 255));
+        }
+        puff.SetPixels32(px); puff.Apply();
+        pr.sharedMaterial = new Material(Rp.Fx) { mainTexture = puff, color = new Color(0.9f, 0.95f, 1f, 0.45f) };
 
         AssaultBoat = root;
         return root;
@@ -250,6 +228,14 @@ public class SquadManager : MonoBehaviour
             return;
         }
         SpawnCommandoTeamInternal(anchorPos, anchorForward, holdAtBeachRocks: false, offshoreDist: 16f, rideSeconds: 2.6f);
+    }
+
+    /// <summary>Story Mode: the player has opened the fight on his own after creeping up the beach - only now does the
+    /// commando boat come in from the open sea (a long run in, heard and seen coming), beach where he started from and
+    /// put the three ashore to climb up to the Corniche and join him.</summary>
+    public void CallInBoat(Vector3 anchorPos, Vector3 anchorForward)
+    {
+        SpawnCommandoTeamInternal(anchorPos, anchorForward, holdAtBeachRocks: false, offshoreDist: 80f, rideSeconds: 14f);
     }
 
     void SpawnCommandoTeamInternal(Vector3 anchorPos, Vector3 anchorForward, bool holdAtBeachRocks, float offshoreDist, float rideSeconds)
@@ -288,11 +274,12 @@ public class SquadManager : MonoBehaviour
             new( 6.2f,  3.4f),  // Slot 1 (Squad Leader / Support): right flank fire support & bounding partner
             new(-4.8f, -4.6f),  // Slot 2 (Marksman / Overwatch): rear-left overwatch, rooftops & rear security
         };
+        // crouched on the foredeck ahead of the wheelhouse, rifles over the bow tube, ready to go over the side
         Vector3[] boatSeatLocal =
         {
-            new(-0.48f, 0.34f,  1.05f),
-            new( 0.48f, 0.34f,  0.55f),
-            new(-0.42f, 0.34f, -1.15f),
+            new(-0.42f, CommandoBoat.DeckY(2.05f),  2.05f),
+            new( 0.42f, CommandoBoat.DeckY(1.95f),  1.95f),
+            new( 0.0f,  CommandoBoat.DeckY(2.75f),  2.75f),
         };
 
         int count = Mathf.Min(profiles.Count, HeroRoster.SquadSize);
@@ -365,10 +352,11 @@ public class SquadManager : MonoBehaviour
                 float u = Mathf.Clamp01(boatTimer / Mathf.Max(0.5f, boatDuration));
                 float ease = 1f - Mathf.Pow(1f - u, 2.4f); // decelerates realistically as keel hits beach sand
                 Vector3 pos = Vector3.Lerp(boatStartPos, boatBeachPos, ease);
-                float bob = Mathf.Sin(Time.time * 3.8f) * 0.06f * (1f - ease * 0.7f);
-                float pitchWave = Mathf.Sin(Time.time * 3.1f) * 3.2f * (1f - ease);
-                AssaultBoat.position = new Vector3(pos.x, PlayerController.WaterLevel + bob, pos.z);
-                AssaultBoat.rotation = Quaternion.LookRotation(-seaOutwardDir, Vector3.up) * Quaternion.Euler(pitchWave, 0f, Mathf.Sin(Time.time * 2.4f) * 2.2f);
+                // riding the swell the water shader draws (SeaWaves), bow lifted a little while she is under way
+                SeaWaves.Ride(AssaultBoat, CommandoBoat.Length, CommandoBoat.Beam, out float rise, out float wp, out float wr);
+                float under = (1f - ease) * 3.5f;
+                AssaultBoat.position = new Vector3(pos.x, PlayerController.WaterLevel + rise, pos.z);
+                AssaultBoat.rotation = Quaternion.LookRotation(-seaOutwardDir, Vector3.up) * Quaternion.Euler(-(wp * 1.2f + under), 0f, -wr * 1.3f);
                 if (u >= 1f)
                 {
                     boatMoving = false;
@@ -380,7 +368,10 @@ public class SquadManager : MonoBehaviour
             else
             {
                 // Gentle moored wave bobbing at the shoreline
-                AssaultBoat.position = new Vector3(boatBeachPos.x, PlayerController.WaterLevel + Mathf.Sin(Time.time * 1.9f) * 0.025f, boatBeachPos.z);
+                // beached: her keel is on the sand, so only the stern still lifts a little on the swell
+                SeaWaves.Ride(AssaultBoat, CommandoBoat.Length, CommandoBoat.Beam, out float rise, out float wp, out float wr);
+                AssaultBoat.position = new Vector3(boatBeachPos.x, PlayerController.WaterLevel + rise * 0.3f, boatBeachPos.z);
+                AssaultBoat.rotation = Quaternion.LookRotation(-seaOutwardDir, Vector3.up) * Quaternion.Euler(-wp * 0.4f, 0f, -wr * 0.35f);
             }
         }
 

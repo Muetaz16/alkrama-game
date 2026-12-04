@@ -1,0 +1,190 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+// What he carries and is not holding, on him where a soldier of a special unit carries it:
+//   - the long gun not in his hands (the machine gun, or the rifle / SVD / RPG-7 he took as his second weapon) on his
+//     back on its sling, diagonally, muzzle up over the right shoulder; a second one, when both are put away (knife or
+//     grenade in his hand), crosses it over the left shoulder;
+//   - the knife on the front of the plate carrier, left side, handle up, where the right hand draws it across the body;
+//   - the grenades of the kind he chose in their pouches on the front of the carrier, right of the knife, one fewer
+//     for each one thrown;
+//   - while his hands are busy (the opening scene: taking off the mask and the rebreather) the gun in hand hangs on its
+//     sling across his chest, muzzle down to the left, and comes back up into his hands after.
+// The guns stay under the hand bone; they are only placed here, last in the frame, after the body has been posed
+// (so the arm IK never drags them), and go back to their place in the hand when he draws them.
+[DefaultExecutionOrder(600)]
+public class BodyGear : MonoBehaviour
+{
+    /// <summary>The opening scene sets this: the gun in hand hangs on its sling in front of him.</summary>
+    public bool hang;
+    public static int Stowed { get; private set; }          // for the probes: how many guns are on him and not in hand
+
+    WeaponController wc; TacticalMechanics tm; Transform chest;
+    class Home { public Vector3 lp; public Quaternion lr; public Vector3 centre, size; public bool away; }
+    readonly Dictionary<Transform, Home> home = new();
+    Transform kit; readonly List<Transform> nades = new(); Transform sheath; int nadeKind = -1;
+
+    /// <summary>Slot of the third-person guns (0 rifle, 1 SVD, 2 knife, 3 launcher, 4 machine gun) to the weapon number.</summary>
+    public static int WeaponOf(int slot) => slot == 3 ? 4 : slot == 4 ? 3 : slot;
+    /// <summary>He carries it (the armoury's strict rule): it is on him, in his hands or put away.</summary>
+    public static bool OnHim(int slot) => !HeroRoster.Unrestricted && HeroRoster.Carries(WeaponOf(slot));
+
+    public void Init(WeaponController w, Transform chestBone)
+    {
+        wc = w; chest = chestBone; TryGetComponent(out tm);
+        if (!chest) return;
+        kit = new GameObject("Vest kit").transform; kit.SetParent(chest, false);
+        kit.localScale = Vector3.one / Mathf.Max(0.01f, chest.lossyScale.x);
+        // the knife's sheath: dark nylon, on the left of the plate carrier, a little below the collar
+        var nylon = Rp.Lit("Vest nylon", new Color(0.13f, 0.14f, 0.12f), 0f, 0.12f);
+        sheath = Shapes.Prim(PrimitiveType.Cube, "knife sheath", kit, nylon, Vector3.zero, new Vector3(0.05f, 0.2f, 0.022f));
+    }
+
+    void Nades(int kind)
+    {
+        foreach (var n in nades) if (n) Destroy(n.gameObject);
+        nades.Clear(); nadeKind = kind;
+        var pouchMat = Rp.Lit("Grenade pouch", new Color(0.2f, 0.22f, 0.15f), 0f, 0.1f);
+        bool fp = wc && wc.FirstPersonBody;
+        for (int i = 0; i < 4; i++)
+        {
+            var h = new GameObject("Vest grenade " + i).transform; h.SetParent(kit, false);
+            // the pouch holds the lower half; the fuze, spoon and ring stand out of it
+            Shapes.Prim(PrimitiveType.Cube, "pouch", h, pouchMat, new Vector3(0, -0.012f, 0), new Vector3(0.068f, kind == 0 ? 0.05f : 0.075f, 0.05f));
+            var g = GunFactory.Grenade(h, kind); g.localPosition = new Vector3(0, kind == 0 ? 0.0f : -0.01f, 0);
+            foreach (var r in h.GetComponentsInChildren<Renderer>(true)) r.shadowCastingMode = fp ? UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly : UnityEngine.Rendering.ShadowCastingMode.On;
+            nades.Add(h);
+        }
+    }
+
+    void LateUpdate()
+    {
+        if (!wc || !chest) return;
+        var F = transform.forward; var R = transform.right; var U = transform.up;
+        int held = wc.HeldSlot;
+        Stowed = 0;
+
+        // ---- the long guns ----
+        int n = 0;
+        float backOut = wc.PackShown ? 0.12f : 0f;        // over the RPG pack, when he has it on
+        foreach (int s in new[] { 4, 0, 1, 3 })           // the machine gun first, then the second weapon
+        {
+            var g = wc.GunFor(s); if (!g) continue;
+            bool inHand = s == held;
+            if (inHand && wc.RifleSlung) continue;          // swimming: on his back on the sling (WeaponController.Sling)
+            bool away = inHand ? hang : OnHim(s);
+            if (!away) { Back(g); if (!inHand && g.gameObject.activeSelf) g.gameObject.SetActive(false); continue; }
+            if (!g.gameObject.activeSelf) g.gameObject.SetActive(true);
+            var k = Keep(g);
+            float thick = Mathf.Clamp(k.size.x, 0.03f, 0.14f) * 0.5f;
+            if (inHand)
+            {
+                // hanging on the two-point sling across his chest, muzzle down to his left
+                var along = (-U * 0.78f - R * 0.5f + F * 0.18f).normalized;
+                Lay(g, k, chest.position + F * (0.17f + thick) - U * 0.2f + R * 0.02f, along);
+            }
+            else
+            {
+                var along = (n == 0 ? U * 0.88f + R * 0.47f : U * 0.88f - R * 0.47f).normalized;
+                Lay(g, k, chest.position - F * (0.16f + backOut + thick + n * 0.075f) - U * 0.12f, along);
+                n++;
+            }
+            Stowed++;
+        }
+
+        // ---- the knife ----
+        var knife = wc.GunFor(2);
+        bool knifeAway = knife && held != 2;
+        Vector3 knifeAt = chest.position + F * 0.17f - R * 0.1f - U * 0.07f;
+        if (knife)
+        {
+            if (knifeAway)
+            {
+                if (!knife.gameObject.activeSelf) knife.gameObject.SetActive(true);
+                var k = Keep(knife);
+                var along = (-U + R * 0.12f).normalized;
+                Lay(knife, k, knifeAt + F * 0.012f - U * 0.04f, along, k.size.x <= k.size.y ? Vector3.Cross(F, along) : F);
+            }
+            else Back(knife);
+        }
+        if (sheath)
+        {
+            sheath.gameObject.SetActive(knifeAway || held == 2);
+            sheath.SetPositionAndRotation(knifeAt - U * 0.06f, Quaternion.LookRotation(F, (U - R * 0.12f).normalized));
+        }
+
+        // ---- the grenades ----
+        if (tm && kit)
+        {
+            int kind = HeroRoster.Unrestricted ? 0 : Mathf.Clamp(HeroRoster.Grenade, 0, 2);
+            if (kind != nadeKind) Nades(kind);
+            int show = Mathf.Clamp(tm.CarriedLeft - (wc.GrenadeInHand ? 1 : 0), 0, nades.Count);
+            for (int i = 0; i < nades.Count; i++)
+            {
+                if (!nades[i]) continue;
+                if (nades[i].gameObject.activeSelf != (i < show)) nades[i].gameObject.SetActive(i < show);
+                nades[i].SetPositionAndRotation(chest.position + F * 0.165f - U * 0.2f + R * (0.0f + i * 0.07f), Quaternion.LookRotation(F, U));
+            }
+        }
+    }
+
+    /// <summary>For the probes: where each thing on him is and whether it is drawn.</summary>
+    public string Describe()
+    {
+        if (!wc || !chest) return "no gear";
+        var sb = new System.Text.StringBuilder($"unrestricted {HeroRoster.Unrestricted}, first person {wc.FirstPersonBody}, held slot {wc.HeldSlot}, pack {wc.PackShown}; ");
+        string One(string name, Transform t)
+        {
+            if (!t) return name + " none; ";
+            var rs = t.GetComponentsInChildren<Renderer>(true); var d = transform.InverseTransformPoint(t.position) - transform.InverseTransformPoint(chest.position);
+            int en = 0, vis = 0; foreach (var r in rs) { if (r.enabled) en++; if (r.shadowCastingMode != UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly) vis++; }
+            return $"{name} active {t.gameObject.activeInHierarchy} renderers {rs.Length} enabled {en} drawn {vis} layer {t.gameObject.layer} at chest+({d.x:F2},{d.y:F2},{d.z:F2}); ";
+        }
+        for (int s = 0; s < 5; s++) sb.Append(One("slot" + s, wc.GunFor(s)));
+        sb.Append(One("sheath", sheath)); if (nades.Count > 0) sb.Append(One("nade0", nades[0]));
+        sb.Append($"nades shown {nades.FindAll(n => n && n.gameObject.activeSelf).Count}, carried {(tm ? tm.CarriedLeft : -1)}");
+        return sb.ToString();
+    }
+
+    Home Keep(Transform g)
+    {
+        if (!home.TryGetValue(g, out var k)) { k = new Home(); home[g] = k; }
+        if (!k.away) { k.lp = g.localPosition; k.lr = g.localRotation; Measure(g, k); k.away = true; }
+        return k;
+    }
+
+    void Back(Transform g)
+    {
+        if (!g || !home.TryGetValue(g, out var k) || !k.away) return;
+        g.SetLocalPositionAndRotation(k.lp, k.lr); k.away = false;
+    }
+
+    /// <summary>The model under the gun was rebuilt (another machine gun, the other SVD muzzle): measure it again.</summary>
+    public void Rebuilt(Transform g) { if (g && home.TryGetValue(g, out var k) && k.away) Measure(g, k); }
+
+    // its middle and its size in its own frame, from the meshes
+    static void Measure(Transform g, Home k)
+    {
+        var inv = g.worldToLocalMatrix; Vector3 mn = Vector3.one * 1e9f, mx = -mn; bool any = false;
+        foreach (var mf in g.GetComponentsInChildren<MeshFilter>(true))
+        {
+            if (!mf.sharedMesh) continue; var b = mf.sharedMesh.bounds; var m = inv * mf.transform.localToWorldMatrix;
+            for (int i = 0; i < 8; i++)
+            {
+                var c = b.center + Vector3.Scale(b.extents, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
+                var p = m.MultiplyPoint3x4(c); mn = Vector3.Min(mn, p); mx = Vector3.Max(mx, p); any = true;
+            }
+        }
+        if (!any) { k.centre = Vector3.zero; k.size = Vector3.one * 0.1f; return; }
+        var sc = g.lossyScale;
+        k.centre = (mn + mx) * 0.5f; k.size = Vector3.Scale(mx - mn, sc);
+    }
+
+    // its middle at 'at', the muzzle (+z) along 'along', lying flat against him (its thin side, x, against the body)
+    void Lay(Transform g, Home k, Vector3 at, Vector3 along, Vector3 up = default)
+    {
+        if (up == default) up = Vector3.Cross(transform.forward, along);
+        var rot = Quaternion.LookRotation(along, up);
+        g.rotation = rot; g.position = at - g.TransformVector(k.centre);
+    }
+}

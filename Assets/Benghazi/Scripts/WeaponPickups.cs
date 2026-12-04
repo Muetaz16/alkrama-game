@@ -129,7 +129,7 @@ public class WeaponPickups : MonoBehaviour
 
     void OnGUI()
     {
-        if (!player || GameStart.MenuOpen) return;
+        if (!player || GameStart.MenuOpen || DiverIntro.Running) return;
         float w = Screen.width, h = Screen.height;
         UiKit.Ensure(h);
         var d = Nearest(player.transform.position + Vector3.up * 0.8f, Reach);

@@ -44,7 +44,8 @@ public class VehicleEngine : MonoBehaviour
         engine = Source(loop, true, baseVol, bomb ? 10f : 9f, 240f);
         engine.time = Random.Range(0f, loop.length * 0.9f);                 // two of them never in step
         engine.Play();
-        if (bomb) { hornSrc = Source(horn, false, 1f, 14f, 320f); nextHorn = Time.time + Random.Range(0.6f, 1.6f); }
+        // (no horn: a driver on his way to blow himself up does not announce it. What gives him away is the engine,
+        // driven flat out, and the squad shouting on the radio)
         if (bomb && recFloor) floor = Source(recFloor, false, 1f, 12f, 260f);
         // the alert, heard in the head: a recording of a vehicle coming, its own source so it ends with the vehicle
         alert = gameObject.AddComponent<AudioSource>(); alert.spatialBlend = 0f; alert.priority = 6; alert.playOnAwake = false;

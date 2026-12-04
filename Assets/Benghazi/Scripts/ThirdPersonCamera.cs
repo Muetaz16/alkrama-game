@@ -30,8 +30,59 @@ public class ThirdPersonCamera : MonoBehaviour
         if (!externalInput && !GameStart.MenuOpen && Application.isFocused) { Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false; }
     }
 
+    // ---------- the first menus: a fighter on watch ----------
+    // Behind the title the soldier is not a statue. He has just fired and is doing what trained men do after it:
+    // rifle still up and gripped, muzzle a little under the line of sight so the eyes see over the sights, he works
+    // the ground in sectors - a look, a hold of two or three seconds while the eyes search it, the next sector -
+    // head and muzzle moving together, the shoulders rising and falling with slow, controlled breaths.
+    // Only on the first menus (until the first mission); the pause menu keeps the frozen battle as it is.
+    [HideInInspector] public float WatchYaw, WatchPitch;     // the look of the watch on top of yaw / pitch (the rifle follows it)
+    public bool Watching { get; private set; }
+    float watchT; Vector3 watchPos;
+    static readonly Vector3[] Sectors =        // yaw, pitch offset (degrees), seconds held
+    {
+        new(0f, 0f, 2.6f), new(-13f, 1.2f, 3.1f), new(-27f, 2.6f, 2.4f), new(-9f, 0.4f, 2.2f),
+        new(9f, -0.6f, 2.8f), new(19f, 1.6f, 2.5f), new(5f, -0.2f, 2.0f), new(-18f, 3.2f, 2.9f),
+    };
+    const float SweepTime = 1.45f;
+
+    void MenuWatch()
+    {
+        if (!target || !firstPerson) return;
+        float dt = Mathf.Min(Time.unscaledDeltaTime, 0.1f);
+        if (!Watching) { Watching = true; watchT = 0; watchPos = transform.position; }
+        watchT += dt;
+        // where in the round of sectors: hold, then sweep to the next one
+        float t = watchT, cycle = 0; foreach (var s in Sectors) cycle += s.z + SweepTime;
+        t %= cycle; int i = 0;
+        while (t > Sectors[i].z + SweepTime) { t -= Sectors[i].z + SweepTime; i = (i + 1) % Sectors.Length; }
+        var from = Sectors[i]; var to = Sectors[(i + 1) % Sectors.Length];
+        float k = t < from.z ? 0 : (t - from.z) / SweepTime;
+        k = k * k * k * (k * (k * 6 - 15) + 10);                   // the head starts and stops gently, fast in between
+        float y = Mathf.Lerp(from.x, to.x, k), p = Mathf.Lerp(from.y, to.y, k);
+        // the eyes search the sector while the head holds: small, slow wanders
+        float hold = 1 - Mathf.Sin(k * Mathf.PI);
+        y += (Mathf.Sin(watchT * 0.9f) * 0.35f + Mathf.Sin(watchT * 2.3f + 1f) * 0.12f) * hold;
+        p += (Mathf.Sin(watchT * 0.7f + 2f) * 0.2f) * hold;
+        // controlled breathing: about four seconds a breath, the view rises a little on the in-breath
+        float br = Mathf.Sin(watchT * 2f * Mathf.PI / 4.2f);
+        p += br * 0.22f;
+        WatchYaw = y; WatchPitch = p;
+        transform.SetPositionAndRotation(watchPos + Vector3.up * (br * 0.0035f), Quaternion.Euler(pitch + p, yaw + y, -y * 0.03f));
+    }
+
+    void EndWatch()
+    {
+        if (!Watching) return;
+        Watching = false; WatchYaw = WatchPitch = 0;
+        transform.position = watchPos;
+    }
+
     void LateUpdate()
     {
+        if (GameStart.MenuOpen && !MenuMusic.Finished && !System.Environment.CommandLine.Contains("-autotest")) { MenuWatch(); return; }
+        EndWatch();
+        if (DiverIntro.OwnsCamera) return;          // the opening scene has the camera (it used to be overwritten here every frame)
         if (!target || GameStart.MenuOpen || Time.timeScale <= 0.0001f) return;
         var d = lookDelta; lookDelta = Vector2.zero;
         if (!externalInput && !GameStart.MenuOpen)

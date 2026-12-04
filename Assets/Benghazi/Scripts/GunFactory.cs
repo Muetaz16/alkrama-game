@@ -919,8 +919,9 @@ public static partial class GunFactory
     public static Transform Knife(Transform parent)
     {
         Init();
-        var real = RealKnife(parent);
-        if (real) return real;
+        // the black tactical knife of the owner's photographs (GunFactoryKnife.cs); the KA-BAR model is no longer used
+        var sculpted = SculptedKnife(parent);
+        if (sculpted) return sculpted;
         var g = Node(parent, "Knife", Vector3.zero);
         // blade: satin body, bright sharpened edge, dark fuller, clip point
         Prism(g, blade, P(0.058f, 0.013f, 0.17f, 0.013f, 0.2f, 0.006f, 0.232f, -0.002f, 0.205f, -0.009f, 0.17f, -0.0125f, 0.058f, -0.0125f), 0.0045f, 0, "blade", 20f);

@@ -51,7 +51,7 @@ public class EnemyAI : Damageable
     public static int BlockedWallShots, VerifiedClearShots; // anti-wall telemetry verified during live playtests
     public static int BackTurns;            // times a man ran from you with his back turned in a fight: must stay 0
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetEnemyStatics() { All.Clear(); MateShots = MateHits = 0; ShotsFired = GrenadesThrown = BlockedWallShots = VerifiedClearShots = BackTurns = 0; }
+    static void ResetEnemyStatics() { All.Clear(); MateShots = MateHits = FellBack = WentIn = 0; ShotsFired = GrenadesThrown = BlockedWallShots = VerifiedClearShots = BackTurns = 0; }
     const float Range = 60f, Hearing = 45f;
     const int Mag = 30;
     // paces chosen to sit on the clips (walk 1.92, run 4.8, sprint 7.2, crouch-walk 2.04 m/s) so the feet stay planted
@@ -240,6 +240,39 @@ public class EnemyAI : Damageable
         d.open?.Invoke();
     }
 
+    // ---------- falling back (StreetGarrison: his street has lost too many men) ----------
+    // He gets out of the open to a place further from you - a lane, a corner, a doorway - backing and firing while
+    // you can see him (the rule below: never his back to you). At a doorway he goes in and holds the room; anywhere
+    // else he goes down behind what is there and fights from it for a while before he comes again.
+    Vector3? fallTo; EnemyDoorway fallDoor; float fallUntil;
+    public bool FallingBack => fallTo.HasValue;
+    public static int FellBack, WentIn;
+    public void FallBack(Vector3 to, EnemyDoorway door)
+    {
+        if (dead || posted || entering || !OnNav) return;
+        fallTo = to; fallDoor = door; fallUntil = Time.time + 14f;
+        holdUntil = 0; holdFor = 0; ambushUntil = 0; hasCover = false; peeking = dashing = false; alerted = true;
+        if (player) Known(player.position);
+        FellBack++;
+    }
+    void FallBackDone(Vector3 pos)
+    {
+        var door = fallDoor; fallTo = null; fallDoor = null;
+        if (door && !door.window && Flat(pos, door.transform.position) < 2.6f)
+        {
+            // into the building: through the threshold to the room behind it, and he holds it from there
+            if (agent) agent.enabled = false;
+            route = new[] { door.transform.position, door.inside }; routeI = 0; hopLeg = -1; hopT = -1;
+            entering = true; huntOnExit = false; door.open?.Invoke(); WentIn++;
+            return;
+        }
+        var toP = player ? player.position - pos : transform.forward; toP.y = 0;
+        coverDir = toP.sqrMagnitude > 0.01f ? toP.normalized : transform.forward;
+        hasCover = true; cover = new CoverSpot { pos = pos, side = new Vector3(-coverDir.z, 0, coverDir.x), top = 1f };
+        holdUntil = Time.time + 8f + R * 6f; holdPush = true; coverCheckT = 10f; peeksLeft = 9999; phaseT = (0.6f + R * 1.4f) * tempo;
+        home = wander = pos;
+    }
+
     // told to go and find you: like Alert, and from now on he keeps coming back for you whenever he has lost you
     public void Hunt(Vector3 at)
     {
@@ -326,16 +359,55 @@ public class EnemyAI : Damageable
         return any;
     }
 
+    // ---------- the infiltration: men who do not know you are there ----------
+    // While the player is creeping up behind the shore rocks (MissionDirector sets Stealth), a man who has not been
+    // alerted does not see him the instant a line of sight opens. He NOTICES him, over time: quickly close by, slowly
+    // far off; much more slowly a man who is crouched, and hardly at all one who lies flat; a man who keeps still is
+    // harder to pick out than one who moves, a running one is seen at once; at the edge of his view less than in the
+    // middle of it. 'Suspicion' runs from 0 to 1; at 1 he has seen you, and he shouts it to his mates. Out of sight
+    // it fades again. Right behind him he hears you, unless you are crouched and slow.
+    public static bool Stealth;
+    public float Suspicion => aware;
+    float aware, lastLookAt;
+    PlayerController pcStealth;
+
     void Look()
     {
         if (!player || (ph && ph.Dead)) { sees = false; return; }
         var cam = Camera.main;
         Vector3 pEye = cam ? cam.transform.position : PlayerTarget;
         var to = pEye - Eye; distToPlayer = to.magnitude;
-        bool inView = alerted || distToPlayer < 8f || Vector3.Angle(transform.forward, to) < 75f;
+        bool sneaking = Stealth && !alerted;
+        if (sneaking && !pcStealth) pcStealth = player.GetComponent<PlayerController>();
+        bool quietMove = sneaking && pcStealth && (pcStealth.crouch || pcStealth.prone) && pcStealth.Speed < 2.6f;
+        float angle = Vector3.Angle(transform.forward, to);
+        bool inView = alerted || distToPlayer < (sneaking ? (quietMove ? 1.4f : 3.5f) : 8f) || angle < (sneaking ? 68f : 75f);
         bool was = sees;
         // STRICT BI-DIRECTIONAL VISIBILITY: enemy only sees player if BOTH Eye->Player AND Player->Eye are clear (glass allowed, solid walls NEVER)
         sees = distToPlayer < sightRange && inView && ClearLineBothWays(Eye, pEye);
+        float lookDt = Mathf.Clamp(Time.time - lastLookAt, 0f, 0.5f); lastLookAt = Time.time;
+        if (sneaking)
+        {
+            if (sees && !DiverIntro.Running)        // (nobody notices him in the opening scene: the player is not yet at the controls)
+            {
+                // how fast he notices falls off steeply with distance: about 1.6 a second at 4 m, 0.4 at 20 m, 0.08 at 40 m
+                float k = 2.2f * Mathf.Exp(-distToPlayer / 12.5f);
+                if (pcStealth)
+                {
+                    if (pcStealth.prone) k *= 0.18f; else if (pcStealth.crouch) k *= 0.42f;
+                    float v = pcStealth.Speed; k *= v < 0.3f ? 0.5f : v > 4.2f ? 2.4f : Mathf.Lerp(0.8f, 1.5f, Mathf.InverseLerp(0.3f, 4.2f, v));
+                }
+                k *= Mathf.Lerp(1f, 0.4f, Mathf.Clamp01(angle / 68f));
+                aware += k * lookDt;
+            }
+            else aware = Mathf.Max(0f, aware - lookDt * 0.12f);
+            if (aware < 1f) sees = false;
+            else
+            {
+                Debug.Log($"[stealth] {name} saw the player at {distToPlayer:F0} m");
+                alerted = true;
+            }
+        }
         if (DebugSight)
         {
             string B(Vector3 a, Vector3 b) => FirstHitSkip(a, b, null, out var bh) ? $"{bh.collider.name}<{(bh.collider.transform.parent ? bh.collider.transform.parent.name : "-")}> at {bh.distance:F1} m" : "nothing";
@@ -396,6 +468,17 @@ public class EnemyAI : Damageable
 
     // fresh word of where you are: drop any search he was on
     void Known(Vector3 at) { lastSeen = at; searching = scanning = false; searchLeft = 2 + (lookSeed > 3.14f ? 1 : 0); }
+
+    /// <summary>The infiltration begins: he does not know the player is anywhere near. A man put behind cover to hold
+    /// it stays crouched there, watching; the others stand their ground and look up and down the street. From now on
+    /// he has to notice the player (Stealth) or hear him before he fights.</summary>
+    public void Unaware()
+    {
+        if (dead) return;
+        alerted = sees = false; lastSeen = null; aware = 0; searching = scanning = peeking = false; mateTgt = null;
+        pushy = false; seenT = 99; idleYaw = transform.eulerAngles.y; home = wander = transform.position;
+        if (hasCover && !posted) ambushUntil = float.MaxValue;
+    }
 
     // told where the player is: he joins the fight
     public void Alert(Vector3 at)
@@ -542,6 +625,12 @@ public class EnemyAI : Damageable
             // grenade! get clear of it (if that is away from you he goes backwards, see below - no turning tail)
             var away = pos - nade.position; away.y = 0;
             goal = pos + away.normalized * 8f; speed = SprintS; hasCover = false; coverRetryAt = 0; peeking = dashing = false; Mode = State.Evade;
+        }
+        else if (fallTo.HasValue)
+        {
+            // falling back to the place he was given (see FallBack)
+            Mode = State.Evade; goal = fallTo; speed = RunS; weaponUp = true; canShoot = sees && distToPlayer < 35f;
+            if (Flat(pos, fallTo.Value) < 1.3f || now > fallUntil) FallBackDone(pos);
         }
         else if (!alerted)
         {

@@ -98,6 +98,7 @@ public class GameStart : MonoBehaviour
         if (wc) { wc.externalInput = false; wc.frozen = false; }
         if (rig) rig.externalInput = false;
         if (Application.isFocused) { Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false; }
+        MenuMusic.MissionStarted();
         var director = FindFirstObjectByType<MissionDirector>();
         if (director) director.StartSelectedMission(storyPhase);
     }
@@ -121,6 +122,7 @@ public class GameStart : MonoBehaviour
         returnToPause = false;
         screen = forceScreen ?? (Loc.Chosen ? ScreenState.MainMenu : ScreenState.Language);
         MenuOpen = true;
+        MenuMusic.Play();                // the march, from the first screen until the first mission
     }
 
     void Deploy(HeroRoster.MissionMode mode, int storyPhase = 1)
@@ -135,6 +137,7 @@ public class GameStart : MonoBehaviour
         if (tm) tm.ApplyLoadoutGear();
         MenuOpen = false; returnToPause = false; MenuClosedUnscaledAt = Time.unscaledTime; Time.timeScale = keepScale; AudioListener.pause = false;
         handBack = true; handFrames = 0;
+        MenuMusic.MissionStarted();
         var director = FindFirstObjectByType<MissionDirector>();
         if (director) director.StartSelectedMission(storyPhase);
     }
@@ -173,6 +176,7 @@ public class GameStart : MonoBehaviour
         returnToPause = true;
         screen = toOptions ? ScreenState.Options : ScreenState.Pause;
         MenuOpen = true;
+        MenuMusic.Play();                // the march comes back while the game is paused
     }
 
     void ResumeFromPause()
@@ -184,6 +188,7 @@ public class GameStart : MonoBehaviour
         AudioListener.pause = false;
         handBack = true;
         handFrames = 0;
+        MenuMusic.Resumed();
     }
 
     void HandBack()

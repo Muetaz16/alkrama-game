@@ -57,7 +57,26 @@ public class PlayerBodyPose : MonoBehaviour
         return guns.Length > 0;
     }
 
+    // Scripted hands (the opening scene: the diver takes off his mask and his rebreather): while ScriptW > 0 both
+    // hands are taken to ScriptL / ScriptR on top of whatever pose he is in, palms facing each other.
+    public static float ScriptW; public static Vector3 ScriptL, ScriptR;
+    public Transform Bone(HumanBodyBones b) => anim ? anim.GetBoneTransform(b) : null;
+
     void LateUpdate()
+    {
+        Pose();
+        if (ScriptW > 0.001f && armL && foreL && handL && armR && foreR)
+        {
+            if (!handR) handR = anim.GetBoneTransform(HumanBodyBones.RightHand);
+            if (!handR) return;
+            Vector3 right = transform.right, up = Vector3.up, fwd = transform.forward;
+            float w = Mathf.SmoothStep(0, 1, Mathf.Clamp01(ScriptW));
+            TwoBone(armL, foreL, handL, Vector3.Lerp(handL.position, ScriptL, w), -right * 0.8f - up * 0.7f - fwd * 0.1f);
+            TwoBone(armR, foreR, handR, Vector3.Lerp(handR.position, ScriptR, w), right * 0.8f - up * 0.7f - fwd * 0.1f);
+        }
+    }
+
+    void Pose()
     {
         if (!anim || !player) return;
         float dt = Mathf.Max(Time.deltaTime, 1e-4f);
@@ -105,7 +124,7 @@ public class PlayerBodyPose : MonoBehaviour
         Transform gun = null, model = null;
         for (int i = 0; i < guns.Length; i++) if (guns[i] && guns[i].gameObject.activeInHierarchy) { gun = guns[i]; model = models[i]; break; }
         if (!handR) handR = anim.GetBoneTransform(HumanBodyBones.RightHand);
-        bool on = gun && model && handR && !player.frozen && !player.Swimming && gun.parent == handR;
+        bool on = gun && model && handR && !player.frozen && !player.Swimming && gun.parent == handR && ScriptW < 0.5f;
         shoulderW = Mathf.MoveTowards(shoulderW, on ? 1 : 0, dt * 5f);
         if (!on || shoulderW < 0.01f) { LastButtGap = -1; return; }
         if (poseGun != gun)

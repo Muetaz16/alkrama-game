@@ -399,6 +399,54 @@ public class EnemySpawner : MonoBehaviour
         return placed;
     }
 
+    /// <summary>The first line on the Corniche, before anyone knows the player is there: men standing guard by their
+    /// cover (a parked car, a barrier, a corner of a building) and, above the beginner level, a lookout on a roof edge.
+    /// They are NOT hunting: they watch the street and the sea, wander a few steps and wait. They stand where the
+    /// player can see them from the rocks on the beach ('from') - he has to see them to pick his moment.</summary>
+    public int SpawnSentries(Vector3 around, int count, float radius, Vector3 from)
+    {
+        if (!enemyPrefab || !player) return 0;
+        if (!begun) prof = Difficulty.P;
+        var picks = new List<Point>();
+        foreach (int i in cover)
+        {
+            var q = points[i];
+            // ground to creep over before the first of them; where the Corniche has little cover just round the line,
+            // the nearest cover further along it does (up to three times the radius), nearest first
+            if (Flat(q.pos, around) > radius * 3f || Flat(q.pos, from) < 42f || Flat(q.pos, from) > 125f) continue;
+            if (!UnityEngine.AI.NavMesh.SamplePosition(q.pos, out var nh, 1.2f, UnityEngine.AI.NavMesh.AllAreas) || Mathf.Abs(nh.position.y - q.pos.y) > 0.8f) continue;
+            picks.Add(q);
+        }
+        var order = new Dictionary<Vector3, float>();
+        foreach (var q in picks) order[q.pos] = Flat(q.pos, around) + Random.Range(0f, 14f);
+        picks.Sort((a, b) => order[a.pos].CompareTo(order[b.pos]));
+        int placed = 0, crowded = 0, shut = 0;
+        foreach (var q in picks)
+        {
+            if (placed >= count) break;
+            if (Crowded(q.pos, 8f)) { crowded++; continue; }
+            if (IsTrappedInsideShell(q.pos)) { shut++; continue; }
+            // one in two looks out to sea, the others up and down the Corniche
+            var sea = from - q.pos; sea.y = 0; var along = Vector3.Cross(Vector3.up, sea.normalized) * (placed % 2 == 0 ? 1 : -1);
+            var look = placed % 3 == 0 ? sea.normalized : along;
+            var e = Make(q.pos, Quaternion.Euler(0, Random.Range(-35f, 35f), 0) * look); if (!e) continue;
+            made.Add(new Man { e = e, area = cur }); Spawned++; SpawnedCover++; placed++;
+        }
+        int lookouts = (int)Difficulty.Current >= 1 ? 1 : 0;
+        if (lookouts > 0 && PostedAlive() < prof.maxElevated)
+        {
+            var roofsNear = new List<Point>();
+            foreach (int i in roofs) { var q = points[i]; if (Flat(q.pos, around) < radius * 1.3f && Flat(q.pos, from) > 40f) roofsNear.Add(q); }
+            if (roofsNear.Count > 0)
+            {
+                var q = roofsNear[Random.Range(0, roofsNear.Count)];
+                var e = Make(q.pos, from - q.pos); if (e) { e.HoldPost(); made.Add(new Man { e = e, area = cur }); Spawned++; SpawnedElevated++; placed++; }
+            }
+        }
+        Note($"the first line on the Corniche: {placed} men on guard, none of them looking for you yet ({picks.Count} cover spots in reach, {crowded} already held, {shut} shut in)");
+        return placed;
+    }
+
     // you died and are back at the start: the harbour is quiet again, the district is held again, and the men
     // who were hunting you are taken away (you cannot see any of them from the harbour; the ones you can, stay)
     void Restart()

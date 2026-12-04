@@ -3,13 +3,17 @@ Explosion sounds, all CC0 (public domain), from OpenGameArt.org:
   blast_mine.wav = "Explosion" by TinyWorlds       https://opengameart.org/content/explosion-0
   blast_far.mp3  = "Explosion somewhere far" by pauliuw  https://opengameart.org/content/explosion-somewhere-far
 
-Gunshots in SFX/, CC0 (public domain), cut from "The Free Firearm Sound Library" (real firearms recorded by a
-team of college students, funded on Kickstarter in 2013), as published on OpenGameArt.org:
+Gunshots and AK handling in SFX/ (since 3 Dec 2026): cut from two clips the owner supplied, downloaded from YouTube
+("M249 SAW vs PKM vs M240B - which machine gun sounds most powerful" and "AK47 Gun Sound Effect #shorts").
+THEIR LICENCE IS NOT VERIFIED - clear the rights (or swap the files back to the CC0 set in git history) before release.
+  SawP, SawE   = the M249 burst of the comparison clip; PkmP, PkmE = its PKM burst (the M240B is not used)
+  AkP, AkE     = the AK-47 clip's full-auto bursts
+  BoltBack, BoltFwd = the AK's charging handle pulled and let go; MagOut, MagIn = the magazine out and seated
+  Each shot is the attack of one round of a burst crossfaded into the clean tail of the burst's last round, so the
+  game's own rate of fire (AK ~600, PKM ~650-700, M249 ~800 rounds a minute) builds the burst; levels matched to the
+  earlier set. The *E takes are the same shots low-passed for enemy fire nearby.
+Earlier gunshots (in git history), CC0, from "The Free Firearm Sound Library" on OpenGameArt.org:
   https://opengameart.org/content/the-free-firearm-sound-library
-  AkP, AkE   = AK-47        (C_28P, C_31P)
-  PkmP, PkmE = Mosin-Nagant (M_21P, M_26P) - the same 7.62x54R cartridge as the PKM, low end lifted
-  SawP, SawE = AR-15        (D_24P, D_32P) - the same 5.56x45 cartridge as the M249, crack lifted
-  Single shots only, 48 kHz mono; the *E takes are the same shots low-passed for enemy fire nearby.
   The heavy anti-aircraft gun, the sniper rifle and the distant battle are still made in code (CombatAudio).
 
 Vehicle sounds in Vehicles/: the owner's own recordings, used with the owner's permission (veh_motor and

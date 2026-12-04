@@ -10,8 +10,9 @@ public static class AudioProbe
     {
         var a = System.Environment.GetCommandLineArgs(); int i = System.Array.IndexOf(a, "--");
         string outDir = i >= 0 && i + 1 < a.Length ? a[i + 1] : "Temp";
+        string inDir = i >= 0 && i + 2 < a.Length ? a[i + 2] : "Assets/Resources/Audio/Vehicles";
         System.IO.Directory.CreateDirectory(outDir);
-        foreach (var guid in AssetDatabase.FindAssets("t:AudioClip", new[] { "Assets/Resources/Audio/Vehicles" }))
+        foreach (var guid in AssetDatabase.FindAssets("t:AudioClip", new[] { inDir }))
         {
             var path = AssetDatabase.GUIDToAssetPath(guid);
             var imp = (AudioImporter)AssetImporter.GetAtPath(path);

@@ -67,6 +67,25 @@ Shader "Benghazi/Water"
                 return o;
             }
 
+            // The swell: four long, gentle waves rolling in from the open sea (heights 2-10 cm, 4-16 m long, deep-water
+            // speeds), the same four as SeaWaves.cs, which rocks the boats on them. x: the height, yz: the slope.
+            float3 Swell(float2 xz, float t)
+            {
+                const float2 dirs[4] = { float2(-0.86, 0.52), float2(-0.51, 0.86), float2(-0.98, 0.20), float2(-0.02, 1.0) };
+                const float4 lw[4] = { float4(16.0, 0.10, 0, 0), float4(10.5, 0.06, 1.3, 0), float4(7.0, 0.04, 2.9, 0), float4(4.3, 0.022, 4.1, 0) };
+                float3 r = 0;
+                [unroll] for (int i = 0; i < 4; i++)
+                {
+                    float k = 6.2831853 / lw[i].x, w = sqrt(9.81 * k);
+                    float ph = k * dot(dirs[i], xz) - w * t + lw[i].z;
+                    // a little peaked (sharper crests, flatter troughs), as real swell is
+                    float s = sin(ph), c = cos(ph), pk = 1 + 0.35 * s;
+                    r.x += lw[i].y * s * pk;
+                    r.yz += lw[i].y * k * c * (1 + 0.7 * s) * dirs[i];
+                }
+                return r;
+            }
+
             half3 Waves(float2 xz, float t)
             {
                 // two layers moving in different directions, a third, larger swell
@@ -84,6 +103,9 @@ Shader "Benghazi/Water"
             {
                 float t = _Time.y * _WaveSpeed;
                 half3 n = Waves(i.positionWS.xz, t);
+                // the swell tilts the ripples with it; seen from a low eye its slopes make the long bands of light and dark
+                float3 sw = Swell(i.positionWS.xz, _Time.y);
+                n = normalize(n + half3(-sw.y, 0, -sw.z) * 1.7);
                 half3 v = GetWorldSpaceNormalizeViewDir(i.positionWS);
 
                 // how deep the water is here, from the depth buffer (sea floor / rocks / wall below)
@@ -102,6 +124,8 @@ Shader "Benghazi/Water"
                 half3 body = lerp(_ShallowColor.rgb, _DeepColor.rgb, deep * deep * (3 - 2 * deep));
                 half3 ambient = SampleSH(half3(0, 1, 0));
                 body *= ambient * 0.9 + sun.color * saturate(sun.direction.y) * 0.55 * shadow;
+                // light comes through the thin tops of the crests: a touch of green-turquoise on them, darker troughs
+                body *= 1 + saturate(sw.x * 6) * 0.35 - saturate(-sw.x * 6) * 0.12;
 
                 // sky reflection with fresnel
                 half fres = 0.02 + 0.98 * pow(1 - saturate(dot(n, v)), 5);
@@ -114,9 +138,15 @@ Shader "Benghazi/Water"
                 col += sun.color * spec * shadow;
 
                 // foam at the shore and round the rocks, broken up by the waves
-                half foamLine = 1 - saturate(depth / _FoamDistance);
+                // the wash runs up and back (the foam line breathes with a ~7 s period) and small breakers roll in:
+                // bands of foam that move from deeper water towards the beach and die in the last metre and a half
+                float surge = 0.8 + 0.3 * sin(_Time.y * 0.9) + 0.12 * sin(_Time.y * 2.3 + 1.7);
+                half foamLine = 1 - saturate(depth / (_FoamDistance * surge));
                 half breakup = saturate((n.x + n.z) * 3 + 0.55);
                 half foam = saturate(foamLine * 1.6 - (1 - breakup) * 0.8);
+                float roll = sin(depth * 4.6 + _Time.y * 1.45 + sw.x * 9);
+                half breaker = smoothstep(0.62, 0.97, roll) * saturate(1 - depth / 1.6) * saturate(depth * 6) * saturate(breakup * 1.3);
+                foam = max(foam, breaker * 0.75);
                 foam *= 1 - nearMan * 0.82;                                   // a wash round him, not a white ring
                 col = lerp(col, _FoamColor.rgb * (ambient + sun.color * 0.6 * shadow), foam);
 

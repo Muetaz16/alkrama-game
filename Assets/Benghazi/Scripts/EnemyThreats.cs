@@ -22,15 +22,21 @@ public class EnemyThreats : MonoBehaviour
     public static EnemyThreats Instance { get; private set; }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetStatics() { MachineGunners = Snipers = RpgMen = RocketsFired = MinesLaid = MinesCalled = MinesBlown = CarBombsSent = CarBombsBlown = CarBombsStopped = TechnicalsSent = TechnicalsDestroyed = TechnicalRounds = TechnicalPauses = GunnersKilled = Garrisoned = Pushed = 0; Instance = null; clips = null; }
+    static void ResetStatics() { CalledTechnicals = CalledRiders = 0; FightAt = -1; MachineGunners = Snipers = RpgMen = RocketsFired = MinesLaid = MinesCalled = MinesBlown = CarBombsSent = CarBombsBlown = CarBombsStopped = TechnicalsSent = TechnicalsDestroyed = TechnicalRounds = TechnicalPauses = GunnersKilled = Garrisoned = Pushed = 0; Instance = null; clips = null; }
 
     EnemySpawner sp; Transform player; PlayerHealth ph; PlayerController pc;
     readonly Dictionary<EnemyAI, Role> roles = new();
-    readonly Dictionary<EnemyAI, float> nextRocket = new(), unseen = new(); public static int Pushed;
+    readonly Dictionary<EnemyAI, float> nextRocket = new(), unseen = new(), rocketLag = new(); public static int Pushed;
     readonly List<Mine> mines = new();
-    CarBomb car; float nextCar, nextMine, nextRadio, nextTech, nextGarrison; bool off, probe; readonly List<Technical> techs = new(); int groundMen;
-    // A mission has at most five vehicles to destroy and at most four car bombs, whatever the level and however long it lasts
-    public const int MaxTechnicals = 5, MaxCarBombs = 4;
+    CarBomb car; float nextCar, nextMine, nextRadio, nextTech, nextGarrison, fightAt = -1; bool off, probe; readonly List<Technical> techs = new();
+    // A mission has at most five vehicles to destroy, whatever the level and however long it lasts.
+    // Car bombs (owner's rule): out on the open Corniche, before the streets, there is ONE - and at the beginner level
+    // that is the only one. At the advanced levels two to four more come, later (never at the start), in the open
+    // ground or in the streets and alleys: 2 more at level 1, 3 at level 2, 4 at level 3.
+    public const int MaxTechnicals = 5, MaxCarBombs = 5;
+    public static int CarBombsPlanned => 1 + ExtraCarBombs((int)Difficulty.Current);
+    public static int ExtraCarBombs(int level) => level <= 0 ? 0 : Mathf.Clamp(level + 1, 2, 4);
+    public static float FightAt = -1;                          // when the shooting started (the quiet start / the infiltration over)
     int Level => (int)Difficulty.Current;                      // 0 beginner .. 3 "you will not survive"
 
     void Awake()
@@ -44,7 +50,7 @@ public class EnemyThreats : MonoBehaviour
     void Start()
     {
         pc = FindFirstObjectByType<PlayerController>(); if (pc) { player = pc.transform; ph = pc.GetComponent<PlayerHealth>(); }
-        nextCar = Time.time + 50f; nextMine = Time.time + 4f; nextTech = Time.time + 30f;
+        nextCar = float.MaxValue; nextMine = Time.time + 4f; nextTech = Time.time + 30f;
         if (probe) StartCoroutine(Probe());
     }
 
@@ -53,7 +59,14 @@ public class EnemyThreats : MonoBehaviour
         if (off || !player || !sp || !Difficulty.Chosen || GameStart.MenuOpen || (ph && ph.Dead)) return;
         float now = Time.time;
         Roles(now);
-        if (sp.Quiet) return;                                  // the landing is still quiet: nothing is thrown at you yet
+        if (sp.Quiet || MissionDirector.Infiltrating) return;  // the landing is still quiet / he is still creeping up: nothing is thrown at you yet
+        if (fightAt < 0)
+        {
+            // the shooting has started: the first car bomb comes a while into the fight on the open Corniche
+            fightAt = FightAt = now; nextCar = now + Random.Range(35f, 60f) * (probe ? 0.1f : 1f);
+            nextTech = Mathf.Max(nextTech, now + 30f);
+            Debug.Log($"[threats] the fight is on: car bombs this mission {CarBombsPlanned} (one on the open Corniche{(CarBombsPlanned > 1 ? $", {CarBombsPlanned - 1} later in the open or the streets" : ", no more")})");
+        }
         if (now >= nextMine) { nextMine = now + 3f; LayMines(); }
         Mines(now);
         // (the men dug in along the streets are StreetGarrison's: four to ten on every street of the map)
@@ -63,10 +76,15 @@ public class EnemyThreats : MonoBehaviour
             nextTech = now + Mathf.Lerp(80f, 40f, Level / 3f) * Random.Range(0.8f, 1.25f);
             SendTechnical(Random.value < 0.35f);
         }
-        if (!car && now >= nextCar && CarBombsSent < MaxCarBombs && sp.Where != EnemySpawner.Ground.Inside)
+        if (!car && now >= nextCar && CarBombsSent < CarBombsPlanned)
         {
-            nextCar = now + Mathf.Lerp(95f, 45f, Level / 3f) * Random.Range(0.8f, 1.25f);
-            SendCarBomb();
+            // the first: on the open Corniche, before you are in the streets (left behind if you are already in them);
+            // the later ones: in the open or in the streets and alleys, never indoors
+            bool first = CarBombsSent == 0;
+            bool here = first ? sp.Where == EnemySpawner.Ground.Open : sp.Where != EnemySpawner.Ground.Inside;
+            if (!here) nextCar = now + 3f;
+            else if (SendCarBomb()) nextCar = now + Mathf.Lerp(85f, 50f, Level / 3f) * Random.Range(0.85f, 1.25f);
+            else nextCar = now + 5f;
         }
     }
 
@@ -78,25 +96,22 @@ public class EnemyThreats : MonoBehaviour
             if (!e || e.IsDead) continue;
             if (!roles.TryGetValue(e, out var r))
             {
-                // on a roof or a balcony: one in two is a sniper. On the ground: machine gunners and RPG men among the rifles,
-                // more of them the harder the level
-                float x = Random.value; float heavy = Mathf.Lerp(0.3f, 0.55f, Level / 3f);
-                r = e.Posted ? (x < 0.5f ? Role.Sniper : x < 0.75f ? Role.MachineGun : Role.Rifle)
-                             : (x < heavy * 0.6f ? Role.MachineGun : x < heavy * 0.85f ? Role.Rpg : Role.Rifle);
-                // one man in every eight on the ground carries the launcher, whatever the dice said
-                if (!e.Posted && ++groundMen % 8 == 3) r = Role.Rpg;
+                // what he carries depends on where he is: the armoury of his block of the district (see Armoury)
+                r = Draw(e, ArmouryAt(e.transform.position));
                 roles[e] = r; Equip(e, r);
                 if (r == Role.Rpg) nextRocket[e] = now + Random.Range(2f, 4.5f);
             }
             // Nobody sits out the battle behind a wall: a man on the ground who has not had you in his sights for
             // a while leaves his cover and comes to where he can shoot (men on roofs stay where they are)
             if (e.SeesPlayer || !unseen.ContainsKey(e)) unseen[e] = now;
-            else if (!sp.Quiet && !e.Posted && !e.Entering && now - unseen[e] > 9f && (e.GetHashCode() & 3) != 0 && !StreetGarrison.Holds(e, player.position))     // one in four holds his barricade whatever happens
+            else if (!sp.Quiet && !MissionDirector.Infiltrating && !e.Posted && !e.Entering && now - unseen[e] > 9f && (e.GetHashCode() & 3) != 0 && !StreetGarrison.Holds(e, player.position))     // one in four holds his barricade whatever happens
             {
                 unseen[e] = now - 3f; Pushed++;
                 e.Release(0f); e.Hunt(player.position);
             }
-            if (r == Role.Rpg && now >= nextRocket[e])
+            // a man who does not know you are there does not fire a rocket at you (he used to, whenever he had a line)
+            if (r == Role.Rpg && (MissionDirector.Infiltrating || !e.Alerted)) { if (!rocketLag.TryGetValue(e, out var lag)) rocketLag[e] = lag = Random.Range(3f, 14f); nextRocket[e] = now + lag; }   // once he knows: each in his own time, not all at once
+            else if (r == Role.Rpg && now >= nextRocket[e])
             {
                 // he needs a clear line from his shoulder to you - no more than that (he used to wait until the strict
                 // "sees you" test passed, which a man on the move seldom does, and never fired)
@@ -104,10 +119,59 @@ public class EnemyThreats : MonoBehaviour
                 var sh = e.transform.position + Vector3.up * 1.5f; var tgt = player.position + Vector3.up * 1.0f;
                 bool line = !Physics.Linecast(sh + (tgt - sh).normalized * 0.8f, tgt, out var lh, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) || lh.collider.transform.IsChildOf(player);
                 if (!line) nextRocket[e] = now + 0.4f;
-                else if (d > 14f && d < 130f) { nextRocket[e] = now + Random.Range(9f, 15f) * Mathf.Lerp(1.3f, 0.8f, Level / 3f); Rocket(e); }
+                else if (d > 14f && d < 130f) { nextRocket[e] = now + Random.Range(9f, 15f) * Mathf.Lerp(1.3f, 0.8f, Level / 3f) * (1f + 0.5f * SideTasks.CachesBlown); Rocket(e); }   // every ammunition store blown: rockets come slower
             }
         }
-        if (roles.Count > 64) foreach (var k in roles.Keys.Where(k => !k).ToList()) { roles.Remove(k); nextRocket.Remove(k); unseen.Remove(k); }
+        if (roles.Count > 64) foreach (var k in roles.Keys.Where(k => !k).ToList()) { roles.Remove(k); nextRocket.Remove(k); unseen.Remove(k); rocketLag.Remove(k); }
+    }
+
+    // ---------- what each part of the district is armed with ----------
+    // The enemy is not one arsenal spread evenly over the map. One street is held by a few men with rifles and nothing
+    // else; the next has a belt-fed gun at its barricade; a strongpoint has machine guns, launchers and a marksman on a
+    // roof. The district is cut into blocks 70 m across, and each block's armoury is drawn once - the same every time
+    // you come back to it - by the level (more of the lightly armed blocks at the beginner level). The armoury is how
+    // many machine guns, launchers and scoped rifles that block has IN ACTION at once: when a gunner falls his gun may
+    // be picked up by the next man to come up, but there are never more of them than the block has.
+    class Armoury { public string kind; public int mg, rpg, sniper; }
+    readonly Dictionary<Vector2Int, Armoury> armouries = new();
+    public static string ArmouryLog = "";
+    Vector2Int Block(Vector3 p) => new(Mathf.FloorToInt(p.x / 70f), Mathf.FloorToInt(p.z / 70f));
+    Armoury ArmouryAt(Vector3 p)
+    {
+        var key = Block(p);
+        if (armouries.TryGetValue(key, out var a)) return a;
+        var rng = new System.Random(key.x * 73856093 ^ key.y * 19349663 ^ (Level + 1) * 83492791);
+        double x = rng.NextDouble(), y = rng.NextDouble();
+        float light = new[] { 0.6f, 0.45f, 0.35f, 0.28f }[Mathf.Clamp(Level, 0, 3)], mixed = new[] { 0.3f, 0.38f, 0.4f, 0.4f }[Mathf.Clamp(Level, 0, 3)];
+        if (x < light) a = new Armoury { kind = "light: rifles", mg = y < 0.3 ? 1 : 0 };
+        else if (x < light + mixed) a = new Armoury { kind = "mixed", mg = 1, rpg = Level >= 1 || y < 0.5 ? 1 : 0, sniper = y < 0.6 ? 1 : 0 };
+        else a = new Armoury { kind = "strongpoint", mg = 2, rpg = Level >= 2 ? 2 : 1, sniper = Level >= 2 ? 2 : 1 };
+        armouries[key] = a;
+        ArmouryLog += $"block {key}: {a.kind} (mg {a.mg}, rpg {a.rpg}, sniper {a.sniper}); ";
+        Debug.Log($"[threats] block {key}: {a.kind} - machine guns {a.mg}, launchers {a.rpg}, scoped rifles {a.sniper}");
+        return a;
+    }
+
+    Role Draw(EnemyAI e, Armoury a)
+    {
+        // how many of each the block already has in action
+        var key = Block(e.transform.position); int mg = 0, rpg = 0, sn = 0;
+        foreach (var kv in roles)
+        {
+            if (!kv.Key || kv.Key.IsDead || Block(kv.Key.transform.position) != key) continue;
+            if (kv.Value == Role.MachineGun) mg++; else if (kv.Value == Role.Rpg) rpg++; else if (kv.Value == Role.Sniper) sn++;
+        }
+        float x = Random.value;
+        if (e.Posted)
+        {
+            // on a roof or a balcony: the scoped rifle if the block has one, else a machine gun over the street, else a rifle
+            if (sn < a.sniper && x < 0.7f) return Role.Sniper;
+            if (mg < a.mg && x < 0.85f) return Role.MachineGun;
+            return Role.Rifle;
+        }
+        if (mg < a.mg && x < 0.4f) return Role.MachineGun;
+        if (rpg < a.rpg && x < 0.7f) return Role.Rpg;
+        return Role.Rifle;
     }
 
     public Role RoleOf(EnemyAI e) => e && roles.TryGetValue(e, out var r) ? r : Role.Rifle;
@@ -154,6 +218,7 @@ public class EnemyThreats : MonoBehaviour
         var go = new GameObject("Enemy rocket"); go.layer = 2; go.transform.SetPositionAndRotation(from, Quaternion.LookRotation(dir)); RpgModel.Round(go.transform, false);
         go.AddComponent<EnemyRocket>().Init(dir, e.transform);
         RocketsFired++;
+        if (RocketsFired <= 3) Debug.Log($"[threats] rocket {RocketsFired} at {Time.time:F1} s from {Vector3.Distance(from, player.position):F0} m (infiltrating {MissionDirector.Infiltrating}, quiet {sp.Quiet})");
         CombatAudio.Shot(1, from, false); CombatFx.Muzzle(from, dir, true, false);
         Radio(Loc.T("آر بي جي! انبطح!", "RPG! Get down!"), 4f);
     }
@@ -227,6 +292,30 @@ public class EnemyThreats : MonoBehaviour
         TechnicalsSent++; nextRadio = 0;
         Radio(antiAircraft ? Loc.T($"بيك أب بمدفع 23 مضاد للطيران {Side(player, at)}! احتمِ بساتر صلب، واضربه بالقاذف أو برمانة!", $"Pickup with a twin 23 mm {Side(player, at)}! Hard cover - hit it with the launcher or a grenade!")
                            : Loc.T($"بيك أب برشاش 14.5 {Side(player, at)}! اضرب الرامي حين يتوقف عن الرمي!", $"Pickup with a 14.5 {Side(player, at)}! Hit the gunner when he stops firing!"), 6f);
+        return true;
+    }
+
+    // Called in by a street that is falling back (StreetGarrison): a pickup with its gun and a few men riding in the
+    // back, who jump down where it stops and come for you. Over and above the mission's own vehicles.
+    public static int CalledTechnicals, CalledRiders;
+    public bool CallReinforcement(bool antiAircraft, int riders)
+    {
+        if (!player || sp == null || sp.spots == null || !StartPoint(60f, 140f, out var at)) return false;
+        var carrier = new GameObject(antiAircraft ? "Technical (ZU-23-2, called in)" : "Technical (KPV 14.5, called in)"); carrier.transform.position = at;
+        carrier.transform.rotation = Quaternion.LookRotation(Vector3.ProjectOnPlane(player.position - at, Vector3.up).normalized);
+        var t = carrier.AddComponent<Technical>(); t.Init(this, player, antiAircraft, Level); techs.Add(t);
+        CalledTechnicals++;
+        for (int i = 0; i < riders; i++)
+        {
+            var off = Quaternion.Euler(0, i * 120f + Random.value * 40f, 0) * Vector3.forward * 3f;
+            if (!NavMesh.SamplePosition(at + off, out var nh, 3f, NavMesh.AllAreas)) continue;
+            var e = sp.Garrison(nh.position, (player.position - nh.position).normalized, 0.9f);
+            if (!e) continue;
+            e.Release(1f); e.Hunt(player.position); CalledRiders++;
+        }
+        nextRadio = 0;
+        Radio(Loc.T($"تعزيزات العدو وصلت {Side(player, at)}: بيك أب {(antiAircraft ? "بمدفع 23" : "برشاش 14.5")} ومعه مقاتلون! خذ ساترًا صلبًا!",
+                    $"Enemy reinforcements {Side(player, at)}: a pickup with a {(antiAircraft ? "twin 23 mm" : "14.5")} and men with it! Hard cover!"), 6f);
         return true;
     }
 
@@ -372,10 +461,12 @@ public class EnemyThreats : MonoBehaviour
             car = carrier.AddComponent<CarBomb>(); car.Init(this, player, body, Mathf.Lerp(8.5f, 12.5f, Level / 3f));
             CarBombsSent++;
             nextRadio = 0;
-            Radio(Loc.T($"سيارة مفخخة تندفع نحوك {Side(player, nh.position)}! أوقفها بالنار أو ابتعد عن طريقها!", $"Car bomb coming at you {Side(player, nh.position)}! Stop it with fire or get out of its way!"), 6f);
+            Radio(Loc.T($"أسمع محرك سيارة مسرعة {Side(player, nh.position)}... إنها مفخخة! أوقفها بالنار أو ابتعد عن طريقها!", $"Engine racing {Side(player, nh.position)} - it's a car bomb! Stop it with fire or get out of its way!"), 6f);
             return true;
         }
     }
+
+    public void CarBombClose(Vector3 at, float d) { nextRadio = 0; Radio(Loc.T($"المفخخة {Side(player, at)} على بُعد {d:F0} مترًا! ركّزوا النار على السائق والمحرك!", $"Car bomb {Side(player, at)}, {d:F0} metres! Fire on the driver and the engine!"), 4f); }
 
     public void CarBombDone(bool stopped) { if (stopped) { CarBombsStopped++; Radio(Loc.T("تم إيقاف السيارة المفخخة!", "Car bomb stopped!"), 3f); } else CarBombsBlown++; }
 
@@ -608,7 +699,7 @@ public class EnemyRocket : MonoBehaviour
 // straight, and goes off when it reaches him - or when enough rounds have gone into it, wherever it then is.
 public class CarBomb : MonoBehaviour
 {
-    EnemyThreats owner; Transform player; NavMeshAgent agent; Damageable hp; float nextPath, born; bool done;
+    EnemyThreats owner; Transform player; NavMeshAgent agent; Damageable hp; float nextPath, born; bool done, warned;
 
     public void Init(EnemyThreats o, Transform p, GameObject body, float speed)
     {
@@ -618,7 +709,7 @@ public class CarBomb : MonoBehaviour
         agent.radius = 1.0f; agent.height = 1.6f; agent.speed = speed; agent.acceleration = 7f; agent.angularSpeed = 110f; agent.stoppingDistance = 0f; agent.autoBraking = false;
         agent.obstacleAvoidanceType = ObstacleAvoidanceType.LowQualityObstacleAvoidance;
         hp = gameObject.AddComponent<Damageable>(); hp.health = 260f; hp.fallsOver = false; hp.onHit = _ => { if (hp.health <= 0) Blow(true); };
-        VehicleEngine.Attach(gameObject, VehicleEngine.Kind.CarBomb, agent, player);       // heard coming: a flat-out old engine, the horn
+        VehicleEngine.Attach(gameObject, VehicleEngine.Kind.CarBomb, agent, player);       // heard coming: a flat-out old engine, nothing else
     }
 
     void Update()
@@ -626,6 +717,7 @@ public class CarBomb : MonoBehaviour
         if (done || !player) return;
         if (Time.time >= nextPath && agent.isOnNavMesh) { nextPath = Time.time + 0.3f; agent.SetDestination(player.position); }
         var d = player.position - transform.position; d.y = 0;
+        if (!warned && d.magnitude < 60f) { warned = true; if (owner) owner.CarBombClose(transform.position, d.magnitude); }
         if (d.magnitude < 5.5f) Blow(false);
         else if (Time.time - born > 70f) Blow(false);           // lost its way: it does not wander the district for ever
     }

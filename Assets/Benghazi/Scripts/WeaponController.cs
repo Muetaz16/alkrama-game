@@ -126,6 +126,8 @@ public class WeaponController : MonoBehaviour
         vm.Init(player, camRig, cam);
         vm.BuildArms(anim);                              // the soldier's own arms hold the gun in first person
         vm.onSound = OnVmSound; vm.onKnifeHit = MeleeHit; vm.onEject = () => Shell(1);
+        // what he is not holding, on him (after the arms were copied for first person, so the copy has none of it)
+        gear = gameObject.AddComponent<BodyGear>(); gear.Init(this, chest);
 
         holeMat = new Material(Rp.Fx) { name = "Bullet hole", mainTexture = HoleTexture(64) };
         scopeTex = ScopeTexture(1024); dotTex = DotTexture(32); holoTex = HoloTexture(160);
@@ -150,7 +152,7 @@ public class WeaponController : MonoBehaviour
         if (kind != builtMg)
         {
             builtMg = kind;
-            if (pkm) { for (int i = pkm.childCount - 1; i >= 0; i--) { var c = pkm.GetChild(i); c.SetParent(null); Destroy(c.gameObject); } handGun[4] = GunFactory.MG(pkm, kind); }
+            if (pkm) { for (int i = pkm.childCount - 1; i >= 0; i--) { var c = pkm.GetChild(i); c.SetParent(null); Destroy(c.gameObject); } handGun[4] = GunFactory.MG(pkm, kind); if (gear) gear.Rebuilt(pkm); }
             if (vm) vm.RebuildMg(kind);
             shownOptic = -1;
             // the new gun in the body's hand is drawn like the rest of the body: only its shadow in first person
@@ -162,7 +164,7 @@ public class WeaponController : MonoBehaviour
         if (svd != builtSvd)
         {
             builtSvd = svd;
-            if (sniper) { for (int i = sniper.childCount - 1; i >= 0; i--) { var c = sniper.GetChild(i); c.SetParent(null); Destroy(c.gameObject); } handGun[1] = GunFactory.Sniper(sniper); }
+            if (sniper) { for (int i = sniper.childCount - 1; i >= 0; i--) { var c = sniper.GetChild(i); c.SetParent(null); Destroy(c.gameObject); } handGun[1] = GunFactory.Sniper(sniper); if (gear) gear.Rebuilt(sniper); }
             if (vm) vm.RebuildSniper();
             if (camRig && vm) SetView(camRig.firstPerson);
         }
@@ -173,6 +175,13 @@ public class WeaponController : MonoBehaviour
         if (!HeroRoster.Carries(current)) switchTo = HeroRoster.StartWeapon;
     }
     public bool IsM249 => builtMg == 1;
+    // for BodyGear: the guns on the body, which one is in his hand, and whether the RPG pack is on his back
+    BodyGear gear;
+    public BodyGear Gear => gear;
+    public int HeldSlot => VmSlot(current);
+    public Transform GunFor(int slot) => slot == 0 ? rifle : slot == 1 ? sniper : slot == 2 ? knife : slot == 3 ? launcher : pkm;
+    public bool PackShown => pack && pack.gameObject.activeSelf;
+    public bool FirstPersonBody => camRig && camRig.firstPerson;
     // The order of the slots, for the number keys and the wheel: rifle, machine gun, sniper rifle, RPG-7, grenades.
     // (The knife is on F, not in the round.)
     public const int Nade = -2;
@@ -232,7 +241,7 @@ public class WeaponController : MonoBehaviour
         for (int i = 0; i < RpgSpare; i++) if (packRounds[i] && packRounds[i].gameObject.activeSelf != (i < inPack)) packRounds[i].gameObject.SetActive(i < inPack);
         // On the shoulder (third person and the shadow): the tube lies on the right shoulder with the heat guard against
         // the cheek, grips under it in front of the chest, the warhead out ahead - not held out in the hands like a rifle
-        if (launcher && launcher.gameObject.activeSelf && !slung && anim)
+        if (launcher && launcher.gameObject.activeSelf && !slung && anim && VmSlot(current) == 3 && !(gear && gear.hang))
         {
             var sh = anim.GetBoneTransform(HumanBodyBones.RightUpperArm); var head = anim.GetBoneTransform(HumanBodyBones.Head);
             if (sh)
@@ -848,11 +857,12 @@ public class WeaponController : MonoBehaviour
     void ShowWeapon()
     {
         int s = VmSlot(current);
-        if (rifle) rifle.gameObject.SetActive(s == 0);
-        if (sniper) sniper.gameObject.SetActive(s == 1);
-        if (knife) knife.gameObject.SetActive(s == 2);
-        if (launcher) launcher.gameObject.SetActive(s == 3);
-        if (pkm) pkm.gameObject.SetActive(s == 4);
+        // the ones he carries and is not holding stay on him (BodyGear puts them on his back and his vest)
+        if (rifle) rifle.gameObject.SetActive(s == 0 || BodyGear.OnHim(0));
+        if (sniper) sniper.gameObject.SetActive(s == 1 || BodyGear.OnHim(1));
+        if (knife) knife.gameObject.SetActive(true);
+        if (launcher) launcher.gameObject.SetActive(s == 3 || BodyGear.OnHim(3));
+        if (pkm) pkm.gameObject.SetActive(s == 4 || BodyGear.OnHim(4));
     }
 
     // (sounds: CombatAudio.cs; dust, tracers, flash: CombatFx.cs)
@@ -975,7 +985,7 @@ public class WeaponController : MonoBehaviour
 
     void OnGUI()
     {
-        if (GameStart.MenuOpen) return;
+        if (GameStart.MenuOpen || DiverIntro.Running) return;
         float w = Screen.width, h = Screen.height, cx = w / 2, cy = h / 2;
         var white = Texture2D.whiteTexture;
         if (Aiming && W.scope && aimT > 0.88f)

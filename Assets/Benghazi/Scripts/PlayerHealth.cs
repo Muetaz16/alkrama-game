@@ -61,6 +61,8 @@ public class PlayerHealth : MonoBehaviour
     }
 
     public void Damage(float amount, Vector3 from) => Hurt(amount, from, "shot", false);
+    /// <summary>Health back (a side task done): up to the full amount, never past it.</summary>
+    public void Heal(float amount) { if (!Dead) Health = Mathf.Min(maxHealth, Health + Mathf.Max(0f, amount)); }
 
     void Hurt(float amount, Vector3 from, string cause, bool always)
     {

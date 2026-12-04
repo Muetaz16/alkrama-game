@@ -116,7 +116,7 @@ public class TacticalHud : MonoBehaviour
 
     void OnGUI()
     {
-        if (GameStart.MenuOpen || hidden || Event.current.type != EventType.Repaint) return;
+        if (GameStart.MenuOpen || hidden || DiverIntro.Running || Event.current.type != EventType.Repaint) return;
         float w = Screen.width, h = Screen.height;
         UiKit.Ensure(h);
         GUI.depth = -100;
@@ -254,6 +254,14 @@ public class TacticalHud : MonoBehaviour
             GUI.color = UiKit.Gold;
             GUI.DrawTexture(new Rect(p.x - 4.5f, p.y - 4.5f, 9f, 9f), Texture2D.whiteTexture);
             GUI.matrix = pm;
+        }
+
+        // 4b. The side tasks (SideTasks): a square for each one still open - green the captives, orange the stores
+        foreach (var (at, col) in SideTasks.Marks)
+        {
+            Vector2 p = WorldToMini(at, out _);
+            GUI.color = col;
+            GUI.DrawTexture(new Rect(p.x - 4f, p.y - 4f, 8f, 8f), Texture2D.whiteTexture);
         }
 
         // 5. Player Center Directional Arrow (always pointing UP)
@@ -545,7 +553,12 @@ public class TacticalHud : MonoBehaviour
         }
         else
         {
-            UiKit.LabelShadow(new Rect(sx + 10, curY, sw - 20, lineH), Disp(Loc.T("مرحلة تغطية القناص — الفصيل يستعد للنزول", "OVERWATCH PHASE — SQUAD READY TO DEPLOY")), UiKit.StHudSmall, UiKit.Gold);
+            string waiting = MissionDirector.Infiltrating
+                ? Loc.T("وحدك على الشاطئ — زورق الرفاق ينتظر طلقتك الأولى", "ALONE ON THE BEACH — THE SQUAD'S BOAT WAITS FOR YOUR FIRST SHOT")
+                : SquadManager.Instance && SquadManager.Instance.AssaultBoat && !SquadManager.Instance.BoatLanded
+                ? Loc.T("زورق الرفاق في الطريق إلى الشاطئ", "THE SQUAD'S BOAT IS ON ITS WAY IN")
+                : Loc.T("تقاتل وحدك", "FIGHTING ALONE");
+            UiKit.LabelShadow(new Rect(sx + 10, curY, sw - 20, lineH), Disp(waiting), UiKit.StHudSmall, UiKit.Gold);
         }
     }
 

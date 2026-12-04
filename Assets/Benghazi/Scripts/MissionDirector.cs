@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.AI;
 
@@ -7,9 +8,12 @@ using UnityEngine.AI;
 // across 6 fortified sectors of Benghazi Corniche & Al-Sabri — NO premature "district liberated" banner after 2 streets.
 public class MissionDirector : MonoBehaviour
 {
-    public enum Stage { Idle, IntroCine, Overwatch, HeroSwitch, CornicheLine, SabriStreets, BuildingClearing, ZawiyaStrongpoint, LighthouseBattle, PartComplete }
+    public enum Stage { Idle, IntroCine, Infiltration, Overwatch, HeroSwitch, CornicheLine, SabriStreets, BuildingClearing, ZawiyaStrongpoint, LighthouseBattle, PartComplete }
     public Stage Current { get; private set; } = Stage.Idle;
     static MissionDirector activeInst;
+    public static bool Infiltrating;                // the start of the story: the player creeping up behind the rocks, the enemy unaware
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetStatics() { Infiltrating = false; EnemyAI.Stealth = false; }
     public static bool IsCinematicActive => activeInst && (activeInst.Current == Stage.IntroCine || activeInst.Current == Stage.HeroSwitch);
 
     PlayerController pc; WeaponController wc; ThirdPersonCamera rig; PlayerHealth ph; EnemySpawner spawner;
@@ -98,96 +102,98 @@ public class MissionDirector : MonoBehaviour
         {
             // ---- PHASE 0: Cinematic Dawn Briefing ----
             Current = Stage.IntroCine;
-            if (pc) { pc.externalInput = true; pc.frozen = true; }
-            if (wc) { wc.externalInput = true; wc.frozen = true; }
-            if (rig) rig.externalInput = true;
+            // the enemy does not know he is coming: nobody fires a shot or a rocket during the briefing either
+            Infiltrating = true; EnemyAI.Stealth = true;
             if (hud) { hud.ObjectiveText = Loc.T("نمط القصة: فجر المنارة (الجزء الأول)", "STORY MODE: DAWN OF THE LIGHTHOUSE (PART 1)"); hud.Waypoint = null; }
+            // nobody on the seafront knows he is coming: the men already in the district (the garrisons of the streets)
+            // are as unaware of him as the first line is; the first line is posted before he comes ashore
+            foreach (var e in EnemyAI.All) if (e && !e.IsDead) e.Unaware();
+            var rockSpot = InfiltrationStart(toLh, out var seaDir);
+            Vector3 lineAt = startGroundPos + toLh * 52f;
+            int sentries = Mathf.Clamp(Mathf.RoundToInt(5 * Difficulty.P.waveScale), 3, 8);
+            int onGuard = spawner ? spawner.SpawnSentries(lineAt, sentries, 34f, rockSpot) : 0;
+            Debug.Log($"[mission] infiltration: the player behind the rocks at {rockSpot}, the first line {onGuard} men round {lineAt}");
 
-            TacticalHud.PostRadio(Loc.T("اللواء ونيس بوخمادة", "Maj. Gen. Wanis Bukhamada"),
-                Loc.T("المعركة طويلة والحي محصّن بالكامل.. يا عزمي ثبّت المنظار على الخط الأول وافتح الطريق لفرقة المغاوير!",
-                      "This district is heavily fortified — long battle ahead. Azmi, lock overwatch and clear the beach for our commandos!"));
+            // the opening scene: in from the sea as a combat swimmer, kit off on the beach, up to the rocks, a look
+            // round - one take with his own body (DiverIntro). The player has the controls at the end of it.
+            var intro = pc ? DiverIntro.Play(pc, wc, rig, rockSpot, seaDir, lineAt) : null;
+            while (intro && !intro.Done) yield return null;
 
-            float introT = 0f;
-            Vector3 camA = lighthousePos - toLh * 98f + Vector3.up * 26f + Vector3.Cross(Vector3.up, toLh) * 26f;
-            Vector3 camB = overwatchPos + Vector3.up * 2.2f - toLh * 4f;
-            while (introT < 4.0f)
-            {
-                introT += Time.deltaTime;
-                float e = Mathf.SmoothStep(0, 1, introT / 4.0f);
-                if (cam)
-                {
-                    cam.transform.position = Vector3.Lerp(camA, camB, e);
-                    cam.transform.LookAt(Vector3.Lerp(lighthousePos + Vector3.up * 6f, startGroundPos + toLh * 45f + Vector3.up * 2f, e));
-                }
-                yield return null;
-            }
-
-            // ---- PHASE 1: Sniper Overwatch & Amphibious Boat Recon Insertion ----
-            Current = Stage.Overwatch;
-            CheckpointSystem.SavePhase(1, "المرحلة 1/6 — تغطية القناص والاستطلاع البحري", "PHASE 1/6 — SNIPER OVERWATCH & BEACH RECON", ph ? ph.Kills : 0);
-            if (SquadManager.Instance) SquadManager.Instance.BeginReconInsertion(startGroundPos, toLh);
-            TeleportPlayer(overwatchPos, toLh);
-            if (pc) { pc.externalInput = false; pc.frozen = false; }
-            if (wc) { wc.externalInput = false; wc.frozen = false; wc.switchTo = 1; } // SVD Dragunov
+            // ---- PHASE 1: Infiltration behind the shore rocks - the player opens the fight ----
+            // Owner's rule: nobody starts a battle standing alone on the open promenade before his boat has come in -
+            // that is suicide. He comes ashore first and alone, crouched behind the boulders of the beach under the
+            // seawall, the first line on the Corniche not knowing he is there. He creeps up behind the rocks, looks,
+            // and decides when to go up onto the promenade and fire. The fight begins when HE fires (or when a man
+            // spots him - see EnemyAI.Stealth); only then does the commando boat run in from the open sea.
+            Current = Stage.Infiltration;
+            CheckpointSystem.SavePhase(1, "المرحلة 1/6 — التسلل خلف صخور الشاطئ وكسر الخط الأول", "PHASE 1/6 — INFILTRATE THE SHORE ROCKS & BREAK THE FIRST LINE", ph ? ph.Kills : 0);
+            // he is where the scene left him; only if it could not run (no way in from the sea) is he put there
+            if (!intro || pc && Vector3.Distance(pc.transform.position, rockSpot) > 3f) TeleportPlayer(rockSpot, toLh);
+            else if (ph && pc) ph.SetCheckpointSpawn(pc.transform.position, pc.transform.rotation);
+            if (pc) { pc.prone = false; pc.crouch = true; pc.externalInput = false; pc.frozen = false; pc.moveInput = Vector2.zero; }
+            if (wc) { wc.externalInput = false; wc.frozen = false; }
             if (rig) rig.externalInput = false;
 
             int startKills = ph ? ph.Kills : 0;
-            int owTarget = Mathf.Max(3, Mathf.RoundToInt(5 * Difficulty.P.waveScale));
-            int owSpawned = SpawnTactical(startGroundPos + toLh * 65f, owTarget, 48f, allowRooftops: true, preferInteriors: false);
-            TacticalHud.PostRadio(Loc.T("عزمي البرغثي", "Azmi Al-Barghathi"),
-                Loc.T("زورق المغاوير يقترب من الشاطئ ويختبئ خلف الصخور.. جاري تمشيط الخط الأول لتأمين نزولهم!",
-                      "Commando Zodiac approaching the shore to hold behind the breakwater rocks — clearing the beach!"));
+            Infiltrating = true; EnemyAI.Stealth = true;
+            TacticalHud.PostRadio(Loc.T("اللواء ونيس بوخمادة", "Maj. Gen. Wanis Bukhamada"),
+                Loc.T("الزورق لن يقترب قبل أن تفتح له الطريق. تسلّل منخفضًا خلف صخور الشاطئ، راقب خط الكورنيش، واختر لحظتك — أنت من يبدأ المعركة.",
+                      "The boat won't come in until you open the way. Stay low behind the shore rocks, watch the Corniche line and pick your moment - you start this fight."));
 
-            float owTimer = 0f, owRetry = 1.5f;
-            while (((ph ? ph.Kills : 0) - startKills) < owTarget && owTimer < 75f)
+            float infilStart = Time.time; bool spotted = false;
+            while (true)
             {
-                owTimer += Time.deltaTime;
-                owRetry -= Time.deltaTime;
-                if (owRetry <= 0f && owSpawned < owTarget + 1)
+                bool loud = WeaponController.LastShotTime > infilStart && WeaponController.LastShotHeard > 20f;
+                EnemyAI spotter = null; float worry = 0f;
+                foreach (var e in EnemyAI.All)
                 {
-                    owRetry = Difficulty.P.interval;
-                    owSpawned += SpawnTactical(startGroundPos + toLh * 68f, 2, 55f, allowRooftops: true, preferInteriors: false);
+                    if (!e || e.IsDead) continue;
+                    worry = Mathf.Max(worry, e.Suspicion);
+                    if (e.Alerted && !spotter) spotter = e;
                 }
-                int done = Mathf.Clamp((ph ? ph.Kills : 0) - startKills, 0, owTarget);
+                if (loud || spotter) { spotted = !loud; break; }
                 if (hud)
                 {
-                    hud.ObjectiveText = Loc.T($"المرحلة 1/6 — تغطية القناص ({done} / {owTarget})",
-                                              $"PHASE 1/6 — SNIPER OVERWATCH ({done} / {owTarget})");
-                    hud.Waypoint = startGroundPos + toLh * 60f;
+                    int left = 0; foreach (var e in EnemyAI.All) if (e && !e.IsDead && Vector3.Distance(e.transform.position, lineAt) < 60f) left++;
+                    string state = worry < 0.05f ? Loc.T("لم يُكشف أمرك", "undetected") : worry < 0.55f ? Loc.T("أحدهم يتلفّت نحوك", "someone is looking your way") : Loc.T("يكاد يراك — انخفض!", "he has almost seen you - get down!");
+                    hud.ObjectiveText = Loc.T($"التسلل: {state} · {left} على خط الكورنيش",
+                                              $"PHASE 1/6 — INFILTRATION: {state} · {left} on the Corniche line");
+                    hud.Waypoint = lineAt;
                 }
                 yield return null;
             }
+            Infiltrating = false; EnemyAI.Stealth = false;
+            // the shots carry along the whole seafront: every man on this stretch of the Corniche knows roughly where they came from
+            int roused = 0;
+            if (pc) foreach (var e in EnemyAI.All)
+                if (e && !e.IsDead && !e.Alerted && Vector3.Distance(e.transform.position, pc.transform.position) < 130f)
+                { var r = Random.insideUnitCircle * 7f; e.Alert(pc.transform.position + new Vector3(r.x, 0, r.y)); roused++; }
+            Debug.Log($"[mission] the fight begins after {Time.time - infilStart:F0} s of infiltration: {(spotted ? "the player was spotted" : "the player opened fire")}, {roused} more men roused");
+            TacticalHud.PostRadio(Loc.T("اللواء ونيس بوخمادة", "Maj. Gen. Wanis Bukhamada"),
+                spotted ? Loc.T("كُشف أمرك! قاتل من خلف الصخور — الزورق ينطلق إليك الآن!", "You've been spotted! Fight from the rocks - the boat is on its way!")
+                        : Loc.T("بدأ الاشتباك! أحسنت الضربة الأولى — الزورق ينطلق إليك الآن، اصمد حتى نصل!", "Contact! Good first strike - the boat is coming in now, hold until we reach you!"));
+            StartCoroutine(BoatComesIn(toLh, spotted));
 
-            // ---- HERO SWITCH: 3 Commandos Emerge from Boat & Breakwater Rocks ----
-            Current = Stage.HeroSwitch;
-            if (pc) { pc.externalInput = true; pc.frozen = true; }
-            if (wc) { wc.externalInput = true; wc.frozen = true; }
-            if (rig) rig.externalInput = true;
-            if (SquadManager.Instance) SquadManager.Instance.ReleaseFromBeachCover();
-
-            TacticalHud.PostRadio(Loc.T("سالم عفاريت", "Salem Afarit"),
-                Loc.T("انتهى الاستطلاع! فرقة المغاوير الرباعية تخرج من خلف صخور الشاطئ والزورق — تقدّموا بتغطية متبادلة!",
-                      "Recon complete! 4-man commando team pushing up from the boat and coastal rocks — move out!"));
-
-            float swT = 0f;
-            Vector3 swFrom = cam ? cam.transform.position : overwatchPos + Vector3.up * 2f;
-            Vector3 swTo = startGroundPos + Vector3.up * 1.65f;
-            while (swT < 2.0f)
+            // ---- the first line: break it, with the boat coming in behind you ----
+            int needed = Mathf.Max(onGuard + 1, Mathf.RoundToInt(6 * Difficulty.P.waveScale));
+            int sentLine = onGuard; float nextRe = Time.time + Difficulty.P.interval * 1.5f;
+            while (true)
             {
-                swT += Time.deltaTime;
-                float e = Mathf.SmoothStep(0, 1, swT / 2.0f);
-                if (cam)
+                int done = ph ? Mathf.Max(0, ph.Kills - startKills) : 0;
+                if (done >= needed) break;
+                if (Time.time >= nextRe && sentLine < needed + 1 && EnemySpawner.Mobile < Difficulty.P.maxAlive)
                 {
-                    cam.transform.position = Vector3.Lerp(swFrom, swTo, e) + Vector3.up * Mathf.Sin(e * Mathf.PI) * 4.5f;
-                    cam.transform.LookAt(startGroundPos + toLh * 40f + Vector3.up * 1.6f);
+                    nextRe = Time.time + Difficulty.P.interval;
+                    sentLine += SpawnTactical(lineAt + toLh * 20f, 2, 50f, allowRooftops: true, preferInteriors: false);
+                }
+                if (hud)
+                {
+                    hud.ObjectiveText = Loc.T($"المرحلة 1/6 — كسر الخط الأول على الكورنيش ({Mathf.Min(done, needed)} / {needed})",
+                                              $"PHASE 1/6 — BREAK THE FIRST LINE ON THE CORNICHE ({Mathf.Min(done, needed)} / {needed})");
+                    hud.Waypoint = lineAt;
                 }
                 yield return null;
             }
-
-            TeleportPlayer(startGroundPos, toLh);
-            if (pc) { pc.externalInput = false; pc.frozen = false; }
-            if (wc) { wc.externalInput = false; wc.frozen = false; wc.switchTo = HeroRoster.StartWeapon; }
-            if (rig) rig.externalInput = false;
         }
         else
         {
@@ -313,6 +319,126 @@ public class MissionDirector : MonoBehaviour
         }
     }
 
+    // The boat comes in only after the fight has begun: a while to get her moving from out at sea, the long run in,
+    // the three ashore where the player came ashore, and up the beach to the Corniche.
+    IEnumerator BoatComesIn(Vector3 toLh, bool spotted)
+    {
+        float wait = Mathf.Lerp(14f, 26f, (int)Difficulty.Current / 3f) * (spotted ? 0.8f : 1f);
+        yield return new WaitForSeconds(wait);
+        var sq = SquadManager.Instance; if (!sq) yield break;
+        sq.CallInBoat(startGroundPos, toLh);
+        TacticalHud.PostRadio(Loc.T("سالم عفاريت", "Salem Afarit"),
+            Loc.T("الزورق يقترب من الشاطئ خلفك! غطِّ نزولنا — دقيقة واحدة ونكون معك على الكورنيش!", "Boat coming in behind you! Cover our landing - one minute and we're with you on the Corniche!"));
+        float t = 0; while (!sq.BoatLanded && t < 40f) { t += Time.deltaTime; yield return null; }
+        if (sq.BoatLanded)
+            TacticalHud.PostRadio(Loc.T("بوبكر الفسي", "Boubaker Al-Fassi"),
+                Loc.T("نحن على الشاطئ! نصعد إليك الآن — تشكيل رباعي!", "We're ashore! Coming up to you now - four-man wedge!"));
+    }
+
+    // Where he starts: crouched behind a boulder of the breakwater on the beach, on its seaward side (the rock and the
+    // seawall between him and the Corniche), a little back along the shore from the first line so there is ground to
+    // creep over. Out of the water, with room to stand.
+    Vector3 InfiltrationStart(Vector3 toLh, out Vector3 seaDir)
+    {
+        seaDir = Vector3.Cross(toLh, Vector3.up);
+        float bestW = float.MaxValue;
+        for (int k = 0; k < 16; k++)
+        {
+            float ang = k * 22.5f * Mathf.Deg2Rad; var d = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang));
+            for (float dist = 6f; dist <= 50f; dist += 4f)
+            {
+                var pr = startGroundPos + d * dist;
+                if (Physics.Raycast(new Vector3(pr.x, 14f, pr.z), Vector3.down, out var h, 30f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) && h.point.y < PlayerController.WaterLevel - 0.1f)
+                { if (dist < bestW) { bestW = dist; seaDir = d; } break; }
+            }
+        }
+        var want = startGroundPos - toLh * 12f + seaDir * Mathf.Min(bestW * 0.6f, 14f);
+        // Owner's rule: a man come out of the sea does not stand up on the rocks under the eyes of the snipers on the
+        // roofs and the men on the promenade. He goes to ground on the SAND, tight in behind one of the big dark
+        // boulders at the foot of the seawall, the stone between him and every eye that could see him.
+        // The eyes: the first line on the Corniche (round where it will stand, 52 m along) and every roof and post
+        // within reach. A place is scored by how many of them see his head or his shoulders as he crouches there.
+        var lineAt = startGroundPos + toLh * 52f; var along0 = toLh.normalized;
+        var eyes = new List<Vector3>();
+        for (int i = -3; i <= 3; i++) eyes.Add(lineAt + along0 * (i * 12f) - seaDir * 4f + Vector3.up * 1.65f);
+        if (spawner)
+            foreach (var q in spawner.points)
+            {
+                float dq = Vector3.Distance(q.pos, startGroundPos);
+                if (q.kind == EnemySpawner.Kind.Elevated ? dq < 150f : dq < 110f && dq > 20f) eyes.Add(q.pos + Vector3.up * 1.6f);
+            }
+        var bw = GameObject.Find("Breakwater"); Vector3 best = default; float bestScore = float.MaxValue; int bestSeen = -1; float bestTall = 0f;
+        float sand = PlayerController.WaterLevel; int nStones = 0, nNear = 0, nTall = 0, nSpot = 0; var why = new System.Text.StringBuilder();
+        if (bw)
+            foreach (Transform ch in bw.transform)
+            {
+                nStones++;
+                if (!ch.gameObject.activeSelf || ch.position.y > 2.4f) continue;     // (their pivots sit low, half buried in the sand)
+                var off = ch.position - startGroundPos; off.y = 0;
+                float along = Vector3.Dot(off, toLh.normalized);
+                if (off.magnitude > 70f || along > 10f || along < -45f) continue;
+                nNear++;
+                var rr = ch.GetComponentInChildren<Renderer>(); if (!rr) continue;
+                var bb = rr.bounds; float rad = Mathf.Max(bb.extents.x, bb.extents.z);
+                // the stone has to hide a crouching man: its top well above his head as he kneels in the sand beside it
+                float baseY = bb.min.y;
+                if (Physics.Raycast(new Vector3(bb.center.x + seaDir.x * (rad + 0.8f), 8f, bb.center.z + seaDir.z * (rad + 0.8f)), Vector3.down, out var gs, 16f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) baseY = gs.point.y;
+                float tall = bb.max.y - baseY;
+                if (why.Length < 900) why.Append($" [{ch.position.x:F0},{ch.position.z:F0} top {bb.max.y:F2} base {baseY:F2} r {rad:F1}]");
+                if (tall < 1.2f) continue;
+                nTall++;
+                for (int k = 0; k < 12; k++)
+                {
+                    float ang = k * 30f * Mathf.Deg2Rad; var dir = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang));
+                    if (Vector3.Dot(dir, seaDir) < -0.2f) continue;                // the sea side of the stone or along the beach, never the promenade side
+                    // close in against the stone: the first free place walking out from its middle
+                    Vector3 p = default; bool found = false;
+                    for (float d = 0.5f; d <= rad + 1.6f && !found; d += 0.15f)
+                    {
+                        var q = new Vector3(bb.center.x, 0f, bb.center.z) + dir * d;
+                        if (!Physics.Raycast(new Vector3(q.x, 8f, q.z), Vector3.down, out var g, 16f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) continue;
+                        if (g.collider.transform.IsChildOf(bw.transform)) continue;     // still on top of the stone
+                        if (g.point.y < sand + 0.08f || g.point.y > sand + 1.0f || g.normal.y < 0.8f) { if (g.point.y > sand + 1.0f) break; continue; }   // in the water / up on the seawall
+                        q = g.point + Vector3.up * 0.05f;
+                        if (Physics.CheckCapsule(q + Vector3.up * 0.42f, q + Vector3.up * 1.3f, 0.34f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) continue;
+                        p = q + dir * 0.1f; found = true;
+                    }
+                    if (!found) continue;
+                    nSpot++;
+                    int seen = 0;
+                    foreach (var e in eyes)
+                        foreach (float hgt in new[] { 1.05f, 0.75f })
+                        {
+                            var at = p + Vector3.up * hgt;
+                            if (!Physics.Linecast(e, at, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) { seen++; break; }
+                        }
+                    float score = seen * 40f + Vector3.Distance(p, want) * 0.6f - Mathf.Min(tall, 2.6f) * 6f;
+                    if (score < bestScore) { bestScore = score; best = p; bestSeen = seen; bestTall = tall; }
+                }
+            }
+        if (bestScore < float.MaxValue)
+        {
+            HideReport = $"on the sand {best.y - sand:F2} m above the water, behind a boulder {bestTall:F1} m tall; seen by {bestSeen} of {eyes.Count} eyes on the Corniche and the roofs";
+            Debug.Log("[mission] hiding place: " + HideReport);
+            return best;
+        }
+        var closest = new System.Text.StringBuilder();
+        if (bw)
+        {
+            var list = new List<(float d, string t)>();
+            foreach (Transform ch in bw.transform)
+            {
+                var o = ch.position - startGroundPos; o.y = 0;
+                list.Add((o.magnitude, $" [{ch.position.x:F0},{ch.position.y:F1},{ch.position.z:F0} {(ch.gameObject.activeSelf ? "" : "OFF ")}d {o.magnitude:F0} along {Vector3.Dot(o, toLh.normalized):F0}]"));
+            }
+            list.Sort((x, y) => x.d.CompareTo(y.d));
+            for (int i = 0; i < Mathf.Min(8, list.Count); i++) closest.Append(list[i].t);
+        }
+        HideReport = $"NONE: {nStones} stones, {nNear} near, {nTall} tall enough, {nSpot} places;{why}; start {startGroundPos}, toLh {toLh.normalized}, sea {seaDir}; nearest:{closest}";
+        Debug.Log("[mission] hiding place: " + HideReport);
+        return overwatchPos;
+    }
+    public static string HideReport = "";
     void TeleportPlayer(Vector3 pos, Vector3 lookDir)
     {
         if (!pc) return;

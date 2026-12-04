@@ -1,0 +1,283 @@
+using System.Collections;
+using System.IO;
+using System.Linq;
+using UnityEngine;
+
+// Benghazi.exe -infilprobe [-level N]: plays the opening of the story the way the owner asked for it and writes
+// ../unity_shots_urp/infilprobe.log and infil_*.png:
+//   the first menu    the soldier on watch behind it (two pictures a few seconds apart: the view has moved)
+//   the start         he is crouched behind a boulder on the beach, the first line of the Corniche in front of him,
+//                     none of them looking for him; he stays there a while and nobody sees him
+//   his first shot    the fight begins only then; the boat is called in after it, comes in and beaches
+//   the pause menu    the menu march comes back, and goes when the game is taken up again
+//   car bombs         how many this level plans (one on the open Corniche; 2-4 more later above the beginner level)
+//   the armouries     what the blocks of the district are armed with
+public class InfilProbe : MonoBehaviour
+{
+    static bool on;
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    static void Boot()
+    {
+        if (on || !System.Environment.CommandLine.Contains("-infilprobe")) return;
+        on = true; var go = new GameObject("InfilProbe"); DontDestroyOnLoad(go); go.AddComponent<InfilProbe>();
+    }
+
+    StreamWriter log; string dir;
+    void L(string s) { log.WriteLine($"{Time.realtimeSinceStartup:F1}  {s}"); log.Flush(); }
+    IEnumerator Shot(string f) { yield return new WaitForEndOfFrame(); ScreenCapture.CaptureScreenshot(Path.Combine(dir, f)); yield return null; }
+
+    IEnumerator Start()
+    {
+        dir = Path.GetFullPath(Path.Combine(Application.dataPath, "../../../unity_shots_urp")); Directory.CreateDirectory(dir);
+        foreach (var f in Directory.GetFiles(dir, "infil_*.png")) File.Delete(f);
+        log = new StreamWriter(Path.Combine(dir, "infilprobe.log"));
+        int level = 0; var args = System.Environment.GetCommandLineArgs();
+        for (int i = 0; i < args.Length - 1; i++) if (args[i] == "-level") int.TryParse(args[i + 1], out level);
+
+        // ---- the first menu: the soldier on watch ----
+        yield return new WaitForSecondsRealtime(1.5f);
+        Loc.Set(Loc.Lang.Arabic);
+        GameStart.OpenScreenForTest(GameStart.ScreenState.MainMenu);
+        yield return new WaitForSecondsRealtime(2.5f);
+        var cam = Camera.main; var rig = FindFirstObjectByType<ThirdPersonCamera>();
+        var q0 = cam.transform.rotation; float y0 = rig ? rig.WatchYaw : 0;
+        yield return Shot("infil_menu_watch_a.png");
+        yield return new WaitForSecondsRealtime(5.5f);
+        float y1 = rig ? rig.WatchYaw : 0;
+        yield return Shot("infil_menu_watch_b.png");
+        var wcm = FindFirstObjectByType<WeaponController>();
+        L($"menu watch: {(rig && rig.Watching ? "on" : "OFF")}, the view turned {Quaternion.Angle(q0, cam.transform.rotation):F1} deg in 5.5 s (watch yaw {y0:F1} -> {y1:F1}); the rifle dead-drop {(wcm && wcm.View ? wcm.View.DeadT : -1):F2} s (must be 0: not dying in the menu) - {(rig && rig.Watching && Quaternion.Angle(q0, cam.transform.rotation) > 0.5f && (!wcm || !wcm.View || wcm.View.DeadT <= 0) ? "PASS" : "FAIL")}");
+        L($"menu music playing: {MenuMusic.Playing}");
+
+        // ---- deploy the story ----
+        GameStart.DeployForTest(HeroRoster.MissionMode.VerticalSlice, 1);
+        Difficulty.Set((Difficulty.Level)level, "infilprobe");
+        L($"story deployed at {Difficulty.Name} (level {level}); car bombs planned: {EnemyThreats.CarBombsPlanned} (one on the open Corniche, {EnemyThreats.ExtraCarBombs(level)} more later)");
+        var pc = FindFirstObjectByType<PlayerController>(); var wc = pc.GetComponent<WeaponController>(); var ph = pc.GetComponent<PlayerHealth>();
+        var md = FindFirstObjectByType<MissionDirector>();
+        if (ph) ph.invulnerable = true;
+        // ---- the opening scene: from the sea to the rock in one take ----
+        float t = 0; string phase = ""; float phaseAt = 0; var lastPos = pc.transform.position; float bigJump = 0; int jumps = 0;
+        var startCorniche = pc.transform.position;
+        while (!DiverIntro.Running && t < 5f) { t += Time.unscaledDeltaTime; yield return null; }
+        yield return new WaitForEndOfFrame(); t = 0;
+        L($"first frame of the scene: the camera {Vector3.Distance(cam.transform.position, startCorniche):F0} m from where he stood on the Corniche, the player {Vector3.Distance(pc.transform.position, startCorniche):F0} m from it (swimming {pc.Swimming}); {DiverIntro.Report}");
+        lastPos = pc.transform.position;
+        var shots = new System.Collections.Generic.List<(string ph, float at, string file)>
+        {
+            ("sea", 2.5f, "infil_intro_1_sea_a.png"), ("sea", 6f, "infil_intro_2_sea_b.png"), ("beach", 1.4f, "infil_intro_3_beach.png"),
+            ("kit", 1.35f, "infil_intro_4_mask_off.png"), ("kit", 2.4f, "infil_intro_5_over_head.png"), ("kit", 4.2f, "infil_intro_6_kit_down.png"),
+            ("eyes", 2.3f, "infil_intro_7_looks_right.png"), ("eyes", 5.4f, "infil_intro_8_looks_up.png"),
+        };
+        var taken = new System.Collections.Generic.HashSet<string>();
+        while (md && md.Current != MissionDirector.Stage.Infiltration && t < 80f)
+        {
+            if (DiverIntro.Phase != phase) { phase = DiverIntro.Phase; phaseAt = t; L($"scene: '{phase}' at {t:F1} s - the player at {pc.transform.position}, swimming {pc.Swimming}, crouched {pc.crouch}, water {pc.WaterDepth:F2} m"); }
+            float step = Vector3.Distance(pc.transform.position, lastPos); lastPos = pc.transform.position;
+            if (step > 0.6f && step > Time.deltaTime * 9f) { jumps++; bigJump = Mathf.Max(bigJump, step); }    // faster than a man can move (a long frame while a picture is saved is not a jump)
+            foreach (var s in shots) if (s.ph == phase && t - phaseAt >= s.at && taken.Add(s.file)) { yield return Shot(s.file); lastPos = pc.transform.position; }
+            t += Time.deltaTime; yield return null;
+        }
+        L($"scene over at {t:F1} s: {jumps} jumps of the player (largest {bigJump:F2} m) - {(jumps == 0 ? "one take, PASS" : "FAIL")}; {DiverIntro.Report}");
+        yield return new WaitForSeconds(1.0f);
+        L($"stage {md?.Current}, infiltrating {MissionDirector.Infiltrating}, stealth {EnemyAI.Stealth}; player at {pc.transform.position}, crouched {pc.crouch}, in water {pc.Swimming}");
+        var men = EnemyAI.All.Where(e => e && !e.IsDead).ToList();
+        L($"men alive {men.Count}: " + string.Join(", ", men.Select(e => $"{Vector3.Distance(e.transform.position, pc.transform.position):F0} m{(e.Posted ? " (roof)" : "")}{(e.Alerted ? " ALERTED" : "")}")));
+        L($"squad ashore before the fight: {SquadManager.Mates.Count} mates, boat {(SquadManager.Instance && SquadManager.Instance.AssaultBoat ? "on the water" : "not yet")} - {(SquadManager.Mates.Count == 0 ? "PASS" : "FAIL")}");
+        // how hidden is he: of the men, how many have a clear line to his crouched eye
+        var eye = cam.transform.position; int clear = 0;
+        foreach (var e in men) if (!Physics.Linecast(e.transform.position + Vector3.up * 1.6f, eye, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) clear++;
+        L($"crouched behind the rock: {clear} of {men.Count} men have a clear line to his eye");
+        // look at the line: what he sees from behind his rock
+        var line = men.Count > 0 ? men.OrderBy(e => Vector3.Distance(e.transform.position, pc.transform.position)).First().transform.position : pc.transform.position + pc.transform.forward * 30f;
+        Aim(rig, cam, line + Vector3.up * 1.2f);
+        yield return new WaitForSeconds(0.5f);
+        yield return Shot("infil_from_the_rocks.png");
+        // from outside: the rock, the man behind it, the seawall
+        yield return Outside(pc, "infil_behind_the_rock.png");
+        L($"hiding place: {MissionDirector.HideReport}; ground {pc.transform.position.y - PlayerController.WaterLevel:F2} m above the water - {(pc.transform.position.y - PlayerController.WaterLevel < 1.0f ? "on the sand, PASS" : "up on the rocks, FAIL")}");
+        L($"on him: {BodyGear.Stowed} gun(s) put away on his back, holding slot {wc.HeldSlot}; loadout second weapon {HeroRoster.SecondWeapon}, grenades kind {HeroRoster.Grenade}");
+        L($"gear: {(wc.Gear ? wc.Gear.Describe() : "none")}");
+        // the gear on the body: seen in third person (in first person the body only casts its shadow)
+        wc.SetView(false); yield return null; yield return null;
+        yield return Outside(pc, "infil_gear_back.png", -2.0f, 0.9f, 1.25f, 1.05f, 50f);
+        yield return Outside(pc, "infil_gear_front.png", -0.4f, -1.9f, 1.3f, 0.95f, 50f);
+        wc.SetView(true); yield return null;
+        if (System.Environment.CommandLine.Contains("-hideonly")) { L("done (hide only)"); log.Close(); Application.Quit(); yield break; }
+        // he waits, crouched and still, for 12 s: nobody may see him
+        float worst = 0; for (float w = 0; w < 12f; w += Time.deltaTime) { foreach (var e in EnemyAI.All) if (e && !e.IsDead) worst = Mathf.Max(worst, e.Suspicion); yield return null; }
+        bool unseen = MissionDirector.Infiltrating && !EnemyAI.All.Any(e => e && !e.IsDead && e.Alerted);
+        L($"12 s crouched and still behind the rock: highest suspicion {worst:F2}, {(unseen ? "nobody has seen him - PASS" : "SEEN - FAIL")}");
+
+        // ---- his first shot starts the fight ----
+        var target = EnemyAI.All.Where(e => e && !e.IsDead).OrderBy(e => Vector3.Distance(e.transform.position, pc.transform.position)).FirstOrDefault();
+        wc.externalInput = true;
+        if (target) Aim(rig, cam, target.transform.position + Vector3.up * 1.3f);
+        yield return new WaitForSeconds(0.3f);
+        float shotAt = Time.time; wc.fireHeld = true; yield return new WaitForSeconds(0.35f); wc.fireHeld = false;
+        t = 0; while (MissionDirector.Infiltrating && t < 3f) { t += Time.deltaTime; yield return null; }
+        int alerted = EnemyAI.All.Count(e => e && !e.IsDead && e.Alerted);
+        L($"first shot: the fight {(MissionDirector.Infiltrating ? "has NOT begun - FAIL" : $"began {Time.time - shotAt:F1} s after it - PASS")}, {alerted} men alerted; stage {md.Current}");
+        yield return Shot("infil_first_shot.png");
+        // the boat: called after the fight began, comes in, beaches
+        float fightAt = Time.time; t = 0; bool seenBoat = false;
+        while (t < 75f)
+        {
+            t += Time.deltaTime;
+            var sq = SquadManager.Instance;
+            if (sq && sq.AssaultBoat && !seenBoat) { seenBoat = true; L($"the boat is called in {Time.time - fightAt:F0} s after the fight began - {(Time.time - fightAt > 5f ? "PASS" : "FAIL")}"); yield return new WaitForSeconds(6f); Aim(rig, cam, sq.AssaultBoat.position + Vector3.up); yield return null; yield return Shot("infil_boat_coming.png"); }
+            if (sq && sq.BoatLanded) { L($"the boat beached {Time.time - fightAt:F0} s after the fight began, {SquadManager.Mates.Count} commandos ashore - PASS"); break; }
+            yield return null;
+        }
+        if (t >= 75f) L("the boat did not beach within 75 s - FAIL");
+        yield return new WaitForSeconds(3f);
+        yield return Shot("infil_squad_ashore.png");
+
+        // ---- deep in the town: are the streets and the lanes still held the farther in he goes? ----
+        var hpP = pc.GetComponent<PlayerHealth>(); if (hpP) hpP.invulnerable = true;
+        var from = pc.transform.position; from.y = 0;
+        L($"streets: {StreetGarrison.Summary}");
+        L($"shops: {ShopFront.Summary}");
+        var posts = StreetGarrison.Streets.SelectMany(st => st.posts.Where((q, i) => st.role[i] == 0)).ToList();
+        int depthFails = 0;
+        foreach (float depth in new[] { 70f, 120f, 170f, 220f, 270f })
+        {
+            var cand = posts.Where(q => { var f = q; f.y = 0; return Mathf.Abs(Vector3.Distance(f, from) - depth) < 20f; }).ToList();
+            if (cand.Count == 0) { L($"depth {depth:F0} m: no post that far in"); continue; }
+            var post = cand[Random.Range(0, cand.Count)];
+            Vector3 stand = post;
+            for (int k = 0; k < 12; k++)
+            {
+                float a = Random.value * 360f * Mathf.Deg2Rad;
+                if (UnityEngine.AI.NavMesh.SamplePosition(post + new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * 18f, out var nh, 3f, UnityEngine.AI.NavMesh.AllAreas) && nh.position.y < 1.6f) { stand = nh.position; break; }
+            }
+            var cc = pc.GetComponent<CharacterController>(); if (cc) cc.enabled = false; pc.transform.position = stand + Vector3.up * 0.1f; if (cc) cc.enabled = true;
+            pc.crouch = false;
+            yield return new WaitForSeconds(9f);
+            var me = pc.transform.position;
+            int g60 = 0, g110 = 0, all60 = 0, alleys = 0;
+            foreach (var st in StreetGarrison.Streets)
+                foreach (var m in st.man)
+                {
+                    if (!m || m.IsDead) continue; float d = Vector3.Distance(m.transform.position, me);
+                    if (d < 60f) g60++; if (d < 110f) { g110++; if (st.alley) alleys++; }
+                }
+            foreach (var e in EnemyAI.All) if (e && !e.IsDead && Vector3.Distance(e.transform.position, me) < 60f) all60++;
+            bool ok = g110 >= 8;
+            if (!ok) depthFails++;
+            L($"depth {depth:F0} m in: garrison men within 60 m {g60}, within 110 m {g110} ({alleys} of them in lanes); all men within 60 m {all60}; standing {StreetGarrison.Alive}, stood down {StreetGarrison.Recycled} - {(ok ? "PASS" : "THIN - FAIL")}");
+            if (depth == 170f || depth == 270f)
+            {
+                var near = EnemyAI.All.Where(e => e && !e.IsDead).OrderBy(e => Vector3.Distance(e.transform.position, me)).FirstOrDefault();
+                if (near) Aim(rig, cam, near.transform.position + Vector3.up * 1.2f);
+                yield return new WaitForSeconds(0.4f);
+                yield return Shot($"infil_deep_{depth:F0}.png");
+            }
+        }
+        L($"deep in the town: {(depthFails == 0 ? "held all the way in - PASS" : $"{depthFails} thin place(s) - FAIL")}");
+        L($"streets after the walk: {StreetGarrison.Summary}");
+
+        // ---- the side tasks: captives and an ammunition store ----
+        L($"side tasks: {SideTasks.Summary}");
+        void Put(Vector3 at) { var c2 = pc.GetComponent<CharacterController>(); if (c2) c2.enabled = false; pc.transform.position = at + Vector3.up * 0.05f; if (c2) c2.enabled = true; }
+        void ClearRound(Vector3 at, float r) { foreach (var e in EnemyAI.All.ToList()) if (e && !e.IsDead && Vector3.Distance(e.transform.position, at) < r) e.Hit(999f, e.transform.position + Vector3.up, Vector3.forward); }
+        if (SideTasks.RoomSpots.Count > 0)
+        {
+            var room = SideTasks.RoomSpots[0]; var door = SideTasks.RoomDoors[0];
+            var outside = door + (door - room).normalized * 2.5f; outside.y = room.y;
+            Put(outside); yield return new WaitForSeconds(2.5f);
+            ClearRound(room, 12f); yield return new WaitForSeconds(1.5f);
+            { var inward = room - door; inward.y = 0; inward.Normalize(); yield return View(door + inward * 0.4f + Vector3.up * 1.7f, room + Vector3.up * 0.5f, "infil_task_captives.png", 62f); }
+            Put(room + (door - room).normalized * 1.2f); yield return new WaitForSeconds(0.6f);
+            ClearRound(room, 9f); yield return new WaitForSeconds(0.4f);
+            int before = SideTasks.Freed; SideTasks.ProbePress = true; yield return new WaitForSeconds(2.5f);
+            L($"captives: {SideTasks.Freed - before} freed with E (killed so far {SideTasks.Killed}) - {(SideTasks.Freed > before ? "PASS" : "FAIL")}");
+        }
+        else L("captives: no room was set - FAIL");
+        if (SideTasks.StoreSpots.Count > 0)
+        {
+            var store = SideTasks.StoreSpots[0];
+            Put(store + Vector3.forward * 1.8f); yield return new WaitForSeconds(0.5f);
+            ClearRound(store, 15f);
+            wc.SetView(false); Aim(rig, cam, store); yield return null; yield return null;
+            yield return Outside(pc, "infil_task_store.png", -3.5f, 1.5f, 2.2f, 0.4f, 55f, 1.8f);
+            wc.SetView(true);
+            SideTasks.ProbeHold = true; yield return new WaitForSeconds(2.4f); SideTasks.ProbeHold = false;
+            // get clear and watch it go
+            Vector3 safe = store; for (int k2 = 0; k2 < 16; k2++) { var d2 = Quaternion.Euler(0, k2 * 22.5f, 0) * Vector3.forward; if (UnityEngine.AI.NavMesh.SamplePosition(store + d2 * 28f, out var nh2, 3f, UnityEngine.AI.NavMesh.AllAreas)) { safe = nh2.position; break; } }
+            Put(safe); Aim(rig, cam, store + Vector3.up); float hp0 = hpP ? hpP.Health : 0;
+            yield return new WaitForSeconds(6.1f); yield return Shot("infil_task_store_blown.png");
+            yield return new WaitForSeconds(2.5f);
+            L($"ammunition store: blown {SideTasks.CachesBlown} (charge set with E held 2.4 s, watched from {Vector3.Distance(safe, store):F0} m) - {(SideTasks.CachesBlown > 0 ? "PASS" : "FAIL")}");
+        }
+        else L("ammunition store: none was set - FAIL");
+
+        // ---- a street that loses its men falls back and calls for help ----
+        var street = StreetGarrison.Streets.Where(st => !st.fellBack && Enumerable.Range(0, st.Men).Count(i => st.man[i] && !st.man[i].IsDead && st.role[i] == 0) >= 2
+                                                       && st.man.Count(m => m && !m.IsDead) > Mathf.Max(2, Mathf.CeilToInt(st.Men * 0.4f)) - st.Down + 1).OrderBy(st => st.man.Where(m => m).Min(m => Vector3.Distance(m.transform.position, pc.transform.position))).FirstOrDefault();
+        if (street != null)
+        {
+            var standing = street.man.Where(m => m && !m.IsDead).ToList();
+            var near = standing.OrderBy(m => Vector3.Distance(m.transform.position, pc.transform.position)).First().transform.position;
+            if (UnityEngine.AI.NavMesh.SamplePosition(near + (pc.transform.position - near).normalized * 22f, out var nh3, 4f, UnityEngine.AI.NavMesh.AllAreas)) Put(nh3.position);
+            int fb0 = EnemyAI.FellBack, in0 = EnemyAI.WentIn, calls0 = StreetGarrison.Calls, tech0 = EnemyThreats.CalledTechnicals;
+            int kill = Mathf.Max(2, Mathf.CeilToInt(street.Men * 0.4f)) - street.Down;
+            // the roof and the room men first, then the ground men - never the last two of those (they are the ones to watch)
+            var order = Enumerable.Range(0, street.Men).Where(i => street.man[i] && !street.man[i].IsDead).OrderBy(i => street.role[i] == 0 ? 1 : 0).Select(i => street.man[i]).ToList();
+            int ground = order.Count(m => street.role[System.Array.IndexOf(street.man, m)] == 0);
+            foreach (var m in order.Take(Mathf.Clamp(kill, 0, order.Count - 1))) m.Hit(999f, m.transform.position + Vector3.up, Vector3.forward);
+            yield return new WaitForSeconds(5f);
+            L($"street \"{street.name}\" lost {street.Down} of {street.Men}: {EnemyAI.FellBack - fb0} fell back ({EnemyAI.WentIn - in0} into buildings so far), help called {StreetGarrison.Calls - calls0} - {(EnemyAI.FellBack > fb0 ? "PASS" : "FAIL")}");
+            float tw = 0; while (EnemyThreats.CalledTechnicals == tech0 && tw < 30f) { tw += Time.deltaTime; yield return null; }
+            L($"help: {(EnemyThreats.CalledTechnicals > tech0 ? $"a pickup came {tw + 5f:F0} s after the street broke, {EnemyThreats.CalledRiders} men with the pickups so far - PASS" : "no pickup came within 35 s - FAIL")}; went into buildings {EnemyAI.WentIn - in0}");
+            var tech = FindObjectsByType<Technical>(FindObjectsSortMode.None).Where(t => t.name.Contains("called")).OrderBy(t => Vector3.Distance(t.transform.position, pc.transform.position)).FirstOrDefault();
+            if (tech) { yield return new WaitForSeconds(4f); Aim(rig, cam, tech.transform.position + Vector3.up); yield return new WaitForSeconds(0.3f); yield return Shot("infil_task_reinforcement.png"); }
+        }
+        else L("fall back: no street with men standing near - FAIL");
+        L($"streets at the end: {StreetGarrison.Summary}");
+
+        // ---- the pause menu brings the march back ----
+        GameStart.OpenPauseMenu(false);
+        yield return new WaitForSecondsRealtime(1.5f);
+        bool pausePlay = MenuMusic.Playing;
+        yield return Shot("infil_pause.png");
+        GameStart.ClosePauseMenu();
+        yield return new WaitForSecondsRealtime(2.5f);
+        L($"pause menu: menu music {(pausePlay ? "plays" : "SILENT")}; after resuming it is {(MenuMusic.Playing ? "STILL ON" : "faded out")} - {(pausePlay && !MenuMusic.Playing ? "PASS" : "FAIL")}");
+        L($"armouries: {EnemyThreats.ArmouryLog}");
+        L($"roles: machine guns {EnemyThreats.MachineGunners}, snipers {EnemyThreats.Snipers}, RPG {EnemyThreats.RpgMen}; car bombs sent {EnemyThreats.CarBombsSent}");
+        L($"grip: {wc.View.ArmsDebug()}");
+        L("done"); log.Close();
+        Application.Quit();
+    }
+
+    static void Aim(ThirdPersonCamera rig, Camera cam, Vector3 at)
+    {
+        if (!rig) return; var d = at - cam.transform.position;
+        rig.yaw = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg; rig.pitch = -Mathf.Atan2(d.y, new Vector2(d.x, d.z).magnitude) * Mathf.Rad2Deg;
+    }
+
+    IEnumerator View(Vector3 from, Vector3 at, string file, float fov)
+    {
+        yield return new WaitForEndOfFrame();
+        var go = new GameObject("probe cam"); var c = go.AddComponent<Camera>(); c.CopyFrom(Camera.main); c.enabled = false; c.fieldOfView = fov; c.nearClipPlane = 0.05f;
+        go.transform.position = from; go.transform.LookAt(at);
+        var rt = new RenderTexture(1600, 900, 24); c.targetTexture = rt; c.Render(); RenderTexture.active = rt;
+        var tex = new Texture2D(1600, 900, TextureFormat.RGB24, false); tex.ReadPixels(new Rect(0, 0, 1600, 900), 0, 0); tex.Apply(); RenderTexture.active = null;
+        File.WriteAllBytes(Path.Combine(dir, file), tex.EncodeToPNG()); c.targetTexture = null; Destroy(rt); Destroy(tex); Destroy(go);
+    }
+
+    IEnumerator Outside(PlayerController pc, string file) => Outside(pc, file, -6f, 3f, 4.5f, 0.6f, 55f, 6f);
+    // from a camera 'back' metres along his facing (negative: behind him), 'side' to his right, 'up' high, looking at
+    // him at 'lookUp' over his feet
+    IEnumerator Outside(PlayerController pc, string file, float back, float side, float up, float lookUp, float fov, float lookAhead = 0f)
+    {
+        yield return new WaitForEndOfFrame();
+        var main = Camera.main; var go = new GameObject("probe cam"); var c = go.AddComponent<Camera>(); c.CopyFrom(main); c.enabled = false; c.fieldOfView = fov;
+        var p = pc.transform.position; var f = pc.transform.forward;
+        go.transform.position = p + f * back + Vector3.up * up + pc.transform.right * side; go.transform.LookAt(p + f * lookAhead + Vector3.up * lookUp);
+        var rt = new RenderTexture(1600, 900, 24); c.targetTexture = rt; c.Render(); RenderTexture.active = rt;
+        var tex = new Texture2D(1600, 900, TextureFormat.RGB24, false); tex.ReadPixels(new Rect(0, 0, 1600, 900), 0, 0); tex.Apply(); RenderTexture.active = null;
+        File.WriteAllBytes(Path.Combine(dir, file), tex.EncodeToPNG()); c.targetTexture = null; Destroy(rt); Destroy(tex); Destroy(go);
+    }
+}

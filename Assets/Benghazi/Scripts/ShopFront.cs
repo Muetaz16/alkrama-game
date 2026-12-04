@@ -23,15 +23,16 @@ public class ShopFront : MonoBehaviour
 
     public static readonly List<ShopFront> All = new();
     public static int Woken, MenMade, MinesMade;
-    bool done; float next;
+    bool done, rolled; float next;
+    public static int Rerolled;
     static bool off, offRead; static PlayerController pc; static EnemySpawner sp;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetStatics() { All.Clear(); Woken = MenMade = MinesMade = 0; offRead = false; pc = null; sp = null; }
+    static void ResetStatics() { All.Clear(); Woken = MenMade = MinesMade = Rerolled = 0; offRead = false; pc = null; sp = null; }
 
     public static string Summary => All.Count == 0 ? "no shops"
         : $"{All.Count} shops ({string.Join(", ", All.GroupBy(s => s.kind).OrderBy(g => g.Key).Select(g => $"{g.Count()} {g.Key}"))}; "
-        + $"{string.Join(", ", All.GroupBy(s => s.mode).OrderBy(g => g.Key).Select(g => $"{g.Count()} {g.Key}"))}), woken {Woken}, men {MenMade}, mines {MinesMade}";
+        + $"{string.Join(", ", All.GroupBy(s => s.mode).OrderBy(g => g.Key).Select(g => $"{g.Count()} {g.Key}"))}), woken {Woken}, men {MenMade}, mines {MinesMade}, empty ones that got a man this game {Rerolled}";
 
     void OnEnable() { if (!All.Contains(this)) All.Add(this); }
     void OnDisable() { All.Remove(this); }
@@ -41,7 +42,19 @@ public class ShopFront : MonoBehaviour
         if (done || Time.time < next) return;
         next = Time.time + 0.5f + (GetHashCode() & 7) * 0.02f;
         if (!offRead) { offRead = true; var cl = System.Environment.CommandLine; off = cl.Contains("-autotest") || cl.Contains("-fullplaytest") || cl.Contains("-squadprobe") || cl.Contains("-menushot"); }
-        if (off || mode == Mode.Empty || !Difficulty.Chosen || GameStart.MenuOpen) return;
+        if (off || !Difficulty.Chosen || GameStart.MenuOpen) return;
+        if (!rolled)
+        {
+            // an open shop that was baked empty is not always empty: in two games out of three someone waits in it
+            // (behind the wall beside the opening if it has a place for that, otherwise ready to come out at you)
+            rolled = true;
+            if (mode == Mode.Empty && Random.value < 0.67f)
+            {
+                if (hides.Length > 0 && Random.value < 0.6f) { mode = Mode.Ambush; Rerolled++; }
+                else if (GetComponent<EnemyDoorway>()) { mode = Mode.Sortie; Rerolled++; }
+            }
+        }
+        if (mode == Mode.Empty) return;
         if (!pc) pc = FindFirstObjectByType<PlayerController>(); if (!pc) return;
         var pp = pc.transform.position; var d = transform.position - pp; d.y = 0; float dist = d.magnitude;
         if (!sp) sp = FindFirstObjectByType<EnemySpawner>();
@@ -73,6 +86,8 @@ public class ShopFront : MonoBehaviour
     }
 
     void Wake() { done = true; Woken++; }
+    /// <summary>Taken for a side task (SideTasks): nobody comes out of it or lies in wait in it by the shop's own rules.</summary>
+    public void Reserve() { mode = Mode.Empty; rolled = true; done = true; }
 
     static bool Seen(Vector3 at)
     {

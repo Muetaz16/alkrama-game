@@ -148,6 +148,24 @@ public class AutoTest : MonoBehaviour
         yield return null;
     }
 
+    // both hands on the AK from every side: the firing hand from its own side, from the other side (where the thumb
+    // comes round) and from below; the support hand from below and from its side
+    IEnumerator GripPictures(string tag)
+    {
+        yield return Inspect($"grip_{tag}_right_out.png", new Vector3(0.32f, -0.12f, 0.2f), new Vector3(0.05f, -0.2f, 0.26f));
+        yield return Inspect($"grip_{tag}_right_in.png", new Vector3(-0.22f, -0.1f, 0.24f), new Vector3(0.06f, -0.2f, 0.26f));
+        yield return Inspect($"grip_{tag}_right_under.png", new Vector3(0.12f, -0.5f, 0.3f), new Vector3(0.06f, -0.2f, 0.26f));
+        yield return Inspect($"grip_{tag}_left_under.png", new Vector3(0.0f, -0.48f, 0.42f), new Vector3(0.03f, -0.14f, 0.56f));
+        yield return Inspect($"grip_{tag}_left_out.png", new Vector3(-0.3f, -0.14f, 0.5f), new Vector3(0.03f, -0.13f, 0.58f));
+        yield return Inspect($"grip_{tag}_left_far.png", new Vector3(0.34f, -0.1f, 0.5f), new Vector3(0.03f, -0.13f, 0.58f));
+        // along the barrel from in front of the hand: the section of the handguard with the fingers round it
+        var gv = player.GetComponent<WeaponController>().View;
+        var hg = gv.SupportGripCamSpace();
+        yield return Inspect($"grip_{tag}_left_front.png", hg + new Vector3(0.0f, -0.035f, 0.42f), hg);
+        var pg = gv.FiringGripCamSpace();
+        yield return Inspect($"grip_{tag}_right_below.png", pg + new Vector3(0.02f, -0.16f, 0.05f), pg);
+    }
+
     // the same, looking at the soldier's body from outside: from / at are in the player's own space (x right, y up, z ahead)
     IEnumerator InspectBody(string file, Vector3 from, Vector3 at)
     {
@@ -162,6 +180,66 @@ public class AutoTest : MonoBehaviour
         var d = p - pivot;
         cam.yaw = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg;
         cam.pitch = -Mathf.Atan2(d.y, new Vector2(d.x, d.z).magnitude) * Mathf.Rad2Deg;
+    }
+
+    // the knife (also run alone with -knifeonly): the new knife in the fist, each attack, the combinations
+    IEnumerator KnifeTest(WeaponController gun, Damageable near)
+    {
+        int before;
+        // knife: contact distance only. First from two metres (must not reach), then in close: each attack
+        // in turn, both grips, with a side view of the hand at the moment of contact
+        var cc = player.GetComponent<CharacterController>();
+        var tp = near.transform.position; var toMe = Vector3.ProjectOnPlane(player.transform.position - tp, Vector3.up).normalized;
+        void StandAt(float d) { cc.enabled = false; player.transform.position = new Vector3(tp.x, player.transform.position.y, tp.z) + toMe * d; cc.enabled = true; }
+        StandAt(2.0f);
+        gun.switchTo = 2;
+        yield return new WaitForSeconds(0.7f);
+        LookAt(near.transform.position + Vector3.up * 0.55f);
+        yield return null;
+        yield return Shot("fp_knife.png");
+        log.WriteLine("knife fist: " + ViewModel.KnifeFistDebug);
+        log.WriteLine($"trigger finger: {ViewModel.GloveCutTris} triangles bare of the glove");
+        yield return Inspect("inspect_knife_grip.png", KnifeFrom, KnifeAt);
+        before = gun.knifeHits; gun.forceKnife = ViewModel.CutAcross; gun.fireHeld = true;
+        yield return new WaitForSeconds(0.8f);
+        log.WriteLine($"knife from 2.0 m: {gun.knifeHits - before} hits (must be 0: a knife needs contact distance)");
+        StandAt(0.9f);
+        yield return new WaitForSeconds(0.3f);
+        var names = new[] { "cut across", "cut down", "thrust", "stab down (reverse grip)", "rip back (reverse grip)" };
+        var files = new[] { "fp_knife_slash.png", "fp_knife_cutdown.png", "fp_knife_stab.png", "fp_knife_stabdown.png", "fp_knife_rip.png" };
+        int landed = 0;
+        for (int kind = 0; kind < 5; kind++)
+        {
+            LookAt(near.transform.position + Vector3.up * 0.55f);
+            before = gun.knifeHits; gun.forceKnife = kind;
+            if (ViewModel.Heavy(kind)) { gun.aimHeld = true; yield return null; gun.aimHeld = false; } else gun.fireHeld = true;
+            float len = ViewModel.KnifeTime(kind, 1f);
+            yield return new WaitForSeconds(len * 0.3f);
+            if (kind >= ViewModel.StabDown) yield return Inspect($"inspect_knife_reverse_{kind}.png", KnifeFrom + new Vector3(0, 0.1f, 0), KnifeAt + new Vector3(-0.03f, 0.12f, -0.04f));
+            yield return new WaitForSeconds(len * 0.16f);
+            yield return Shot(files[kind]);
+            yield return new WaitForSeconds(len * 0.6f);
+            int got = gun.knifeHits - before; landed += got > 0 ? 1 : 0;
+            log.WriteLine($"knife {names[kind]}: {got} hits (attack played: {gun.View.LastKnife})");
+            if (kind == 0) log.WriteLine($"knife slash: {got} hits");
+            if (kind == 2) log.WriteLine($"knife stab: {got} hits");
+            yield return new WaitForSeconds(3.3f);             // let the target stand up again
+        }
+        log.WriteLine($"knife: {landed} of 5 attacks landed at 0.9 m");
+        // the quick combinations as the player gets them: six presses in a row, then a pause and three more
+        string seq = ""; int comboHits = 0;
+        for (int i = 0; i < 9; i++)
+        {
+            if (i == 6) yield return new WaitForSeconds(1.3f);
+            LookAt(near.transform.position + Vector3.up * 0.55f);
+            before = gun.knifeHits; gun.fireHeld = true;
+            yield return new WaitForSeconds(0.12f);
+            float tl = ViewModel.KnifeTime(gun.View.LastKnife, gun.LastKnifeSize);
+            if (i == 0) { yield return new WaitForSeconds(tl * 0.3f); yield return Inspect("inspect_knife_cut.png", KnifeFrom, KnifeAt); }
+            yield return new WaitForSeconds(tl + 0.02f);
+            seq += $"{(gun.View.LastKnife == ViewModel.Thrust ? "thrust" : "cut")}{(gun.LastKnifeSide > 0 ? "+" : "-")}{(gun.LastKnifeSize < 0.8f ? "s" : "L")} "; comboHits += gun.knifeHits - before;
+        }
+        log.WriteLine($"knife combinations (+ forehand, - backhand, L large, s short): {seq}; hits {comboHits}");
     }
 
     bool rackShot;
@@ -183,6 +261,16 @@ public class AutoTest : MonoBehaviour
         log.WriteLine("right shoulder: " + gun.View.ArmsDebug());
         yield return Inspect("inspect_grip_ready.png", GripFrom, GripAt);
         log.WriteLine("ready, " + gun.View.TriggerDebug());
+        if (System.Environment.CommandLine.Contains("-griponly"))
+        {
+            log.WriteLine(gun.View.GripGeometry());
+            log.WriteLine("contact: " + gun.View.GripContact());
+            yield return GripPictures("ready");
+            gun.aimHeld = true; yield return new WaitForSeconds(0.6f);
+            yield return GripPictures("aim"); log.WriteLine("aiming, " + gun.View.TriggerDebug() + ", " + gun.View.ArmsDebug());
+            gun.aimHeld = false; yield break;
+        }
+        if (System.Environment.CommandLine.Contains("-knifeonly")) { yield return Inspect("inspect_trigger_finger.png", new Vector3(-0.05f, -0.02f, 0.5f), new Vector3(0.08f, -0.18f, 0.32f)); yield return KnifeTest(gun, near); yield break; }
         log.WriteLine("ready, " + gun.View.ShoulderDebug());
         yield return Inspect("inspect_shoulder.png", new Vector3(0.5f, 0.12f, -0.25f), new Vector3(0.06f, -0.2f, 0.12f));
         log.WriteLine(gun.View.HandleDebug());
@@ -325,58 +413,7 @@ public class AutoTest : MonoBehaviour
         log.WriteLine($"sniper at {Vector3.Distance(far.transform.position, player.transform.position):F0} m: {gun.hits - before} hits");
         gun.fireHeld = false;
         yield return new WaitForSeconds(0.8f);
-        // knife: contact distance only. First from two metres (must not reach), then in close: each attack
-        // in turn, both grips, with a side view of the hand at the moment of contact
-        var cc = player.GetComponent<CharacterController>();
-        var tp = near.transform.position; var toMe = Vector3.ProjectOnPlane(player.transform.position - tp, Vector3.up).normalized;
-        void StandAt(float d) { cc.enabled = false; player.transform.position = new Vector3(tp.x, player.transform.position.y, tp.z) + toMe * d; cc.enabled = true; }
-        StandAt(2.0f);
-        gun.switchTo = 2;
-        yield return new WaitForSeconds(0.7f);
-        LookAt(near.transform.position + Vector3.up * 0.55f);
-        yield return null;
-        yield return Shot("fp_knife.png");
-        yield return Inspect("inspect_knife_grip.png", KnifeFrom, KnifeAt);
-        before = gun.knifeHits; gun.forceKnife = ViewModel.CutAcross; gun.fireHeld = true;
-        yield return new WaitForSeconds(0.8f);
-        log.WriteLine($"knife from 2.0 m: {gun.knifeHits - before} hits (must be 0: a knife needs contact distance)");
-        StandAt(0.9f);
-        yield return new WaitForSeconds(0.3f);
-        var names = new[] { "cut across", "cut down", "thrust", "stab down (reverse grip)", "rip back (reverse grip)" };
-        var files = new[] { "fp_knife_slash.png", "fp_knife_cutdown.png", "fp_knife_stab.png", "fp_knife_stabdown.png", "fp_knife_rip.png" };
-        int landed = 0;
-        for (int kind = 0; kind < 5; kind++)
-        {
-            LookAt(near.transform.position + Vector3.up * 0.55f);
-            before = gun.knifeHits; gun.forceKnife = kind;
-            if (ViewModel.Heavy(kind)) { gun.aimHeld = true; yield return null; gun.aimHeld = false; } else gun.fireHeld = true;
-            float len = ViewModel.KnifeTime(kind, 1f);
-            yield return new WaitForSeconds(len * 0.3f);
-            if (kind >= ViewModel.StabDown) yield return Inspect($"inspect_knife_reverse_{kind}.png", KnifeFrom + new Vector3(0, 0.1f, 0), KnifeAt + new Vector3(-0.03f, 0.12f, -0.04f));
-            yield return new WaitForSeconds(len * 0.16f);
-            yield return Shot(files[kind]);
-            yield return new WaitForSeconds(len * 0.6f);
-            int got = gun.knifeHits - before; landed += got > 0 ? 1 : 0;
-            log.WriteLine($"knife {names[kind]}: {got} hits (attack played: {gun.View.LastKnife})");
-            if (kind == 0) log.WriteLine($"knife slash: {got} hits");
-            if (kind == 2) log.WriteLine($"knife stab: {got} hits");
-            yield return new WaitForSeconds(3.3f);             // let the target stand up again
-        }
-        log.WriteLine($"knife: {landed} of 5 attacks landed at 0.9 m");
-        // the quick combinations as the player gets them: six presses in a row, then a pause and three more
-        string seq = ""; int comboHits = 0;
-        for (int i = 0; i < 9; i++)
-        {
-            if (i == 6) yield return new WaitForSeconds(1.3f);
-            LookAt(near.transform.position + Vector3.up * 0.55f);
-            before = gun.knifeHits; gun.fireHeld = true;
-            yield return new WaitForSeconds(0.12f);
-            float tl = ViewModel.KnifeTime(gun.View.LastKnife, gun.LastKnifeSize);
-            if (i == 0) { yield return new WaitForSeconds(tl * 0.3f); yield return Inspect("inspect_knife_cut.png", KnifeFrom, KnifeAt); }
-            yield return new WaitForSeconds(tl + 0.02f);
-            seq += $"{(gun.View.LastKnife == ViewModel.Thrust ? "thrust" : "cut")}{(gun.LastKnifeSide > 0 ? "+" : "-")}{(gun.LastKnifeSize < 0.8f ? "s" : "L")} "; comboHits += gun.knifeHits - before;
-        }
-        log.WriteLine($"knife combinations (+ forehand, - backhand, L large, s short): {seq}; hits {comboHits}");
+        yield return KnifeTest(gun, near);
         gun.switchTo = 0;
         yield return new WaitForSeconds(0.6f);
         log.Flush();
@@ -1299,6 +1336,12 @@ public class AutoTest : MonoBehaviour
             yield return Step("walk back", Vector2.down, 3f, walk: true);
             yield return Step("crouch walk", Vector2.up, 3f, crouch: true);
             yield return Step("look aside", Vector2.zero, 0.4f, turn: -80f);
+            log.WriteLine("done"); log.Close();
+            Application.Quit(); yield break;
+        }
+        if (System.Environment.CommandLine.Contains("-knifeonly") || System.Environment.CommandLine.Contains("-griponly"))
+        {
+            yield return Shooting();
             log.WriteLine("done"); log.Close();
             Application.Quit(); yield break;
         }
