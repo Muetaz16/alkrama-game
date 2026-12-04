@@ -93,12 +93,10 @@ public class PlayerBodyPose : MonoBehaviour
             breath += dt * (1.5f + 2.5f * Mathf.Clamp01(player.Speed / PlayerController.SprintMove));
             float chestUp = Mathf.Sin(breath) * 0.7f * still;
             float n = spine.Length;
-            // stand tall: the motion capture stoops over the rifle; his back is straightened by 9 degrees
-            float tall = -9f * upright;
             foreach (var b in spine)
             {
                 b.rotation = Quaternion.AngleAxis(twist / n, Vector3.up) * b.rotation;
-                b.rotation = Quaternion.AngleAxis((leanF + chestUp + tall) / n, transform.right) * b.rotation;
+                b.rotation = Quaternion.AngleAxis((leanF + chestUp) / n, transform.right) * b.rotation;
                 b.rotation = Quaternion.AngleAxis(-leanS / n, transform.forward) * b.rotation;
             }
         }
@@ -106,7 +104,7 @@ public class PlayerBodyPose : MonoBehaviour
         if (rig && head)
         {
             lookPitch = Mathf.Lerp(lookPitch, rig.pitch * 0.4f, 1 - Mathf.Exp(-10 * dt));
-            var q = Quaternion.AngleAxis(lookPitch * 0.5f - (player.prone ? 0f : 4f), transform.right);      // chin up, neck in line with the back
+            var q = Quaternion.AngleAxis(lookPitch * 0.5f, transform.right);
             if (neck) neck.rotation = q * neck.rotation;
             head.rotation = q * head.rotation;
         }
@@ -119,8 +117,8 @@ public class PlayerBodyPose : MonoBehaviour
     //   ready / firing   butt plate in the pocket of the right shoulder, the rifle along the line of sight
     //                    (muzzle a little low when he is not aiming), cheek down on the stock, right hand on
     //                    the grip, left hand under the handguard, elbows in
-    //   sprinting        port arms: in both hands across his chest, stock by the right hip, muzzle up by the
-    //                    left shoulder
+    //   sprinting        carried by the right hand alone: muzzle up, the stock by the side of his face with
+    //                    its heel on the shoulder; the left arm free to run with
     // Dead, swimming or with the knife out, it is left to what is already there.
     Transform handR; Vector3 gunLocalPos; Quaternion gunLocalRot; Transform poseGun; float carryT, buttZ, shoulderW;
     public static float LastButtGap { get; private set; } = -1;
@@ -152,12 +150,12 @@ public class PlayerBodyPose : MonoBehaviour
         // where he is looking (the body may still be turning to it)
         var look = rig ? Quaternion.Euler(rig.pitch, rig.yaw, 0) : transform.rotation;
         var aim = Quaternion.AngleAxis(player.aiming ? 0f : 9f, look * Vector3.right) * (look * Vector3.forward);       // low ready when not on the sights
-        var carryDir = (up * 0.62f - right * 0.62f + fwd * 0.35f).normalized;       // port arms: across his chest, muzzle up by the left shoulder
+        var carryDir = (up * 0.7f + fwd * 0.7f + right * 0.08f).normalized;        // muzzle up and forward, not straight overhead
         var dir = Vector3.Slerp(aim, carryDir, carry).normalized;
-        var rot = Quaternion.LookRotation(dir, Vector3.Slerp(up, fwd, carry)) * Quaternion.Euler(0, 0, Mathf.Lerp(-4f, 0f, carry));
+        var rot = Quaternion.LookRotation(dir, Vector3.Slerp(up, -fwd * 0.6f + up * 0.6f, carry)) * Quaternion.Euler(0, 0, Mathf.Lerp(-4f, -18f, carry));
         // the pocket of the right shoulder; for the carry the heel of the stock rides on top of it
         var pocket = armR.position - right * 0.055f + fwd * 0.07f - up * 0.015f;
-        pocket = Vector3.Lerp(pocket, armR.position - right * 0.02f + fwd * 0.24f - up * 0.46f, carry);       // the stock by his right hip
+        pocket = Vector3.Lerp(pocket, armR.position - right * 0.03f + fwd * 0.05f + up * 0.05f, carry);
         var plateLocal = new Vector3(0, 0, buttZ);
         var gunPos = pocket - rot * Vector3.Scale(plateLocal, gun.lossyScale);
         // the right hand goes where it has to be for the rifle to lie like that
@@ -167,9 +165,9 @@ public class PlayerBodyPose : MonoBehaviour
         handR.rotation = Quaternion.Slerp(handR.rotation, handRot, w);
         LastButtGap = Vector3.Distance(gun.TransformPoint(plateLocal), pocket);
         // cheek to the stock: the head comes down and over to the rifle
-        if (head) head.rotation = Quaternion.AngleAxis(6f * w * (1 - carry), fwd) * Quaternion.AngleAxis(2f * w * (1 - carry), right) * head.rotation;
-        // support hand under the handguard, on the run too (the rifle is carried in both hands)
-        ikW = Mathf.MoveTowards(ikW, 1, dt * 5f);
+        if (head) head.rotation = Quaternion.AngleAxis(7f * w * (1 - carry), fwd) * Quaternion.AngleAxis(5f * w * (1 - carry), right) * head.rotation;
+        // support hand under the handguard (free on the run)
+        ikW = Mathf.MoveTowards(ikW, player.Sprinting ? 0 : 1, dt * 5f);
         if (ikW > 0.01f)
         {
             var gl = GunFactory.Find(model, "GripL");

@@ -1488,6 +1488,21 @@ public class AutoTest : MonoBehaviour
         yield return new WaitForSeconds(0.5f);
         yield return InspectBody("tp_stance_aiming.png", new Vector3(1.6f, 1.6f, 1.6f), new Vector3(0.05f, 1.35f, 0.2f));
         if (wA) wA.aimHeld = false;
+        // the sprint on open ground, pictured while he is still running (the later sprint shot catches him at the
+        // sea wall), then back to where he was so the steps after this are as before
+        {
+            var back = player.transform.position; player.aiming = false;
+            player.moveInput = Vector2.up; player.sprint = true;
+            yield return new WaitForSeconds(0.9f);
+            for (int k = 0; k < 3; k++) { yield return InspectBody($"tp_run_side_{k}.png", new Vector3(2.4f, 1.7f, 0.6f), new Vector3(0f, 1.0f, 0.3f)); yield return new WaitForSeconds(0.11f); }
+            yield return InspectBody("tp_run_front.png", new Vector3(0.5f, 1.4f, 3.2f), new Vector3(0f, 1.1f, 0f));
+            yield return InspectBody("tp_run_back.png", new Vector3(-0.8f, 1.6f, -2.6f), new Vector3(0f, 1.15f, 0f));
+            log.WriteLine($"third person, open-ground sprint: butt plate {PlayerBodyPose.LastButtGap * 100:F1} cm from where the carry puts it");
+            player.moveInput = Vector2.zero; player.sprint = false;
+            yield return new WaitForSeconds(0.5f);
+            pcc.enabled = false; player.transform.position = back; pcc.enabled = true;
+            yield return new WaitForSeconds(0.3f);
+        }
         yield return Step("run", Vector2.up, 2f);
         yield return Shot("play_run.png");
         yield return Step("sprint", Vector2.up, 2f, sprint: true);

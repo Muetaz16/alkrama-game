@@ -15,7 +15,8 @@ public static class PlayerBody
     const string Dir = "Assets/Benghazi/Characters/Player";
     const string Glb = Dir + "/PlayerBody.glb";
     const string SoldierFbx = "Assets/Benghazi/Characters/Soldier/Soldier.fbx";
-    const float HandX = 0.70f;          // his scanned hands are taken off past this (the soldier's wrist is at 0.69)
+    const float HandX = 0.475f;         // his scanned forearms and hands are taken off past this (the soldier's elbow is at 0.44)
+    const float SoldierArmX = 0.455f;   // ...and the soldier's own forearms and gloves go on from here (a little overlap at the join)
     const float BootCut = 0.13f;        // his scanned feet (socks) are taken off below this, and the soldier's boots go on
     const float BootTop = 0.20f;        // the soldier's boots: everything of his below this
 
@@ -48,6 +49,22 @@ public static class PlayerBody
         var sb = new Bounds(sv[0], Vector3.zero); foreach (var p in sv) sb.Encapsulate(p);
         Debug.Log($"[player body] soldier body: bounds {sb.min:F3} .. {sb.max:F3}");
         int Bone(string n) => System.Array.FindIndex(soldier.bones, x => x.name.EndsWith(":" + n) || x.name == n);
+
+        // The scan as a whole stands a few cm behind the soldier's skeleton. Moving only his shins and his chest
+        // forward put kinks in his lower legs and at the waist: he is moved forward in one piece first (by how far
+        // the front of his chest and belly is behind the soldier's), and only what is left is fitted below.
+        {
+            var d = new List<float>();
+            for (float y0 = 0.90f; y0 < 1.40f; y0 += 0.02f)
+            {
+                var hz = v.Where(p => p.y >= y0 && p.y < y0 + 0.02f && Mathf.Abs(p.x) < 0.16f).Select(p => p.z).OrderBy(z => z).ToList();
+                var sz = sv.Where(p => p.y >= y0 && p.y < y0 + 0.02f && Mathf.Abs(p.x) < 0.16f).Select(p => p.z).OrderBy(z => z).ToList();
+                if (hz.Count > 30 && sz.Count > 30) d.Add(sz[(int)(0.98f * (sz.Count - 1))] - hz[(int)(0.98f * (hz.Count - 1))]);
+            }
+            d.Sort(); float shift = d.Count > 0 ? d[d.Count / 2] : 0f;
+            for (int i = 0; i < v.Length; i++) v[i].z += shift;
+            Debug.Log($"[player body] whole body moved forward {shift * 100:F1} cm on to the soldier's skeleton");
+        }
 
         // His legs: which leg a point belongs to is found at each height from where the gap between them really is
         // (the emptiest strip between them), not just by the side of the middle line.
@@ -214,7 +231,9 @@ public static class PlayerBody
         // His jacket's thick collar and hood sit where the soldier's helmet straps and hood were, which follow the
         // head: they bent his upper back with every nod (a hunch when he aims). Below the jaw they follow the neck,
         // and the collar and shoulders the chest.
-        int bHead = Bone("Head"), bNeck = Bone("Neck"), bChest = Bone("Spine2");
+        int bHead = Bone("Head"), bNeck = Bone("Neck"), bChest = Bone("Spine2"), bForeL = Bone("LeftForeArm"), bForeR = Bone("RightForeArm");
+        var handBones = Enumerable.Range(0, soldier.bones.Length).Where(q => soldier.bones[q].name.Contains("Hand")).ToArray();
+        Debug.Log($"[player body] sleeves off the hand bones ({handBones.Length}) on to the forearms {bForeL}/{bForeR}");
         for (int i = 0; i < v.Length; i++)
         {
             var dct = new Dictionary<int, float>(wW[weld[i]]);
@@ -222,7 +241,66 @@ public static class PlayerBody
             bool front = v[i].z > 0.02f;
             if (v[i].y < 1.47f) { Move(bHead, bChest); Move(bNeck, bChest); }
             else if (v[i].y < (front ? 1.53f : 1.60f)) Move(bHead, bNeck);
+            // his hands are off (the soldier's gloves are on): his sleeves follow the forearm only. With some of the
+            // hand's weight the end of the sleeve twisted with every turn of the wrist, stretched, and was cut away -
+            // a hole between the glove and the arm
+            foreach (var hb in handBones) Move(hb, hb == -1 ? -1 : (soldier.bones[hb].name.Contains("Left") ? bForeL : bForeR));
             wW[weld[i]] = dct;
+        }
+        // His legs are weighted the way a rigged leg is: the thigh follows the thigh bone and the shin the shin bone,
+        // with only a short blend at the knee (and at the ankle, inside the boot). Taken from the soldier's nearest
+        // points and smoothed, the weights ran far past the joints and the whole leg bent in one long curve, like
+        // rubber; near the top of the thigh they fade back into those weights (the hips, the seat).
+        {
+            var bp = sm.bindposes; Vector3 J(int bi) => bp[bi].inverse.MultiplyPoint3x4(Vector3.zero);
+            var legs = new[] { "Left", "Right" }.Select(sd => (up: Bone(sd + "UpLeg"), knee: Bone(sd + "Leg"), foot: Bone(sd + "Foot"))).ToArray();
+            if (legs.All(l => l.up >= 0 && l.knee >= 0 && l.foot >= 0))
+            {
+                int done = 0; var seen = new HashSet<int>();
+                for (int i = 0; i < v.Length; i++)
+                {
+                    if (legSide[i] == 0 || !seen.Add(weld[i])) continue;      // one point per welded position
+                    var l = legs.OrderBy(q => Mathf.Abs(J(q.up).x - v[i].x)).First();       // the leg on this side
+                    float hipY = J(l.up).y, kneeY = J(l.knee).y, ankleY = J(l.foot).y, y = v[i].y;
+                    var leg = new Dictionary<int, float>();
+                    float thigh = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(kneeY - 0.04f, kneeY + 0.05f, y));
+                    float foot = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(ankleY - 0.01f, ankleY + 0.06f, y));
+                    if (thigh > 0) leg[l.up] = thigh;
+                    if (1 - thigh - foot > 0) leg[l.knee] = 1 - thigh - foot;
+                    if (foot > 0) leg[l.foot] = foot;
+                    float keep = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(hipY - 0.16f, hipY - 0.02f, y));     // the top of the thigh: as it was
+                    var was = wW[weld[i]]; var mixW = new Dictionary<int, float>();
+                    foreach (var kv in leg) mixW[kv.Key] = kv.Value * (1 - keep);
+                    foreach (var kv in was) mixW[kv.Key] = (mixW.TryGetValue(kv.Key, out var o) ? o : 0) + kv.Value * keep;
+                    wW[weld[i]] = mixW; done++;
+                }
+                Debug.Log($"[player body] legs weighted on the skeleton: hips {J(legs[0].up).y:F2}, knees {J(legs[0].knee).y:F2}, ankles {J(legs[0].foot).y:F2} m ({done} points)");
+            }
+            // ...and his arms the same way (he stands with them straight out, as the skeleton was bound): the sleeve
+            // follows the upper arm to the elbow and the forearm past it, a short blend at the elbow; near the shoulder
+            // it fades back into the weights it had (the shoulder, the chest). With the elbow smeared along the arm the
+            // forearm did not come round with the hand: a stump of sleeve beside the glove on the handguard.
+            var arms = new[] { "Left", "Right" }.Select(sd => (up: Bone(sd + "Arm"), fore: Bone(sd + "ForeArm"))).ToArray();
+            if (arms.All(q => q.up >= 0 && q.fore >= 0))
+            {
+                int done = 0; var seen = new HashSet<int>();
+                for (int i = 0; i < v.Length; i++)
+                {
+                    if (legSide[i] != 0 || v[i].y < 1.15f || !seen.Add(weld[i])) continue;
+                    var arm = arms.OrderBy(q => Mathf.Abs(J(q.up).x - v[i].x)).First();
+                    float sx = Mathf.Sign(J(arm.up).x), d = v[i].x * sx;                 // how far out along this arm
+                    float shoulderD = J(arm.up).x * sx, elbowD = J(arm.fore).x * sx;
+                    if (d < shoulderD) continue;
+                    float fore = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(elbowD - 0.04f, elbowD + 0.04f, d));
+                    float keep = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(shoulderD, shoulderD + 0.10f, d));
+                    var was = wW[weld[i]]; var mixW = new Dictionary<int, float>();
+                    if (1 - fore > 0) mixW[arm.up] = (1 - fore) * (1 - keep);
+                    if (fore > 0) mixW[arm.fore] = fore * (1 - keep);
+                    foreach (var kv in was) mixW[kv.Key] = (mixW.TryGetValue(kv.Key, out var o) ? o : 0) + kv.Value * keep;
+                    wW[weld[i]] = mixW; done++;
+                }
+                Debug.Log($"[player body] arms weighted on the skeleton: shoulders {J(arms[0].up).x:F2}, elbows {J(arms[0].fore).x:F2} m out ({done} points)");
+            }
         }
         for (int i = 0; i < v.Length; i++)
         {
@@ -259,7 +337,7 @@ public static class PlayerBody
         // ...and the soldier's gloved hands on instead: made for the grip, every finger on its own bones, and in the
         // uniform's colours (SoldierUniform dresses them)
         var isHand = soldier.bones.Select(x => x.name.Contains("Hand")).ToArray();
-        bool HandV(int j) { var w = sw[j]; float s = 0; if (isHand[w.boneIndex0]) s += w.weight0; if (isHand[w.boneIndex1]) s += w.weight1; if (isHand[w.boneIndex2]) s += w.weight2; if (isHand[w.boneIndex3]) s += w.weight3; return s > 0.5f && Mathf.Abs(sv[j].x) > 0.6f || sv[j].y < BootTop; }       // ...and his boots
+        bool HandV(int j) { var w = sw[j]; float s = 0; if (isHand[w.boneIndex0]) s += w.weight0; if (isHand[w.boneIndex1]) s += w.weight1; if (isHand[w.boneIndex2]) s += w.weight2; if (isHand[w.boneIndex3]) s += w.weight3; return Mathf.Abs(sv[j].x) > SoldierArmX && sv[j].y > 1.1f || sv[j].y < BootTop; }       // the soldier's forearms and gloves (first person shows them close up: his thick bare forearm ended in an open tube beside the thin glove), and his boots
         var allV = v.ToList(); var allN = nrm.ToList(); var allUv = src.uv.ToList(); var allW = weights.ToList();
         var sN = sm.normals; var sUv = sm.uv; var map = new Dictionary<int, int>(); var handSubs = new List<int>[sm.subMeshCount];
         for (int s = 0; s < sm.subMeshCount; s++)

@@ -1,5 +1,5 @@
 # The main character's own body (owner, Dec 2026): a Tripo scan of him (one textured mesh, about 5 million
-# triangles, arms out, in a jacket and jeans) made into a game body that fits the soldier's skeleton and wears
+# triangles, arms out; since Dec 4 a T-pose in a white T-shirt and jeans) made into a game body that fits the soldier's skeleton and wears
 # army camouflage.
 #   blender -b --factory-startup -P Tools/blender/player_body.py -- <scan.glb> <out.glb> <preview dir>
 # 1. the scan is stood the way the soldier's bind pose stands (Unity mesh space of Ch15: 1.80 m to the top of the
@@ -19,6 +19,7 @@ HEIGHT = 1.80                     # the soldier, top of the head
 TARGET_TRIS = 40000
 TEX = 2048
 NECK_Z, HAND_X, BOOT_Z = 1.53, 0.72, 0.10      # skin above the neck line and beyond the wrists; boots below this
+SHIRT_Z = 0.98                                  # the hem of his shirt
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=SRC)
@@ -133,6 +134,10 @@ camo = mix(blot, c1, brown)
 # the scan's light and dark (folds, shadow under the arms) carried on to the camouflage
 bw = N.new('ShaderNodeRGBToBW'); L.new(tex.outputs['Color'], bw.inputs[0])
 shade = math_node('MINIMUM', math_node('ADD', math_node('MULTIPLY', bw.outputs[0], 1.25), 0.36), 1.15)
+# a white shirt over the hips (the Dec 4 scan) would wash the top out against the jeans: up there the scan's
+# light and dark are squeezed (white as dark as the jeans, his bare arms not much darker), the folds kept
+shirt = step(sep.outputs['Z'], SHIRT_Z, 0.04)
+shade = mix(shirt, shade, math_node('MINIMUM', math_node('ADD', math_node('MULTIPLY', bw.outputs[0], 0.6), 0.32), 0.86))
 cs = N.new('ShaderNodeCombineColor')
 for i in range(3): L.new(shade, cs.inputs[i])
 cloth = mix(1.0, camo, cs.outputs[0], 'MULTIPLY')
