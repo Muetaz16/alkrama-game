@@ -183,7 +183,7 @@ public class AutoTest : MonoBehaviour
                 var c = gun.View.CheckHands();
                 bool ok = c.inside == 0 && c.loose == 0; if (!ok) bad++;
                 log.WriteLine($"hands on the {nm} ({pose}): {c.joints} joints, inside {c.inside} (deepest {c.worst * 1000:F0} mm), loose {c.loose} - {(ok ? "PASS" : "FAIL")}: {c.detail}");
-                log.WriteLine($"   {gun.View.SettleDebug()}");
+                log.WriteLine($"   {gun.View.SettleDebug()}"); log.WriteLine($"   {gun.View.ArmsDebug()}");
                 var fr = gun.View.HandCam(false); var sp = gun.View.HandCam(true);
                 yield return Inspect($"hands_{nm}_{pose}_firing_out.png", fr + new Vector3(0.24f, 0.03f, 0.03f), fr);
                 yield return Inspect($"hands_{nm}_{pose}_firing_in.png", fr + new Vector3(-0.2f, -0.02f, 0.07f), fr);

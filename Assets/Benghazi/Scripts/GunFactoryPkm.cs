@@ -482,7 +482,7 @@ public static partial class GunFactory
             foreach (int sx in S) for (int k = 0; k < 7; k++)
             {
                 float y = -0.032f - k * 0.0135f, zc = -0.023f + (y + 0.008f) * 0.24f;
-                s.Box(V3(sx * 0.0142f, y, zc), V3(0.0016f, 0.0024f, 0.040f - k * 0.0012f), 0.0006f);
+                s.Box(V3(sx * 0.0134f, y, zc), V3(0.0014f, 0.0022f, 0.036f - k * 0.0012f), 0.0006f);      // (flush with the sides: the fingers lie on them)
             }
             // the grip of the carrying handle, folded along the left
             s.seg = 16; s.Rev(-0.051f, 0.064f, 0.253f, 0.0068f, 0.259f, 0.0108f, 0.362f, 0.0108f, 0.370f, 0.0068f);
@@ -502,12 +502,12 @@ public static partial class GunFactory
         });
         Node(g, "Muzzle", new Vector3(0, by, 0.688f));
 
-        // ---- bipod at the gas block: tubular legs folded back under the handguard ----
+        // ---- bipod at the gas block: tubular legs folded back along the sides of the handguard ----
         var bipod = Node(g, "Bipod", new Vector3(0, -0.012f, 0.53f));
-        Emit(bipod, "saw bipod yoke", pkSaw, s => s.Box(V3(0, 0.006f, 0), V3(0.044f, 0.026f, 0.018f), 0.003f));
+        Emit(bipod, "saw bipod yoke", pkSaw, s => { s.Box(V3(0, 0.020f, 0), V3(0.044f, 0.056f, 0.018f), 0.003f); s.Box(V3(0, 0.044f, 0), V3(0.084f, 0.012f, 0.014f), 0.002f); });
         foreach (int sx in S)
         {
-            var leg = Node(bipod, sx < 0 ? "LegL" : "LegR", new Vector3(sx * 0.027f, -0.012f, 0));       // (folded at the edges of the handguard: the support hand holds the rail between them)
+            var leg = Node(bipod, sx < 0 ? "LegL" : "LegR", new Vector3(sx * 0.040f, 0.044f, 0));        // (folded high, beside the top of the handguard: the palm under it and the fingers up its sides are clear)
             Emit(leg, "saw bipod leg", pkSaw, s =>
             {
                 s.Cyl(V3(-0.006f, 0, 0), V3(0.006f, 0, 0), 0.006f, 0.0008f);

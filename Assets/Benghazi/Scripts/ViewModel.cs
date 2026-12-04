@@ -1424,6 +1424,28 @@ public class ViewModel : MonoBehaviour
                 i = 0.05f, pad = Vector3.Lerp(onFrame, onTrigger, Mathf.SmoothStep(0, 1, trigT)), padW = 1, wrap = wr, wrapW = 1
             };
         }
+        if (w == PKM && mgKind == 1)
+        {
+            // The M249's pistol grip, off the model: 28 mm across and some 56 mm front to back at the middle finger,
+            // raked back 12 deg, its centre line through (0, -60, -36) mm. The same full grip as on the AK: middle,
+            // ring and little fingers round its front and up the far side, the thumb round the back and down the far
+            // side, the index finger on its own along the frame or on the trigger.
+            Vector3 ga = u * 0.979f + f * 0.204f, gd = f * 0.979f - u * 0.204f;
+            Vector3 SA(float k) => gm.TransformPoint(new Vector3(0, -0.060f, -0.033f)) + ga * k;
+            var wr = new Wrap
+            {
+                c = SA(0), axis = ga, ex = gd, ax = 0.0325f + 0.0072f, ey = 0.0152f + 0.0072f,      // (the finger grooves and the side ribs included)
+                knuckle = SA(0.022f) + rs * 0.0235f + gd * 0.012f, first = 1, stop = 4.1f,
+                thumbJoint = SA(0.040f) - rs * (0.015f + 0.0085f) + gd * 0.002f,      // (the hand a little lower than on the AK: the middle finger clear of the trigger guard's heel)
+            };
+            wr.thumbTip = wr.thumbJoint + gd * 0.022f - ga * 0.014f + rs * 0.003f;
+            Vector3 mc = gd * 0.95f - rs * 0.18f;
+            return new Grip
+            {
+                wrist = wr.knuckle - mc.normalized * 0.08f, rot = Basis(mc, ga), pole = -ct.up + ct.right * 0.7f * s - ct.forward * 0.2f,
+                i = 0.05f, pad = Vector3.Lerp(onFrame, onTrigger, Mathf.SmoothStep(0, 1, trigT)), padW = 1, wrap = wr, wrapW = 1
+            };
+        }
         return new Grip
         {
             // a high grip: the web of the hand up under the receiver, far enough back that the index finger
@@ -1534,6 +1556,23 @@ public class ViewModel : MonoBehaviour
             };
             wr.thumbTip = wr.thumbJoint + f * 0.028f + u * 0.002f;
             // the back of the hand along the bottom of the handguard, the wrist under its near side
+            Vector3 mc = rs * 0.85f + u * 0.3f + f * 0.12f;
+            g.wrist = wr.knuckle - mc.normalized * 0.085f; g.rot = Basis(mc, f); g.wrap = wr; g.wrapW = 1;
+        }
+        else if (w == PKM && mgKind == 1)
+        {
+            // The M249's rail handguard, off the model: 67 mm across the side rails, 52 mm from the bottom rail to the
+            // top, its centre 8 mm up. Held as the AK's is: in the palm at the roots of the fingers, the fingers under
+            // it and up its far side below the folded bipod leg, the thumb forward along the near side.
+            const float hx = 0.0335f, hy = 0.026f;
+            var hc = gm.TransformPoint(new Vector3(0, 0.0075f, gripL[w].z));
+            var wr = new Wrap
+            {
+                c = hc, axis = f, ex = rs, ax = hx + 0.0072f, ey = hy + 0.0072f,
+                knuckle = hc - rs * (0.174f * (hx + 0.0072f + 0.001f)) - u * (0.985f * (hy + 0.0072f + 0.001f)), first = 0, stop = 2.6f, press = -1f,
+                thumbJoint = hc - rs * (hx + 0.0075f) + u * 0.002f + f * 0.03f,
+            };
+            wr.thumbTip = wr.thumbJoint + f * 0.028f + u * 0.002f;
             Vector3 mc = rs * 0.85f + u * 0.3f + f * 0.12f;
             g.wrist = wr.knuckle - mc.normalized * 0.085f; g.rot = Basis(mc, f); g.wrap = wr; g.wrapW = 1;
         }
