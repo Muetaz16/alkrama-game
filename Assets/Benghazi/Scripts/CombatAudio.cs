@@ -117,7 +117,7 @@ public static class CombatAudio
     // ============================================================ public API ============================================================
 
     /// <summary>Weapon numbers for Shot: each has a voice of its own.</summary>
-    public const int Ak = 0, Heavy = 1, Pkm = 2, Saw = 3, Hmg = 4;
+    public const int Ak = 0, Heavy = 1, Pkm = 2, Saw = 3, Hmg = 4, Svd = 5, SvdQuiet = 6;   // Svd: the player's Dragunov (the recorded 7.62x54R); SvdQuiet: with its suppressor
 
     /// <summary>A round fired. weapon: Ak, Heavy (sniper / rocket), Pkm (7.62x54R), Saw (M249, 5.56) or Hmg (the heavy
     /// anti-aircraft gun on a technical). The player's own gun is 2D; enemy fire is placed in the world, delayed by
@@ -127,6 +127,16 @@ public static class CombatAudio
         if (!Ready()) return;
         if (isPlayer)
         {
+            // the SVD fires the same 7.62x54R as the PKM: the same recorded report, a single shot, a little louder (the
+            // longer barrel); with the suppressor the low-passed take of it, much quieter (the bullet is still supersonic:
+            // a crack is left, not silence)
+            if (weapon == Svd || weapon == SvdQuiet)
+            {
+                bool q = weapon == SvdQuiet;
+                var clip = Pick(q ? Id.PkmE : Id.PkmP) ?? Pick(Id.SnP);
+                PlayLocal(clip, WeaponLevel * (q ? 0.42f : 1.2f), Random.Range(0.965f, 1.035f) * (q ? 1.12f : 0.97f), 0, 0);
+                return;
+            }
             Id pid = weapon == Heavy ? Id.SnP : weapon == Pkm ? Id.PkmP : weapon == Saw ? Id.SawP : weapon == Hmg ? Id.HmgE : Id.AkP;
             float lv = weapon == Heavy ? 1.15f : weapon == Pkm ? 1.1f : weapon == Saw ? 0.95f : 1f;
             PlayLocal(Pick(pid) ?? Pick(Id.AkP), WeaponLevel * lv, Random.Range(0.965f, 1.035f), 0, 0);

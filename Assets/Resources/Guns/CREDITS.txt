@@ -4,8 +4,7 @@ gun_ak.glb    "High-poly AK-47" by Lamoot, OpenGameArt.org
               https://opengameart.org/content/high-poly-ak-47
               (split into steel / wood / bakelite / magazine / charging handle, smoothed, scaled to metres)
 
-gun_vss.glb   "Soviet Special Sniper Rifle 3D" (VSS Vintorez), OpenGameArt.org
-              https://opengameart.org/content/soviet-special-sniper-rifle-3d
+(the SVD Dragunov, its PSO-1 sight and the machine guns are modelled in code: GunFactorySvd.cs, GunFactoryPkm.cs)
 
 knife.fbx     "Kabar Combat knife" by gamekorp, OpenGameArt.org
 knife_skin.jpg https://opengameart.org/content/kabar-combat-knife

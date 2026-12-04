@@ -78,6 +78,212 @@ public static class FloatDebug
         foreach (var kv in tally.OrderByDescending(k => k.Value)) Debug.Log($"[boulder-tally] {kv.Value,4} {kv.Key}");
     }
 
+    // Everything drawn high up with nothing under it and nothing beside it to hang from: a thing in the sky.
+    //   Unity.exe -batchmode -quit -projectPath <proj> -executeMethod FloatDebug.SkyAudit
+    public static void SkyAudit()
+    {
+        EditorSceneManager.OpenScene("Assets/Scenes/Corniche.unity"); Physics.SyncTransforms();
+        int n = 0, odd = 0;
+        foreach (var r in Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None))
+        {
+            if (!r.enabled || r is ParticleSystemRenderer) continue;
+            var b = r.bounds; if (b.min.y < 3.5f || b.size.magnitude > 80f) continue;
+            n++;
+            var self = r.transform;
+            bool Mine(Collider c) => c.transform == self || c.transform.IsChildOf(self);
+            // something under it (within 1.2 m) at its middle or any corner?
+            bool under = false;
+            foreach (var o in new[] { Vector2.zero, new Vector2(-0.4f, -0.4f), new Vector2(0.4f, -0.4f), new Vector2(-0.4f, 0.4f), new Vector2(0.4f, 0.4f) })
+            {
+                var p = new Vector3(b.center.x + o.x * b.size.x, b.min.y + 0.05f, b.center.z + o.y * b.size.z);
+                foreach (var h in Physics.RaycastAll(p, Vector3.down, 1.25f)) if (!Mine(h.collider)) { under = true; break; }
+                if (under) break;
+            }
+            if (under) continue;
+            // touching anything beside it (a wall it is fixed to)?
+            bool beside = false;
+            foreach (var c in Physics.OverlapBox(b.center, b.extents + Vector3.one * 0.3f)) if (!Mine(c)) { beside = true; break; }
+            if (beside) continue;
+            odd++;
+            var mf = r.GetComponent<MeshFilter>();
+            Debug.Log($"[sky] {PathOf(r.transform)} | mat={(r.sharedMaterial ? r.sharedMaterial.name : "-")} | mesh={(mf && mf.sharedMesh ? mf.sharedMesh.name : "-")} | min y {b.min.y:F1} size {b.size} centre {b.center}");
+        }
+        Debug.Log($"[sky] {n} renderers above 3.5 m, {odd} with nothing under or beside them");
+    }
+
+    // A picture of a spot: -- ex ey ez tx ty tz file
+    public static void Shoot()
+    {
+        var a = System.Environment.GetCommandLineArgs(); int i = System.Array.IndexOf(a, "--");
+        var f = new float[6]; for (int k = 0; k < 6; k++) f[k] = float.Parse(a[i + 1 + k], System.Globalization.CultureInfo.InvariantCulture);
+        EditorSceneManager.OpenScene("Assets/Scenes/Corniche.unity");
+        var go = new GameObject("shot cam"); var cam = go.AddComponent<Camera>(); cam.fieldOfView = 50; cam.nearClipPlane = 0.1f; cam.farClipPlane = 2000;
+        go.transform.position = new Vector3(f[0], f[1], f[2]); go.transform.LookAt(new Vector3(f[3], f[4], f[5]));
+        var rt = new RenderTexture(1280, 720, 24); cam.targetTexture = rt; cam.Render();
+        RenderTexture.active = rt; var t = new Texture2D(1280, 720, TextureFormat.RGB24, false); t.ReadPixels(new Rect(0, 0, 1280, 720), 0, 0); t.Apply();
+        System.IO.File.WriteAllBytes(a[i + 7], t.EncodeToPNG());
+        // and what the Node-22 pieces are
+        foreach (var r in Object.FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None))
+        {
+            if (!r.transform.parent || r.transform.parent.name != "Node-22") continue;
+            var b = r.bounds; var mf = r.GetComponent<MeshFilter>();
+            bool under = Physics.Raycast(new Vector3(b.center.x, b.min.y + 0.05f, b.center.z), Vector3.down, out var h, 60f);
+            Debug.Log($"[n22] {r.name} mats={string.Join(",", System.Array.ConvertAll(r.sharedMaterials, m => m ? m.name : "null"))} tris={(mf && mf.sharedMesh ? mf.sharedMesh.triangles.Length / 3 : 0)} min y {b.min.y:F1} size {b.size} centre {b.center} gap {(under ? h.distance : -1):F1} on {(under ? PathOf(h.collider.transform) : "-")}");
+        }
+    }
+
+    // What stands over the four smoke columns (CityDetail.War: the tops of burning buildings)
+    public static void OverSmoke()
+    {
+        EditorSceneManager.OpenScene("Assets/Scenes/Corniche.unity");
+        var atm = Object.FindFirstObjectByType<Atmosphere>();
+        if (!atm) { Debug.Log("[oversmoke] no Atmosphere"); return; }
+        foreach (var s in atm.smoke)
+        {
+            Debug.Log($"[oversmoke] column at {s}");
+            foreach (var r in Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None))
+            {
+                if (!r.enabled) continue;
+                var b = r.bounds; if (b.size.magnitude > 60f) continue;
+                if (b.max.y < s.y - 1.5f) continue;
+                if (new Vector2(b.center.x - s.x, b.center.z - s.z).magnitude > 14f) continue;
+                var mf = r.GetComponent<MeshFilter>();
+                Debug.Log($"[oversmoke]   {PathOf(r.transform)} | {r.GetType().Name} | mats={string.Join(",", System.Array.ConvertAll(r.sharedMaterials, m => m ? m.name : "null"))} | mesh={(mf && mf.sharedMesh ? mf.sharedMesh.name + " v" + mf.sharedMesh.vertexCount : "-")} | y {b.min.y:F1}-{b.max.y:F1} size {b.size} centre {b.center}");
+            }
+        }
+    }
+
+    // What stands in or beyond the boundary smoke (|x| or |z| past 220 m), and how high: vertex by vertex, so merged
+    // meshes count too. Also every vertex above 24 m anywhere (the tallest buildings are lower).
+    public static void PastEdge()
+    {
+        EditorSceneManager.OpenScene("Assets/Scenes/Corniche.unity");
+        foreach (var r in Object.FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None))
+        {
+            var mf = r.GetComponent<MeshFilter>(); if (!mf || !mf.sharedMesh || !mf.sharedMesh.isReadable) continue;
+            var v = mf.sharedMesh.vertices; var m = r.transform.localToWorldMatrix;
+            int past = 0, high = 0; float top = -999, edge = 0; Vector3 pp = Vector3.zero, hp = Vector3.zero;
+            foreach (var lv in v)
+            {
+                var w = m.MultiplyPoint3x4(lv); float e = Mathf.Max(Mathf.Abs(w.x), Mathf.Abs(w.z));
+                if (e > 220f && w.y > 4f) { past++; if (w.y > top) { top = w.y; pp = w; } edge = Mathf.Max(edge, e); }
+                if (w.y > 24f) { high++; hp = w; }
+            }
+            if (past > 0 || high > 0)
+                Debug.Log($"[edge] {PathOf(r.transform)} | mats={string.Join(",", System.Array.ConvertAll(r.sharedMaterials, x => x ? x.name : "null"))} | mesh={mf.sharedMesh.name} v{v.Length} | past edge {past} (top {top:F1} at {pp}, out to {edge:F0}) | above 24 m {high} (e.g. {hp})");
+        }
+        Debug.Log("[edge] done");
+        foreach (var name in new[] { "Node-24" })
+        {
+            var root = GameObject.Find("Benghazi Corniche/" + name); if (!root) { Debug.Log($"[pick] {name} missing"); continue; }
+            foreach (var r in root.GetComponentsInChildren<Renderer>())
+            {
+                var c0 = r.bounds.center; if (new Vector2(c0.x - 14f, c0.z + 185f).magnitude > 12f) continue;
+                var b = r.bounds; var mf = r.GetComponent<MeshFilter>();
+                bool hit = Physics.Raycast(new Vector3(b.center.x, b.min.y - 0.05f, b.center.z), Vector3.down, out var h, 200f);
+                Debug.Log($"[pick] {PathOf(r.transform)} enabled {r.enabled} mat={(r.sharedMaterial ? r.sharedMaterial.name + "/" + r.sharedMaterial.shader.name : "null")} tris {(mf && mf.sharedMesh ? mf.sharedMesh.triangles.Length / 3 : 0)} y {b.min.y:F1}-{b.max.y:F1} size {b.size} centre {b.center} | below: {(hit ? PathOf(h.collider.transform) + " gap " + h.distance.ToString("F1") : "nothing")}");
+            }
+        }
+    }
+
+    // Which mesh is under a pixel of a Shoot picture: -- ex ey ez tx ty tz px py [px py ...] (1280x720, y from top).
+    // Triangle by triangle, so things with no collider are found too.
+    public static void Pick()
+    {
+        var a = System.Environment.GetCommandLineArgs(); int i = System.Array.IndexOf(a, "--");
+        var f = new float[a.Length - i - 1]; for (int k = 0; k < f.Length; k++) f[k] = float.Parse(a[i + 1 + k], System.Globalization.CultureInfo.InvariantCulture);
+        EditorSceneManager.OpenScene("Assets/Scenes/Corniche.unity");
+        var go = new GameObject("pick cam"); var cam = go.AddComponent<Camera>(); cam.fieldOfView = 50; cam.nearClipPlane = 0.1f; cam.farClipPlane = 2000; cam.aspect = 1280f / 720f;
+        cam.targetTexture = new RenderTexture(1280, 720, 24); cam.aspect = 1280f / 720f;
+        go.transform.position = new Vector3(f[0], f[1], f[2]); go.transform.LookAt(new Vector3(f[3], f[4], f[5]));
+        var rs = Object.FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None);
+        for (int p = 6; p + 1 < f.Length; p += 2)
+        {
+            var ray = cam.ViewportPointToRay(new Vector3(f[p] / 1280f, 1f - f[p + 1] / 720f, 0));
+            float best = 1e9f; MeshRenderer hit = null; Vector3 triA = default, triB = default, triC = default;
+            foreach (var r in rs)
+            {
+                if (!r.enabled) continue;
+                if (!r.bounds.IntersectRay(ray, out var bd) || bd > best) continue;
+                var mf = r.GetComponent<MeshFilter>(); if (!mf || !mf.sharedMesh) continue; if (!mf.sharedMesh.isReadable) { Debug.Log($"[pick]   unreadable {PathOf(r.transform)} entry {bd:F1}"); continue; }
+                var v = mf.sharedMesh.vertices; var t = mf.sharedMesh.triangles; var m = r.transform.localToWorldMatrix;
+                for (int q = 0; q < t.Length; q += 3)
+                {
+                    Vector3 A = m.MultiplyPoint3x4(v[t[q]]), B = m.MultiplyPoint3x4(v[t[q + 1]]), C = m.MultiplyPoint3x4(v[t[q + 2]]);
+                    var e1 = B - A; var e2 = C - A; var pv = Vector3.Cross(ray.direction, e2); float det = Vector3.Dot(e1, pv);
+                    if (Mathf.Abs(det) < 1e-9f) continue; float inv = 1f / det; var tv = ray.origin - A;
+                    float u = Vector3.Dot(tv, pv) * inv; if (u < 0 || u > 1) continue;
+                    var qv = Vector3.Cross(tv, e1); float w = Vector3.Dot(ray.direction, qv) * inv; if (w < 0 || u + w > 1) continue;
+                    float d = Vector3.Dot(e2, qv) * inv; if (d > 0.1f && d < best) { best = d; hit = r; triA = A; triB = B; triC = C; }
+                }
+            }
+            foreach (var r in Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None))
+            {
+                if (!r.enabled || !r.bounds.IntersectRay(ray, out var bd) || bd > 2000f) continue;
+                var mfc = r.GetComponent<MeshFilter>();
+                if (r is MeshRenderer && mfc && mfc.sharedMesh && mfc.sharedMesh.isReadable && r.bounds.size.magnitude < 120f) continue;
+                Debug.Log($"[pick]   candidate (no triangles read) {PathOf(r.transform)} {r.GetType().Name} mat={(r.sharedMaterial ? r.sharedMaterial.name : "-")} entry {bd:F1} bounds {r.bounds.center} {r.bounds.size}");
+            }
+            var mf2 = hit ? hit.GetComponent<MeshFilter>() : null;
+            Debug.Log(hit ? $"[pick] pixel ({f[p]},{f[p + 1]}): {PathOf(hit.transform)} mat={(hit.sharedMaterial ? hit.sharedMaterial.name : "-")} mesh={(mf2 && mf2.sharedMesh ? mf2.sharedMesh.name : "-")} at {ray.GetPoint(best)} dist {best:F1} tri {triA:F2} {triB:F2} {triC:F2}" : $"[pick] pixel ({f[p]},{f[p + 1]}): sky");
+        }
+    }
+
+    // The nearest triangle along given rays (from the sky probe's "[sky] ray" lines): -- ox oy oz dx dy dz [...]
+    public static void PickRay()
+    {
+        var a = System.Environment.GetCommandLineArgs(); int i = System.Array.IndexOf(a, "--");
+        var f = new float[a.Length - i - 1]; for (int k = 0; k < f.Length; k++) f[k] = float.Parse(a[i + 1 + k], System.Globalization.CultureInfo.InvariantCulture);
+        EditorSceneManager.OpenScene("Assets/Scenes/Corniche.unity");
+        var rs = Object.FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None);
+        for (int p = 0; p + 5 < f.Length; p += 6)
+        {
+            var ray = new Ray(new Vector3(f[p], f[p + 1], f[p + 2]), new Vector3(f[p + 3], f[p + 4], f[p + 5]));
+            var hits = new System.Collections.Generic.List<(float, string)>();
+            foreach (var r in rs)
+            {
+                if (!r.enabled || !r.bounds.IntersectRay(ray, out var bd) || bd > 400f) continue;
+                var mf = r.GetComponent<MeshFilter>(); if (!mf || !mf.sharedMesh || !mf.sharedMesh.isReadable) continue;
+                var v = mf.sharedMesh.vertices; var m = r.transform.localToWorldMatrix; var mesh = mf.sharedMesh;
+                for (int s = 0; s < mesh.subMeshCount; s++)
+                {
+                    var t = mesh.GetTriangles(s);
+                    for (int q = 0; q < t.Length; q += 3)
+                    {
+                        Vector3 A = m.MultiplyPoint3x4(v[t[q]]), B = m.MultiplyPoint3x4(v[t[q + 1]]), C = m.MultiplyPoint3x4(v[t[q + 2]]);
+                        var e1 = B - A; var e2 = C - A; var pv = Vector3.Cross(ray.direction, e2); float det = Vector3.Dot(e1, pv);
+                        if (Mathf.Abs(det) < 1e-9f) continue; float inv = 1f / det; var tv = ray.origin - A;
+                        float u = Vector3.Dot(tv, pv) * inv; if (u < 0 || u > 1) continue;
+                        var qv = Vector3.Cross(tv, e1); float w = Vector3.Dot(ray.direction, qv) * inv; if (w < 0 || u + w > 1) continue;
+                        float d = Vector3.Dot(e2, qv) * inv; if (d < 0.3f || d > 400f) continue;
+                        var mat = r.sharedMaterials.Length > s && r.sharedMaterials[s] ? r.sharedMaterials[s].name : "-";
+                        hits.Add((d, $"{PathOf(r.transform)} mesh={mesh.name} sub {s} mat={mat} tri {A:F2} {B:F2} {C:F2}"));
+                    }
+                }
+            }
+            hits.Sort((x, y) => x.Item1.CompareTo(y.Item1));
+            Debug.Log($"[ray] {ray.origin:F2} -> {ray.direction:F3}: {hits.Count} hits");
+            foreach (var h in hits.Take(4)) Debug.Log($"[ray]   {h.Item1:F1} m: {h.Item2}");
+        }
+    }
+
+    // What MapBoundary.HideBeyond hides: renderers wholly past 290 m on x or z, counted by top-level group and name
+    public static void Beyond()
+    {
+        EditorSceneManager.OpenScene("Assets/Scenes/Corniche.unity");
+        var count = new System.Collections.Generic.Dictionary<string, int>(); var ex = new System.Collections.Generic.Dictionary<string, string>();
+        foreach (var r in Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None))
+        {
+            if (r is ParticleSystemRenderer) continue;
+            var b = r.bounds; float lim = 290f;
+            if (!(b.min.x > lim || b.max.x < -lim || b.min.z > lim || b.max.z < -lim)) continue;
+            var t = r.transform; var top = t; while (top.parent && top.parent.parent) top = top.parent;
+            string key = (t.root.name + "/" + (top == t.root ? "" : top.name)) + " :: " + System.Text.RegularExpressions.Regex.Replace(r.name, @"[\d_\-\(\) ]+$", "");
+            count[key] = count.TryGetValue(key, out int c) ? c + 1 : 1; ex[key] = $"{b.center:F0} size {b.size:F0} max y {b.max.y:F1}";
+        }
+        foreach (var kv in count.OrderByDescending(k => k.Value)) Debug.Log($"[beyond] {kv.Value} x {kv.Key} | e.g. {ex[kv.Key]}");
+    }
+
     public static void AuditScene()
     {
         EditorSceneManager.OpenScene("Assets/Scenes/Corniche.unity");

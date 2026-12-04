@@ -45,7 +45,10 @@ public class SquadProbe : MonoBehaviour
         var home = player.transform.position;
         log.WriteLine($"deployed: menu open {GameStart.MenuOpen}, time scale {Time.timeScale}, player at {home:F1}, squad of {SquadManager.Mates.Count}");
 
+        // the boat on her way in and beached, from the angles of the reference photographs (a camera of its own)
+        yield return BoatPictures("boat_run", 0.6f);
         float t0 = Time.time; int shotNo = 0; float nextShot = 4f, nextLine = 0f; const float Length = 130f;
+        bool beachedShots = false;
         while (Time.time - t0 < Length)
         {
             float t = Time.time - t0;
@@ -63,6 +66,7 @@ public class SquadProbe : MonoBehaviour
                 }
             }
             if (t >= nextLine) { nextLine += t < 30f ? 1f : 2f; Line(t, player, home); }
+            if (!beachedShots && SquadManager.Instance && SquadManager.Instance.BoatLanded) { beachedShots = true; yield return BoatPictures("boat_beached", 0f); }
             if (t >= nextShot && shotNo < 9) { nextShot += shotNo < 4 ? 6f : 14f; yield return Picture($"squad_{shotNo++}.png", player); }
             yield return null;
         }
@@ -74,6 +78,33 @@ public class SquadProbe : MonoBehaviour
                       $"enemies seen {seen.Count}, fallen {fallen.Count} (player kills {(hp ? hp.Kills : -1)}, so the rest are the squad's); enemy rounds {EnemyAI.ShotsFired}, of them at the squad {EnemyAI.MateShots} with {EnemyAI.MateHits} hits; squad health {string.Join("/", mates.Select(m => m.Health.ToString("F0")))}; men down {mates.Count(m => m.IsDown)}");
         log.Close();
         Application.Quit(0);
+    }
+
+    IEnumerator BoatPictures(string tag, float wait)
+    {
+        if (wait > 0) yield return new WaitForSecondsRealtime(wait);
+        var boat = SquadManager.Instance ? SquadManager.Instance.AssaultBoat : null;
+        var main = Camera.main;
+        if (!boat || !main) { log.WriteLine($"{tag}: no boat"); yield break; }
+        var cam = new GameObject("boat probe cam").AddComponent<Camera>(); cam.CopyFrom(main); cam.enabled = false; cam.fieldOfView = 40;
+        var rt = new RenderTexture(1280, 720, 24); cam.targetTexture = rt; cam.aspect = 1280f / 720f;
+        var views = new (string n, Vector3 eye, Vector3 at)[]
+        {
+            ("photo", new Vector3(7.5f, 4.2f, 5.0f), new Vector3(0, 0.6f, 0.2f)),
+            ("port", new Vector3(-7.5f, 3.0f, 3.5f), new Vector3(0, 0.6f, 0.2f)),
+            ("side", new Vector3(10f, 1.5f, 0f), new Vector3(0, 0.6f, 0)),
+            ("stern", new Vector3(-4f, 2.6f, -9f), new Vector3(0, 0.6f, 0)),
+        };
+        foreach (var v in views)
+        {
+            cam.transform.position = boat.TransformPoint(v.eye); cam.transform.LookAt(boat.TransformPoint(v.at));
+            yield return new WaitForEndOfFrame();
+            cam.Render(); RenderTexture.active = rt;
+            var tex = new Texture2D(1280, 720, TextureFormat.RGB24, false); tex.ReadPixels(new Rect(0, 0, 1280, 720), 0, 0); tex.Apply(); RenderTexture.active = null;
+            File.WriteAllBytes(Path.Combine(dir, $"{tag}_{v.n}.png"), tex.EncodeToPNG()); Destroy(tex);
+        }
+        log.WriteLine($"{tag}: boat at {boat.position:F2}, pitch/roll {boat.eulerAngles.x:F1}/{boat.eulerAngles.z:F1}");
+        cam.targetTexture = null; Destroy(rt); Destroy(cam.gameObject);
     }
 
     static EnemyAI Nearest(Vector3 from)

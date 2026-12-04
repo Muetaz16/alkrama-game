@@ -151,7 +151,7 @@ public static partial class GunFactory
                     }
                     prev = cur; px = cx;
                 }
-                caps.Add(prev);
+                caps.Add(Weld(prev));
             }
             var poly = new List<Vector2>(caps[0]); for (int k = 1; k < caps.Count; k++) poly = Bridge(poly, caps[k]);
             var tri = Ears(poly);
@@ -174,6 +174,16 @@ public static partial class GunFactory
         }
 
         // every corner moved by d towards the side the material is on (the left of the direction of travel)
+        /// <summary>Merges points of a cap loop that the inset has squeezed to within 0.4 mm of each other (tight fillets): such
+        /// near-duplicates leave slivers no ear can be clipped across, and the fallback then fills the plate's holes.</summary>
+        static Vector2[] Weld(Vector2[] p, float tol = 4e-4f)
+        {
+            var r = new List<Vector2>(p.Length);
+            foreach (var q in p) if (r.Count == 0 || (q - r[r.Count - 1]).magnitude >= tol) r.Add(q);
+            while (r.Count > 3 && (r[0] - r[r.Count - 1]).magnitude < tol) r.RemoveAt(r.Count - 1);
+            return r.ToArray();
+        }
+
         static Vector2[] Inset(Vector2[] p, float d)
         {
             int n = p.Length; var r = new Vector2[n]; if (d <= 0) { p.CopyTo(r, 0); return r; }
@@ -187,17 +197,42 @@ public static partial class GunFactory
             return r;
         }
 
-        // a hole joined to the outline by a slit, so the two are one polygon
+        // a hole joined to the outline by a slit, so the two are one polygon. The slit is the shortest one that
+        // crosses no edge of the outline (holes joined before included) nor of the hole: with two holes in one plate
+        // the nearest pair can lie across the first hole, and the cut-out would then be filled in.
         static List<Vector2> Bridge(List<Vector2> outer, Vector2[] hole)
         {
-            int bi = 0, bj = 0; float best = float.MaxValue;
-            for (int i = 0; i < outer.Count; i++) for (int j = 0; j < hole.Length; j++) { float d = (outer[i] - hole[j]).sqrMagnitude; if (d < best) { best = d; bi = i; bj = j; } }
+            int bi = 0, bj = 0; float best = float.MaxValue, bestAny = float.MaxValue; int ai = 0, aj = 0;
+            for (int i = 0; i < outer.Count; i++)
+                for (int j = 0; j < hole.Length; j++)
+                {
+                    float d = (outer[i] - hole[j]).sqrMagnitude;
+                    if (d < bestAny) { bestAny = d; ai = i; aj = j; }
+                    if (d >= best || Crosses(outer[i], hole[j], outer) || Crosses(outer[i], hole[j], hole)) continue;
+                    best = d; bi = i; bj = j;
+                }
+            if (best == float.MaxValue) { bi = ai; bj = aj; }
             var r = new List<Vector2>(outer.Count + hole.Length + 2);
             for (int i = 0; i <= bi; i++) r.Add(outer[i]);
             for (int j = 0; j <= hole.Length; j++) r.Add(hole[(bj + j) % hole.Length]);
             for (int i = bi; i < outer.Count; i++) r.Add(outer[i]);
             return r;
         }
+
+        // does the segment a-b pass through any edge of the loop (edges that only touch a or b do not count)?
+        static bool Crosses(Vector2 a, Vector2 b, IList<Vector2> loop)
+        {
+            int n = loop.Count;
+            for (int k = 0; k < n; k++)
+            {
+                Vector2 c = loop[k], d = loop[(k + 1) % n];
+                if ((c - a).sqrMagnitude < 1e-12f || (c - b).sqrMagnitude < 1e-12f || (d - a).sqrMagnitude < 1e-12f || (d - b).sqrMagnitude < 1e-12f) continue;
+                float d1 = Cross(b - a, c - a), d2 = Cross(b - a, d - a), d3 = Cross(d - c, a - c), d4 = Cross(d - c, b - c);
+                if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return true;
+            }
+            return false;
+        }
+        static float Cross(Vector2 u, Vector2 v) => u.x * v.y - u.y * v.x;
 
         static List<int> Ears(List<Vector2> p)
         {
@@ -212,7 +247,12 @@ public static partial class GunFactory
                         int ia = idx[(i + idx.Count - 1) % idx.Count], ib = idx[i], ic = idx[(i + 1) % idx.Count];
                         Vector2 a = p[ia], b = p[ib], c = p[ic];
                         float cr = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-                        if (cr <= 1e-13f) { if ((a - c).sqrMagnitude < 1e-13f || (a - b).sqrMagnitude < 1e-13f) { idx.RemoveAt(i); cut = true; break; } continue; }
+                        // straight on (a point in the middle of a straight run, as fillets and bevels leave): drop it, the
+                        // shape does not change. Judged against the size of the edges, not a fixed number: at gun scale
+                        // (centimetres) a fixed 1e-13 took float noise for a corner, and the corner then blocked every ear
+                        float scale = (b - a).magnitude * (c - b).magnitude, eps = 1e-6f * scale;
+                        if ((a - c).sqrMagnitude < 1e-13f || (a - b).sqrMagnitude < 1e-13f || (Mathf.Abs(cr) <= eps && Vector2.Dot(b - a, c - b) > 0f)) { idx.RemoveAt(i); cut = true; break; }
+                        if (cr <= eps) continue;
                         bool blocked = false;
                         if (pass == 0)
                             foreach (int j in idx)
@@ -220,7 +260,9 @@ public static partial class GunFactory
                                 if (j == ia || j == ib || j == ic) continue; var q = p[j];
                                 if ((q - a).sqrMagnitude < 1e-13f || (q - b).sqrMagnitude < 1e-13f || (q - c).sqrMagnitude < 1e-13f) continue;
                                 float d1 = (q.x - b.x) * (a.y - b.y) - (a.x - b.x) * (q.y - b.y), d2 = (q.x - c.x) * (b.y - c.y) - (b.x - c.x) * (q.y - c.y), d3 = (q.x - a.x) * (c.y - a.y) - (c.x - a.x) * (q.y - a.y);
-                                if (!((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0))) { blocked = true; break; }
+                                // only a point truly inside the ear stops it; one lying on its rim (a straight run) does not
+                                float e2 = 1e-6f * cr;
+                                if ((d1 > e2 && d2 > e2 && d3 > e2) || (d1 < -e2 && d2 < -e2 && d3 < -e2)) { blocked = true; break; }
                             }
                         if (blocked) continue;
                         tris.Add(ia); tris.Add(ib); tris.Add(ic); idx.RemoveAt(i); cut = true; break;

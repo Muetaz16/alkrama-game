@@ -2,17 +2,18 @@ using UnityEngine;
 
 // The edge of the playable map, the way shooters do it when the world does not go on: a band of thick smoke
 // drifting along the border instead of a wall, and a warning when the player walks into it - "return to the
-// combat area" with a countdown, then health drains until he turns back (or dies).
+// combat area". The smoke only marks the edge: it hurts no one and kills no one. A player who keeps walking into
+// it is eased back towards the city, gently, deeper in a little firmer, never with any harm.
 //   half       the map is the square -half..half on x and z (the city data's own frame)
 //   inset      the danger starts this far inside the edge; the smoke is drawn from there outwards
 public class MapBoundary : MonoBehaviour
 {
     public float half = 230f, inset = 6f, smokeDepth = 40f;
-    public float graceSeconds = 3f, damagePerSecond = 9f;
+    public float pushFrom = 5f, pushRate = 2.2f;           // past this depth into the band he is eased back, m/s per metre deeper
     public Vector3 wind = new Vector3(0.8f, 0f, 0.3f);
 
-    PlayerHealth health; Transform player;
-    float outsideFor, pending;
+    PlayerHealth health; Transform player; CharacterController body;
+    float outsideFor;
     GUIStyle big, small;
     Texture2D red;
 
@@ -28,6 +29,26 @@ public class MapBoundary : MonoBehaviour
                 if (!IsSea(side)) Side(side, mat); else seaSides.Add(side);
         }
         red = new Texture2D(1, 1); red.SetPixel(0, 0, Color.white); red.Apply();
+        HideBeyond();
+    }
+
+    // Nothing of the city beyond the smoke is drawn. The map data carries a few far buildings (a domed church and
+    // its portico about 1 km to the north) standing on nothing: in the haze their feet vanish and the tops hang in
+    // the sky over the smoke. Anything lying wholly past the band (and not under the player's reach) is hidden;
+    // the ground, the sea and anything that reaches into the map are left alone.
+    public static int Hidden;
+    void HideBeyond()
+    {
+        float lim = half + smokeDepth + 20f; Hidden = 0;
+        foreach (var r in FindObjectsByType<Renderer>(FindObjectsSortMode.None))
+        {
+            if (r is ParticleSystemRenderer || r is TrailRenderer || r is LineRenderer) continue;
+            var b = r.bounds;
+            bool outside = b.min.x > lim || b.max.x < -lim || b.min.z > lim || b.max.z < -lim;
+            if (!outside) continue;
+            r.enabled = false; Hidden++;
+        }
+        if (Hidden > 0) Debug.Log($"[boundary] hid {Hidden} renderers lying wholly beyond the battle area");
     }
 
     void Side(Vector3 side, Material mat)
@@ -91,16 +112,22 @@ public class MapBoundary : MonoBehaviour
 
     void Update()
     {
-        if (!health) { health = FindFirstObjectByType<PlayerHealth>(); if (health) player = health.transform; }
-        if (!health || health.Dead) { outsideFor = 0; pending = 0; return; }
+        if (!health) { health = FindFirstObjectByType<PlayerHealth>(); if (health) { player = health.transform; body = health.GetComponent<CharacterController>(); } }
+        if (!health || health.Dead) { outsideFor = 0; return; }
         float d = Depth(player.position);
-        if (d <= 0f) { outsideFor = Mathf.Max(0, outsideFor - Time.deltaTime * 2f); pending = 0; return; }
+        if (d <= 0f) { outsideFor = Mathf.Max(0, outsideFor - Time.deltaTime * 2f); return; }
         outsideFor += Time.deltaTime;
-        if (outsideFor < graceSeconds) return;
-        // drains faster the deeper he goes, applied in small steps so the hurt effects do not flicker every frame
-        pending += damagePerSecond * (1f + d / 15f) * Time.deltaTime;
-        if (pending >= 4f) { health.Damage(pending, player.position - player.position.normalized * 5f); pending = 0f; }
+        // no damage of any kind: past a few metres in, a soft push back towards the middle of the map
+        if (d > pushFrom)
+        {
+            var p = player.position; var inward = Mathf.Abs(p.x) >= Mathf.Abs(p.z) ? new Vector3(-Mathf.Sign(p.x), 0, 0) : new Vector3(0, 0, -Mathf.Sign(p.z));
+            var step = inward * Mathf.Min(6f, (d - pushFrom) * pushRate) * Time.deltaTime;
+            if (body && body.enabled) body.Move(step); else player.position += step;
+        }
     }
+
+    /// <summary>How deep the player is in the smoke band (0 = inside the combat area). For tests.</summary>
+    public float PlayerDepth => player ? Depth(player.position) : 0f;
 
     void OnGUI()
     {
@@ -110,16 +137,15 @@ public class MapBoundary : MonoBehaviour
             big = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(Screen.height * 0.04f), alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
             small = new GUIStyle(big) { fontSize = Mathf.RoundToInt(Screen.height * 0.026f), fontStyle = FontStyle.Normal };
         }
-        float k = Mathf.Clamp01(outsideFor / graceSeconds);
-        GUI.color = new Color(0.25f, 0.2f, 0.15f, 0.25f + 0.35f * k);              // the smoke closes in
+        float k = Mathf.Clamp01(outsideFor / 1.5f);
+        GUI.color = new Color(0.25f, 0.2f, 0.15f, 0.15f + 0.3f * k);               // the smoke closes in (it does not hurt)
         GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), red);
-        float left = Mathf.Max(0f, graceSeconds - outsideFor);
         GUI.color = Color.black;
         GUI.Label(new Rect(2, Screen.height * 0.3f + 2, Screen.width, 60), "ارجع إلى منطقة القتال  —  RETURN TO THE COMBAT AREA", big);
         GUI.color = new Color(1f, 0.85f, 0.4f);
         GUI.Label(new Rect(0, Screen.height * 0.3f, Screen.width, 60), "ارجع إلى منطقة القتال  —  RETURN TO THE COMBAT AREA", big);
         GUI.color = Color.white;
-        GUI.Label(new Rect(0, Screen.height * 0.3f + 60, Screen.width, 40), left > 0 ? $"{left:0.0}" : "الدخان يخنقك  —  the smoke is choking you", small);
+        GUI.Label(new Rect(0, Screen.height * 0.3f + 60, Screen.width, 40), "حدود منطقة المعركة  —  the edge of the battle area", small);
         GUI.color = Color.white;
     }
 

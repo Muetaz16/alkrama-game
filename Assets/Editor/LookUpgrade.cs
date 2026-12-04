@@ -25,6 +25,8 @@ public static class LookUpgrade
         CityDetail.Build();
         LookPro.Build();
         Interiors.Apply();          // buildings you can go into: needs the facades, and must come before the walkable map is baked
+        FloatTidy.Apply();          // cornice bands, walls and roofs left with nothing under them by the cuts
+        DecalTidy.Apply();          // pocks, soot and the like left on walls that the war detail and the interiors took away
         GameplaySetup.Run();
         CinematicLook.Apply();          // post-processing stored in the profile asset, soft shadows, grade (see CinematicLook.cs)
         EditorSceneManager.SaveScene(scene);
@@ -40,6 +42,8 @@ public static class LookUpgrade
         CityDetail.Build();
         LookPro.Build();
         Interiors.Apply();          // buildings you can go into: needs the facades, and must come before the walkable map is baked
+        FloatTidy.Apply();          // cornice bands, walls and roofs left with nothing under them by the cuts
+        DecalTidy.Apply();          // pocks, soot and the like left on walls that the war detail and the interiors took away
         GameplaySetup.Run();
         CinematicLook.Apply();
         RetintFacades();

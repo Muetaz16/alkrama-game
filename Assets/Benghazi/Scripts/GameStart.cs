@@ -98,6 +98,7 @@ public class GameStart : MonoBehaviour
         if (wc) { wc.externalInput = false; wc.frozen = false; }
         if (rig) rig.externalInput = false;
         if (Application.isFocused) { Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false; }
+        MenuMusic.MissionStarted();
         var director = FindFirstObjectByType<MissionDirector>();
         if (director) director.StartSelectedMission(storyPhase);
     }
@@ -121,6 +122,7 @@ public class GameStart : MonoBehaviour
         returnToPause = false;
         screen = forceScreen ?? (Loc.Chosen ? ScreenState.MainMenu : ScreenState.Language);
         MenuOpen = true;
+        MenuMusic.Play();                // the march, from the first screen until the first mission
     }
 
     void Deploy(HeroRoster.MissionMode mode, int storyPhase = 1)
@@ -135,6 +137,7 @@ public class GameStart : MonoBehaviour
         if (tm) tm.ApplyLoadoutGear();
         MenuOpen = false; returnToPause = false; MenuClosedUnscaledAt = Time.unscaledTime; Time.timeScale = keepScale; AudioListener.pause = false;
         handBack = true; handFrames = 0;
+        MenuMusic.MissionStarted();
         var director = FindFirstObjectByType<MissionDirector>();
         if (director) director.StartSelectedMission(storyPhase);
     }
@@ -173,6 +176,7 @@ public class GameStart : MonoBehaviour
         returnToPause = true;
         screen = toOptions ? ScreenState.Options : ScreenState.Pause;
         MenuOpen = true;
+        MenuMusic.Play();                // the march comes back while the game is paused
     }
 
     void ResumeFromPause()
@@ -184,6 +188,7 @@ public class GameStart : MonoBehaviour
         AudioListener.pause = false;
         handBack = true;
         handFrames = 0;
+        MenuMusic.Resumed();
     }
 
     void HandBack()
@@ -227,7 +232,8 @@ public class GameStart : MonoBehaviour
                 ("menu_3e_armory_m249_holo_ar", () => { HeroRoster.PkmOptic = 1; }),
                 ("menu_3f_armory_m249_dot_ar", () => { HeroRoster.PkmOptic = 2; }),
                 ("menu_3g_armory_second_rpg_ar", () => { SetSecond(1); armFocus = 1; HeroRoster.Grenade = 2; }),
-                ("menu_3h_armory_second_vss_ar", () => { SetSecond(2); HeroRoster.Grenade = 1; }),
+                ("menu_3h_armory_second_svd_ar", () => { SetSecond(2); HeroRoster.SvdSuppressed = false; HeroRoster.Grenade = 1; }),
+                ("menu_3h2_armory_second_svd_suppressed_ar", () => { HeroRoster.SvdSuppressed = true; }),
                 ("menu_3i_armory_m249_holo_en", () => { Loc.Set(Loc.Lang.English); HeroRoster.PkmOptic = 1; armFocus = 0; SetSecond(0); HeroRoster.Grenade = 0; }),
                 ("menu_3k_armory_frag_en", () => { armFocus = 2; HeroRoster.Grenade = 0; }),
                 ("menu_3l_armory_stun_ar", () => { Loc.Set(Loc.Lang.Arabic); armFocus = 2; HeroRoster.Grenade = 1; }),
@@ -238,7 +244,8 @@ public class GameStart : MonoBehaviour
                 ("menu_6_multiplayer_ar", () => screen = ScreenState.Multiplayer),
                 ("menu_7_options_ar", () => { returnToPause = false; screen = ScreenState.Options; }),
                 ("live_squad_hud", () => Deploy(HeroRoster.MissionMode.FreeAssault)),
-                ("menu_8_pause_ar", () => OpenPause(false)),
+                ("menu_8_pause_en", () => { Loc.Set(Loc.Lang.English); OpenPause(false); }),
+                ("menu_8b_pause_ar", () => { Loc.Set(Loc.Lang.Arabic); }),
             };
             string dir = System.IO.Path.GetFullPath(System.IO.Path.Combine(Application.dataPath, "../../../unity_shots_hdrp"));
             int st = shotStep / 2;
@@ -274,9 +281,8 @@ public class GameStart : MonoBehaviour
 
         if (screen == ScreenState.Pause)
         {
-            GUI.color = new Color(0.03f, 0.04f, 0.06f, 0.68f);
-            GUI.DrawTexture(new Rect(0, 0, w, h), Texture2D.whiteTexture);
-            GUI.color = Color.white;
+            // the frozen battle stays behind, under the same side shade as the main menu
+            UiKit.DrawMenuBackdrop(w, h, showcaseSide: true);
         }
         else
         {
@@ -685,10 +691,17 @@ public class GameStart : MonoBehaviour
                 a.line2 = Tx("مجال رؤيته أضيق من الهولوغرافي، ونقطته أصغر وأوضح في الضوء القوي.", "A narrower view than the holographic sight; a smaller dot, clearer in strong light.");
                 a.stats = new Vector3(0.46f, 0.68f, 1.0f); a.mag = "100 / 300"; a.reload = "5.8"; a.sightName = Tx("نقطة حمراء واحدة", "Single red dot"); break;
             case 7:
-                a.sub = Tx("بندقية قنص  ·  ناظور مكبّر  ·  10 طلقات", "Marksman rifle  ·  telescopic sight  ·  10 rounds");
-                a.line1 = Tx("طلقة واحدة دقيقة على المسافات البعيدة: للقناصين ورماة الأسطح.", "One precise round at long range: for snipers and men on the roofs.");
-                a.line2 = Tx("احبس نفسك قبل الرمي، ولا تقاتل بها من قريب.", "Hold your breath before the shot, and do not fight with it up close.");
-                a.stats = new Vector3(0.86f, 0.95f, 0.22f); a.mag = "10 / 50"; a.reload = "2.7"; a.sightName = Tx("ناظور قنص", "Telescopic sight"); break;
+                a.name = Disp(Tx("قناصة دراغونوف SVD", "SVD DRAGUNOV SNIPER RIFLE"));
+                a.sub = Tx("بندقية قنص نصف آلية  ·  7.62×54  ·  ناظور PSO-1  ·  10 طلقات", "Semi-automatic marksman rifle  ·  7.62×54R  ·  PSO-1 sight  ·  10 rounds");
+                a.line1 = Tx("طلقة دقيقة مع كل ضغطة زناد حتى 800 متر: للقناصين ورماة الأسطح.", "A precise round with each pull of the trigger, out to 800 m: for snipers and men on the roofs.");
+                a.line2 = Tx("ناظور PSO-1 بتكبير 4×: سهم التصويب، وسلّم التصحيح، ومنحنى قياس المسافة لرجل طوله 1.7 م.", "The 4x PSO-1: the aiming chevron, the windage scale and the range-finding curve for a 1.7 m man.");
+                a.stats = new Vector3(0.88f, 0.95f, 0.34f); a.mag = "10 / 50"; a.reload = "2.7"; a.sightName = Tx("ناظور PSO-1 · مخمد اللهب", "PSO-1 sight · flash hider"); break;
+            case 12:
+                a.name = Disp(Tx("قناصة دراغونوف SVD · بكاتم صوت", "SVD DRAGUNOV · SUPPRESSED"));
+                a.sub = Tx("بندقية قنص نصف آلية  ·  كاتم صوت  ·  ناظور PSO-1  ·  10 طلقات", "Semi-automatic marksman rifle  ·  suppressor  ·  PSO-1 sight  ·  10 rounds");
+                a.line1 = Tx("لا لهب عند الفوهة، وصوت مكتوم لا يسمعه العدو إلا من قريب: تبقى مختبئاً بعد الطلقة.", "No flame at the muzzle and a muffled report the enemy hears only close by: you stay hidden after the shot.");
+                a.line2 = Tx("الطلقة أسرع من الصوت فيبقى صوت فرقعتها؛ والكاتم يطيل البندقية ويثقلها قليلاً.", "The bullet is still supersonic, so its crack remains; the suppressor makes the rifle a little longer and heavier.");
+                a.stats = new Vector3(0.86f, 0.92f, 0.34f); a.mag = "10 / 50"; a.reload = "2.7"; a.sightName = Tx("ناظور PSO-1 · كاتم صوت", "PSO-1 sight · suppressor"); break;
             case 9:
                 a.name = Tx("قنبلة يدوية قتالية  ·  M67", "Fragmentation grenade  ·  M67");
                 a.sub = Tx("جسم فولاذي كروي  ·  صاعق 4 – 5 ثوانٍ  ·  × 4", "Round steel body  ·  4 – 5 s fuze  ·  × 4");
@@ -719,7 +732,7 @@ public class GameStart : MonoBehaviour
     // What one man carries - THE STRICT RULE (README 8a): a machine gun, ONE second weapon, ONE kind of grenade, a knife.
     static int armFocus;                                         // what the big picture shows: 0 the machine gun, 1 the second weapon, 2 the grenades
     static int MgIndex => WeaponPreview.Index(3, HeroRoster.PkmOptic, HeroRoster.MachineGun);
-    static int SecondIndex => WeaponPreview.Index(HeroRoster.SecondIndex, 0, 0);
+    static int SecondIndex => WeaponPreview.Index(HeroRoster.SecondIndex, HeroRoster.SecondWeapon == 2 && HeroRoster.SvdSuppressed ? 1 : 0, 0);
     static string GrenadeName(int k) => k == 1 ? Tx("قنابل صوتية", "Stun grenades") : k == 2 ? Tx("قنابل دخانية", "Smoke grenades") : Tx("قنابل يدوية قتالية", "Frag grenades");
     // the weight of it all on his back, with its ammunition (kg): the reason the rule is what it is
     static float LoadWeight()
@@ -731,7 +744,7 @@ public class GameStart : MonoBehaviour
     }
     static string LoadoutLine()
     {
-        string second = HeroRoster.SecondWeapon == 1 ? Tx("RPG-7 بأربع قذائف", "RPG-7 with 4 rounds") : HeroRoster.SecondWeapon == 2 ? Tx("قناصة VSS", "VSS rifle") : Tx("بندقية AK-47", "AK-47 rifle");
+        string second = HeroRoster.SecondWeapon == 1 ? Tx("RPG-7 بأربع قذائف", "RPG-7 with 4 rounds") : HeroRoster.SecondWeapon == 2 ? (HeroRoster.SvdSuppressed ? Tx("قناصة SVD بكاتم صوت", "SVD rifle, suppressed") : Tx("قناصة SVD", "SVD rifle")) : Tx("بندقية AK-47", "AK-47 rifle");
         return Disp(Loc.MgName(HeroRoster.MachineGun, HeroRoster.PkmOptic)) + "   +   " + second + "   +   " + GrenadeName(HeroRoster.Grenade) + " ×4   +   " + Tx("سكين", "knife");
     }
     static void SetSecond(int k) { HeroRoster.SecondWeapon = k; HeroRoster.PrimaryWeapon = k == 0 ? 0 : 3; }
@@ -791,7 +804,13 @@ public class GameStart : MonoBehaviour
         {
             var info = Arm(WeaponPreview.Index(k == 1 ? 4 : k == 2 ? 1 : 0, 0, 0)); bool on = HeroRoster.SecondWeapon == k;
             string mark = on ? Tx("معك  ·  ", "CARRIED  ·  ") : "";
-            if (Row(info.name, mark + (k == 1 ? Tx("4 قذائف مضادة للآليات", "4 anti-vehicle rounds") : k == 2 ? Tx("ناظور قنص  ·  10 + 50 طلقة", "Telescopic sight  ·  10 + 50 rounds") : Tx("30 + 240 طلقة", "30 + 240 rounds")), on)) { SetSecond(k); armFocus = 1; }
+            if (Row(info.name, mark + (k == 1 ? Tx("4 قذائف مضادة للآليات", "4 anti-vehicle rounds") : k == 2 ? Tx("ناظور PSO-1  ·  10 + 50 طلقة", "PSO-1 sight  ·  10 + 50 rounds") : Tx("30 + 240 طلقة", "30 + 240 rounds")), on)) { SetSecond(k); armFocus = 1; }
+            // the SVD in its two versions: with its flash hider, or with a suppressor
+            if (k == 2 && on)
+            {
+                int sv = Chips(new[] { Tx("بدون كاتم صوت", "FLASH HIDER"), Tx("بكاتم صوت", "SUPPRESSED") }, HeroRoster.SvdSuppressed ? 1 : 0);
+                if (sv >= 0) { HeroRoster.SvdSuppressed = sv == 1; armFocus = 1; }
+            }
         }
         y += g; Head(Tx("3  ·  القنابل  —  نوع واحد × 4  ·  والسكين دائماً", "3  ·  GRENADES  —  ONE KIND × 4  ·  KNIFE ALWAYS"));
         int gk = Chips(new[] { Tx("يدوية قتالية", "FRAG"), Tx("صوتية", "STUN"), Tx("دخانية", "SMOKE") }, HeroRoster.Grenade);
@@ -987,44 +1006,47 @@ public class GameStart : MonoBehaviour
     // ---- SCREEN 6: AAA ESC PAUSE MENU (100% RELOAD-SAFE VIA GameLifecycle!) ----
     void DrawPauseMenu(float w, float h)
     {
-        float mw = Mathf.Min(w * 0.44f, h * 0.78f);
-        float mh = h * 0.72f;
-        float mx = (w - mw) * 0.5f;
-        float my = (h - mh) * 0.5f;
+        // laid out exactly as the main menu: the name small to one side, a gold tick, a muted line, then the list
+        float mw = Mathf.Min(w * 0.47f, h * 0.84f);
+        float mx = Loc.IsArabic ? w - mw - w * 0.06f : w * 0.06f;
+        var headAlign = Loc.IsArabic ? TextAnchor.MiddleRight : TextAnchor.MiddleLeft;
+        var stBig = new GUIStyle(UiKit.StHero) { alignment = headAlign, fontSize = Mathf.RoundToInt(h * 0.054f) };
+        var stTag = new GUIStyle(UiKit.StMicroLead) { alignment = headAlign };
 
-        var card = new Rect(mx, my, mw, mh);
-        UiKit.DrawGlassPanel(card, UiKit.ObsidianDeep, UiKit.Gold, UiKit.Gold, brackets: true, borderThick: 1.8f);
-
-        UiKit.LabelShadow(new Rect(mx + 20, my + mh * 0.045f, mw - 40, mh * 0.055f),
-            Tx("ثمن الكرامة · كورنيش بنغازي والصابري", "PRICE OF DIGNITY · BENGHAZI CORNICHE"), UiKit.StSmall, UiKit.Gold);
-        UiKit.LabelShadow(new Rect(mx + 20, my + mh * 0.095f, mw - 40, mh * 0.105f),
-            Tx("إيقاف مؤقت", "GAME PAUSED"), UiKit.StTitle, Color.white, 2f);
-        UiKit.DrawGoldDivider(mx + mw * 0.14f, my + mh * 0.21f, mw * 0.72f);
-
+        UiKit.LabelShadow(new Rect(mx, h * 0.12f, mw, h * 0.07f), Tx("إيقاف مؤقت", "PAUSED"), stBig, UiKit.TextMain, 2f);
+        UiKit.Fill(new Rect(Loc.IsArabic ? mx + mw - h * 0.07f : mx, h * 0.198f, h * 0.07f, Mathf.Max(2f, 2f * UiKit.U)), UiKit.Gold, 1f);
         var ph = pc ? pc.GetComponent<PlayerHealth>() : null;
         int kills = ph ? ph.Kills : 0;
         string diffTxt = Loc.DifficultyName(Difficulty.Current);
-        UiKit.LabelShadow(new Rect(mx + 20, my + mh * 0.23f, mw - 40, mh * 0.055f),
-            Tx($"الصعوبة: {diffTxt}   ·   القتلى: {kills}   ·   [ESC] للاستئناف",
-               $"DIFFICULTY: {diffTxt}   ·   KILLS: {kills}   ·   [ESC] RESUME"), UiKit.StSmall, UiKit.TextMuted);
+        UiKit.LabelShadow(new Rect(mx, h * 0.208f, mw, h * 0.03f),
+            Tx($"ثمن الكرامة  ·  الصعوبة: {diffTxt}  ·  القتلى: {kills}", $"PRICE OF DIGNITY  ·  {diffTxt}  ·  KILLS {kills}"), stTag, UiKit.TextMuted);
 
-        float bx = mx + mw * 0.10f, bw = mw * 0.80f;
-        float by = my + mh * 0.315f, bh = mh * 0.102f, gap = mh * 0.026f;
+        float iw = Mathf.Min(mw * 0.62f, h * 0.46f), ix = Loc.IsArabic ? mx + mw - iw : mx;
+        float my = h * 0.34f, ih = h * 0.052f, gap = h * 0.008f;
+        string about = null; int row = 0;
+        Rect Row() => new Rect(ix, my + (ih + gap) * row++, iw, ih);
 
-        if (PauseActionBtn(new Rect(bx, by, bw, bh), Tx("استئناف القتال", "RESUME COMBAT"), UiKit.Emerald, primary: true))
+        if (MenuItem(Row(), Tx("استئناف القتال", "RESUME"), Tx("العودة إلى المعركة  ·  [ESC]", "Back to the fight  ·  [ESC]"), ref about))
             ResumeFromPause();
-
-        if (PauseActionBtn(new Rect(bx, by + (bh + gap), bw, bh), Tx("خيارات اللعب", "GAME OPTIONS"), UiKit.Gold, primary: false))
+        if (MenuItem(Row(), Tx("الخيارات", "OPTIONS"),
+            Tx("الجرافيك  ·  الصعوبة  ·  توقيت الهجوم  ·  الصوت  ·  اللغة", "Graphics  ·  Difficulty  ·  Time of day  ·  Audio  ·  Language"), ref about))
             screen = ScreenState.Options;
-
-        if (PauseActionBtn(new Rect(bx, by + (bh + gap) * 2f, bw, bh), Tx("إعادة المهمة", "RESTART MISSION"), UiKit.GoldSoft, primary: false))
+        if (MenuItem(Row(), Tx("إعادة المهمة", "RESTART MISSION"), Tx("البدء من جديد في هذه المهمة", "Start this mission over"), ref about))
             GameLifecycle.RestartCurrentMission();
-
-        if (PauseActionBtn(new Rect(bx, by + (bh + gap) * 3f, bw, bh), Tx("القائمة الرئيسية", "MAIN MENU"), UiKit.BorderDim, primary: false))
+        if (MenuItem(Row(), Tx("القائمة الرئيسية", "MAIN MENU"), Tx("ترك المهمة والعودة إلى القائمة الرئيسية", "Leave the mission for the main menu"), ref about))
             GameLifecycle.ReloadToMainMenu();
-
-        if (PauseActionBtn(new Rect(bx, by + (bh + gap) * 4f, bw, bh), Tx("خروج من اللعبة", "QUIT TO DESKTOP"), new Color(0.85f, 0.25f, 0.22f, 0.9f), primary: false))
+        row++;   // a gap before leaving the game
+        if (MenuItem(Row(), Tx("خروج", "QUIT"), Tx("الخروج إلى سطح المكتب", "Quit to desktop"), ref about, danger: true))
             Application.Quit();
+
+        var stAbout = new GUIStyle(UiKit.StSmallLead) { wordWrap = false };
+        UiKit.LabelShadow(new Rect(mx, my + (ih + gap) * row + h * 0.02f, mw, h * 0.03f),
+            about ?? Tx("العودة إلى المعركة  ·  [ESC]", "Back to the fight  ·  [ESC]"),
+            stAbout, new Color(UiKit.TextMuted.r, UiKit.TextMuted.g, UiKit.TextMuted.b, 0.85f));
+
+        var stBadge = new GUIStyle(UiKit.StMicroLead) { alignment = Loc.IsArabic ? TextAnchor.MiddleLeft : TextAnchor.MiddleRight };
+        UiKit.LabelShadow(new Rect(w * 0.03f, h * 0.94f, w * 0.94f, h * 0.03f), Tx("كورنيش بنغازي والصابري", "BENGHAZI CORNICHE  ·  SABRI"),
+            stBadge, new Color(0.75f, 0.78f, 0.82f, 0.55f));
     }
 
     bool PauseActionBtn(Rect r, string label, Color accent, bool primary)

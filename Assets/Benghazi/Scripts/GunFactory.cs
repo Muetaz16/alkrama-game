@@ -203,9 +203,10 @@ public static partial class GunFactory
             float bare = wear * wear * 0.8f + s; if (bare > 1) bare = 1;
             float fin = 0.84f + 0.32f * oil[i] - 0.14f * (m - 0.5f), br = 0.90f + 0.16f * m, dark = 1 - p * 0.55f;
             float rust = p * 0.5f + 4f * wear * (1 - wear) * 0.3f * oil[i];
-            float r = (finish.r * fin + (172f * br - finish.r * fin) * bare + 34f * rust) * dark;
-            float g = (finish.g * fin + (171f * br - finish.g * fin) * bare + 10f * rust) * dark;
-            float b = (finish.b * fin + (173f * br - finish.b * fin) * bare - 8f * rust) * dark;
+            // the steel under the finish: a dull grey, not white (a brighter value read as paint flakes on camera)
+            float r = (finish.r * fin + (142f * br - finish.r * fin) * bare + 34f * rust) * dark;
+            float g = (finish.g * fin + (141f * br - finish.g * fin) * bare + 10f * rust) * dark;
+            float b = (finish.b * fin + (144f * br - finish.b * fin) * bare - 8f * rust) * dark;
             d.albedo[i] = new Color32(B8(r), B8(g), B8(b), 255);
             float a0 = finishSmooth + 0.20f * oil[i], sm = a0 + (0.66f + 0.16f * streak[i] - a0) * bare - p * 0.25f - rust * 0.15f;
             d.ms[i] = new Color32(B8((finishMetal + (1f - finishMetal) * bare - rust * 0.3f) * 255f), 255, 0, B8(sm * 255f));
@@ -323,14 +324,17 @@ public static partial class GunFactory
         if (pbrReady) return; pbrReady = true;
         // the gun is seen at grazing angles all the time: let its textures use anisotropic filtering
         if (QualitySettings.anisotropicFiltering == AnisotropicFiltering.Disable) QualitySettings.anisotropicFiltering = AnisotropicFiltering.Enable;
-        var tSteel = Upload(SteelData(512, 0.16f, 11, new Color32(82, 85, 92, 255)), "GunSteel");
-        var tWorn = Upload(SteelData(256, 0.32f, 12, new Color32(80, 83, 90, 255)), "GunSteelWorn");
+        // documentary, not cartoon: the finish is worn only thinly and along the handling scratches, no bright blotches
+        var tSteel = Upload(SteelData(512, 0.02f, 11, new Color32(74, 77, 84, 255), 0.70f, 0.40f, 0.45f), "GunSteel");
+        var tWorn = Upload(SteelData(256, 0.14f, 12, new Color32(72, 75, 82, 255), 0.70f, 0.40f, 0.6f), "GunSteelWorn");
+        // optics: black hard-anodised aluminium, a satin dielectric-looking coat with no bare patches at all
+        var tScope = Upload(SteelData(256, -0.5f, 17, new Color32(30, 31, 33, 255), 0.22f, 0.42f, 0.08f), "GunScope");
         var tBare = Upload(SteelData(256, 1.25f, 13, new Color32(66, 66, 70, 255)), "GunSteelBare");
         var tWood = Upload(WoodData(512, 512, 14), "GunWood");
         var tPoly = Upload(PolymerData(256, 15), "GunPolymer");
         mSteel = Pbr("GunSteel", tSteel, Color.white, 0.86f, 0.32f);                                     // parkerised receiver, barrel, sights
         mCover = Pbr("GunSteelCover", tSteel, new Color(0.82f, 0.83f, 0.88f), 1f, 0.25f);              // blued sheet-steel dust cover: darker, glossier
-        mScope = Pbr("GunScope", tSteel, new Color(0.60f, 0.61f, 0.63f), 0.95f, 0.55f);               // black-anodised scope body
+        mScope = Pbr("GunScope", tScope, Color.white, 0.90f, 0.30f);                                   // black-anodised scope body
         mMag = Pbr("GunMagazine", tWorn, Color.white, 0.9f, 0.45f);                                      // stamped steel magazine, well worn
         mBare = Pbr("GunBolt", tBare, Color.white, 0.92f, 0.35f);                                      // charging handle, selector: steel in the white
         mWood = Pbr("GunWood", tWood, Color.white, 1f, 1f);                                           // laminated stock and handguards
@@ -339,12 +343,12 @@ public static partial class GunFactory
         mEdge = null;
         var et = new Texture2D(256, 32, TextureFormat.RGBA32, true) { name = "GunEdgeWear", wrapModeU = TextureWrapMode.Repeat, wrapModeV = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear, anisoLevel = 4 };
         et.SetPixels32(EdgeData(256, 32)); et.Apply(true, true);
-        mEdge = Rp.Cutout("GunEdgeWear", new Color(0.86f, 0.86f, 0.87f), 1f, 0.6f, et, 0.5f);
+        mEdge = Rp.Cutout("GunEdgeWear", new Color(0.66f, 0.66f, 0.67f), 1f, 0.55f, et, 0.5f);       // rubbed edges: steel grey, not white
         mBore = Lit(new Color(0.012f, 0.012f, 0.012f), 0f, 0.05f, null, "GunBore");
 
         MakePlans();
         pAkSteel.mats = new[] { mSteel, mCover, mMag, mWood }; pAkWood.mats = new[] { mWood, mSteel }; pAkGrip.mats = new[] { mGrip }; pAkMag.mats = new[] { mMag }; pAkHandle.mats = new[] { mBare };
-        // VSS: a black phosphated receiver and suppressor (not the AK's lighter parkerising), the stock of red-brown
+        // (the old VSS model, kept for the Real() loader) a black phosphated receiver and suppressor (not the AK's lighter parkerising), the stock of red-brown
         // laminated wood with its big thumb-hole, a black polymer ten-round magazine
         var tVss = Upload(SteelData(512, -0.4f, 16, new Color32(36, 37, 40, 255), 0.45f, 0.30f, 0.12f)      /* below zero: no worn-bare patches at all */, "VssSteel");
         var mVssSteel = Pbr("VssSteel", tVss, Color.white, 0.55f, 0.38f);      // matt phosphate: little gloss
@@ -792,7 +796,7 @@ public static partial class GunFactory
     static Vector2[] P(params float[] zy) { var r = new Vector2[zy.Length / 2]; for (int i = 0; i < r.Length; i++) r[i] = new Vector2(zy[2 * i], zy[2 * i + 1]); return r; }
 
     // ---------- AK-47 (AKM) with a side-mounted red dot ----------
-    // ---------- real models (Resources/Guns, CC0: AK-47 by Lamoot, VSS by OpenGameArt, KA-BAR knife by gamekorp) ----------
+    // ---------- real models (Resources/Guns, CC0: AK-47 by Lamoot, KA-BAR knife by gamekorp) ----------
     public static bool RealAK { get; private set; }
     public static bool SteinAK { get; private set; }      // the pack rifle is in use: its magazine is a closed, loaded one already
     // edges = with the worn-edge strips (first person and the player's own rifle; left off the rifles of the enemies)
@@ -909,76 +913,15 @@ public static partial class GunFactory
         return g;
     }
 
-    // ---------- bolt-action sniper rifle with a scope ----------
-    public static Transform Sniper(Transform parent)
-    {
-        Init();
-        var real = Real(parent, "Guns/gun_vss", "Sniper", false, false);     // no bright edge strips: on this low-poly mesh they read as scratches all over
-        if (real)
-        {
-            Part(real, cyl, mBore, new Vector3(0.002f, 0.029f, 0.6982f), new Vector3(0.0096f, 0.0002f, 0.0096f), new Vector3(90, 0, 0), "bore");   // the exit hole of the suppressor
-            return real;
-        }
-        var g = Node(parent, "Sniper", Vector3.zero);
-        // synthetic stock with pistol grip, cheek rest and recoil pad
-        Prism(g, olive, P(0.44f, 0.024f, 0.1f, 0.02f, -0.1f, 0.02f, -0.17f, 0.034f, -0.26f, 0.052f, -0.58f, 0.05f, -0.635f, 0.047f,
-                         -0.635f, -0.094f, -0.57f, -0.09f, -0.17f, -0.036f, -0.1f, -0.036f, -0.118f, -0.132f, -0.078f, -0.138f,
-                         -0.042f, -0.04f, 0.0f, -0.036f, 0.12f, -0.032f, 0.38f, -0.013f, 0.44f, 0.0f), 0.046f, 0, "stock");
-        Prism(g, olive, P(-0.27f, 0.05f, -0.52f, 0.05f, -0.52f, 0.072f, -0.3f, 0.07f), 0.03f, 0, "cheek rest");
-        Prism(g, rubber, P(-0.635f, -0.096f, -0.635f, 0.05f, -0.66f, 0.05f, -0.66f, -0.096f), 0.05f, 0, "recoil pad");
-        for (int i = 0; i < 5; i++) Box(g, olive, new Vector3(0, -0.006f, 0.2f + i * 0.04f), new Vector3(0.047f, 0.012f, 0.012f), default, "forend grip");
-        // round receiver, barrel with a taper, muzzle brake
-        Tube(g, steel, 0, 0.035f, -0.11f, 0.16f, 0.0175f, "receiver");
-        Tube(g, steel, 0, 0.035f, 0.16f, 0.46f, 0.0125f, "barrel");
-        Cone(g, steel, 0.035f, 0.46f, 0.75f, 0.0125f, 0.0095f, 0, "barrel taper");
-        Cone(g, steel, 0.035f, 0.75f, 0.815f, 0.0155f, 0.0155f, 0.006f, "muzzle brake");
-        for (int i = 0; i < 3; i++) foreach (var sx in new[] { -1, 1 }) Box(g, black, new Vector3(sx * 0.0145f, 0.035f, 0.765f + i * 0.018f), new Vector3(0.004f, 0.012f, 0.008f), default, "brake port");
-        Node(g, "Muzzle", new Vector3(0, 0.035f, 0.82f));
-        Box(g, black, new Vector3(0.0168f, 0.043f, 0.04f), new Vector3(0.002f, 0.016f, 0.06f), default, "ejection port");
-        Node(g, "Eject", new Vector3(0.025f, 0.045f, 0.04f));
-        // bolt: handle that turns up and slides back
-        var bolt = Node(g, "Bolt", new Vector3(0.0f, 0.035f, -0.075f));
-        Tube(bolt, steelWorn, 0, 0, -0.06f, 0.0f, 0.0105f, "bolt shroud");
-        var handle = Node(bolt, "handle", Vector3.zero);
-        Box(handle, steelWorn, new Vector3(0.03f, -0.012f, 0.0f), new Vector3(0.05f, 0.008f, 0.008f), new Vector3(0, 0, -25), "bolt arm");
-        Part(handle, sphere, polymer, new Vector3(0.055f, -0.024f, 0.0f), Vector3.one * 0.019f, default, "bolt knob");
-        // trigger and guard, detachable box magazine
-        Box(g, steel, new Vector3(0, -0.044f, -0.02f), new Vector3(0.012f, 0.004f, 0.08f), default, "trigger guard");
-        Box(g, steel, new Vector3(0, -0.025f, 0.018f), new Vector3(0.012f, 0.036f, 0.004f), default, "guard front");
-        Box(g, steelWorn, new Vector3(0, -0.022f, -0.02f), new Vector3(0.006f, 0.024f, 0.006f), new Vector3(-12, 0, 0), "trigger");
-        var mag = Node(g, "Magazine", new Vector3(0, -0.02f, 0.07f));
-        Box(mag, steel, new Vector3(0, -0.025f, 0), new Vector3(0.032f, 0.06f, 0.088f), default, "mag");
-        Box(mag, polymer, new Vector3(0, -0.058f, 0), new Vector3(0.036f, 0.008f, 0.092f), default, "mag floor");
-        // scope: rings on a rail, main tube, turrets, objective bell, eyepiece, lenses
-        Box(g, steel, new Vector3(0, 0.058f, 0.04f), new Vector3(0.02f, 0.01f, 0.24f), default, "rail");
-        foreach (var z in new[] { -0.02f, 0.12f })
-        {
-            Box(g, steel, new Vector3(0, 0.074f, z), new Vector3(0.026f, 0.026f, 0.018f), default, "ring base");
-            Cone(g, steel, 0.104f, z - 0.009f, z + 0.009f, 0.0155f, 0.0155f, 0, "ring");
-        }
-        Tube(g, black, 0, 0.104f, -0.07f, 0.17f, 0.0128f, "scope tube");
-        Cone(g, black, 0.104f, 0.17f, 0.225f, 0.0128f, 0.0245f, 0, "objective bell");
-        Cone(g, black, 0.104f, 0.225f, 0.262f, 0.0245f, 0.0245f, 0.021f, "objective");
-        Cone(g, black, 0.104f, -0.13f, -0.07f, 0.0185f, 0.0135f, 0, "eyepiece");
-        Cone(g, rubber, 0.104f, -0.15f, -0.13f, 0.0195f, 0.0185f, 0.015f, "eye cup");
-        Part(g, cyl, glass, new Vector3(0, 0.104f, 0.252f), new Vector3(0.042f, 0.001f, 0.042f), new Vector3(90, 0, 0), "front lens");
-        Part(g, cyl, glass, new Vector3(0, 0.104f, -0.14f), new Vector3(0.03f, 0.001f, 0.03f), new Vector3(90, 0, 0), "rear lens");
-        Part(g, cyl, black, new Vector3(0, 0.124f, 0.05f), new Vector3(0.024f, 0.012f, 0.024f), default, "elevation turret");
-        Part(g, cyl, black, new Vector3(0.02f, 0.104f, 0.05f), new Vector3(0.022f, 0.011f, 0.022f), new Vector3(0, 0, 90), "windage turret");
-        Part(g, cyl, black, new Vector3(-0.018f, 0.104f, 0.05f), new Vector3(0.02f, 0.008f, 0.02f), new Vector3(0, 0, 90), "parallax");
-        // folded bipod
-        foreach (var sx in new[] { -1, 1 }) Tube(g, steel, sx * 0.009f, -0.022f, 0.24f, 0.42f, 0.0045f, "bipod leg");
-        Box(g, steel, new Vector3(0, -0.016f, 0.42f), new Vector3(0.03f, 0.012f, 0.02f), default, "bipod mount");
-        Node(g, "Sight", new Vector3(0, 0.104f, -0.15f));
-        return g;
-    }
+    // ---------- the sniper rifle: the SVD Dragunov, in GunFactorySvd.cs ----------
 
     // ---------- combat knife (origin = middle of the grip, blade along +z, edge down) ----------
     public static Transform Knife(Transform parent)
     {
         Init();
-        var real = RealKnife(parent);
-        if (real) return real;
+        // the black tactical knife of the owner's photographs (GunFactoryKnife.cs); the KA-BAR model is no longer used
+        var sculpted = SculptedKnife(parent);
+        if (sculpted) return sculpted;
         var g = Node(parent, "Knife", Vector3.zero);
         // blade: satin body, bright sharpened edge, dark fuller, clip point
         Prism(g, blade, P(0.058f, 0.013f, 0.17f, 0.013f, 0.2f, 0.006f, 0.232f, -0.002f, 0.205f, -0.009f, 0.17f, -0.0125f, 0.058f, -0.0125f), 0.0045f, 0, "blade", 20f);

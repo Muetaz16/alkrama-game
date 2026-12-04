@@ -48,7 +48,7 @@ sign in for them). This has happened many times.
 | **X** | keep the rifle in the left (support-side) shoulder, or bring it back |
 | **Z** | prone (C from prone = up to a knee) |
 | **G** | take a dead fighter's rifle: its rounds go to the AK reserve |
-| 1 / 2 / 3, wheel | AK-47 / sniper (VSS) / knife |
+| 1 / 2 / 3, wheel | AK-47 / sniper (SVD Dragunov) / knife |
 | F | quick knife |
 | LMB / RMB with the knife | quick cut / committed thrust or reverse-grip stab (contact distance only, about 1 m) |
 | V | first-person ⇄ third-person |
@@ -130,7 +130,7 @@ afterwards so the owner's "BEST" kill record starts at 0.
 |---|---|
 | `PlayerController.cs` | Movement (ported from the web prototype: jog 4.2, sprint 7.5, tactical 9.5 m/s, momentum), crouch, jump, **lean (Q/E)**. |
 | `ThirdPersonCamera.cs` | First person by default (eye 1.62 m, crouch 1.08), head bob, sprint FOV, **lean offset + head roll**, roll into turns; third person over-the-shoulder with wall avoidance. Layer cull distances for street detail. |
-| `WeaponController.cs` | Weapons (AK-47, VSS sniper, knife), input, **ballistics** (715 / 850 m/s, gravity, 6.5 cm bore under sights, zero 100 m / 200 m), recoil pattern + recovery, spread model, fatigue & breathing sway, **tactical vs emergency reload** ammo logic (tactical = 30+1), scope overlay, HUD, shells, impacts, generated sounds, DOF focus when aiming. |
+| `WeaponController.cs` | Weapons (AK-47, SVD Dragunov with the PSO-1 reticle, knife), input, **ballistics** (715 / 830 m/s, gravity, 6.5 cm bore under sights, zero 100 m / 200 m), recoil pattern + recovery, spread model, fatigue & breathing sway, **tactical vs emergency reload** ammo logic (tactical = 30+1), scope overlay, HUD, shells, impacts, generated sounds, DOF focus when aiming. |
 | `ViewModel.cs` | First-person gun: hip/ADS poses, sway, bob, sprint pose, **low ready / compressed ready / high port**, recoil springs, knife slash/stab, weapon switch, **reload choreography** (workspace, fresh mag strips old one, rock-in, drop or stow, charging-handle rack) and **first-person arms** (a copy of the soldier, two-bone IK onto grip/handguard/magazine/handle, fist on the knife). |
 | `GunFactory.cs` | Loads the real CC0 guns from `Assets/Resources/Guns/` (falls back to code-built models). Named nodes used by animation: `Muzzle`, `Magazine`, `Bolt`, `Sight`, `Eject`, `GripL`. |
 | `EnemyAI.cs` | Enemy soldier on the NavMesh, behaviour ported from the web game: patrol, hunt, real cover (crouch / peek / reload), flanker (1 in 3), open-ground strafing, grenades, flinch, death clips; upper-body aim, left-hand IK, footsteps, near-miss whiz. Also `EnemyGrenade`. |
@@ -206,7 +206,7 @@ model has loaded before exporting (it loads async; exporting early leaves it out
 
 - Map data © **OpenStreetMap contributors** (ODbL) — credit must stay visible.
 - Soldier + animations: Mixamo (Ch15 + Pro Rifle Pack).
-- Guns (CC0, OpenGameArt): AK-47 by Lamoot, VSS "Soviet Special Sniper Rifle 3D", KA-BAR knife by gamekorp —
+- Guns (CC0, OpenGameArt): AK-47 by Lamoot, KA-BAR knife by gamekorp (the SVD, the PKM and the M249 are modelled in code) —
   see `Assets/Resources/Guns/CREDITS.txt`.
 - Sky (kloofendal_48d_partly_cloudy), 2K textures, boulder: **Poly Haven, CC0**.
 - Cars: owner-supplied AI-generated (Tripo) sedan + SUV, re-baked with `prototype/tools/rebake-car.mjs`.
@@ -236,19 +236,46 @@ These are checked by the automated tests; a build that breaks one is not shown t
    (`-oldshove` runs the same test on the old behaviour, to show the test catches it).
 2. Things the player drops or that fly off (magazines, cases) carry **no collider and no rigidbody**.
 3. A mission holds at most **5 technicals** and **4 car bombs** (`EnemyThreats.MaxTechnicals / MaxCarBombs`).
-4. **No street without infantry**: 4 to 10 men on every street (`StreetGarrison`).
+4. **No street without infantry**: 4 to 10 men on every street (`StreetGarrison`), and over it and inside it where
+   the street allows: up to three on the roofs that look down on it and one or two waiting in the ground floors that
+   open on to it (doorways and shops). `[streets]` in the player log counts them.
+   **The shops** behind the half-raised shutters (`Editor/ShopFronts.cs`, run inside `Interiors.Apply`) are opened,
+   stocked (grocer, clothes, barber, household goods, cleaning supplies), lit, and given at random over the map what
+   waits inside (`ShopFront`): nothing, men who come out, men hidden beside the opening, or mines on the floor.
+   **Vehicles are heard**: car bombs (a petrol engine flat out, the horn) and technicals (a pickup's diesel) carry
+   their engine sound (`VehicleEngine`, from the owner's own recordings in `Resources/Audio/Vehicles`, looped and
+   following the vehicle's speed). When one is sent you hear a vehicle coming in the distance; when a car bomb is
+   close, the warning is the car itself racing in, swelling right up to the blast (and cut off by it, or when it is
+   stopped), and the driver flooring it for the last stretch. The synthesised sounds stand in only if a recording
+   is missing. `vehicle sounds:` in the threat probe's SUMMARY says which are in use.
+   **The edge of the map** is a band of smoke (`MapBoundary`): it only marks the edge. It hurts and kills no one; a
+   player who walks on into it is told to go back and gently eased back towards the city.
+   **Nothing hangs in the sky**: `Benghazi.exe -autotest -skyprobe` lists anything drawn high up with nothing under it
+   or beside it (runtime pieces included) and photographs each smoke column from the street. Two things that did
+   hang there are gone. A domed church in the map data about 1 km north of the city, with a broken tilted slab on
+   its portico, showed only its top in the haze, a grey "V" floating over the smoke. `MapBoundary` now hides
+   everything lying wholly beyond the smoke band. Along some rooflines, where a cut city mesh lost half of a
+   cornice quad, the thin wedge left behind stuck out like a plank in the sky. `CutSlivers` takes such orphan
+   half-quad slivers out when the scene loads, working on copies of the meshes. Bullet pocks, soot, grime and
+   shell holes that the war detail had laid on walls since taken away (burnt-out shells with only their pillars
+   left, cut-open buildings) hung in mid-air. `DecalTidy` (run inside `LookUpgrade`, or on its own with
+   `-executeMethod DecalTidy.Run`, `-dry` to only list) removes every patch with no surface within 30 cm behind it.
+   `FloatTidy` (also inside `LookUpgrade`, or on its own, `-dry` to list) does the same for the cut city meshes
+   themselves. A wall or cornice band above 2.5 m with nothing under its bottom edge, or a roof above 4 m whose
+   outline has no wall under it, is taken out. It found ten cornice bands hanging at the roofline. Small thin
+   slabs above 4 m that touch no surface at all (five balcony slabs above their buildings) are switched off.
 5. **One man's load, and no more.** The player carries a machine gun (PKM or M249 SAW, each with iron sights, a
    holographic sight or a red-dot sight), ONE second weapon, ONE kind of grenade (four of them) and the knife:
    - machine gun + assault rifle (AK-47), or
    - machine gun + RPG-7 with four rounds (one loaded, three on the back), or
-   - machine gun + sniper rifle (VSS);
+   - machine gun + sniper rifle (SVD Dragunov with the PSO-1 sight: with its flash hider or with a suppressor);
    - grenades: fragmentation OR stun OR smoke.
    It is chosen in the armoury before the mission (`HeroRoster.MachineGun / SecondWeapon / Grenade`); a weapon that
    is not on him cannot be drawn (`HeroRoster.Carries`, enforced in `WeaponController`), an ammunition crate fills
    only what he carries. Only the test harness (`HeroRoster.Unrestricted`) carries everything.
    Test: `Benghazi.exe -autotest -pkmonly` -> every `loadout:` line must say PASS.
    Weapon keys, in order (the mouse wheel and the pad's north button step through the same order, skipping what
-   he does not carry): **1** rifle, **2** machine gun (a second press with the VSS carried: the sniper rifle),
+   he does not carry): **1** rifle, **2** machine gun (a second press with the SVD carried: the sniper rifle),
    **3** RPG-7, **4** grenade in hand (left button throws, right button puts it away), **F** knife, **B** sight.
 6. **No stone where a stone cannot be.** A breakwater boulder stays only where it rests on the beach sand
    (`StrayRocks`, at scene load; `LookPro.Rocks` places them by the same rule).
@@ -260,7 +287,7 @@ These are checked by the automated tests; a build that breaks one is not shown t
 Working and play-tested (0 exceptions, ~100–140 fps):
 - Real OSM layout of the Corniche, lighthouse at the seafront, roundabout, arcade palace, damaged buildings,
   beach + surf + scanned boulders, balustrade, palm median, swaying palms, real sky, scanned surfaces.
-- First person with gloved arms holding real AK-47 / VSS / KA-BAR; elite handling (lean, ready postures,
+- First person with gloved arms holding real AK-47 / SVD / KA-BAR; elite handling (lean, ready postures,
   tactical/emergency reloads), real ballistics and recoil.
 - Enemies with NavMesh, cover, flanking, grenades; health, drowning, kill record.
 - War-torn Sabri: balconies, AC units, wires, bullet sprays, shell holes, soot, graffiti, hanging slabs, rubble

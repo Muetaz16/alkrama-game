@@ -4,15 +4,16 @@ using UnityEngine;
 // will hold - on a stand of its own high above the map, lit by two lamps and photographed from the side by a
 // camera of its own into a texture. It turns slowly a little either way, so its shape reads.
 //
-// Twelve things can be shown: AK-47, the PKM and the M249 SAW each in three versions (iron sights, holographic sight,
-// red-dot sight), the VSS, the RPG-7 and the three hand grenades (frag, stun, smoke). The camera only runs while a menu is asking for the picture.
+// Thirteen things can be shown: AK-47, the PKM and the M249 SAW each in three versions (iron sights, holographic sight,
+// red-dot sight), the SVD Dragunov (with its flash hider), the RPG-7, the three hand grenades (frag, stun, smoke) and
+// the SVD with its suppressor. The camera only runs while a menu is asking for the picture.
 public static class WeaponPreview
 {
-    public const int Count = 12;
+    public const int Count = 13;
     /// <summary>What each entry is: the weapon's number in the game and, for the PKM, which sight is on it.</summary>
-    public static readonly (int weapon, int optic, int kind)[] Entry = { (0, 0, 0), (3, 0, 0), (3, 1, 0), (3, 2, 0), (3, 0, 1), (3, 1, 1), (3, 2, 1), (1, 0, 0), (4, 0, 0), (9, 0, 0), (9, 0, 1), (9, 0, 2) };
+    public static readonly (int weapon, int optic, int kind)[] Entry = { (0, 0, 0), (3, 0, 0), (3, 1, 0), (3, 2, 0), (3, 0, 1), (3, 1, 1), (3, 2, 1), (1, 0, 0), (4, 0, 0), (9, 0, 0), (9, 0, 1), (9, 0, 2), (1, 1, 0) };
 
-    public static int Index(int weapon, int optic, int kind = 0) => weapon == 9 ? 9 + Mathf.Clamp(kind, 0, 2) : weapon == 0 ? 0 : weapon == 3 ? 1 + (kind == 1 ? 3 : 0) + Mathf.Clamp(optic, 0, 2) : weapon == 1 ? 7 : 8;
+    public static int Index(int weapon, int optic, int kind = 0) => weapon == 9 ? 9 + Mathf.Clamp(kind, 0, 2) : weapon == 0 ? 0 : weapon == 3 ? 1 + (kind == 1 ? 3 : 0) + Mathf.Clamp(optic, 0, 2) : weapon == 1 ? (optic == 1 ? 12 : 7) : 8;
 
     static Transform root, pivot; static Camera cam; static RenderTexture rt; static Keeper keeper;
     static readonly Transform[] model = new Transform[Count]; static readonly Bounds[] box = new Bounds[Count];
@@ -41,7 +42,7 @@ public static class WeaponPreview
         {
             var holder = new GameObject("Preview " + i).transform; holder.SetParent(pivot, false);
             var (w, optic, kind) = Entry[i];
-            Transform m = w == 0 ? GunFactory.AK(holder) : w == 3 ? GunFactory.MG(holder, kind) : w == 1 ? GunFactory.Sniper(holder) : w == 9 ? GunFactory.Grenade(holder, kind) : RpgModel.Build(holder, false);
+            Transform m = w == 0 ? GunFactory.AK(holder) : w == 3 ? GunFactory.MG(holder, kind) : w == 1 ? GunFactory.Svd(holder, optic == 1) : w == 9 ? GunFactory.Grenade(holder, kind) : RpgModel.Build(holder, false);
             if (w == 3) GunFactory.PkmSetOptic(m, optic);
             // its middle on the turntable's axis
             bool any = false; var b = new Bounds();

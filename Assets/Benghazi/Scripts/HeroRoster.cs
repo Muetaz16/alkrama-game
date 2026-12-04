@@ -16,7 +16,7 @@ public static class HeroRoster
         public int id;
         public string nameAr, nameEn, rankAr, callsignAr, cityAr, bioAr;
         public Role role;
-        public int weaponIndex;       // 0 = AK-47, 1 = VSS Sniper
+        public int weaponIndex;       // 0 = AK-47, 1 = SVD Dragunov
         public float accuracy = 1f;   // 0.85 .. 1.35
         public float resilience = 1f; // health / composure multiplier
         public float voicePitch = 1f;
@@ -33,18 +33,19 @@ public static class HeroRoster
     public const int RosterCapacity = 100;
 
     // Player pre-mission deployment choices
-    public static int PrimaryWeapon = 0;                          // 0 = AK-47, 1 = VSS Sniper, 3 = PKM, 4 = RPG-7
+    public static int PrimaryWeapon = 0;                          // 0 = AK-47, 1 = SVD Dragunov, 3 = PKM, 4 = RPG-7
     public static int PkmOptic = 0;                               // the PKM he takes: 0 iron sights, 1 holographic sight, 2 red-dot sight
     // THE STRICT RULE OF WHAT ONE MAN CARRIES (README 8a): a machine gun, ONE second weapon, ONE kind of grenade, a knife.
     //   machine gun + assault rifle | machine gun + RPG-7 with four rounds | machine gun + sniper rifle
     public static int MachineGun = 0;                             // 0 = PKM, 1 = M249 SAW (PkmOptic is the sight on whichever it is)
-    public static int SecondWeapon = 0;                           // 0 = AK-47, 1 = RPG-7 with four rounds, 2 = VSS
+    public static int SecondWeapon = 0;                           // 0 = AK-47, 1 = RPG-7 with four rounds, 2 = SVD Dragunov
+    public static bool SvdSuppressed = false;                     // the SVD he takes: false with its flash hider, true with a suppressor
     public static int Grenade = 0;                                // 0 = fragmentation, 1 = stun, 2 = smoke: four of the one kind
     public const int GrenadeCount = 4, RpgRounds = 4;
     /// <summary>The test harness alone carries everything (it has to try every weapon in one run).</summary>
     public static bool Unrestricted = System.Environment.CommandLine.Contains("-autotest") || System.Environment.CommandLine.Contains("-fullplaytest")
         || System.Environment.CommandLine.Contains("-threatprobe") || System.Environment.CommandLine.Contains("-squadprobe");
-    /// <summary>Is weapon w (0 AK, 1 VSS, 2 knife, 3 machine gun, 4 RPG-7) on him?</summary>
+    /// <summary>Is weapon w (0 AK, 1 SVD, 2 knife, 3 machine gun, 4 RPG-7) on him?</summary>
     public static bool Carries(int w) => Unrestricted || w == 2 || w == 3 || (w == 0 && SecondWeapon == 0) || (w == 4 && SecondWeapon == 1) || (w == 1 && SecondWeapon == 2);
     public static int SecondIndex => SecondWeapon == 1 ? 4 : SecondWeapon == 2 ? 1 : 0;
     /// <summary>What is in his hands when the mission starts.</summary>
@@ -79,7 +80,7 @@ public static class HeroRoster
     static void ResetStatics()
     {
         All = null; SelectedSquad.Clear();
-        PrimaryWeapon = 0; MachineGun = 0; SecondWeapon = 0; Grenade = 0; PkmOptic = 0; TacticalEquipment = 0; StartTimeOfDay = 0; Mode = MissionMode.VerticalSlice;
+        PrimaryWeapon = 0; MachineGun = 0; SecondWeapon = 0; SvdSuppressed = false; Grenade = 0; PkmOptic = 0; TacticalEquipment = 0; StartTimeOfDay = 0; Mode = MissionMode.VerticalSlice;
     }
 
     public static void EnsureLoaded()

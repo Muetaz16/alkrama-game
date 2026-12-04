@@ -182,7 +182,7 @@ public class AmmoCrates : MonoBehaviour
 
     void OnGUI()
     {
-        if (!player || !placed || GameStart.MenuOpen) return;
+        if (!player || !placed || GameStart.MenuOpen || DiverIntro.Running) return;
         float w = Screen.width, h = Screen.height;
         UiKit.Ensure(h);
         var cam = Camera.main; var pp = player.transform.position;
