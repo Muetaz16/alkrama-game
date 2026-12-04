@@ -20,7 +20,7 @@ public class MissionDirector : MonoBehaviour
     /// building - only now the counter-attack, the BTR and the helicopter (BattleSupport keys off this).</summary>
     public static bool HeavyBattle;
     /// <summary>Where the squad digs in on the Corniche (the foot of a tall building), while it is being reached.</summary>
-    public static Vector3? FortifyAt;
+    public static Vector3? FortifyAt, FortifySpot;
     public static string FortifyLog = "";
     public static readonly Dictionary<EnemyAI, int> Share = new Dictionary<EnemyAI, int>();
     public static int OpeningMen, OpeningPurged, Wave2Total, Wave2Mine, BoatCineRuns; public static string OpeningLog = "";
@@ -173,7 +173,7 @@ public class MissionDirector : MonoBehaviour
             // and decides when to go up onto the promenade and fire. The fight begins when HE fires (or when a man
             // spots him - see EnemyAI.Stealth); only then does the commando boat run in from the open sea.
             Current = Stage.Infiltration;
-            CheckpointSystem.SavePhase(1, "المرحلة 1/6 — التسلل خلف صخور الشاطئ وكسر الخط الأول", "PHASE 1/6 — INFILTRATE THE SHORE ROCKS & BREAK THE FIRST LINE", ph ? ph.Kills : 0);
+            CheckpointSystem.SavePhase(1, "فجر المنارة — التسلل وكسر الخط الأول", "DAWN OF THE LIGHTHOUSE — INFILTRATION & THE FIRST LINE", ph ? ph.Kills : 0);
             // he is where the scene left him; only if it could not run (no way in from the sea) is he put there
             if (!intro || pc && Vector3.Distance(pc.transform.position, rockSpot) > 3f) TeleportPlayer(rockSpot, toLh);
             else if (ph && pc) ph.SetCheckpointSpawn(pc.transform.position, pc.transform.rotation);
@@ -205,7 +205,7 @@ public class MissionDirector : MonoBehaviour
                     int left = firstLine.Count(e => e && !e.IsDead);
                     string state = worry < 0.05f ? Loc.T("لم يُكشف أمرك", "undetected") : worry < 0.55f ? Loc.T("أحدهم يتلفّت نحوك", "someone is looking your way") : Loc.T("يكاد يراك — انخفض!", "he has almost seen you - get down!");
                     hud.ObjectiveText = Loc.T($"التسلل: {state} · {left} على خط الكورنيش",
-                                              $"PHASE 1/6 — INFILTRATION: {state} · {left} on the Corniche line");
+                                              $"INFILTRATION — INFILTRATION: {state} · {left} on the Corniche line");
                     hud.Waypoint = lineAt;
                 }
                 yield return null;
@@ -230,10 +230,10 @@ public class MissionDirector : MonoBehaviour
                 bool crew = openingTech && !openingTech.Wrecked && !openingTech.Abandoned && (openingTech.DriverCrew && !openingTech.DriverCrew.Dead || openingTech.GunnerCrew && !openingTech.GunnerCrew.Dead);
                 if (hud)
                 {
-                    if (crew) { hud.ObjectiveText = Loc.T("المرحلة 1/6 — حيّد سائق ورامي العربة المسلحة أولًا", "PHASE 1/6 — TAKE OUT THE TRUCK'S DRIVER AND GUNNER FIRST"); hud.Waypoint = openingTech.transform.position; }
-                    else if (left > 0) { hud.ObjectiveText = Loc.T($"المرحلة 1/6 — اشتبك مع الخط الأول ({OpeningMen - left} / {OpeningMen})", $"PHASE 1/6 — ENGAGE THE FIRST LINE ({OpeningMen - left} / {OpeningMen})"); hud.Waypoint = lineAt; }
-                    else if (openingTech && openingTech.Abandoned && !MountedGun.On) { hud.ObjectiveText = Loc.T("المرحلة 1/6 — سيطر على مدفع العربة [E] وغطِّ نزول الرفاق", "PHASE 1/6 — TAKE THE TRUCK'S GUN [E] AND COVER THE LANDING"); hud.Waypoint = openingTech.transform.position; }
-                    else { hud.ObjectiveText = Loc.T("المرحلة 1/6 — الزورق يقترب: غطِّ نزول الرفاق", "PHASE 1/6 — THE BOAT IS COMING IN: COVER THE LANDING"); hud.Waypoint = startGroundPos; }
+                    if (crew) { hud.ObjectiveText = Loc.T("التسلل — حيّد سائق ورامي العربة المسلحة أولًا", "INFILTRATION — TAKE OUT THE TRUCK'S DRIVER AND GUNNER FIRST"); hud.Waypoint = openingTech.transform.position; }
+                    else if (left > 0) { hud.ObjectiveText = Loc.T($"التسلل — اشتبك مع الخط الأول ({OpeningMen - left} / {OpeningMen})", $"INFILTRATION — ENGAGE THE FIRST LINE ({OpeningMen - left} / {OpeningMen})"); hud.Waypoint = lineAt; }
+                    else if (openingTech && openingTech.Abandoned && !MountedGun.On) { hud.ObjectiveText = Loc.T("التسلل — سيطر على مدفع العربة [E] وغطِّ نزول الرفاق", "INFILTRATION — TAKE THE TRUCK'S GUN [E] AND COVER THE LANDING"); hud.Waypoint = openingTech.transform.position; }
+                    else { hud.ObjectiveText = Loc.T("التسلل — الزورق يقترب: غطِّ نزول الرفاق", "INFILTRATION — THE BOAT IS COMING IN: COVER THE LANDING"); hud.Waypoint = startGroundPos; }
                 }
                 yield return null;
             }
@@ -256,111 +256,184 @@ public class MissionDirector : MonoBehaviour
             if (SquadManager.Instance) SquadManager.Instance.SpawnSelectedSquad(resumeAnchor, toLh);
         }
 
-        // ---- PHASE 2: Corniche Seafront & Roundabout Line ----
+        // ---- the Corniche: dig in by the tall building and beat the counter-attack ----
+        // (the owner's rule: "Dawn of the Lighthouse" is ONE stage - no report between its parts; it ends at the far end
+        // of the map once the whole district has been swept of them)
+        if (startPhase > 1) { StageReport.Ensure(); StageStats.Begin(1); }
         if (startPhase <= 2)
         {
             Current = Stage.CornicheLine;
-            CheckpointSystem.SavePhase(2, "المرحلة 2/6 — الدفاع عن الكورنيش والسيطرة عليه", "PHASE 2/6 — DEFEND AND HOLD THE CORNICHE", ph ? ph.Kills : 0);
-            if (startPhase == 2) { StageReport.Ensure(); StageStats.Begin(2); }
+            CheckpointSystem.SavePhase(2, "فجر المنارة — الدفاع عن الكورنيش", "DAWN OF THE LIGHTHOUSE — HOLD THE CORNICHE", ph ? ph.Kills : 0);
             yield return DefendCorniche(toLh);
-            yield return StageEnd(2, startPhase <= 1 ? Loc.T("المرحلتان 1–2/6 — التسلل، كسر الخط الأول، والدفاع عن الكورنيش", "PHASES 1–2/6 — INFILTRATION, THE FIRST LINE, HOLDING THE CORNICHE")
-                                                    : Loc.T("المرحلة 2/6 — الدفاع عن الكورنيش والسيطرة عليه", "PHASE 2/6 — DEFEND AND HOLD THE CORNICHE"), startPhase <= 1 ? 1 : 2);
         }
 
-        // ---- PHASE 3: Al-Sabri Street Ambush ----
-        if (startPhase <= 3)
+        // ---- then the district, sector by sector toward the lighthouse: each its own fight - its own numbers, its own
+        //      pace and its own way of coming at you - started when the player reaches it, in waves, not all at once ----
+        var side = Vector3.Cross(Vector3.up, toLh);
+        var sectors = new List<Sector>
         {
-            Current = Stage.SabriStreets;
-            CheckpointSystem.SavePhase(3, "المرحلة 3/6 — التوغّل في شوارع الصابري ومقاومة الكمائن", "PHASE 3/6 — PUSH INTO AL-SABRI STREETS", ph ? ph.Kills : 0);
-            yield return RunCombatPhase(3, 6, breachPos1 - toLh * 15f, 10, 24f,
-                Loc.T("المرحلة 3/6 — التوغّل في شوارع الصابري ومقاومة الكمائن", "PHASE 3/6 — PUSH INTO AL-SABRI STREETS"),
-                Loc.T("سالم عفاريت", "Salem Afarit"),
-                Loc.T("الشوارع ملغّمة بالكمائن والقناصة! استعمل قاذف RPG-7 [3] لتدمير تجمعات العدو!",
-                      "Streets are crawling with ambushes! Use RPG-7 [3] to shatter fortified pockets!"));
-        }
+            new Sector { phase = 3, stage = Stage.SabriStreets, at = breachPos1 - toLh * 15f, pat = Pattern.Ambush, waves = new[] { 4, 4, 3 }, gap = 22f,
+                ar = "شوارع الصابري: كمائن من الجانبين وقناصة على الأسطح", en = "AL-SABRI STREETS: AMBUSHES FROM BOTH SIDES, SNIPERS ON THE ROOFS",
+                who = Loc.T("سالم عفاريت", "Salem Afarit"), radio = Loc.T("كمين! يخرجون علينا من الجانبين والقناصة فوق — استعمل الآربيجي [3] على التجمعات!", "Ambush! They're coming out on both sides, snipers above - use the RPG [3] on the groups!") },
+            new Sector { phase = 4, stage = Stage.BuildingClearing, at = breachPos1, pat = Pattern.Interior, waves = new[] { 5, 4 }, gap = 30f,
+                ar = "مباني الصابري: العدو متحصّن في الداخل، ثم هجوم من الخلف", en = "AL-SABRI BUILDINGS: DUG IN INSIDE, THEN A COUNTER-ATTACK FROM BEHIND",
+                who = Loc.T("اللواء ونيس بوخمادة", "Maj. Gen. Wanis Bukhamada"), radio = Loc.T("العدو متحصّن داخل المباني! افتح الباب بـ [E مطولاً] أو اكسره بـ [F] وارمِ فلاش [7]!", "They're dug in inside! Hold [E] or kick [F], then a flash [7]!"), interiors = true },
+            new Sector { phase = 5, stage = Stage.ZawiyaStrongpoint, at = zawiyaPos, pat = Pattern.Flank, waves = new[] { 4, 5, 4 }, gap = 25f,
+                ar = "معقل الزاوية: التفافات من الأزقة الجانبية وعربة مسلحة", en = "THE ZAWIYA STRONGPOINT: FLANKING OUT OF THE SIDE ALLEYS, AN ARMED TRUCK",
+                who = Loc.T("عزمي البرغثي", "Azmi Al-Barghathi"), radio = Loc.T("يلتفّون علينا من الأزقة الجانبية! عربة مسلحة قادمة — غطّوا الأجناب!", "They're flanking us out of the side alleys! An armed truck coming - watch the flanks!") },
+            new Sector { phase = 6, stage = Stage.LighthouseBattle, at = lighthousePos, pat = Pattern.LastStand, waves = new[] { 5, 5, 6 }, gap = 20f,
+                ar = "منارة سيدي خريبيش: أشرس هجوم من كل الجهات", en = "SIDI KHREIBISH LIGHTHOUSE: THE FIERCEST ATTACK, FROM EVERY SIDE",
+                who = Loc.T("اللواء ونيس بوخمادة", "Maj. Gen. Wanis Bukhamada"), radio = Loc.T("هذا أشرس محور! يأتون من كل الجهات — اثبتوا حول المنارة!", "The fiercest of them all! They come from every side - hold round the lighthouse!") },
+            new Sector { phase = 6, stage = Stage.LighthouseBattle, at = MapEnd(toLh), pat = Pattern.LastStand, waves = new[] { 6, 6 }, gap = 18f, last = true,
+                ar = "نهاية المحور: آخر خطوطهم عند أقصى الخريطة", en = "THE END OF THE AXIS: THEIR LAST LINE AT THE FAR END OF THE MAP",
+                who = Loc.T("سالم عفاريت", "Salem Afarit"), radio = Loc.T("هذا آخر خط لهم! اكسروه ثم نمشّط المنطقة كلها!", "This is their last line! Break it, then we sweep the whole district!") },
+        };
+        int first = sectors.FindIndex(x => x.phase >= startPhase); if (first < 0) first = sectors.Count - 1;
+        for (int k = first; k < sectors.Count; k++) yield return RunSector(sectors[k], k + 2, sectors.Count + 1, toLh, side);
 
-        // ---- PHASE 4: Dual Building Breach & Interior Clearing ----
-        if (startPhase <= 4)
-        {
-            Current = Stage.BuildingClearing;
-            CheckpointSystem.SavePhase(4, "المرحلة 4/6 — اقتحام وتطهير مباني الصابري من الداخل", "PHASE 4/6 — BREACH & CLEAR AL-SABRI BUILDINGS", ph ? ph.Kills : 0);
-            yield return RunCombatPhase(4, 6, breachPos1, 8, 42f,
-                Loc.T("المرحلة 4/6 — اقتحام وتطهير مباني الصابري من الداخل", "PHASE 4/6 — BREACH & CLEAR AL-SABRI BUILDINGS"),
-                Loc.T("اللواء ونيس بوخمادة", "Maj. Gen. Wanis Bukhamada"),
-                Loc.T("اقترب من الباب وافتحه بـ [E مطولاً] أو اكسره بـ [F] وارمِ فلاش [7] — العدو متحصّن بالداخل!",
-                      "Hold [E] or kick breach [F], then flash [7] — hostiles waiting inside!"),
-                preferInteriors: true);
-        }
+        // ---- the sweep: nobody of theirs left standing anywhere in the district ----
+        yield return SweepDistrict();
 
-        // ---- PHASE 5: Zawiya & Second Sector Strongpoint ----
-        if (startPhase <= 5)
-        {
-            Current = Stage.ZawiyaStrongpoint;
-            CheckpointSystem.SavePhase(5, "المرحلة 5/6 — اختراق معقل الزاوية والتفافات العدو", "PHASE 5/6 — BREAK THE ZAWIYA STRONGPOINT", ph ? ph.Kills : 0);
-            yield return RunCombatPhase(5, 6, zawiyaPos, 12, 24f,
-                Loc.T("المرحلة 5/6 — اختراق معقل الزاوية والتفافات العدو", "PHASE 5/6 — BREAK THE ZAWIYA STRONGPOINT"),
-                Loc.T("عزمي البرغثي", "Azmi Al-Barghathi"),
-                Loc.T("تعزيزات معادية تتدفق من الشوارع الجانبية! لا تتوقفوا عن التغطية النارية!",
-                      "Enemy reinforcements pouring from side alleys! Keep up sustained fire!"));
-        }
-
-        // ---- PHASE 6: Prolonged Battle at Sidi Khreibish Lighthouse ----
-        Current = Stage.LighthouseBattle;
-        CheckpointSystem.SavePhase(6, "المرحلة 6/6 — المعركة المطوّلة حول منارة سيدي خريبيش", "PHASE 6/6 — SUSTAINED BATTLE AT SIDI KHREIBISH LIGHTHOUSE", ph ? ph.Kills : 0);
-        yield return RunCombatPhase(6, 6, lighthousePos, 14, 28f,
-            Loc.T("المرحلة 6/6 — المعركة المطوّلة حول منارة سيدي خريبيش", "PHASE 6/6 — SUSTAINED BATTLE AT SIDI KHREIBISH LIGHTHOUSE"),
-            Loc.T("اللواء ونيس بوخمادة", "Maj. Gen. Wanis Bukhamada"),
-            Loc.T("هذا أشرس محور في الصابري! صدّوا الهجوم المضاد وثبّتوا محيط المنارة!",
-                  "Heaviest defense in Al-Sabri! Repel the counter-attack and lock down the Lighthouse!"));
-
-        // ---- END OF PART 1 ----
+        // ---- the end of the stage ----
         Current = Stage.PartComplete;
         CheckpointSystem.MarkPart1Complete();
         TacticalHud.PostRadio(Loc.T("اللواء ونيس بوخمادة", "Maj. Gen. Wanis Bukhamada"),
-            Loc.T("أحسنتم يا أبطال! تم تأمين محور المنارة الأول — المعركة ما زالت مستمرة في بقية محاور بنغازي ودرنة!",
-                  "Well fought! First Lighthouse sector secured — the campaign continues across Benghazi & Derna!"));
+            Loc.T("أحسنتم يا أبطال! المنطقة كلها نظيفة حتى آخر الخريطة — فجر المنارة لنا. المعركة ما زالت مستمرة في بقية محاور بنغازي!",
+                  "Well fought! The whole district is clear to the end of the map - the dawn of the lighthouse is ours. The fight goes on across Benghazi!"));
         if (hud)
         {
-            hud.ObjectiveText = Loc.T("اكتمل الجزء الأول من مرحلة فجر المنارة", "DAWN OF THE LIGHTHOUSE — PART 1 COMPLETE");
+            hud.ObjectiveText = Loc.T("اكتملت مرحلة فجر المنارة", "DAWN OF THE LIGHTHOUSE — COMPLETE");
             hud.Waypoint = null;
-            hud.VictoryBanner = Loc.T("تم تأمين المحور الأول — نهاية الجزء التجريبي من «ثمن الكرامة»", "FIRST SECTOR SECURED — END OF PRICE OF DIGNITY PART 1");
-            hud.VictorySub = Loc.T("تم فتح «اختيار مهمة» · المعركة مستمرة في المراحل القادمة: الاغتيالات والاستخبارات · إجدابيا · محاور بنغازي · درنة وبناء القوات المسلحة",
-                                   "MISSION SELECT UNLOCKED · CONTINUES IN FULL CAMPAIGN: INTEL & ASSASSINATIONS · AJDABIYA · BENGHAZI · DERNA & ARMED FORCES");
+            hud.VictoryBanner = Loc.T("تم تمشيط المنطقة بالكامل — نهاية مرحلة «فجر المنارة» التجريبية", "THE DISTRICT IS SWEPT CLEAN — END OF THE \u201cDAWN OF THE LIGHTHOUSE\u201d TRIAL STAGE");
+            hud.VictorySub = Loc.T("المراحل القادمة من «ثمن الكرامة»: الاغتيالات والاستخبارات · إجدابيا · محاور بنغازي · درنة وبناء القوات المسلحة",
+                                   "COMING IN PRICE OF DIGNITY: INTEL & ASSASSINATIONS · AJDABIYA · BENGHAZI · DERNA & THE ARMED FORCES");
+        }
+        yield return StageEnd(1, Loc.T("فجر المنارة — من الشاطئ إلى نهاية الخريطة", "DAWN OF THE LIGHTHOUSE — FROM THE BEACH TO THE END OF THE MAP"), 1);
+    }
+
+    // ---------- the sectors of the stage ----------
+    enum Pattern { Ambush, Interior, Flank, LastStand }
+    class Sector { public int phase; public Stage stage; public Vector3 at; public Pattern pat; public int[] waves; public float gap; public bool interiors, last; public string ar, en, who, radio; }
+    /// <summary>The far end of the map along the axis of the attack: is the sweep's goal. The furthest walkable point
+    /// on from the lighthouse inside the battle area, that the squad can walk to from the start.</summary>
+    public static bool Sweep; public static int SweepLeft; public static string SectorLog = "";
+    public Vector3 EndAt { get; private set; }
+    Vector3 MapEnd(Vector3 toLh)
+    {
+        const float lim = 200f;
+        Vector3 best = lighthousePos;
+        for (float d = 0; d <= 260f; d += 10f)
+        {
+            var p = lighthousePos + toLh * d;
+            if (Mathf.Abs(p.x) > lim || Mathf.Abs(p.z) > lim) break;
+            if (!NavMesh.SamplePosition(p, out var h, 12f, NavMesh.AllAreas)) continue;
+            var path = new NavMeshPath();
+            if (NavMesh.CalculatePath(startGroundPos, h.position, NavMesh.AllAreas, path) && path.status == NavMeshPathStatus.PathComplete) best = h.position;
+        }
+        EndAt = best;
+        Debug.Log($"[mission] the end of the map along the axis: {best:F0}, {Vector3.Distance(Flat(best), Flat(lighthousePos)):F0} m past the lighthouse");
+        return best;
+    }
+
+    IEnumerator RunSector(Sector s, int num, int total, Vector3 toLh, Vector3 side)
+    {
+        var hud = TacticalHud.Instance; var sq = SquadManager.Instance; var dp = Difficulty.P;
+        Current = s.stage;
+        string name = Loc.T(s.ar, s.en);
+        CheckpointSystem.SavePhase(s.phase, "فجر المنارة — " + s.ar, "DAWN OF THE LIGHTHOUSE — " + s.en, ph ? ph.Kills : 0);
+        // the squad comes on with him (the order to hold on the Corniche is over)
+        if (sq && pc) sq.IssueOrder(SquadManager.Order.TacticalAuto, pc.transform.position);
+        // 1. the way there: the sector wakes when he comes near it (or pushes past it)
+        float near = s.last ? 45f : 60f;
+        while (pc && Vector3.Distance(Flat(pc.transform.position), Flat(s.at)) > near && Progress(pc.transform.position) < Progress(s.at) - 0.02f)
+        {
+            if (hud) { hud.ObjectiveText = Loc.T($"القطاع {num}/{total} — تقدّم: {s.ar} ({Vector3.Distance(Flat(pc.transform.position), Flat(s.at)):F0} م)", $"SECTOR {num}/{total} — MOVE UP: {s.en} ({Vector3.Distance(Flat(pc.transform.position), Flat(s.at)):F0} m)"); hud.Waypoint = s.at; }
+            yield return null;
+        }
+        if (ph && pc) ph.SetCheckpointSpawn(pc.transform.position, pc.transform.rotation);
+        TacticalHud.PostRadio(s.who, s.radio);
+        // 2. the waves: each from where this sector's enemy comes, the next when the last is nearly done or its time is up
+        var men = new List<EnemyAI>(); int waves = s.waves.Length, w = 0; float nextWave = 0, lowSince = -1, t0 = Time.time;
+        int Alive() => men.Count(e => e && !e.IsDead);
+        while (true)
+        {
+            int alive = Alive();
+            if (w < waves && (Time.time >= nextWave || alive <= 1) && EnemySpawner.Mobile < dp.maxAlive + 8)
+            {
+                int n = Mathf.Max(2, Mathf.RoundToInt(s.waves[w] * dp.waveScale));
+                var from = WaveFrom(s, w, toLh, side);
+                var before = new HashSet<EnemyAI>(AllMen());
+                foreach (var (at, k) in from) if (spawner) spawner.SpawnTacticalWave(at, Mathf.Max(1, Mathf.RoundToInt(n * k)), s.pat == Pattern.Interior && w == 0 ? 30f : 26f, s.pat != Pattern.Interior || w > 0, s.interiors && w == 0, 40);
+                // (no room for them where they were to come from - inside a building with no free room, say: from the open round it instead)
+                if (spawner && !AllMen().Any(e => e && !before.Contains(e))) spawner.SpawnTacticalWave(from[0].Item1, n, 38f, true, false, 40);
+                var got = AllMen().Where(e => e && !before.Contains(e)).ToList();
+                foreach (var e in got) { men.Add(e); if (pc && (s.pat != Pattern.Interior || w > 0)) e.Alert(pc.transform.position); }
+                if (s.pat == Pattern.Flank && w == 1 && EnemyThreats.Instance) EnemyThreats.Instance.CallReinforcement(false, 2);
+                SectorLog += $"{s.en.Split(':')[0]} wave {w + 1}/{waves}: {got.Count} men (asked {n}) {s.pat}; ";
+                Debug.Log($"[mission] sector {num} ({s.pat}) wave {w + 1}/{waves}: {got.Count} men (asked {n}) at {Time.time - t0:F0} s");
+                w++; nextWave = Time.time + s.gap * Random.Range(0.85f, 1.2f);
+                alive = Alive();
+            }
+            // the last few holding out do not sit there for ever: they come for him
+            if (w >= waves && alive <= 2) { if (lowSince < 0) lowSince = Time.time; if (pc && Time.frameCount % 240 == 0) foreach (var e in men) if (e && !e.IsDead) e.Alert(pc.transform.position); }
+            if (w >= waves && (alive == 0 || lowSince > 0 && Time.time - lowSince > 50f)) break;
+            if (hud)
+            {
+                hud.ObjectiveText = Loc.T($"القطاع {num}/{total} — {s.ar} · الموجة {Mathf.Max(1, w)}/{waves} · المتبقي {alive}", $"SECTOR {num}/{total} — {s.en} · WAVE {Mathf.Max(1, w)}/{waves} · LEFT {alive}");
+                var nearest = men.Where(e => e && !e.IsDead).OrderBy(e => pc ? Vector3.Distance(e.transform.position, pc.transform.position) : 0).FirstOrDefault();
+                hud.Waypoint = nearest ? nearest.transform.position : s.at;
+            }
+            yield return null;
+        }
+        Debug.Log($"[mission] sector {num} done in {Time.time - t0:F0} s, {men.Count} men in {waves} waves, {Alive()} left to the sweep");
+        TacticalHud.PostRadio(Loc.T("اللواء ونيس بوخمادة", "Maj. Gen. Wanis Bukhamada"), s.last ? Loc.T("كسرتم آخر خطوطهم! الآن مشّطوا المنطقة — لا نترك أحدًا منهم خلفنا.", "Their last line is broken! Now sweep the district - we leave none of them behind us.")
+                                                                                                    : Loc.T("القطاع نظيف! واصلوا التقدّم — القطاع التالي أمامكم.", "Sector clear! Keep pushing - the next one is ahead."));
+    }
+
+    // where the men of a wave come from, and what share of it from each place
+    List<(Vector3, float)> WaveFrom(Sector s, int w, Vector3 toLh, Vector3 side)
+    {
+        var p = pc ? pc.transform.position : s.at; var f = Flat(s.at - p); f = f.sqrMagnitude > 4f ? f.normalized : toLh;
+        var r = Vector3.Cross(Vector3.up, f);
+        switch (s.pat)
+        {
+            case Pattern.Ambush:     // out of the side streets, the two sides in turn, and both at once at the end
+                return w == 2 ? new List<(Vector3, float)> { (p + f * 18f + r * 24f, 0.5f), (p + f * 18f - r * 24f, 0.5f) }
+                              : new List<(Vector3, float)> { (p + f * 20f + r * (w % 2 == 0 ? 26f : -26f), 1f) };
+            case Pattern.Interior:   // first the men inside the buildings; then a counter-attack in behind him
+                return w == 0 ? new List<(Vector3, float)> { (s.at, 1f) } : new List<(Vector3, float)> { (p - f * 32f + r * 10f, 1f) };
+            case Pattern.Flank:      // wide round both flanks, a little behind his line
+                return new List<(Vector3, float)> { (p + r * 34f * (w % 2 == 0 ? 1 : -1) + f * 6f, 0.7f), (p - r * 30f * (w % 2 == 0 ? 1 : -1) - f * 8f, 0.3f) };
+            default:                 // every side at once
+                return new List<(Vector3, float)> { (s.at + f * 26f, 0.3f), (s.at + r * 28f, 0.25f), (s.at - r * 28f, 0.25f), (s.at - f * 20f + r * 12f, 0.2f) };
         }
     }
 
-    IEnumerator RunCombatPhase(int phaseNum, int totalPhases, Vector3 targetPos, int baseRequiredKills, float spread, string title, string speaker, string radioLine, bool preferInteriors = false)
+    /// <summary>The sweep: what is left of them anywhere in the district comes in, a few at a time, until none are left.</summary>
+    IEnumerator SweepDistrict()
     {
-        var hud = TacticalHud.Instance;
-        var dp = Difficulty.P;
-        int requiredKills = Mathf.Max(3, Mathf.RoundToInt(baseRequiredKills * dp.waveScale));
-        int startKills = ph ? ph.Kills : 0;
-        if (ph && pc) ph.SetCheckpointSpawn(pc.transform.position, pc.transform.rotation);
-        StageReport.Ensure(); if (StageStats.Phase != phaseNum) StageStats.Begin(phaseNum);
-        TacticalHud.PostRadio(speaker, radioLine);
-
-        float sectorRadius = Mathf.Max(spread * 2f, 48f);
-        int sent = SpawnTactical(targetPos, Mathf.Min(dp.maxAlive, Mathf.CeilToInt(requiredKills * 0.55f)), sectorRadius, allowRooftops: true, preferInteriors: preferInteriors);
-        float nextReinforce = Time.time + dp.interval;
-
+        var hud = TacticalHud.Instance; Sweep = true; float t0 = Time.time, nextCall = 0; int peak = 0;
+        var sq = SquadManager.Instance; if (sq && pc) sq.IssueOrder(SquadManager.Order.TacticalAuto, pc.transform.position);
         while (true)
         {
-            int done = ph ? Mathf.Max(0, ph.Kills - startKills) : 0;
-            float dist = pc ? Vector3.Distance(pc.transform.position, targetPos) : 0f;
-            if (Time.time >= nextReinforce && sent < requiredKills + 2 && EnemySpawner.Mobile < dp.maxAlive)
+            var left = EnemyAI.All.Where(e => e && !e.IsDead && e.gameObject.activeInHierarchy).ToList();
+            SweepLeft = left.Count; peak = Mathf.Max(peak, left.Count);
+            if (left.Count == 0) break;
+            if (pc && Time.time >= nextCall)
             {
-                nextReinforce = Time.time + dp.interval * (1f + 1.5f * BattleSupport.Lull);
-                sent += SpawnTactical(targetPos, 2, sectorRadius, allowRooftops: true, preferInteriors: preferInteriors);
+                nextCall = Time.time + 9f;
+                foreach (var e in left.OrderBy(e => Vector3.Distance(e.transform.position, pc.transform.position)).Take(4)) e.Alert(pc.transform.position);
             }
             if (hud)
             {
-                hud.ObjectiveText = $"{title}  ({Mathf.Min(done, requiredKills)} / {requiredKills})";
-                hud.Waypoint = targetPos;
+                hud.ObjectiveText = Loc.T($"تمشيط المنطقة بالكامل — المتبقي من الإرهابيين {left.Count}", $"SWEEP THE WHOLE DISTRICT — TERRORISTS LEFT {left.Count}");
+                var n = pc ? left.OrderBy(e => Vector3.Distance(e.transform.position, pc.transform.position)).First() : left[0];
+                hud.Waypoint = n.transform.position;
             }
-            if (done >= requiredKills && dist < 44f) break;
             yield return null;
         }
-        yield return StageEnd(phaseNum, title);
+        Debug.Log($"[mission] the district swept in {Time.time - t0:F0} s ({peak} were left at the start of it)");
+        Sweep = false;
     }
 
     /// <summary>The stage is over: the tactical assessment, and the man's choice (go on, the stage again, quit, the menu).</summary>
@@ -374,7 +447,7 @@ public class MissionDirector : MonoBehaviour
     static bool hudHiddenForTests => System.Environment.CommandLine.Contains("-fullplaytest") || System.Environment.CommandLine.Contains("-autotest");
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetOpening() { OpeningHold = CineCam = HeavyBattle = false; FortifyAt = null; FortifyLog = ""; Share.Clear(); OpeningMen = OpeningPurged = Wave2Total = Wave2Mine = BoatCineRuns = 0; OpeningLog = ""; cineLine = ""; }
+    static void ResetOpening() { OpeningHold = CineCam = HeavyBattle = Sweep = false; SweepLeft = 0; SectorLog = ""; FortifyAt = FortifySpot = null; FortifyLog = ""; Share.Clear(); OpeningMen = OpeningPurged = Wave2Total = Wave2Mine = BoatCineRuns = 0; OpeningLog = ""; cineLine = ""; }
 
     // The boat is called in as the first line breaks (two men or fewer left standing) or the player takes the truck's
     // gun - so it beaches while he covers it from the gun - or after three minutes whatever happens.
@@ -458,10 +531,10 @@ public class MissionDirector : MonoBehaviour
         var inl = seaDirF.sqrMagnitude > 0.1f ? -Vector3.ProjectOnPlane(seaDirF, Vector3.up).normalized : Vector3.zero;
         var look = (lineAtF != Vector3.zero ? lineAtF : from) + inl * 12f;
         var spot = TallBuildingFoot(look, out string what);
-        FortifyAt = spot;
+        FortifyAt = spot; FortifySpot = spot;
         FortifyLog = $"dig in at {spot:F0} ({what}), {Vector3.Distance(from, spot):F0} m from the player";
         Debug.Log("[mission] " + FortifyLog);
-        CheckpointSystem.SavePhase(2, "المرحلة 2/6 — التحصّن بجانب بناية عالية والدفاع عن الكورنيش", "PHASE 2/6 — DIG IN BY A TALL BUILDING AND HOLD THE CORNICHE", ph ? ph.Kills : 0);
+        CheckpointSystem.SavePhase(2, "فجر المنارة — التحصّن بجانب بناية عالية", "DAWN OF THE LIGHTHOUSE — DIG IN BY A TALL BUILDING", ph ? ph.Kills : 0);
         var sq = SquadManager.Instance; if (sq) sq.IssueOrder(SquadManager.Order.Hold, spot);
         float t0 = Time.time;
         while (pc && Vector3.Distance(Flat(pc.transform.position), Flat(spot)) > 6f && Time.time - t0 < 75f)
@@ -469,8 +542,8 @@ public class MissionDirector : MonoBehaviour
             if (hud)
             {
                 float d = Vector3.Distance(Flat(pc.transform.position), Flat(spot));
-                hud.ObjectiveText = Loc.T($"المرحلة 2/6 — الشاطئ والكورنيش لنا: تحصّن مع الرفاق بجانب البناية العالية ({d:F0} م)",
-                                          $"PHASE 2/6 — THE BEACH AND CORNICHE ARE OURS: DIG IN WITH THE SQUAD BY THE TALL BUILDING ({d:F0} m)");
+                hud.ObjectiveText = Loc.T($"القطاع 1/6 — الشاطئ والكورنيش لنا: تحصّن مع الرفاق بجانب البناية العالية ({d:F0} م)",
+                                          $"SECTOR 1/6 — THE BEACH AND CORNICHE ARE OURS: DIG IN WITH THE SQUAD BY THE TALL BUILDING ({d:F0} m)");
                 hud.Waypoint = spot;
             }
             yield return null;
@@ -528,7 +601,7 @@ public class MissionDirector : MonoBehaviour
         HeavyBattle = true;
         AssignShares();
         if (ph && pc) ph.SetCheckpointSpawn(pc.transform.position, pc.transform.rotation);
-        float t0 = Time.time, nextCheck = 0;
+        float t0 = Time.time, nextCheck = 0, lowAt = -1; bool released = false;
         while (true)
         {
             int alive = 0, mine = 0; EnemyAI nearestMine = null; float nd = float.MaxValue;
@@ -538,16 +611,23 @@ public class MissionDirector : MonoBehaviour
                 if (Share.TryGetValue(e, out int o) && o == 0) { mine++; if (pc) { float d = Vector3.Distance(e.transform.position, pc.transform.position); if (d < nd) { nd = d; nearestMine = e; } } }
             }
             if (alive == 0) break;
+            // (it never stalls: past a minute and a half the last of them come looking for him; two or fewer left a while,
+            // or four minutes gone, and the fight moves on - the stragglers are the sweep's)
+            if (alive <= 3 && lowAt < 0) lowAt = Time.time;
+            if (alive <= 2 && lowAt > 0 && Time.time - lowAt > 40f || Time.time - t0 > 240f) { Debug.Log($"[mission] the Corniche held: {alive} stragglers left to the sweep after {Time.time - t0:F0} s"); break; }
+            if (!released && pc && FortifySpot.HasValue && Vector3.Distance(Flat(pc.transform.position), Flat(FortifySpot.Value)) > 28f)
+            { released = true; var sqm = SquadManager.Instance; if (sqm) sqm.IssueOrder(SquadManager.Order.TacticalAuto, pc.transform.position); }
             if (Time.time >= nextCheck)
             {
                 nextCheck = Time.time + 3f;
+                if ((Time.time - t0 > 90f || alive <= 3) && pc) foreach (var e in wave2) if (e && !e.IsDead) e.Alert(pc.transform.position);
                 // a man of ours down: his share falls to the player; stragglers that sit it out too long come looking
                 foreach (var e in wave2) if (e && !e.IsDead && Share.TryGetValue(e, out int o) && o > 0 && !SquadManager.Mates.Any(m => m && !m.IsDown && m.SlotIndex + 1 == o)) Share[e] = 0;
                 if (Time.time - t0 > 150f && pc) foreach (var e in wave2) if (e && !e.IsDead && !e.Alerted) e.Alert(pc.transform.position);
             }
             if (hud)
             {
-                hud.ObjectiveText = Loc.T($"المرحلة 2/6 — الدفاع عن الكورنيش: نصيبك {mine} · المتبقي {alive} / {Wave2Total}", $"PHASE 2/6 — HOLD THE CORNICHE: yours {mine} · left {alive} / {Wave2Total}");
+                hud.ObjectiveText = Loc.T($"القطاع 1/6 — الدفاع عن الكورنيش: نصيبك {mine} · المتبقي {alive} / {Wave2Total}", $"SECTOR 1/6 — HOLD THE CORNICHE: yours {mine} · left {alive} / {Wave2Total}");
                 hud.Waypoint = nearestMine ? nearestMine.transform.position : (Vector3?)null;
             }
             yield return null;

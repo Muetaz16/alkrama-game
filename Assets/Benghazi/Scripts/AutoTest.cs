@@ -928,8 +928,8 @@ public class AutoTest : MonoBehaviour
         cc.enabled = false; player.transform.position = startPos; cc.enabled = true;
         cam.yaw = player.yaw = startYaw; cam.pitch = 0f; player.moveInput = Vector2.zero;
         gun.switchTo = 3; yield return new WaitForSeconds(1.3f);
-        var w = gun.Get(3); string[] nm = { "iron", "holo", "dot" };
-        for (int o = 0; o < 3; o++)
+        var w = gun.Get(3); string[] nm = { "iron", "holo", "dot", "4x" };
+        for (int o = 0; o < (HeroRoster.MachineGun == 1 ? 4 : 3); o++)
         {
             HeroRoster.PkmOptic = o; cam.pitch = 0f; yield return new WaitForSeconds(0.6f);
             yield return Shot($"{tag}_{nm[o]}_ready.png");
@@ -1024,6 +1024,13 @@ public class AutoTest : MonoBehaviour
         yield return Inspect("gunlook_stocks.png", W(new Vector3(-0.45f, 0.05f, -0.85f)), W(new Vector3(-0.45f, 0, 0)));
         yield return Inspect("gunlook_rear_quarter.png", W(new Vector3(-1.2f, 0.35f, -1.0f)), W(new Vector3(-0.2f, 0, 0)));
         yield return Inspect("gunlook_pkm_grip.png", W(new Vector3(-0.15f, -0.2f, -0.6f)), W(new Vector3(-0.15f, -0.24f, 0)));
+        // the M249 alone, close, from both sides, against the owner's reference photograph; then with its 4x sight
+        pkm.gameObject.SetActive(false);
+        yield return Inspect("gunlook_m249_side.png", W(new Vector3(0.17f, 0.14f, -1.30f)), W(new Vector3(0.17f, 0.14f, 0)));
+        yield return Inspect("gunlook_m249_other_side.png", W(new Vector3(0.17f, 0.14f, 1.30f)), W(new Vector3(0.17f, 0.14f, 0)));
+        GunFactory.PkmSetOptic(saw, 3); yield return null;
+        yield return Inspect("gunlook_m249_4x.png", W(new Vector3(-0.35f, 0.42f, -0.75f)), W(new Vector3(0.15f, 0.17f, 0)));
+        yield return Inspect("gunlook_m249_stock.png", W(new Vector3(-0.30f, 0.10f, -0.55f)), W(new Vector3(-0.25f, 0.13f, 0)));
         Destroy(root.gameObject);
     }
     static float Length(Transform t)

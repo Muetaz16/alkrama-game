@@ -79,6 +79,7 @@ public class StreetGarrison : MonoBehaviour
         if (!built) { built = true; startAt = player.position; Build(); }
         if (Time.time < next || (ph && ph.Dead)) return;
         next = Time.time + 0.5f;
+        if (MissionDirector.Sweep) return;                 // the sweep at the end: the men already out are all there is
         Tend();
     }
 

@@ -106,7 +106,7 @@ public class ViewModel : MonoBehaviour
         {
             cover = GunFactory.Find(model[i], "Cover"); coverGrip = GunFactory.Find(model[i], "CoverGrip"); belt = GunFactory.Find(model[i], "Belt");
             bipod = GunFactory.Find(model[i], "Bipod"); legL = GunFactory.Find(model[i], "LegL"); legR = GunFactory.Find(model[i], "LegR");
-            butt[i] = new Vector3(0, 0f, mgKind == 1 ? -0.376f : -0.400f);      // the butt plates of the stocks at the real guns' length
+            butt[i] = new Vector3(0, 0f, mgKind == 1 ? -0.330f : -0.400f);      // the butt plates at the real guns' length (the M249's collapsible stock)
             var pgl = GunFactory.Find(model[i], "GripL"); if (pgl) gripL[i] = model[i].InverseTransformPoint(pgl.position);
             SetPkmOptic(HeroRoster.PkmOptic);
             pkmStock = System.Array.FindAll(model[i].GetComponentsInChildren<Renderer>(true), r => r.name.StartsWith("stock") || r.name.StartsWith("butt"));
@@ -149,7 +149,7 @@ public class ViewModel : MonoBehaviour
     void OnDestroy() { foreach (var c in handCol) if (c) Destroy(c.gameObject); }
     static readonly Collider[] handHits = new Collider[4];
     int settleW = -1; public static int SettleOpened, SettleClosed;
-    public string SettleDebug() => $"settle on slot {settleW} (shown {Shown}), surface parts {(settleW >= 0 ? handColCount[settleW] : -1)}, opened {SettleOpened}, closed {SettleClosed}, hand lifted {SeatPushed}, joints opened by the exact test {FingersOpened}";
+    public string SettleDebug() => $"settle on slot {settleW} (shown {Shown}), surface parts {(settleW >= 0 ? handColCount[settleW] : -1)}, opened {SettleOpened}, closed {SettleClosed}, hand lifted {SeatPushed}, support hand raised {SeatRaised}, joints opened by the exact test {FingersOpened}";
 
     /// <summary>A length of finger (a capsule round the bones) cuts into the gun.</summary>
     bool Cuts(Vector3 a, Vector3 b, float r)
@@ -168,6 +168,12 @@ public class ViewModel : MonoBehaviour
             if (Cuts(Vector3.Lerp(f[j].position, next, 0.33f), next, r)) return true;
         }
         return false;
+    }
+
+    bool SegCuts(Transform[] f, int j, float r)
+    {
+        if (!f[j]) return false; var next = j < 2 && f[j + 1] ? f[j + 1].position : Tip(f);
+        return Cuts(Vector3.Lerp(f[j].position, next, 0.33f), next, r);
     }
 
     // ---- the hand's seat on its grip, from the gun's own triangles (exact where parts overlap): for each weapon and
@@ -190,7 +196,7 @@ public class ViewModel : MonoBehaviour
             mi++;
         }
         gunTris[i] = tris; seatOfs[i, 0] = seatOfs[i, 1] = Vector3.zero; seatTries[i, 0] = seatTries[i, 1] = 0;
-        openTries[i, 0] = openTries[i, 1] = 0; for (int r = 0; r < 2; r++) for (int f = 0; f < 5; f++) for (int j = 0; j < 3; j++) openAdd[i, r, f, j] = 0;
+        openTries[i, 0] = openTries[i, 1] = 0; inTries[i] = 0; inLast[i] = Vector3.zero; for (int r = 0; r < 2; r++) for (int f = 0; f < 5; f++) for (int j = 0; j < 3; j++) openAdd[i, r, f, j] = 0;
     }
     /// <summary>How deep a point (gun space) lies in the gun, and the nearest point of its surface (0 if it is outside).</summary>
     float SunkIn(int w, Vector3 q, out Vector3 surface)
@@ -252,18 +258,20 @@ public class ViewModel : MonoBehaviour
             f[0].rotation = Quaternion.AngleAxis(20f, ax) * before; float plus = Vector3.Dot(Tip(f) - f[0].position, palm);
             f[0].rotation = Quaternion.AngleAxis(-20f, ax) * before; float minus = Vector3.Dot(Tip(f) - f[0].position, palm);
             f[0].rotation = before; float sgn = plus >= minus ? 1 : -1;
-            // open each joint, from the knuckle out, while what lies beyond it cuts into the gun
+            // open each joint, from the knuckle out, while its own length of finger cuts into the gun (only its own: the
+            // first bone lying on a handguard used to straighten the whole finger off it, the tips standing in the air)
             for (int j = 0; j < 3; j++)
             {
                 if (!f[j]) continue;
-                for (int k = 0; k < 14 && FingerCuts(f, j, r); k++) { f[j].rotation = Quaternion.AngleAxis(-step * sgn, ax) * f[j].rotation; SettleOpened++; }
+                // (the firing hand round its pistol grip and the trigger finger keep the old way: all beyond the joint)
+                for (int k = 0; k < 14 && (support ? SegCuts(f, j, r) : FingerCuts(f, j, r)); k++) { f[j].rotation = Quaternion.AngleAxis(-step * sgn, ax) * f[j].rotation; SettleOpened++; }
             }
             // a finger that belongs on the gun with its tip in the air: close it onto the surface - the knuckle until the
             // finger meets the gun, then the middle joint, then the last, each on its own (one joint touching first no
             // longer stops the rest: the fingers wrap round the handguard instead of standing off it)
-            bool belongs = thumb ? !support || settleW == Launcher : !(i == 0 && !support && !trigger);
+            bool belongs = thumb || !(i == 0 && !support && !trigger);         // (the support thumb too: laid on the side of the handguard, not in the air)
             bool still = !Playing(reloadAnim) && sprintT <= 0.2f;
-            if (belongs && !trigger && still && !FingerCuts(f, 1, R + 0.012f))
+            if (belongs && !trigger && still && (support || !FingerCuts(f, 1, R + 0.012f)))
             {
                 for (int pass = 0; pass < 2; pass++)
                     for (int j = 0; j < 3; j++)
@@ -343,7 +351,7 @@ public class ViewModel : MonoBehaviour
     public void SetPkmOptic(int k)
     {
         if (!model[PKM]) return;
-        pkmOptic = Mathf.Clamp(k, 0, 2);
+        pkmOptic = Mathf.Clamp(k, 0, 3); if (pkmOptic == 3 && mgKind != 1) pkmOptic = 0;      // the 4x sight: the M249's alone
         if (cover) cover.localEulerAngles = Vector3.zero;
         var sn = GunFactory.PkmSetOptic(model[PKM], pkmOptic);
         if (sn) sight[PKM] = model[PKM].InverseTransformPoint(sn.position);
@@ -1148,7 +1156,8 @@ public class ViewModel : MonoBehaviour
         holder[w].localRotation = Quaternion.Euler(rot);
 
         // looking through the scope: the overlay takes over, hide the rifle
-        bool scoped = w == Sniper && aimT > 0.88f && !Playing(boltAnim);
+        bool scoped = w == Sniper && aimT > 0.88f && !Playing(boltAnim)
+                   || w == PKM && pkmOptic == 3 && aimT > 0.88f && !Playing(reloadAnim);        // the M249's 4x sight: its picture takes over too
         foreach (var rr in renderers[w]) rr.enabled = !scoped && player.SwimBlend < 0.5f;       // in the water the rifle is on his back
         // cheek on the PKM's stock, the eye looks along its comb: the stock itself is under the cheek, out of the picture
         if (w == PKM && pkmStock != null) foreach (var rr in pkmStock) rr.enabled = rr.enabled && aimT < 0.5f;
@@ -1362,7 +1371,8 @@ public class ViewModel : MonoBehaviour
         gripL[Sniper] = gl ? model[Sniper].InverseTransformPoint(gl.position) : new Vector3(0, -0.01f, 0.25f);
         gripR[Knife] = new Vector3(0, 0, -0.005f);
         gripR[Launcher] = RpgModel.GripR; gripL[Launcher] = RpgModel.GripL;
-        gripR[PKM] = new Vector3(0, -0.05f, -0.09f);
+        var pgr = GunFactory.Find(model[PKM], "GripR");                     // the M249's grip sits further forward than the PKM's
+        gripR[PKM] = pgr ? model[PKM].InverseTransformPoint(pgr.position) : new Vector3(0, -0.05f, -0.09f);
         var pgl = GunFactory.Find(model[PKM], "GripL");
         gripL[PKM] = pgl ? model[PKM].InverseTransformPoint(pgl.position) : new Vector3(0, 0f, 0.31f);
     }
@@ -1711,6 +1721,41 @@ public class ViewModel : MonoBehaviour
         if (g.padW > 0.01f) IndexPad(h, g.pad, g.padW);
         if (settleW >= 0) Settle(h, g.support);
         if (settleW >= 0) SeatStep(h, g.support);
+        if (settleW >= 0 && g.support) SeatIn(h);
+    }
+
+    // ---- the support hand brought up to the handguard: low under it, the fingers curl into a fist beneath the wood
+    //      instead of round its side (the owner: "no slack grip"). While two or more of its fingertips stand off the
+    //      gun, the hand moves up the shortest way until its palm, at the roots of the fingers, lies on the gun - never
+    //      so far that a knuckle goes into it. Learned in the first moments the weapon is held, kept from then on.
+    readonly int[] inTries = new int[Slots]; readonly Vector3[] inLast = new Vector3[Slots];
+    public static int SeatRaised;
+    void SeatIn(int h)
+    {
+        int w = settleW; if (w < 0 || w == Knife || gunTris[w] == null || seatTries[w, 1] < 10 || inTries[w] >= 14 || !midH[h] || !idxH[h] || !litH[h]) return;
+        if (Playing(reloadAnim) || sprintT > 0.2f) return;
+        var gm = model[w]; var hand = arm[h][2]; inTries[w]++;
+        // a knuckle in the gun: the last step was too far - back half of it, and the hand stays there
+        for (int i = 0; i < 4; i++)
+            if (fing[h][i][0] && SunkIn(w, gm.InverseTransformPoint(fing[h][i][0].position), out _) > 0)
+            { seatOfs[w, 1] -= inLast[w] * 0.5f; inLast[w] = Vector3.zero; inTries[w] = 14; return; }
+        int loose = 0;
+        for (int i = 0; i < 4; i++)
+        {
+            if (!fing[h][i][0]) continue; var q = gm.InverseTransformPoint(Tip(fing[h][i]));
+            if (SunkIn(w, q, out var sf) > 0) continue; if ((sf - q).magnitude > 0.022f) loose++;
+        }
+        if (loose < 2) { inTries[w] = 14; return; }
+        Vector3 aF = (midH[h].position - hand.position).normalized, axis = (idxH[h].position - litH[h].position).normalized;
+        var palm = Vector3.Cross(aF, axis).normalized * (h == 0 ? 1 : -1);
+        var p = Vector3.Lerp(hand.position, midH[h].position, 0.8f) + palm * 0.012f;          // the skin of the palm at the roots of the fingers
+        var pq = gm.InverseTransformPoint(p);
+        if (SunkIn(w, pq, out var surf) > 0) { inTries[w] = 14; return; }
+        var toS = gm.TransformVector(surf - pq); float d = toS.magnitude;
+        if (d < 0.006f || d > 0.09f || Vector3.Dot(toS, palm) < 0f) { inTries[w] = 14; return; }
+        inLast[w] = gm.InverseTransformVector(toS.normalized * Mathf.Min(0.012f, d - 0.003f));
+        seatOfs[w, 1] += inLast[w]; SeatRaised++;
+        openTries[w, 1] = 0;                                                                   // the fingers learn their place again
     }
     public static int SeatPushed;
 

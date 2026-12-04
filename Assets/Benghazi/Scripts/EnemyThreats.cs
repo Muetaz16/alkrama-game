@@ -70,7 +70,9 @@ public class EnemyThreats : MonoBehaviour
         }
         // mines are laid in the streets and alleys, not on the open seafront
         if (now >= nextMine) { nextMine = now + 3f; if (sp.Where == EnemySpawner.Ground.Street) LayMines(); }
-        if (MissionDirector.OpeningHold) { Mines(now); return; }
+        // (the opening is the first line's alone; from the heavy battle on, the car bombs and the trucks come; the sweep at the end is the last of them, nothing new)
+        if (MissionDirector.Sweep) return;
+        if (MissionDirector.OpeningHold && !MissionDirector.HeavyBattle) { Mines(now); return; }
         AlleyWave(now);        // the opening: its eight men and its one truck, nothing sent besides
         Mines(now);
         // (the men dug in along the streets are StreetGarrison's: four to ten on every street of the map)

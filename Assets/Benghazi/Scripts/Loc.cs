@@ -32,6 +32,7 @@ public static class Loc
     {
         1 => T("رشاش M249 · هولوغرافي", "M249 SAW · HOLOGRAPHIC"),
         2 => T("رشاش M249 · نقطة حمراء", "M249 SAW · RED DOT"),
+        3 => T("رشاش M249 · ناظور 4×", "M249 SAW · 4x SIGHT"),
         _ => T("رشاش M249 · بدون ناظور", "M249 SAW · IRON SIGHTS")
     };
 

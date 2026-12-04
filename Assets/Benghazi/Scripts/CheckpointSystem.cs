@@ -121,7 +121,7 @@ public static class CheckpointSystem
         HeroRoster.EnsureLoaded();
         HeroRoster.Mode = HeroRoster.MissionMode.VerticalSlice;
         HeroRoster.PrimaryWeapon = d.primaryWeapon;
-        HeroRoster.MachineGun = Mathf.Clamp(d.machineGun, 0, 1); HeroRoster.PkmOptic = Mathf.Clamp(d.mgOptic, 0, 2); HeroRoster.SecondWeapon = Mathf.Clamp(d.secondWeapon, 0, 2); HeroRoster.Grenade = Mathf.Clamp(d.grenade, 0, 2);
+        HeroRoster.MachineGun = Mathf.Clamp(d.machineGun, 0, 1); HeroRoster.PkmOptic = Mathf.Clamp(d.mgOptic, 0, HeroRoster.MachineGun == 1 ? 3 : 2); HeroRoster.SecondWeapon = Mathf.Clamp(d.secondWeapon, 0, 2); HeroRoster.Grenade = Mathf.Clamp(d.grenade, 0, 2);
         HeroRoster.StartTimeOfDay = d.timeOfDay;
         if (d.selectedSquad != null && d.selectedSquad.Length == HeroRoster.SquadSize)
         {

@@ -242,7 +242,12 @@ public class GameStart : MonoBehaviour
                 ("menu_4_squad_picker_ar", () => screen = ScreenState.SquadPicker),
                 ("menu_5_mission_select_ar", () => screen = ScreenState.MissionSelect),
                 ("menu_6_multiplayer_ar", () => screen = ScreenState.Multiplayer),
-                ("menu_7_options_ar", () => { returnToPause = false; screen = ScreenState.Options; }),
+                ("menu_7_options_ar", () => { returnToPause = false; optTab = 0; screen = ScreenState.Options; }),
+                ("menu_7b_options_play_ar", () => { optTab = 1; }),
+                ("menu_7c_options_sound_ar", () => { optTab = 2; }),
+                ("menu_7d_options_keys_ar", () => { optTab = 4; }),
+                ("menu_7e_options_sound_en", () => { Loc.Set(Loc.Lang.English); optTab = 2; }),
+                ("menu_7f_main_ar", () => { Loc.Set(Loc.Lang.Arabic); optTab = 0; screen = ScreenState.MainMenu; }),
                 ("live_squad_hud", () => Deploy(HeroRoster.MissionMode.FreeAssault)),
                 ("menu_8_pause_en", () => { Loc.Set(Loc.Lang.English); OpenPause(false); }),
                 ("menu_8b_pause_ar", () => { Loc.Set(Loc.Lang.Arabic); }),
@@ -303,6 +308,7 @@ public class GameStart : MonoBehaviour
             case ScreenState.Options: DrawOptions(w, h); break;
             case ScreenState.Pause: DrawPauseMenu(w, h); break;
         }
+        DrawMenuMusicToggle(w, h);
         GUI.color = Color.white;
     }
 
@@ -690,6 +696,11 @@ public class GameStart : MonoBehaviour
                 a.line1 = Tx("أنبوب دائري فيه نقطة حمراء واحدة: أدق النسخ على المسافات المتوسطة.", "A round tube with a single red dot: the most precise at medium range.");
                 a.line2 = Tx("مجال رؤيته أضيق من الهولوغرافي، ونقطته أصغر وأوضح في الضوء القوي.", "A narrower view than the holographic sight; a smaller dot, clearer in strong light.");
                 a.stats = new Vector3(0.46f, 0.68f, 1.0f); a.mag = "100 / 300"; a.reload = "5.8"; a.sightName = Tx("نقطة حمراء واحدة", "Single red dot"); break;
+            case 13:
+                a.sub = Tx("رشاش خفيف  ·  ناظور مقرّب 4×  ·  100 طلقة", "Light machine gun  ·  4x sight  ·  100 rounds");
+                a.line1 = Tx("ناظور منشوري بتكبير 4×: سهم أحمر مضيء، وتحته علامات الهبوط من 400 إلى 800 متر.", "A 4x prismatic sight: a lit red chevron, and under it the drop marks from 400 to 800 m.");
+                a.line2 = Tx("للرمي البعيد من الحامل الثنائي؛ مجاله ضيق (7°) فهو أبطأ على الهدف القريب.", "For long bursts off the bipod; its field is narrow (7°), so it is slower on a close target.");
+                a.stats = new Vector3(0.46f, 0.84f, 1.0f); a.mag = "100 / 300"; a.reload = "5.8"; a.sightName = Tx("ناظور 4×: سهم أحمر وعلامات مسافة", "4x sight: red chevron and range marks"); break;
             case 7:
                 a.name = Disp(Tx("قناصة دراغونوف SVD", "SVD DRAGUNOV SNIPER RIFLE"));
                 a.sub = Tx("بندقية قنص نصف آلية  ·  7.62×54  ·  ناظور PSO-1  ·  10 طلقات", "Semi-automatic marksman rifle  ·  7.62×54R  ·  PSO-1 sight  ·  10 rounds");
@@ -793,8 +804,8 @@ public class GameStart : MonoBehaviour
         }
         Head(Tx("1  ·  الرشاش  —  يحمله كل مقاتل", "1  ·  MACHINE GUN  —  ONE PER MAN"));
         int mk = Chips(new[] { Tx("PKM  ·  7.62×54", "PKM  ·  7.62×54R"), Tx("M249 SAW  ·  5.56×45", "M249 SAW  ·  5.56×45") }, HeroRoster.MachineGun);
-        if (mk >= 0) { HeroRoster.MachineGun = mk; armFocus = 0; }
-        for (int o = 0; o < 3; o++)
+        if (mk >= 0) { HeroRoster.MachineGun = mk; armFocus = 0; if (mk == 0 && HeroRoster.PkmOptic == 3) HeroRoster.PkmOptic = 0; }
+        for (int o = 0; o < (HeroRoster.MachineGun == 1 ? 4 : 3); o++)
         {
             var info = Arm(WeaponPreview.Index(3, o, HeroRoster.MachineGun));
             if (Row(info.name, info.sightName, armFocus == 0 && HeroRoster.PkmOptic == o) ) { HeroRoster.PkmOptic = o; armFocus = 0; }
@@ -1063,87 +1074,170 @@ public class GameStart : MonoBehaviour
     }
 
     // ---- SCREEN 5: GAME OPTIONS ----
+    // A settings console: the categories down the reading side (right in Arabic), the page of the chosen one beside it -
+    // each setting a row of its own (its name and a line on what it does, and a segmented switch), the change made at
+    // once and kept. Below: the reset to the defaults, and a word that nothing needs saving.
+    int optTab;
     void DrawOptions(float w, float h)
     {
-        float pw = Mathf.Min(w * 0.82f, h * 1.40f), px = (w - pw) * 0.5f;
-        DrawTopBar(px, h * 0.032f, pw, h * 0.068f, Tx("خيارات اللعب", "GAME OPTIONS"), backTarget: returnToPause ? ScreenState.Pause : ScreenState.MainMenu);
+        float pw = Mathf.Min(w * 0.86f, h * 1.52f), px = (w - pw) * 0.5f, u = UiKit.U;
+        DrawTopBar(px, h * 0.032f, pw, h * 0.068f, Tx("الإعدادات", "SETTINGS"), backTarget: returnToPause ? ScreenState.Pause : ScreenState.MainMenu);
 
-        float y = h * 0.122f, rowH = h * 0.110f, gap = h * 0.016f;
+        float top = h * 0.122f, bottom = h * 0.862f, gp = h * 0.016f;
+        float railW = pw * 0.235f, cx = Loc.IsArabic ? px : px + railW + gp, cw = pw - railW - gp;
+        float railX = Loc.IsArabic ? px + pw - railW : px;
 
-        UiKit.Section(new Rect(px, y, pw, h * 0.038f), Tx("جودة الجرافيك", "GRAPHICS QUALITY"));
-        float bw4 = (pw - 30f) / 4f;
-        for (int i = 0; i < 4; i++)
+        // the categories
+        string[] tabAr = { "الصورة والأجواء", "اللعب والتصويب", "الصوت والموسيقى", "اللغة والواجهة", "مفاتيح التحكم" };
+        string[] tabEn = { "PICTURE & ATMOSPHERE", "GAMEPLAY & AIM", "SOUND & MUSIC", "LANGUAGE & INTERFACE", "CONTROLS" };
+        string[] tabSubAr = { "الجودة · وقت الهجوم", "الصعوبة · الحساسية", "عام · المرحلة · القوائم", "العربية · English", "لوحة المفاتيح والفأرة" };
+        string[] tabSubEn = { "Quality · time of day", "Difficulty · sensitivity", "Master · stage · menus", "Arabic · English", "Keyboard and mouse" };
+        UiKit.DrawGlassPanel(new Rect(railX, top, railW, bottom - top), UiKit.ObsidianDeep, UiKit.BorderDim);
+        float th = (bottom - top - gp * 6f) / 5f;
+        for (int t = 0; t < 5; t++)
         {
-            float rx = Loc.IsArabic ? px + (3 - i) * (bw4 + 10f) : px + i * (bw4 + 10f);
-            if (SimpleBtn(new Rect(rx, y + h * 0.044f, bw4, h * 0.060f), Disp(Loc.QualityName(i)), GraphicsQuality.Current == i))
-                GraphicsQuality.Set(i, false);
-        }
-        y += rowH + gap;
-
-        int prevDiff = diffSel;
-        DrawDifficultyStrip(px, y, pw, h);
-        if (diffSel != prevDiff)
-            Difficulty.Set((Difficulty.Level)Mathf.Clamp(diffSel, 0, Difficulty.Profiles.Length - 1), "options menu");
-        y += rowH + gap + h * 0.034f;
-
-        UiKit.Section(new Rect(px, y, pw, h * 0.038f), Tx("توقيت الهجوم والإضاءة", "OPERATION TIME OF DAY"));
-        float bw5 = (pw - 40f) / 5f;
-        for (int i = 0; i < 5; i++)
-        {
-            float rx = Loc.IsArabic ? px + (4 - i) * (bw5 + 10f) : px + i * (bw5 + 10f);
-            if (SimpleBtn(new Rect(rx, y + h * 0.044f, bw5, h * 0.060f), Disp(Loc.TimeName(i)), HeroRoster.StartTimeOfDay == i))
-            { HeroRoster.StartTimeOfDay = i; TimeOfDay.Set(i, true); }
-        }
-        y += rowH + gap;
-
-        UiKit.Section(new Rect(Loc.IsArabic ? px + pw * 0.52f : px, y, pw * 0.48f, h * 0.038f), Tx("مستوى الصوت العام", "MASTER AUDIO VOLUME"));
-        float[] vols = { 0.4f, 0.7f, 0.9f, 1.0f };
-        float vw = (pw * 0.48f - 21f) / 4f;
-        for (int i = 0; i < 4; i++)
-        {
-            if (SimpleBtn(new Rect((Loc.IsArabic ? px + pw * 0.52f + (3 - i) * (vw + 7f) : px + i * (vw + 7f)), y + h * 0.044f, vw, h * 0.060f), $"{Mathf.RoundToInt(vols[i] * 100)}%", Mathf.Abs(CombatAudio.MasterVolume - vols[i]) < 0.08f))
-            { CombatAudio.MasterVolume = vols[i]; AudioListener.volume = vols[i]; }
+            var r = new Rect(railX + gp * 0.6f, top + gp + t * (th + gp), railW - gp * 1.2f, th);
+            if (SelectCard(r, Tx(tabAr[t], tabEn[t]), Tx(tabSubAr[t], tabSubEn[t]), optTab == t)) optTab = t;
         }
 
-        float sx = Loc.IsArabic ? px : px + pw * 0.52f, sw = pw * 0.48f;
-        UiKit.Section(new Rect(sx, y, sw, h * 0.038f), Tx("حساسية الماوس والتصويب", "MOUSE AIM SENSITIVITY"));
-        float[] sens = { 0.07f, 0.12f, 0.18f, 0.25f };
-        string[] sensLblAr = { "بطيء", "متوسط", "سريع", "عالي" };
-        string[] sensLblEn = { "LOW", "MED", "FAST", "HIGH" };
-        float curSens = rig ? rig.mouseSensitivity : 0.12f;
-        float svw = (sw - 21f) / 4f;
-        for (int i = 0; i < 4; i++)
-        {
-            float rx = Loc.IsArabic ? sx + (3 - i) * (svw + 7f) : sx + i * (svw + 7f);
-            if (SimpleBtn(new Rect(rx, y + h * 0.044f, svw, h * 0.060f), Tx(sensLblAr[i], sensLblEn[i]), Mathf.Abs(curSens - sens[i]) < 0.025f))
-            { if (!rig) rig = FindFirstObjectByType<ThirdPersonCamera>(); if (rig) rig.mouseSensitivity = sens[i]; }
-        }
-        y += rowH + gap;
+        // the page
+        UiKit.DrawGlassPanel(new Rect(cx, top, cw, bottom - top), new Color(0.03f, 0.04f, 0.05f, 0.80f), UiKit.BorderDim);
+        float y = top + gp, rowH = h * 0.118f, ix = cx + gp, iw = cw - gp * 2f;
+        UiKit.LabelShadow(new Rect(ix, y, iw, h * 0.044f), Tx(tabAr[optTab], tabEn[optTab]), UiKit.StSection, UiKit.Gold);
+        UiKit.Fill(new Rect(ix, y + h * 0.048f, iw, Mathf.Max(1f, u)), UiKit.GoldSoft, 0f);
+        y += h * 0.064f;
 
-        // the language (one half) and the music's level (the other): off, low, medium, high - in the menus and the fight
-        float lx = Loc.IsArabic ? px + pw * 0.52f : px, half = pw * 0.48f;
-        UiKit.Section(new Rect(lx, y, half, h * 0.038f), Tx("لغة الواجهة والقوائم", "INTERFACE LANGUAGE"));
-        if (SimpleBtn(new Rect(lx, y + h * 0.044f, half * 0.49f, h * 0.060f), UiKit.ShapeAr("العربية"), Loc.IsArabic)) Loc.Set(Loc.Lang.Arabic);
-        if (SimpleBtn(new Rect(lx + half * 0.51f, y + h * 0.044f, half * 0.49f, h * 0.060f), "ENGLISH", !Loc.IsArabic)) Loc.Set(Loc.Lang.English);
-        float mx = Loc.IsArabic ? px : px + pw * 0.52f, mw = (half - 21f) / 4f;
-        UiKit.Section(new Rect(mx, y, half, h * 0.038f), Tx("الموسيقى (المرحلة والقوائم)", "MUSIC (STAGE AND MENUS)"));
-        string[] musAr = { "كتم", "منخفض", "متوسط", "مرتفع" }, musEn = { "OFF", "LOW", "MED", "HIGH" };
-        for (int i = 0; i < 4; i++)
+        switch (optTab)
         {
-            float rx = Loc.IsArabic ? mx + (3 - i) * (mw + 7f) : mx + i * (mw + 7f);
-            if (SimpleBtn(new Rect(rx, y + h * 0.044f, mw, h * 0.060f), Tx(musAr[i], musEn[i]), MusicSettings.Level == i)) MusicSettings.Level = i;
+            case 0:
+            {
+                int q = OptRow(ref y, ix, iw, rowH, Tx("جودة الرسوم", "GRAPHICS QUALITY"), Tx("الظلال والضباب والتفاصيل البعيدة. «عالٍ» هو الموصى به لهذا الجهاز.", "Shadows, haze and distant detail. HIGH is recommended for this machine."),
+                    new[] { Disp(Loc.QualityName(0)), Disp(Loc.QualityName(1)), Disp(Loc.QualityName(2)), Disp(Loc.QualityName(3)) }, GraphicsQuality.Current);
+                if (q >= 0) GraphicsQuality.Set(q, false);
+                int t = OptRow(ref y, ix, iw, rowH, Tx("توقيت الهجوم والإضاءة", "TIME OF THE ASSAULT"), Tx("ساعة بدء المعركة: الضوء والظلال ولون السماء والبحر.", "When the fight begins: the light, the shadows, the colour of the sky and the sea."),
+                    new[] { Disp(Loc.TimeName(0)), Disp(Loc.TimeName(1)), Disp(Loc.TimeName(2)), Disp(Loc.TimeName(3)), Disp(Loc.TimeName(4)) }, HeroRoster.StartTimeOfDay);
+                if (t >= 0) { HeroRoster.StartTimeOfDay = t; TimeOfDay.Set(t, true); }
+                break;
+            }
+            case 1:
+            {
+                var dp = Difficulty.Profiles[Mathf.Clamp(diffSel, 0, Difficulty.Profiles.Length - 1)];
+                int d = OptRow(ref y, ix, iw, rowH * 1.15f, Tx("صعوبة المعركة", "COMBAT DIFFICULTY"), Loc.IsArabic ? UiKit.ShapeAr(dp.arabicLine) : dp.line,
+                    new[] { Disp(Loc.DifficultyName((Difficulty.Level)0)), Disp(Loc.DifficultyName((Difficulty.Level)1)), Disp(Loc.DifficultyName((Difficulty.Level)2)), Disp(Loc.DifficultyName((Difficulty.Level)3)) }, diffSel);
+                if (d >= 0 && d != diffSel) { diffSel = d; Difficulty.Set((Difficulty.Level)d, "options menu"); }
+                float[] sens = { 0.07f, 0.12f, 0.18f, 0.25f };
+                if (!rig) rig = FindFirstObjectByType<ThirdPersonCamera>();
+                float cur = rig ? rig.mouseSensitivity : 0.12f; int cs = 0; for (int k = 1; k < 4; k++) if (Mathf.Abs(cur - sens[k]) < Mathf.Abs(cur - sens[cs])) cs = k;
+                int m = OptRow(ref y, ix, iw, rowH, Tx("حساسية الفأرة والتصويب", "MOUSE AIM SENSITIVITY"), Tx("سرعة دوران النظر مع حركة الفأرة.", "How fast the view turns with the mouse."),
+                    new[] { Tx("بطيء", "SLOW"), Tx("متوسط", "MEDIUM"), Tx("سريع", "FAST"), Tx("عالٍ", "HIGH") }, cs);
+                if (m >= 0 && rig) rig.mouseSensitivity = sens[m];
+                break;
+            }
+            case 2:
+            {
+                float[] vols = { 0.4f, 0.7f, 0.9f, 1.0f }; int cv = 0; for (int k = 1; k < 4; k++) if (Mathf.Abs(CombatAudio.MasterVolume - vols[k]) < Mathf.Abs(CombatAudio.MasterVolume - vols[cv])) cv = k;
+                int v = OptRow(ref y, ix, iw, rowH, Tx("الصوت العام", "MASTER VOLUME"), Tx("كل أصوات اللعبة: المعركة والأصوات والموسيقى.", "Everything: the battle, the voices and the music."),
+                    new[] { "40%", "70%", "90%", "100%" }, cv);
+                if (v >= 0) { CombatAudio.MasterVolume = vols[v]; AudioListener.volume = vols[v]; }
+                int st = OptRow(ref y, ix, iw, rowH, Tx("موسيقى المرحلة", "STAGE MUSIC"), Tx("تحت المعركة: خافتة جداً افتراضياً — تُسمع، لكن صوت القتال يعلوها دائماً.", "Under the fight: very low by default - heard, but the battle is always over it."),
+                    new[] { Tx("كتم", "OFF"), Tx("خافتة جداً", "VERY LOW"), Tx("منخفضة", "LOW"), Tx("متوسطة", "MEDIUM") }, MusicSettings.StageLevel);
+                if (st >= 0) MusicSettings.StageLevel = st;
+                int mm = OptRow(ref y, ix, iw, rowH, Tx("موسيقى القوائم", "MENU MUSIC"), Tx("المارش العسكري في القوائم: عالٍ افتراضياً، ويمكن خفضه أو كتمه.", "The march in the menus: loud by default; turn it down or off."),
+                    new[] { Tx("كتم", "OFF"), Tx("منخفضة", "LOW"), Tx("متوسطة", "MEDIUM"), Tx("عالية", "HIGH") }, MusicSettings.MenuLevel);
+                if (mm >= 0) MusicSettings.MenuLevel = mm;
+                break;
+            }
+            case 3:
+            {
+                int l = OptRow(ref y, ix, iw, rowH, Tx("لغة الواجهة والقوائم", "INTERFACE LANGUAGE"), Tx("لغة القوائم والمهام ورسائل اللاسلكي.", "The language of the menus, the objectives and the radio."),
+                    new[] { UiKit.ShapeAr("العربية"), "ENGLISH" }, Loc.IsArabic ? 0 : 1);
+                if (l == 0) Loc.Set(Loc.Lang.Arabic); else if (l == 1) Loc.Set(Loc.Lang.English);
+                break;
+            }
+            default:
+            {
+                (string, string, string)[] keys =
+                {
+                    ("W A S D", "الحركة", "Move"), ("Shift", "الركض / حبس النفس", "Sprint / hold breath"), ("C · Z", "الانحناء · الانبطاح", "Crouch · prone"),
+                    ("Space", "القفز", "Jump"), ("Q · E", "الميلان يساراً ويميناً", "Lean left / right"), ("X", "تبديل الكتف", "Switch shoulder"),
+                    ("1 · 2 · 3 · 4", "البندقية · الرشاش · آر بي جي · القنبلة", "Rifle · machine gun · RPG · grenade"), ("F", "السكين / الاقتحام", "Knife / breach"),
+                    ("B", "تثبيت السلاح على الساتر · تبديل المنظار", "Rest the gun on cover · change sight"), ("R", "إعادة التلقيم", "Reload"),
+                    ("G", "التقاط الذخيرة والتزوّد من الصناديق", "Take ammunition / resupply at a crate"), ("E (3 s)", "فتح باب · تحرير الأسرى", "Open a door · free captives"),
+                    ("F1 – F4", "أوامر المغاوير", "Squad orders"), ("V", "المنظور", "View"), ("ESC", "إيقاف مؤقت", "Pause"),
+                };
+                float kh = h * 0.050f, colW = (iw - gp) * 0.5f;
+                for (int k = 0; k < keys.Length; k++)
+                {
+                    int col = k % 2, rr = k / 2;
+                    float kx = Loc.IsArabic ? ix + (1 - col) * (colW + gp) : ix + col * (colW + gp), ky = y + rr * (kh + h * 0.008f);
+                    var kr = new Rect(kx, ky, colW, kh);
+                    UiKit.DrawGlassPanel(kr, UiKit.Obsidian, UiKit.BorderDim);
+                    float capW = colW * 0.30f;
+                    var cap = new Rect(Loc.IsArabic ? kr.xMax - capW - 6f * u : kr.x + 6f * u, ky + kh * 0.14f, capW, kh * 0.72f);
+                    UiKit.DrawGlassPanel(cap, UiKit.ActiveFill, UiKit.GoldSoft);
+                    UiKit.LabelShadow(cap, keys[k].Item1, UiKit.StBtnSmall, UiKit.Gold);
+                    var lr = new Rect(Loc.IsArabic ? kr.x + 10f * u : cap.xMax + 10f * u, ky, colW - capW - 22f * u, kh);
+                    UiKit.LabelShadow(lr, Tx(keys[k].Item2, keys[k].Item3), UiKit.StSmallLead, UiKit.TextMain);
+                }
+                break;
+            }
         }
 
-        var footR = new Rect(px, h * 0.872f, pw, h * 0.096f);
+        // the foot: the defaults, and nothing to save
+        var footR = new Rect(px, h * 0.878f, pw, h * 0.070f);
         UiKit.DrawGlassPanel(footR, UiKit.ObsidianDeep, UiKit.BorderDim);
-        UiKit.LabelShadow(new Rect(footR.x + 20 * UiKit.U, footR.y + footR.height * 0.08f, footR.width - 40 * UiKit.U, footR.height * 0.42f),
-            Tx("ESC إيقاف مؤقت  ·  1 البندقية  ·  2 الرشاش  ·  3 آر بي جي  ·  4 القنبلة  ·  F السكين  ·  B تثبيت السلاح على الساتر",
-               "ESC Pause  ·  1 Rifle  ·  2 Machine gun  ·  3 RPG  ·  4 Grenade  ·  F Knife  ·  B Rest the gun on cover"),
-            UiKit.StSmall, UiKit.TextMuted);
-        UiKit.LabelShadow(new Rect(footR.x + 20 * UiKit.U, footR.y + footR.height * 0.50f, footR.width - 40 * UiKit.U, footR.height * 0.42f),
-            Tx("G التقاط الذخيرة والتزوّد من الصناديق  ·  E (3 ث) فتح باب  ·  F اقتحام  ·  F1-F4 أوامر المغاوير",
-               "G Take ammunition / resupply at a crate  ·  Hold E (3 s) Door  ·  F Breach  ·  F1-F4 Squad orders"),
-            UiKit.StSmall, UiKit.TextMuted);
+        float rbw = pw * 0.22f;
+        var rb = new Rect(Loc.IsArabic ? footR.x + 10f * u : footR.xMax - rbw - 10f * u, footR.y + footR.height * 0.16f, rbw, footR.height * 0.68f);
+        if (SimpleBtn(rb, Tx("استعادة الإعدادات الافتراضية", "RESTORE DEFAULTS"), false))
+        {
+            MusicSettings.StageLevel = MusicSettings.StageDefault; MusicSettings.MenuLevel = MusicSettings.MenuDefault;
+            CombatAudio.MasterVolume = 0.9f; AudioListener.volume = 0.9f;
+            if (!rig) rig = FindFirstObjectByType<ThirdPersonCamera>(); if (rig) rig.mouseSensitivity = 0.12f;
+            GraphicsQuality.Set(GraphicsQuality.DefaultLevel, false);
+        }
+        var nr = new Rect(Loc.IsArabic ? rb.xMax + 14f * u : footR.x + 18f * u, footR.y, footR.width - rbw - 40f * u, footR.height);
+        UiKit.LabelShadow(nr, Tx("تُطبَّق التغييرات فوراً وتُحفظ تلقائياً.", "Changes apply at once and are kept automatically."), UiKit.StSmallLead, UiKit.TextMuted);
+    }
+
+    /// <summary>One setting: its name and a line on what it does on the reading side, a segmented switch on the other.
+    /// Returns the segment clicked this frame, or -1.</summary>
+    int OptRow(ref float y, float x, float w, float rowH, string title, string desc, string[] opts, int sel)
+    {
+        var u = UiKit.U; var r = new Rect(x, y, w, rowH);
+        bool hov = r.Contains(Event.current.mousePosition);
+        UiKit.DrawGlassPanel(r, hov ? new Color(0.07f, 0.075f, 0.085f, 0.92f) : UiKit.Obsidian, hov ? UiKit.GoldSoft : UiKit.BorderDim, UiKit.Gold);
+        float lw = w * 0.40f, pad = 16f * u;
+        var lr = new Rect(Loc.IsArabic ? r.xMax - lw - pad : r.x + pad, r.y + rowH * 0.10f, lw, rowH * 0.40f);
+        UiKit.LabelShadow(lr, title, UiKit.StBtnLead, UiKit.TextMain);
+        UiKit.LabelShadow(new Rect(lr.x, r.y + rowH * 0.50f, lw, rowH * 0.42f), desc, UiKit.StSmallWrap ?? UiKit.StSmallLead, UiKit.TextMuted);
+        // the switch
+        float sw = w - lw - pad * 3f, sh = rowH * 0.50f, sx = Loc.IsArabic ? r.x + pad : r.xMax - sw - pad, sy = r.y + (rowH - sh) * 0.5f;
+        UiKit.DrawGlassPanel(new Rect(sx, sy, sw, sh), UiKit.ObsidianDeep, UiKit.BorderDim);
+        int n = opts.Length, picked = -1; float segW = (sw - 6f * u) / n;
+        for (int i = 0; i < n; i++)
+        {
+            float segX = Loc.IsArabic ? sx + 3f * u + (n - 1 - i) * segW : sx + 3f * u + i * segW;
+            var sr = new Rect(segX + 2f * u, sy + 3f * u, segW - 4f * u, sh - 6f * u);
+            bool on = i == sel, sh2 = sr.Contains(Event.current.mousePosition);
+            if (on) UiKit.DrawGlassPanel(sr, UiKit.ActiveFill, UiKit.Gold, UiKit.Gold, brackets: true, borderThick: 1.6f);
+            else if (sh2) UiKit.DrawGlassPanel(sr, UiKit.HoverFill, UiKit.GoldSoft);
+            UiKit.LabelShadow(sr, opts[i], UiKit.StBtnSmall, on ? Color.white : sh2 ? UiKit.TextMain : UiKit.TextMuted);
+            GUI.color = Color.white;
+            if (GUI.Button(sr, GUIContent.none, GUIStyle.none)) picked = i;
+        }
+        y += rowH + h0 * 0.014f;
+        return picked;
+    }
+    float h0 => Screen.height;
+
+    /// <summary>The quick mute of the menus' march, in the corner of every menu but the pause and the settings.</summary>
+    void DrawMenuMusicToggle(float w, float h)
+    {
+        if (screen == ScreenState.Options || screen == ScreenState.Pause) return;
+        float bw = h * 0.20f, bh = h * 0.044f, m = h * 0.022f;
+        var r = new Rect(Loc.IsArabic ? m : w - bw - m, h - bh - m, bw, bh);
+        bool on = MusicSettings.MenuLevel > 0;
+        if (SimpleBtn(r, on ? Tx("الموسيقى: تعمل", "MUSIC: ON") : Tx("الموسيقى: مكتومة", "MUSIC: MUTED"), !on)) MusicSettings.ToggleMenuMute();
     }
 
     // ---- Shared Frosted Controls ----

@@ -33,7 +33,7 @@ public class SideTasks : MonoBehaviour
     class Store { public Vector3 at; public Damageable hp; public Transform root; public bool done, armed; public float armT, blowAt; }
     readonly List<Captives> rooms = new(); readonly List<Store> stores = new();
 
-    EnemySpawner sp; PlayerController pc; PlayerHealth ph; bool built, off; float holdE; string prompt = "";
+    EnemySpawner sp; PlayerController pc; PlayerHealth ph; bool built, off, told; float holdE; string prompt = "";
     static readonly Color Green = new(0.35f, 1f, 0.45f, 0.95f), Orange = new(1f, 0.6f, 0.15f, 0.95f);
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -58,6 +58,15 @@ public class SideTasks : MonoBehaviour
         if (off || !sp || !Difficulty.Chosen || GameStart.MenuOpen) return;
         if (!pc) { pc = FindFirstObjectByType<PlayerController>(); if (!pc) return; ph = pc.GetComponent<PlayerHealth>(); }
         if (!built) { if (!StreetGarrison.Built || !sp.enemyPrefab) return; built = true; Build(); }
+        // the side tasks told over the radio once the real fight is on (not while he is creeping up the beach)
+        if (!told && (rooms.Count > 0 || stores.Count > 0) && (MissionDirector.HeavyBattle || HeroRoster.Mode != HeroRoster.MissionMode.VerticalSlice))
+        {
+            told = true;
+            TacticalHud.PostRadio(Loc.T("اللواء ونيس بوخمادة", "Maj. Gen. Wanis Bukhamada"),
+                Loc.T($"مهام فرعية: {Hostages} من رجالنا أسرى في {rooms.Count} محل — حرّرهم [E]، و{stores.Count} مخزن ذخيرة — فجّره [E مطولاً]. العلامات الخضراء والبرتقالية على الرادار.",
+                      $"Side tasks: {Hostages} of our men held in {rooms.Count} shops - free them [E]; {stores.Count} ammunition stores - blow them [hold E]. Green and orange marks on the radar."));
+            Debug.Log("[tasks] told over the radio");
+        }
         Tend();
     }
 

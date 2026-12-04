@@ -280,7 +280,7 @@ public class WeaponController : MonoBehaviour
             return;
         }
         if (!externalInput) ReadInput();
-        if (cycleOptic) { cycleOptic = false; if (current == 3 && !reloading && !vm.Busy) { HeroRoster.PkmOptic = (HeroRoster.PkmOptic + 1) % 3; nextShot = Mathf.Max(nextShot, Time.time + 0.35f); CombatAudio.Reload("magin"); } }
+        if (cycleOptic) { cycleOptic = false; if (current == 3 && !reloading && !vm.Busy) { HeroRoster.PkmOptic = (HeroRoster.PkmOptic + 1) % (HeroRoster.MachineGun == 1 ? 4 : 3); nextShot = Mathf.Max(nextShot, Time.time + 0.35f); CombatAudio.Reload("magin"); } }
         if (shownOptic != HeroRoster.PkmOptic && !reloading)
         {
             shownOptic = HeroRoster.PkmOptic; vm.SetPkmOptic(shownOptic);
@@ -449,7 +449,9 @@ public class WeaponController : MonoBehaviour
 
     // the PKM's three sights: iron sights give no magnification and the widest view; the holographic window a
     // little closer; the red-dot tube is the one for longer shots
-    float AimFov => current == 3 ? (HeroRoster.PkmOptic == 0 ? 54f : HeroRoster.PkmOptic == 1 ? 50f : 45f) : W.aimFov;
+    float AimFov => current == 3 ? (Acog ? 7f : HeroRoster.PkmOptic == 0 ? 54f : HeroRoster.PkmOptic == 1 ? 50f : 45f) : W.aimFov;     // the 4x sight: a 7 degree field
+    /// <summary>The M249 with its 4x sight on it.</summary>
+    bool Acog => current == 3 && HeroRoster.MachineGun == 1 && HeroRoster.PkmOptic == 3;
     bool tacticalReload;
     public bool LastReloadTactical => tacticalReload;
     // timed from the AK video the owner gave: about 3.5 s with the magazine empty (racking included), nearer
@@ -876,6 +878,33 @@ public class WeaponController : MonoBehaviour
     //   the range-finder at the lower left: under a man of 1.7 m his feet on the line, the top of his head touches
     //   the curve at his range (2 = 200 m ... 10 = 1000 m).
     // Black lines; the main chevron turns red over an enemy (the game's aid, as on the other sights).
+    // The M249's 4x sight (a generic prismatic 4x32): a lit red chevron at the point of aim (brighter over an enemy);
+    // under it a post with the drop marks for 400 to 800 m, each as wide as a man's shoulders at that range; thin
+    // black lines out to the edge left, right and above. m: pixels per mil.
+    void Sight4x(float cx, float cy, float h, float m)
+    {
+        float th = Mathf.Max(1.4f, h * 0.0019f);
+        var ink = new Color(0.02f, 0.02f, 0.02f, 0.95f);
+        void Line(Vector2 a, Vector2 b, float t)
+        {
+            var d = b - a; float len = d.magnitude; if (len < 0.5f) return;
+            var keep = GUI.matrix;
+            GUIUtility.RotateAroundPivot(Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg, a);
+            GUI.DrawTexture(new Rect(a.x, a.y - t * 0.5f, len, t), Texture2D.whiteTexture);
+            GUI.matrix = keep;
+        }
+        Vector2 P(float x, float y) => new Vector2(cx + x * m, cy + y * m);
+        bool on = reticleTarget == ReticleTarget.Enemy;
+        GUI.color = on ? new Color(1f, 0.16f, 0.10f, 1f) : new Color(0.92f, 0.20f, 0.14f, 0.95f);
+        Line(P(-1.0f, 1.25f), P(0, 0), th * 1.7f); Line(P(0, 0), P(1.0f, 1.25f), th * 1.7f);
+        GUI.color = ink;
+        Line(P(0, 1.9f), P(0, 15.5f), th);
+        float[] at = { 3.3f, 5.2f, 7.4f, 10.0f, 13.2f }, half = { 1.20f, 0.96f, 0.80f, 0.69f, 0.60f };
+        for (int k = 0; k < at.Length; k++) Line(P(-half[k], at[k]), P(half[k], at[k]), th);
+        Line(P(-60f, 0), P(-3.5f, 0), th * 0.8f); Line(P(3.5f, 0), P(60f, 0), th * 0.8f); Line(P(0, -60f), P(0, -3.5f), th * 0.8f);
+        GUI.color = Color.white;
+    }
+
     static GUIStyle psoNum;
     void Pso1(float cx, float cy, float h, float m)
     {
@@ -989,14 +1018,14 @@ public class WeaponController : MonoBehaviour
         if (GameStart.MenuOpen || DiverIntro.AnyCine) return;
         float w = Screen.width, h = Screen.height, cx = w / 2, cy = h / 2;
         var white = Texture2D.whiteTexture;
-        if (Aiming && W.scope && aimT > 0.88f)
+        if (Aiming && (W.scope || Acog && !reloading) && aimT > 0.88f)
         {
             // the PSO-1: a round view, black around it, and its reticle to true scale (1 "thousandth" = 0.06 degree)
             float r = h * 0.47f;
             GUI.color = Color.black;
             GUI.DrawTexture(new Rect(0, 0, cx - r + 1, h), white); GUI.DrawTexture(new Rect(cx + r - 1, 0, w - cx - r + 1, h), white);
             GUI.color = Color.white; GUI.DrawTexture(new Rect(cx - r, cy - r, 2 * r, 2 * r), scopeTex);
-            Pso1(cx, cy, h, h / Mathf.Max(1f, cam.fieldOfView) * 0.06f);
+            if (Acog) Sight4x(cx, cy, h, h / Mathf.Max(1f, cam.fieldOfView) * 0.06f); else Pso1(cx, cy, h, h / Mathf.Max(1f, cam.fieldOfView) * 0.06f);
             GUI.color = Color.black; GUI.DrawTexture(new Rect(0, 0, w, cy - r + 2), white); GUI.DrawTexture(new Rect(0, cy + r - 2, w, h - cy - r + 2), white);
         }
         else if (Aiming && current == 3 && camRig.firstPerson && aimT > 0.85f && HeroRoster.PkmOptic != 2)

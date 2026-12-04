@@ -185,7 +185,7 @@ public static partial class GunFactory
     // blued / parkerised steel: a dark blue-grey oxide finish with a fine grain, thinned to bare metal in patches
     // and along handling scratches, a little brown where the finish is breaking up, a few pits.
     // wearAmt 0.15 = a looked-after receiver, 0.4 = a magazine, 0.95 = bare steel with stains (bolt handle)
-    internal static TexData SteelData(int n, float wearAmt, int seed, Color32 finish, float finishMetal = 0.70f, float finishSmooth = 0.42f, float scratchScale = 1f)
+    internal static TexData SteelData(int n, float wearAmt, int seed, Color32 finish, float finishMetal = 0.70f, float finishSmooth = 0.42f, float scratchScale = 1f, float bareTone = 142f)
     {
         var rnd = new System.Random(seed);
         var micro = Fbm(n, n, n / 2, n / 2, 2, 0.6f, 1.5f, rnd);
@@ -204,9 +204,9 @@ public static partial class GunFactory
             float fin = 0.84f + 0.32f * oil[i] - 0.14f * (m - 0.5f), br = 0.90f + 0.16f * m, dark = 1 - p * 0.55f;
             float rust = p * 0.5f + 4f * wear * (1 - wear) * 0.3f * oil[i];
             // the steel under the finish: a dull grey, not white (a brighter value read as paint flakes on camera)
-            float r = (finish.r * fin + (142f * br - finish.r * fin) * bare + 34f * rust) * dark;
-            float g = (finish.g * fin + (141f * br - finish.g * fin) * bare + 10f * rust) * dark;
-            float b = (finish.b * fin + (144f * br - finish.b * fin) * bare - 8f * rust) * dark;
+            float r = (finish.r * fin + (bareTone * br - finish.r * fin) * bare + 34f * rust) * dark;
+            float g = (finish.g * fin + ((bareTone - 1f) * br - finish.g * fin) * bare + 10f * rust) * dark;
+            float b = (finish.b * fin + ((bareTone + 2f) * br - finish.b * fin) * bare - 8f * rust) * dark;
             d.albedo[i] = new Color32(B8(r), B8(g), B8(b), 255);
             float a0 = finishSmooth + 0.20f * oil[i], sm = a0 + (0.66f + 0.16f * streak[i] - a0) * bare - p * 0.25f - rust * 0.15f;
             d.ms[i] = new Color32(B8((finishMetal + (1f - finishMetal) * bare - rust * 0.3f) * 255f), 255, 0, B8(sm * 255f));

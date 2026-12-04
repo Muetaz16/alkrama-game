@@ -34,7 +34,7 @@ public static class HeroRoster
 
     // Player pre-mission deployment choices
     public static int PrimaryWeapon = 0;                          // 0 = AK-47, 1 = SVD Dragunov, 3 = PKM, 4 = RPG-7
-    public static int PkmOptic = 0;                               // the PKM he takes: 0 iron sights, 1 holographic sight, 2 red-dot sight
+    public static int PkmOptic = 0;                               // the machine gun's sight: 0 iron sights, 1 holographic sight, 2 red-dot sight, 3 the 4x sight (the M249 only)
     // THE STRICT RULE OF WHAT ONE MAN CARRIES (README 8a): a machine gun, ONE second weapon, ONE kind of grenade, a knife.
     //   machine gun + assault rifle | machine gun + RPG-7 with four rounds | machine gun + sniper rifle
     public static int MachineGun = 0;                             // 0 = PKM, 1 = M249 SAW (PkmOptic is the sight on whichever it is)
