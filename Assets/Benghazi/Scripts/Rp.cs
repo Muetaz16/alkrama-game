@@ -22,9 +22,20 @@ public static class Rp
         m.SetColor("_Color", c);
         m.SetFloat("_Metallic", metal);
         m.SetFloat("_Smoothness", smooth);
+        if (!tex && Grimy(name, c)) tex = GunFactory.Grime();
         if (tex) { m.SetTexture("_BaseMap", tex); m.mainTexture = tex; }
         m.enableInstancing = true;
         return m;
+    }
+
+    // flat colours get the faint grime (GunFactory.Grime) - not glass, lamps, glows, water or the sky
+    static readonly string[] clean = { "glass", "lamp", "glow", "sky", "water", "flash", "tracer", "fire", "light", "lens", "dot", "reticle", "holo", "blood", "indicator" };
+    static bool Grimy(string name, Color c)
+    {
+        if (c.a < 0.99f) return false;
+        var n = (name ?? "").ToLowerInvariant();
+        foreach (var k in clean) if (n.Contains(k)) return false;
+        return true;
     }
 
     public static Material Pbr(string name, Texture albedo, Texture normal, Texture ms, Color tint, float smoothness, float bump)

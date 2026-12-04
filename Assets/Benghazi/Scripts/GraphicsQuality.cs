@@ -84,9 +84,28 @@ public class GraphicsQuality : MonoBehaviour
             urp.shadowDistance = l.shadowDistance;
             urp.msaaSampleCount = l.msaa;
         }
+        Cinematic(index);
         try { PlayerPrefs.SetInt("benghazi_quality_urp", index); } catch { }
         if (label) inst.labelUntil = Time.unscaledTime + 3f;
         Debug.Log($"[quality-urp] {l.name}: render scale {l.scale:F0} %, shadow distance {l.shadowDistance:F0} m, MSAA {l.msaa}x");
+    }
+
+    // the rest of the picture per level: texture filtering at grazing angles (the road, the walls along a street),
+    // detail kept further out, the edge smoothing on the camera, the sun's shadows soft
+    static void Cinematic(int index)
+    {
+        QualitySettings.anisotropicFiltering = index >= 2 ? AnisotropicFiltering.ForceEnable : AnisotropicFiltering.Enable;
+        if (index >= 2) Texture.SetGlobalAnisotropicFilteringLimits(8, 16);
+        QualitySettings.lodBias = index switch { 0 => 0.8f, 1 => 1.2f, 2 => 1.6f, _ => 2.2f };
+        foreach (var cam in Camera.allCameras)
+        {
+            var data = cam.GetUniversalAdditionalCameraData(); if (!data) continue;
+            data.antialiasing = index == 0 ? AntialiasingMode.FastApproximateAntialiasing : AntialiasingMode.SubpixelMorphologicalAntiAliasing;
+            data.antialiasingQuality = index >= 2 ? AntialiasingQuality.High : AntialiasingQuality.Medium;
+            data.renderPostProcessing = true;
+        }
+        var sun = RenderSettings.sun; if (!sun) foreach (var l in Object.FindObjectsByType<Light>(FindObjectsSortMode.None)) if (l.type == LightType.Directional) { sun = l; break; }
+        if (sun && sun.shadows != LightShadows.None) sun.shadows = index == 0 ? LightShadows.Hard : LightShadows.Soft;
     }
 
     void Update()

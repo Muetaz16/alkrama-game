@@ -177,151 +177,74 @@ public static class RpgModel
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// The technical. A single-cab pickup (5.1 m long, 1.76 m wide) in desert camouflage or tired white, with the gun
-// bolted to the floor of the bed: a KPV 14.5 mm on its pedestal, or a ZU-23-2 with its two long barrels, its two
-// ammunition boxes and the gunner on his seat beside the cradle. The gunner is a man, in the open: he can be shot.
+// The technical: a pickup (extended cab) with a twin 23 mm ZU-23-2 or a 14.5 mm KPV bolted to the bed, a driver in
+// the cab and a gunner on the gun's seat. The truck and the guns are sculpted in GunFactoryTechnical.cs; the two men
+// are soldiers of the enemy's own model seated in place (TechnicalCrew.cs).
 // Carrier space: +Z forward, origin on the road under the middle of the truck.
 public static class TechnicalModel
 {
-    static Material glass, tyre, dark, gunSteel, gunOlive, cloth, clothB, skin; static readonly Material[] paints = new Material[3];
-    static Mesh hood, cab, flash, wheel;
+    static Material gunOlive, cloth, clothB, skin;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void Reset() { glass = tyre = dark = gunSteel = gunOlive = cloth = clothB = skin = null; hood = cab = flash = wheel = null; for (int i = 0; i < paints.Length; i++) paints[i] = null; }
+    static void Reset() { gunOlive = cloth = clothB = skin = null; }
 
-    public class Built { public Transform body, yaw, cradle, muzzleA, muzzleB, gunner; public Vector3 bedCentre; }
-
-    static Texture2D Paint(int kind)
+    public class Built
     {
-        const int n = 128; var t = new Texture2D(n, n) { wrapMode = TextureWrapMode.Repeat };
-        for (int y = 0; y < n; y++) for (int x = 0; x < n; x++)
-        {
-            float u = x / (float)n, v = y / (float)n;
-            float blot = Mathf.PerlinNoise(u * 4.2f + kind * 7f, v * 4.2f), blot2 = Mathf.PerlinNoise(u * 5.5f + 31f, v * 5.5f + 12f), dirt = Mathf.PerlinNoise(u * 22f, v * 22f);
-            Color c;
-            if (kind == 0) c = blot > 0.58f ? new Color(0.36f, 0.27f, 0.17f) : blot2 > 0.62f ? new Color(0.33f, 0.36f, 0.22f) : new Color(0.74f, 0.65f, 0.47f);       // sand, brown, olive
-            else if (kind == 1) c = blot > 0.6f ? new Color(0.62f, 0.36f, 0.2f) : new Color(0.86f, 0.84f, 0.78f);                                                    // white gone to rust
-            else c = blot > 0.55f ? new Color(0.25f, 0.24f, 0.2f) : new Color(0.5f, 0.47f, 0.38f);                                                                   // dull khaki
-            c *= 0.82f + 0.3f * dirt; c.a = 1; t.SetPixel(x, y, c);
-        }
-        t.Apply(); return t;
-    }
-
-    static void Make()
-    {
-        if (hood) return;
-        for (int i = 0; i < paints.Length; i++) paints[i] = Rp.Lit("Technical paint " + i, Color.white, 0.15f, 0.22f, Paint(i));
-        glass = Rp.Lit("Technical glass", new Color(0.05f, 0.07f, 0.08f), 0.3f, 0.85f);
-        tyre = Rp.Lit("Technical tyre", new Color(0.035f, 0.035f, 0.035f), 0f, 0.15f);
-        dark = Rp.Lit("Technical trim", new Color(0.08f, 0.08f, 0.08f), 0.3f, 0.3f);
-        gunSteel = Rp.Lit("Gun steel", new Color(0.085f, 0.09f, 0.095f), 0.7f, 0.4f);
-        gunOlive = Rp.Lit("Gun olive", new Color(0.19f, 0.22f, 0.13f), 0.3f, 0.3f);
-        cloth = Rp.Lit("Gunner black", new Color(0.05f, 0.05f, 0.055f), 0f, 0.2f);
-        clothB = Rp.Lit("Gunner fatigues", new Color(0.26f, 0.27f, 0.17f), 0f, 0.2f);
-        skin = Rp.Lit("Gunner skin", new Color(0.5f, 0.36f, 0.26f), 0f, 0.3f);
-        hood = Shapes.Extrude(new Vector2[] { new(2.55f, 0.48f), new(2.55f, 0.95f), new(2.42f, 1.05f), new(0.95f, 1.12f), new(0.95f, 0.42f), new(2.4f, 0.42f) }, 1.72f);
-        cab = Shapes.Extrude(new Vector2[] { new(0.95f, 0.42f), new(0.95f, 1.12f), new(0.48f, 1.76f), new(-0.62f, 1.78f), new(-0.72f, 1.12f), new(-0.72f, 0.42f) }, 1.72f);
-        flash = Shapes.Lathe(new Vector2[] { new(0f, 0.021f), new(0.02f, 0.03f), new(0.2f, 0.05f), new(0.2f, 0.043f), new(0f, 0.016f) }, 14);
-        wheel = Shapes.Lathe(new Vector2[] { new(-0.13f, 0f), new(-0.13f, 0.2f), new(-0.11f, 0.36f), new(-0.08f, 0.395f), new(0.08f, 0.395f), new(0.11f, 0.36f), new(0.13f, 0.2f), new(0.13f, 0f) }, 20);
+        public Transform body, yaw, cradle, muzzleA, muzzleB, gunner, driver, eye;
+        public Transform gunnerSeat, gunnerHandL, gunnerHandR, gunnerFootL, gunnerFootR;
+        public Transform driverSeat, driverHandL, driverHandR, driverFootL, driverFootR;
+        public Transform[] wheels;
+        public Transform doorL, doorHoleL;          // the driver's door on its hinge, and the dark of the cab behind it when it opens
+        public Vector3 bedCentre; public bool twin23, shield;
     }
 
     public static Built Build(Transform carrier, bool twin23)
     {
-        Make();
-        var b = new Built(); var cube = PrimitiveType.Cube; var paint = paints[Random.Range(0, paints.Length)];
+        var b = new Built { twin23 = twin23 };
         var body = new GameObject("pickup").transform; body.SetParent(carrier, false); b.body = body;
-        Shapes.Part("bonnet", body, hood, paint); Shapes.Part("cab", body, cab, paint);
-        // the bed: floor, two sides, the tailgate; a dark chassis under it all
-        Shapes.Prim(cube, "bed floor", body, paint, new Vector3(0, 0.6f, -1.63f), new Vector3(1.72f, 0.3f, 1.84f));
-        Shapes.Prim(cube, "bed side L", body, paint, new Vector3(-0.835f, 0.96f, -1.63f), new Vector3(0.05f, 0.42f, 1.84f));
-        Shapes.Prim(cube, "bed side R", body, paint, new Vector3(0.835f, 0.96f, -1.63f), new Vector3(0.05f, 0.42f, 1.84f));
-        Shapes.Prim(cube, "tailgate", body, paint, new Vector3(0, 0.96f, -2.53f), new Vector3(1.72f, 0.42f, 0.05f));
-        Shapes.Prim(cube, "chassis", body, dark, new Vector3(0, 0.36f, 0f), new Vector3(1.3f, 0.16f, 4.7f));
-        Shapes.Prim(cube, "front bumper", body, dark, new Vector3(0, 0.5f, 2.6f), new Vector3(1.76f, 0.16f, 0.12f));
-        Shapes.Prim(cube, "grille", body, dark, new Vector3(0, 0.8f, 2.555f), new Vector3(1.1f, 0.24f, 0.02f));
-        Shapes.Prim(cube, "lamp L", body, Rp.Lit("lamp", new Color(0.8f, 0.8f, 0.72f), 0.2f, 0.8f), new Vector3(-0.68f, 0.82f, 2.555f), new Vector3(0.24f, 0.16f, 0.02f));
-        Shapes.Prim(cube, "lamp R", body, Rp.Lit("lamp", new Color(0.8f, 0.8f, 0.72f), 0.2f, 0.8f), new Vector3(0.68f, 0.82f, 2.555f), new Vector3(0.24f, 0.16f, 0.02f));
-        Shapes.Prim(cube, "rear bumper", body, dark, new Vector3(0, 0.5f, -2.6f), new Vector3(1.7f, 0.12f, 0.1f));
-        // glass: windscreen on its slope, the two door windows, the back window of the cab
-        float slope = Mathf.Atan2(0.47f, 0.64f) * Mathf.Rad2Deg;       // the windscreen leans back 0.47 m over 0.64 m of height
-        Shapes.Prim(cube, "windscreen", body, glass, new Vector3(0, 1.44f, 0.725f), new Vector3(1.5f, 0.6f, 0.012f), new Vector3(-slope, 0, 0));
-        Shapes.Prim(cube, "window L", body, glass, new Vector3(-0.862f, 1.42f, -0.05f), new Vector3(0.012f, 0.42f, 0.95f));
-        Shapes.Prim(cube, "window R", body, glass, new Vector3(0.862f, 1.42f, -0.05f), new Vector3(0.012f, 0.42f, 0.95f));
-        Shapes.Prim(cube, "rear window", body, glass, new Vector3(0, 1.45f, -0.69f), new Vector3(1.2f, 0.36f, 0.012f), new Vector3(8, 0, 0));
-        Shapes.Prim(cube, "door line L", body, dark, new Vector3(-0.863f, 0.85f, 0.42f), new Vector3(0.006f, 0.62f, 0.012f));
-        Shapes.Prim(cube, "door line R", body, dark, new Vector3(0.863f, 0.85f, 0.42f), new Vector3(0.006f, 0.62f, 0.012f));
-        Shapes.Prim(cube, "mirror L", body, dark, new Vector3(-0.95f, 1.22f, 0.72f), new Vector3(0.14f, 0.12f, 0.04f));
-        Shapes.Prim(cube, "mirror R", body, dark, new Vector3(0.95f, 1.22f, 0.72f), new Vector3(0.14f, 0.12f, 0.04f));
-        foreach (float z in new[] { 1.62f, -1.5f }) foreach (float x in new[] { -0.8f, 0.8f })
-        {
-            Shapes.Part("wheel", body, wheel, tyre, new Vector3(x, 0.395f, z), new Vector3(0, 90, 0));
-            Shapes.Prim(PrimitiveType.Cylinder, "hub", body, gunSteel, new Vector3(x + Mathf.Sign(x) * 0.125f, 0.395f, z), new Vector3(0.4f, 0.008f, 0.4f), new Vector3(0, 0, 90));
-            Shapes.Prim(cube, "arch", body, dark, new Vector3(x * 1.06f, 0.78f, z), new Vector3(0.06f, 0.1f, 0.95f));
-        }
-        // what rounds and blasts meet
-        void Box(Vector3 c, Vector3 s) { var bc = body.gameObject.AddComponent<BoxCollider>(); bc.center = c; bc.size = s; }
-        Box(new Vector3(0, 0.75f, 1.7f), new Vector3(1.76f, 0.7f, 1.7f)); Box(new Vector3(0, 1.1f, 0.1f), new Vector3(1.76f, 1.36f, 1.64f)); Box(new Vector3(0, 0.8f, -1.63f), new Vector3(1.76f, 0.75f, 1.9f));
-
-        // ----- the gun -----
+        // the paint: desert camouflage, white gone to rust, dusty tan, faded olive
+        int kind = Random.Range(0, 4);
+        GunFactory.TechnicalBody(body, kind, b);
         var bed = new Vector3(0, 0.75f, -1.6f); b.bedCentre = bed;
-        Shapes.Prim(cube, "gun base", body, gunOlive, bed + new Vector3(0, 0.03f, 0), new Vector3(twin23 ? 1.3f : 0.8f, 0.06f, twin23 ? 1.3f : 0.8f));
-        Shapes.Prim(PrimitiveType.Cylinder, "pedestal", body, gunOlive, bed + new Vector3(0, twin23 ? 0.22f : 0.33f, 0), new Vector3(twin23 ? 0.5f : 0.16f, twin23 ? 0.16f : 0.27f, twin23 ? 0.5f : 0.16f));
-        if (!twin23) foreach (float a in new[] { 0f, 120f, 240f })
-            Shapes.Prim(cube, "leg", body, gunOlive, bed + Quaternion.Euler(0, a, 0) * new Vector3(0, 0.22f, 0.24f), new Vector3(0.04f, 0.04f, 0.6f), new Vector3(42, a, 0));
-        float pivot = twin23 ? 0.62f : 0.72f;
-        b.yaw = Shapes.Point("gun yaw", body, bed + new Vector3(0, pivot, 0));
-        b.cradle = Shapes.Point("gun cradle", b.yaw, Vector3.zero);
-        var cr = b.cradle; var cyl = PrimitiveType.Cylinder;
-        Transform Barrel(float x, float len, float rad)
-        {
-            Shapes.Prim(cyl, "barrel", cr, gunSteel, new Vector3(x, 0, 0.35f + len * 0.5f), new Vector3(rad * 2, len * 0.5f, rad * 2), new Vector3(90, 0, 0));
-            Shapes.Prim(cyl, "barrel jacket", cr, gunSteel, new Vector3(x, 0, 0.35f + len * 0.16f), new Vector3(rad * 3.2f, len * 0.16f, rad * 3.2f), new Vector3(90, 0, 0));
-            Shapes.Part("flash hider", cr, flash, gunSteel, new Vector3(x, 0, 0.35f + len));
-            return Shapes.Point("muzzle", cr, new Vector3(x, 0, 0.35f + len + 0.22f));
-        }
-        if (twin23)
-        {
-            // ZU-23-2: two 23 mm guns side by side, each fed from its own box outboard; the gunner sits on the left
-            Shapes.Prim(cube, "cradle", cr, gunOlive, new Vector3(0, -0.12f, 0.05f), new Vector3(0.62f, 0.14f, 0.9f));
-            Shapes.Prim(cube, "trunnion L", yawOf(b), gunOlive, new Vector3(-0.36f, -0.2f, 0), new Vector3(0.06f, 0.5f, 0.3f));
-            Shapes.Prim(cube, "trunnion R", yawOf(b), gunOlive, new Vector3(0.36f, -0.2f, 0), new Vector3(0.06f, 0.5f, 0.3f));
-            foreach (float x in new[] { -0.17f, 0.17f })
-            {
-                Shapes.Prim(cube, "receiver", cr, gunSteel, new Vector3(x, 0, 0.0f), new Vector3(0.16f, 0.2f, 0.85f));
-                Shapes.Prim(cube, "ammunition box", cr, gunOlive, new Vector3(x * 3.3f, -0.02f, 0.05f), new Vector3(0.3f, 0.36f, 0.52f));
-                Shapes.Prim(cube, "feed chute", cr, gunSteel, new Vector3(x * 2.1f, 0.06f, 0.08f), new Vector3(0.14f, 0.06f, 0.18f));
-            }
-            b.muzzleA = Barrel(-0.17f, 1.88f, 0.021f); b.muzzleB = Barrel(0.17f, 1.88f, 0.021f);
-            Shapes.Prim(cube, "sight arm", cr, gunSteel, new Vector3(-0.42f, 0.3f, -0.1f), new Vector3(0.03f, 0.3f, 0.03f));
-            Shapes.Prim(cyl, "ring sight", cr, gunSteel, new Vector3(-0.42f, 0.48f, -0.1f), new Vector3(0.16f, 0.004f, 0.16f), new Vector3(90, 0, 0));
-            b.gunner = Gunner(yawOf(b), new Vector3(-0.72f, -0.32f, -0.42f), new Vector3(0.22f, 0.02f, 0.5f));
-        }
-        else
-        {
-            // KPV 14.5 mm: one long barrel in a perforated jacket, the belt box on its right, spade grips at the back
-            Shapes.Prim(cube, "cradle", cr, gunOlive, new Vector3(0, -0.11f, 0.05f), new Vector3(0.16f, 0.1f, 0.7f));
-            Shapes.Prim(cube, "receiver", cr, gunSteel, new Vector3(0, 0, -0.02f), new Vector3(0.15f, 0.17f, 0.78f));
-            Shapes.Prim(cube, "ammunition box", cr, gunOlive, new Vector3(0.24f, -0.02f, 0.05f), new Vector3(0.22f, 0.32f, 0.42f));
-            Shapes.Prim(cube, "belt", cr, Rp.Lit("belt", new Color(0.62f, 0.5f, 0.22f), 0.8f, 0.5f), new Vector3(0.12f, 0.08f, 0.05f), new Vector3(0.12f, 0.03f, 0.1f));
-            Shapes.Prim(cube, "spade grip L", cr, gunSteel, new Vector3(-0.07f, 0, -0.47f), new Vector3(0.03f, 0.13f, 0.03f));
-            Shapes.Prim(cube, "spade grip R", cr, gunSteel, new Vector3(0.07f, 0, -0.47f), new Vector3(0.03f, 0.13f, 0.03f));
-            Shapes.Prim(cube, "sight arm", cr, gunSteel, new Vector3(0, 0.16f, -0.1f), new Vector3(0.02f, 0.16f, 0.02f));
-            Shapes.Prim(cyl, "ring sight", cr, gunSteel, new Vector3(0, 0.3f, -0.1f), new Vector3(0.13f, 0.004f, 0.13f), new Vector3(90, 0, 0));
-            b.muzzleA = b.muzzleB = Barrel(0f, 1.35f, 0.024f);
-            b.gunner = Gunner(yawOf(b), new Vector3(0, -0.36f, -0.95f), new Vector3(0, 0.36f, 0.48f));
-        }
+        if (twin23) { b.shield = Random.value < 0.5f; GunFactory.Zu23(body, bed, b, b.shield); }
+        else GunFactory.Kpv(body, bed, b);
+        // the driver's place: on the left seat, hands on the wheel, feet on the pedals
+        b.driverSeat = Shapes.Point("driver seat", body, new Vector3(-0.40f, 0.88f, -0.12f));
+        b.driverHandL = Shapes.Point("driver hand L", body, new Vector3(-0.58f, 1.21f, 0.31f));
+        b.driverHandR = Shapes.Point("driver hand R", body, new Vector3(-0.22f, 1.21f, 0.31f));
+        b.driverFootL = Shapes.Point("driver foot L", body, new Vector3(-0.50f, 0.62f, 0.55f));
+        b.driverFootR = Shapes.Point("driver foot R", body, new Vector3(-0.30f, 0.62f, 0.58f));
+        // what rounds and blasts meet: the body below the windows, the roof, the bed's floor and walls - the window
+        // openings are left open, so a round through the glass finds the driver
+        void Box(Vector3 c, Vector3 s) { var bc = body.gameObject.AddComponent<BoxCollider>(); bc.center = c; bc.size = s; }
+        Box(new Vector3(0, 0.80f, 1.70f), new Vector3(1.80f, 0.62f, 1.76f));        // bonnet and front
+        Box(new Vector3(0, 0.80f, 0.10f), new Vector3(1.80f, 0.60f, 1.80f));        // the cab below the windows
+        Box(new Vector3(0, 1.74f, -0.17f), new Vector3(1.62f, 0.07f, 1.12f));       // roof
+        Box(new Vector3(0, 0.60f, -1.72f), new Vector3(1.72f, 0.12f, 1.80f));       // bed floor
+        Box(new Vector3(-0.865f, 0.86f, -1.72f), new Vector3(0.08f, 0.52f, 1.80f)); Box(new Vector3(0.865f, 0.86f, -1.72f), new Vector3(0.08f, 0.52f, 1.80f));
+        Box(new Vector3(0, 0.82f, -2.585f), new Vector3(1.72f, 0.60f, 0.08f)); Box(new Vector3(0, 0.82f, -0.86f), new Vector3(1.72f, 0.62f, 0.08f));
+        foreach (var sx in new[] { -1f, 1f }) foreach (var z in new[] { GunFactory.AxleF, GunFactory.AxleR })
+        { var wc = body.gameObject.AddComponent<SphereCollider>(); wc.center = new Vector3(sx * GunFactory.Track, GunFactory.WheelR, z); wc.radius = GunFactory.WheelR; }
         return b;
     }
-    static Transform yawOf(Built b) => b.yaw;
+
+    static void MakeFallback()
+    {
+        if (gunOlive) return;
+        gunOlive = Rp.Lit("Gun olive", new Color(0.19f, 0.22f, 0.13f), 0.3f, 0.3f);
+        cloth = Rp.Lit("Gunner black", new Color(0.05f, 0.05f, 0.055f), 0f, 0.2f);
+        clothB = Rp.Lit("Gunner fatigues", new Color(0.26f, 0.27f, 0.17f), 0f, 0.2f);
+        skin = Rp.Lit("Gunner skin", new Color(0.5f, 0.36f, 0.26f), 0f, 0.3f);
+    }
 
     // a man on the gunner's seat: seated, leaning into the gun, both hands forward on it. Turns with the gun.
     // "seat" is where he sits, "hands" where his hands go (both in the turning part's space, hands relative to the seat).
-    static Transform Gunner(Transform yaw, Vector3 seat, Vector3 hands)
+    // (only when the enemy's own soldier model is not there: a figure of simple shapes in the seat)
+    public static Transform Gunner(Transform yaw, Vector3 seat, Vector3 hands)
     {
+        MakeFallback();
         var g = new GameObject("Gunner").transform; g.SetParent(yaw, false); g.localPosition = seat;
         var cap = PrimitiveType.Capsule; bool black = Random.value < 0.6f; var top = black ? cloth : clothB;
-        Shapes.Prim(PrimitiveType.Cube, "seat", g, gunOlive, new Vector3(0, -0.03f, 0), new Vector3(0.36f, 0.05f, 0.36f));
-        Shapes.Prim(PrimitiveType.Cube, "seat post", g, gunOlive, new Vector3(0, -0.2f, 0.12f), new Vector3(0.05f, 0.34f, 0.05f));
         Shapes.Prim(cap, "hips", g, clothB, new Vector3(0, 0.1f, 0), new Vector3(0.34f, 0.14f, 0.3f), new Vector3(0, 0, 90));
         Shapes.Prim(cap, "torso", g, top, new Vector3(0, 0.42f, 0.06f), new Vector3(0.36f, 0.3f, 0.26f), new Vector3(12, 0, 0));
         Shapes.Prim(PrimitiveType.Cube, "chest rig", g, clothB, new Vector3(0, 0.42f, 0.17f), new Vector3(0.3f, 0.22f, 0.08f), new Vector3(12, 0, 0));
@@ -355,7 +278,8 @@ public static class TechnicalModel
         foreach (var r in carrier.GetComponentsInChildren<MeshRenderer>())
         {
             if (r.name.StartsWith("window") || r.name == "windscreen" || r.name == "rear window") { r.gameObject.SetActive(false); continue; }
-            r.sharedMaterial = soot;
+            if (r.GetComponentInParent<SeatedCrew>()) continue;                  // the dead are not repainted (they are burnt with the rest by the fire)
+            var ms = r.sharedMaterials; for (int i = 0; i < ms.Length; i++) ms[i] = soot; r.sharedMaterials = ms;
         }
     }
 }
@@ -382,13 +306,19 @@ public static class PlayerOrdnance
             float d = Vector3.Distance(e.transform.position + Vector3.up * 0.9f, p);
             if (d < radius) e.Hit(Mathf.Lerp(men, men * 0.22f, d / radius), e.transform.position + Vector3.up, (e.transform.position - p).normalized);
         }
-        var done = new HashSet<Damageable>();
+        // each thing that can be damaged takes it once, by its part nearest the blast (a truck is several boxes)
+        var near = new Dictionary<Damageable, (float share, Vector3 at)>();
         foreach (var col in Physics.OverlapSphere(p, radius * 0.75f, ~0, QueryTriggerInteraction.Ignore))
         {
-            var dm = col.GetComponentInParent<Damageable>(); if (!dm || dm is EnemyAI || !done.Add(dm)) continue;
+            var dm = col.GetComponentInParent<Damageable>(); if (!dm || dm is EnemyAI) continue;
             float d = Vector3.Distance(col.ClosestPoint(p), p), share = 1f - d / (radius * 0.75f);
-            if (dm.name == "Gunner") GunnersHit++; else VehiclesHit++;
-            dm.Hit(hard * Mathf.Max(0.15f, share), p, (col.bounds.center - p).normalized);
+            if (!near.TryGetValue(dm, out var was) || share > was.share) near[dm] = (share, col.bounds.center);
+        }
+        foreach (var kv in near)
+        {
+            if (!kv.Key) continue;
+            if (kv.Key.name == "Gunner") GunnersHit++; else VehiclesHit++;
+            kv.Key.Hit(hard * Mathf.Max(0.15f, kv.Value.share), p, (kv.Value.at - p).normalized);
         }
         foreach (var col in Physics.OverlapSphere(p, radius * 0.7f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
             if (col && (col.name == "Body collider" || col.name.StartsWith("Pane ") || col.name.StartsWith("Lamp ")))

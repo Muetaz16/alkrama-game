@@ -38,7 +38,7 @@ public static class MenuMusic
         else if (target <= 0) Debug.Log("[music] paused: the menu march comes back");
         target = 1; fadeTime = FadeIn;
         if (!src.isPlaying) src.Play();
-        src.volume = Volume * level * level;
+        src.volume = Volume * MusicSettings.Factor * level * level;
     }
 
     /// <summary>A mission has begun: fade the march out.</summary>
@@ -62,9 +62,63 @@ public static class MenuMusic
     {
         if (!src) return;
         level = Mathf.MoveTowards(level, target, Time.unscaledDeltaTime / fadeTime);
-        src.volume = Volume * level * level;
+        src.volume = Volume * MusicSettings.Factor * level * level;
         if (level <= 0f && target <= 0f && src.isPlaying) src.Pause();      // kept where it was, for the next pause
     }
 }
 
 public class MenuMusicFader : MonoBehaviour { void Update() => MenuMusic.Tick(); }
+
+// The owner's song over the fight ("Audio/Music/stage_anthem": "يا وطننا دونك سرايا نموت", the owner's own file, converted
+// to 44.1 kHz with its 3.5 s of leading silence cut; streamed, Vorbis in the build): it starts the moment a stage begins and
+// loops under the battle. The pause menu pauses it where it is (the listener is paused; the menu march plays instead)
+// and it carries on with the fight; leaving the mission (main menu, restart, quit) ends it with the scene.
+public static class StageMusic
+{
+    public const float Volume = 0.30f;          // a dense sung track (RMS -11 dBFS): under the guns, never over them
+    static AudioSource src;
+    public static bool Playing => src && src.isPlaying;
+    public static int Starts;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetStatics() { src = null; Starts = 0; }
+
+    static bool Silent => System.Environment.CommandLine.Contains("-autotest") || System.Environment.CommandLine.Contains("-fullplaytest")
+        || System.Environment.CommandLine.Contains("-squadprobe") || System.Environment.CommandLine.Contains("-threatprobe");
+
+    public static void StageStarted()
+    {
+        if (!Application.isPlaying || Silent) return;
+        if (!src)
+        {
+            var clip = Resources.Load<AudioClip>("Audio/Music/stage_anthem"); if (!clip) { Debug.LogWarning("[music] no stage anthem"); return; }
+            var go = new GameObject("Stage Music");                       // a scene object: gone with the scene
+            src = go.AddComponent<AudioSource>();
+            src.clip = clip; src.loop = true; src.spatialBlend = 0; src.priority = 0; src.bypassReverbZones = true;
+            src.ignoreListenerPause = false;                               // the pause menu holds it where it is
+        }
+        src.volume = Volume * MusicSettings.Factor;
+        if (!src.isPlaying) { src.time = 0; src.Play(); Starts++; Debug.Log($"[music] the stage anthem: {src.clip.length:F0} s, looped"); }
+    }
+
+    public static void Stop() { if (src) src.Stop(); }
+    /// <summary>The music level was changed in the options: at once, under the fight.</summary>
+    public static void Apply() { if (src) src.volume = Volume * MusicSettings.Factor; }
+}
+
+// The music's level, the player's choice in the options (the owner: "a little louder if he likes, never over the
+// battle; or off, and only the sounds of the fight"): off, low, medium (as it was), high. Kept between games.
+public static class MusicSettings
+{
+    static readonly float[] factors = { 0f, 0.6f, 1f, 1.45f };
+    static int level = -1;
+    public static int Level
+    {
+        get { if (level < 0) level = Mathf.Clamp(PlayerPrefs.GetInt("music_level", 2), 0, 3); return level; }
+        set { level = Mathf.Clamp(value, 0, 3); PlayerPrefs.SetInt("music_level", level); PlayerPrefs.Save(); StageMusic.Apply(); }
+    }
+    public static float Factor => factors[Level];
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetStatics() { level = -1; }
+}

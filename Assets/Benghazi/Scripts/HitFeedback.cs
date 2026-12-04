@@ -26,6 +26,15 @@ public class HitFeedback : MonoBehaviour
     Volume volume; ColorAdjustments grade; Vignette vig;
     AudioSource self; AudioSource[] world; int worldIx;
     AudioClip[] grunts, cries; AudioClip beat, lastBreath;
+    AudioClip[] heroHurt = new AudioClip[0], heroDeath = new AudioClip[0], enemyHurt = new AudioClip[0], enemyDeath = new AudioClip[0];
+    AudioClip shahada; AudioSource shahadaSrc; float shahadaAt = -1;
+    public static int MateGrunts, ShahadaPlayed;
+    static AudioClip[] Clips(string prefix)
+    {
+        var l = new List<AudioClip>();
+        for (int i = 1; i < 40; i++) { var c = Resources.Load<AudioClip>($"Audio/Voices/{prefix}_{i:00}"); if (!c) break; l.Add(c); }
+        return l.ToArray();
+    }
     Texture2D splatTex, blackTex;
     struct Splat { public Rect r; public float born, life, rot; }
     readonly List<Splat> splats = new();
@@ -64,6 +73,13 @@ public class HitFeedback : MonoBehaviour
             cries = new[] { Voice(31, 0.75f, 170, 78, 720, 1180, 1f), Voice(37, 0.9f, 150, 70, 640, 1060, 1f), Voice(43, 0.6f, 185, 92, 780, 1300, 0.9f) };
             lastBreath = Voice(51, 1.3f, 120, 60, 560, 940, 0.75f, 0.55f);
             beat = Heartbeat();
+            // the recorded voices (Audio/Voices, CREDITS there): the heroes' held-in grunts, the terrorists' groans
+            heroHurt = Clips("hero_hurt"); heroDeath = Clips("hero_death"); enemyHurt = Clips("enemy_hurt"); enemyDeath = Clips("enemy_death");
+            shahada = Resources.Load<AudioClip>("Audio/Music/shahada");
+            if (heroHurt.Length > 0) grunts = heroHurt;
+            if (enemyDeath.Length > 0) cries = enemyDeath;
+            if (heroDeath.Length > 0) lastBreath = heroDeath[0];
+            Debug.Log($"[voices] heroes {heroHurt.Length} hurt + {heroDeath.Length} death, terrorists {enemyHurt.Length} hurt + {enemyDeath.Length} death; shahada {(shahada ? shahada.length.ToString("F1") + " s" : "missing")}");
         }
         catch (System.Exception e) { Debug.LogWarning("[hit] sound off: " + e.Message); self = null; world = null; }
 
@@ -87,7 +103,15 @@ public class HitFeedback : MonoBehaviour
         float dt = Time.deltaTime;
         // the player's health, watched
         if (hp.Dead && !wasDead) Died();
-        else if (!hp.Dead && wasDead) { deadAt = -1; DeathView = 0; splats.Clear(); }
+        else if (!hp.Dead && wasDead) { deadAt = -1; DeathView = 0; splats.Clear(); shahadaAt = -1; if (shahadaSrc) shahadaSrc.Stop(); }
+        // the shahada over the fallen hero: the fight's own sounds go on under it
+        if (hp.Dead && shahadaAt > 0 && Time.time >= shahadaAt)
+        {
+            shahadaAt = -1;
+            if (!shahadaSrc) { shahadaSrc = gameObject.AddComponent<AudioSource>(); shahadaSrc.spatialBlend = 0; shahadaSrc.playOnAwake = false; shahadaSrc.priority = 0; shahadaSrc.bypassReverbZones = true; }
+            shahadaSrc.clip = shahada; shahadaSrc.volume = 1f; shahadaSrc.Play(); ShahadaPlayed++;
+            Debug.Log($"[voices] the shahada over the fallen hero ({shahada.length:F1} s)");
+        }
         else if (!hp.Dead && hp.Health < lastHealth - 0.01f)
         {
             bool drowning = hp.InWater && hp.Breath <= 0.02f;
@@ -146,8 +170,9 @@ public class HitFeedback : MonoBehaviour
     void Died()
     {
         deadAt = Time.time;
-        if (self && lastBreath) { self.pitch = 1; self.PlayOneShot(lastBreath, 0.9f); }
+        if (self) { self.pitch = 1; var last = heroDeath.Length > 0 ? heroDeath[Random.Range(0, heroDeath.Length)] : lastBreath; if (last) self.PlayOneShot(last, 0.9f); }
         CombatFx.Shake(2.2f, 0.35f);
+        shahadaAt = shahada ? Time.time + 1.35f : -1;          // once he lies on the ground
     }
 
     void OnGUI()
@@ -178,8 +203,19 @@ public class HitFeedback : MonoBehaviour
     {
         if (!inst) return;
         inst.Spatter(point, dir, head ? 1.5f : 1f);
-        if (!fatal && inst.world != null && Random.value < 0.75f) { inst.Say(inst.grunts, point, 0.85f); EnemyGrunts++; }
+        if (!fatal && inst.world != null && Random.value < 0.75f) { inst.Say(inst.enemyHurt.Length > 0 ? inst.enemyHurt : inst.grunts, point, 0.85f); EnemyGrunts++; }
     }
+
+    /// <summary>One of the squad is hit: a hero's grunt, held in (each man at his own pitch).</summary>
+    public static void MateHit(Vector3 at, float pitch)
+    {
+        if (!inst || inst.world == null || inst.heroHurt.Length == 0) return;
+        var a = inst.world[inst.worldIx = (inst.worldIx + 1) % inst.world.Length]; if (!a) return;
+        a.transform.position = at + Vector3.up * 1.5f; a.pitch = Mathf.Clamp(pitch, 0.85f, 1.15f) * Random.Range(0.97f, 1.03f);
+        a.PlayOneShot(inst.heroHurt[Random.Range(0, inst.heroHurt.Length)], 0.8f); MateGrunts++;
+    }
+
+    public static float ShahadaLength => inst && inst.shahada ? inst.shahada.length : 0f;
 
     public static void EnemyDied(Vector3 at, Vector3 dir, bool head)
     {

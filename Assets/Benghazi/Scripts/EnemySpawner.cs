@@ -232,7 +232,7 @@ public class EnemySpawner : MonoBehaviour
         bool same = cur != null && cur.kind == ground && Flat(p, cur.anchor) <= cur.radius;
         if (!same) Enter(p, now);
         if (cur != null) cur.reach = Mathf.Max(cur.reach, Flat(p, cur.anchor));
-        if (!quiet) StockNearbyBuildings(p);
+        if (!quiet && !MissionDirector.OpeningHold) StockNearbyBuildings(p);      // the opening on the Corniche is its eight men and the truck, no more
     }
 
     // open ground, a street, or indoors - from a ray up and eight rays round you
@@ -259,6 +259,15 @@ public class EnemySpawner : MonoBehaviour
         return walled ? Ground.Street : Ground.Open;
     }
     readonly float[] ringD = new float[4];
+
+    /// <summary>A street or an alley (walls on both sides under 24 m apart) at p - without touching the player's own reading.</summary>
+    public bool Narrow(Vector3 p)
+    {
+        var o = p + Vector3.up * 3.2f; var d = new float[8];
+        for (int k = 0; k < 8; k++) d[k] = Physics.Raycast(o, Quaternion.Euler(0, k * 45f, 0) * Vector3.forward, out var h, 40f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) ? h.distance : 40f;
+        for (int k = 0; k < 4; k++) if (d[k] + d[k + 4] < 24f) return true;
+        return false;
+    }
 
     // you have come into another area: one you have been in before (it keeps what is left of its budget, and
     // stays cleared if you cleared it), or a new one
@@ -349,13 +358,13 @@ public class EnemySpawner : MonoBehaviour
 
     /// <summary>Spawns a tactical wave strictly from occluded cover (barriers/cars/corners), rooftops/windows, or building interiors.
     /// NEVER spawns in open air or within player's line of sight.</summary>
-    public int SpawnTacticalWave(Vector3 sectorCenter, int count, float radius, bool allowRooftops = true, bool preferInteriors = false)
+    public int SpawnTacticalWave(Vector3 sectorCenter, int count, float radius, bool allowRooftops = true, bool preferInteriors = false, int capOverride = -1)
     {
         if (!enemyPrefab || !player) return 0;
         if (!begun) prof = Difficulty.P;
         Eyes();
         int placed = 0;
-        int cap = Mathf.Max(3, prof.maxAlive);
+        int cap = capOverride > 0 ? capOverride : Mathf.Max(3, prof.maxAlive);
         float minPlayerDist = preferInteriors ? 12f : 24f;
         for (int i = 0; i < count; i++)
         {

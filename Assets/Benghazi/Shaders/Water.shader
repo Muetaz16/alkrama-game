@@ -48,31 +48,22 @@ Shader "Benghazi/Water"
             // and stays clear enough to see him through it.
             float4 _Swimmer;
 
-            struct Attributes { float4 positionOS : POSITION; };
+            struct Attributes { float4 positionOS : POSITION; float4 color : COLOR; };
             struct Varyings
             {
                 float4 positionCS : SV_POSITION;
                 float3 positionWS : TEXCOORD0;
                 float4 screenPos : TEXCOORD1;
                 float fogFactor : TEXCOORD2;
+                float lift : TEXCOORD3;          // how much of the swell lifts the surface here (SeaSurf: 0 under the town)
             };
 
-            Varyings vert(Attributes v)
-            {
-                Varyings o;
-                o.positionWS = TransformObjectToWorld(v.positionOS.xyz);
-                o.positionCS = TransformWorldToHClip(o.positionWS);
-                o.screenPos = ComputeScreenPos(o.positionCS);
-                o.fogFactor = ComputeFogFactor(o.positionCS.z);
-                return o;
-            }
-
-            // The swell: four long, gentle waves rolling in from the open sea (heights 2-10 cm, 4-16 m long, deep-water
+            // The swell: four long, gentle waves rolling in from the open sea (crests 0.25-0.45 m, 4-18 m long, deep-water
             // speeds), the same four as SeaWaves.cs, which rocks the boats on them. x: the height, yz: the slope.
             float3 Swell(float2 xz, float t)
             {
                 const float2 dirs[4] = { float2(-0.86, 0.52), float2(-0.51, 0.86), float2(-0.98, 0.20), float2(-0.02, 1.0) };
-                const float4 lw[4] = { float4(16.0, 0.10, 0, 0), float4(10.5, 0.06, 1.3, 0), float4(7.0, 0.04, 2.9, 0), float4(4.3, 0.022, 4.1, 0) };
+                const float4 lw[4] = { float4(18.0, 0.21, 0, 0), float4(11.5, 0.12, 1.3, 0), float4(7.0, 0.065, 2.9, 0), float4(4.3, 0.032, 4.1, 0) };
                 float3 r = 0;
                 [unroll] for (int i = 0; i < 4; i++)
                 {
@@ -85,6 +76,20 @@ Shader "Benghazi/Water"
                 }
                 return r;
             }
+
+            Varyings vert(Attributes v)
+            {
+                Varyings o;
+                o.positionWS = TransformObjectToWorld(v.positionOS.xyz);
+                // the surface rides the swell (SeaSurf.cs cut the sea into a lattice and set the red channel)
+                o.lift = v.color.r;
+                o.positionWS.y += Swell(o.positionWS.xz, _Time.y).x * o.lift;
+                o.positionCS = TransformWorldToHClip(o.positionWS);
+                o.screenPos = ComputeScreenPos(o.positionCS);
+                o.fogFactor = ComputeFogFactor(o.positionCS.z);
+                return o;
+            }
+
 
             half3 Waves(float2 xz, float t)
             {
@@ -105,7 +110,7 @@ Shader "Benghazi/Water"
                 half3 n = Waves(i.positionWS.xz, t);
                 // the swell tilts the ripples with it; seen from a low eye its slopes make the long bands of light and dark
                 float3 sw = Swell(i.positionWS.xz, _Time.y);
-                n = normalize(n + half3(-sw.y, 0, -sw.z) * 1.7);
+                n = normalize(n + half3(-sw.y, 0, -sw.z) * 1.15);
                 half3 v = GetWorldSpaceNormalizeViewDir(i.positionWS);
 
                 // how deep the water is here, from the depth buffer (sea floor / rocks / wall below)
@@ -147,6 +152,12 @@ Shader "Benghazi/Water"
                 float roll = sin(depth * 4.6 + _Time.y * 1.45 + sw.x * 9);
                 half breaker = smoothstep(0.62, 0.97, roll) * saturate(1 - depth / 1.6) * saturate(depth * 6) * saturate(breakup * 1.3);
                 foam = max(foam, breaker * 0.75);
+                // the swell breaking: as a crest comes into the last three metres of depth it tumbles white, and the
+                // highest crests out at sea show a fleck of white cap
+                half shoal = saturate(1 - depth / 3.0) * saturate(depth * 3) * i.lift;
+                half crestFoam = smoothstep(0.14, 0.32, sw.x) * shoal * saturate(breakup * 1.4);
+                half whiteCap = smoothstep(0.30, 0.44, sw.x) * saturate(breakup * 2 - 0.9) * 0.45 * i.lift;
+                foam = max(foam, max(crestFoam * 0.85, whiteCap));
                 foam *= 1 - nearMan * 0.82;                                   // a wash round him, not a white ring
                 col = lerp(col, _FoamColor.rgb * (ambient + sun.color * 0.6 * shadow), foam);
 

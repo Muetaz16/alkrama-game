@@ -447,18 +447,18 @@ public static class CombatAudio
         if (lvl <= 0.001f) return;
         if (now >= nextFar)
         {
-            nextFar = now + Random.Range(FarBattleMin, FarBattleMax);
+            nextFar = now + Random.Range(FarBattleMin, FarBattleMax) * (1f + 1.8f * BattleSupport.Lull);       // the lull after the strikes: further apart
             int bursts = Random.value < 0.3f ? 2 : 1; float delay = 0;
             for (int i = 0; i < bursts; i++)                      // sometimes someone answers from another street
             {
                 float az = Random.value * 6.2832f;
-                PlayWorld(Pick(Id.FarBurst), lpos + new Vector3(Mathf.Cos(az), 0.1f, Mathf.Sin(az)) * 60f, lvl * Random.Range(0.14f, 0.36f), Random.Range(0.9f, 1.1f), delay, 180);
+                PlayWorld(Pick(Id.FarBurst), lpos + new Vector3(Mathf.Cos(az), 0.1f, Mathf.Sin(az)) * 60f, lvl * Random.Range(0.14f, 0.36f) * (1f - 0.45f * BattleSupport.Lull), Random.Range(0.9f, 1.1f), delay, 180);
                 delay += Random.Range(0.7f, 1.8f);
             }
         }
         if (now >= nextBoom)
         {
-            nextBoom = now + Random.Range(FarBoomMin, FarBoomMax);
+            nextBoom = now + Random.Range(FarBoomMin, FarBoomMax) * (1f + 3f * BattleSupport.Lull);
             float az = Random.value * 6.2832f;
             PlayWorld(Pick(Id.FarBoom), lpos + new Vector3(Mathf.Cos(az), 0.1f, Mathf.Sin(az)) * 60f, lvl * Random.Range(0.3f, 0.55f), Random.Range(0.9f, 1.08f), 0, 170);
         }

@@ -473,7 +473,7 @@ public class WeaponController : MonoBehaviour
     {
         if (!Aiming || W.melee || W.scope || aimT < 0.5f) return;
         float moving = Mathf.Clamp01(player.Speed / PlayerController.JogSpeed);
-        float amp = (0.05f + fatigue * 0.3f + moving * 0.12f) * player.Unsteady;
+        float amp = (0.05f + fatigue * 0.3f + moving * 0.12f) * player.Unsteady * ((TryGetComponent<TacticalMechanics>(out var tmSw) && tmSw.IsMounted) ? 0.15f : 1f);     // rested on cover: hardly any drift
         float t0 = swayT, t1 = swayT + Time.deltaTime; swayT = t1;
         float beat(float t) => Mathf.Pow(Mathf.Max(0, Mathf.Sin(t * (5f + fatigue * 5f))), 8) * fatigue * 0.6f;
         float nx(float t) => Mathf.Sin(t * 0.7f) * 0.6f + Mathf.Sin(t * 1.9f + 1.3f) * 0.4f;
@@ -527,7 +527,8 @@ public class WeaponController : MonoBehaviour
         if (k != null && k.digit2Key.wasPressedThisFrame) SelectSlot(current == 3 && !nadeOut && HeroRoster.Carries(1) ? 1 : 3);
         if (k != null && k.digit3Key.wasPressedThisFrame) SelectSlot(4);
         if (k != null && k.digit4Key.wasPressedThisFrame) SelectSlot(Nade);
-        if (k != null && k.bKey.wasPressedThisFrame && current == 3) cycleOptic = true;
+        // B at cover rests the gun on it (TacticalMechanics); the sight changes with B only away from cover
+        if (k != null && k.bKey.wasPressedThisFrame && current == 3 && !(TryGetComponent<TacticalMechanics>(out var tmB) && (tmB.CanMount || tmB.IsMounted))) cycleOptic = true;
         if (g != null && g.buttonNorth.wasPressedThisFrame) SelectSlot(NextCarried(1));
         if (m != null && Mathf.Abs(m.scroll.ReadValue().y) > 0.1f) SelectSlot(NextCarried(m.scroll.ReadValue().y < 0 ? 1 : -1));
         bool atClosedDoor = BuildingDoor.Nearest(transform.position, 2.2f) is { IsOpen: false };
@@ -547,7 +548,7 @@ public class WeaponController : MonoBehaviour
 
     void Fire()
     {
-        W.mag--; LastShotTime = Time.time; LastShotHeard = W.scope && HeroRoster.SvdSuppressed ? 14f : 45f;
+        W.mag--; LastShotTime = Time.time; StageStats.Shot(); LastShotHeard = W.scope && HeroRoster.SvdSuppressed ? 14f : 45f;
         var origin = cam.transform.position; var ct = cam.transform;
         var aimDir = cam.ViewportPointToRay(new Vector3(0.5f, 0.5f)).direction;
         // the bore is 6.5 cm under the sight line and the rifle is zeroed (AK 100 m, sniper 200 m): close up the
@@ -985,7 +986,7 @@ public class WeaponController : MonoBehaviour
 
     void OnGUI()
     {
-        if (GameStart.MenuOpen || DiverIntro.Running) return;
+        if (GameStart.MenuOpen || DiverIntro.AnyCine) return;
         float w = Screen.width, h = Screen.height, cx = w / 2, cy = h / 2;
         var white = Texture2D.whiteTexture;
         if (Aiming && W.scope && aimT > 0.88f)

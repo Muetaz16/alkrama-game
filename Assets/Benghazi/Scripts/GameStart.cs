@@ -98,7 +98,7 @@ public class GameStart : MonoBehaviour
         if (wc) { wc.externalInput = false; wc.frozen = false; }
         if (rig) rig.externalInput = false;
         if (Application.isFocused) { Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false; }
-        MenuMusic.MissionStarted();
+        MenuMusic.MissionStarted(); StageMusic.StageStarted();
         var director = FindFirstObjectByType<MissionDirector>();
         if (director) director.StartSelectedMission(storyPhase);
     }
@@ -137,7 +137,7 @@ public class GameStart : MonoBehaviour
         if (tm) tm.ApplyLoadoutGear();
         MenuOpen = false; returnToPause = false; MenuClosedUnscaledAt = Time.unscaledTime; Time.timeScale = keepScale; AudioListener.pause = false;
         handBack = true; handFrames = 0;
-        MenuMusic.MissionStarted();
+        MenuMusic.MissionStarted(); StageMusic.StageStarted();
         var director = FindFirstObjectByType<MissionDirector>();
         if (director) director.StartSelectedMission(storyPhase);
     }
@@ -1034,10 +1034,10 @@ public class GameStart : MonoBehaviour
         if (MenuItem(Row(), Tx("إعادة المهمة", "RESTART MISSION"), Tx("البدء من جديد في هذه المهمة", "Start this mission over"), ref about))
             GameLifecycle.RestartCurrentMission();
         if (MenuItem(Row(), Tx("القائمة الرئيسية", "MAIN MENU"), Tx("ترك المهمة والعودة إلى القائمة الرئيسية", "Leave the mission for the main menu"), ref about))
-            GameLifecycle.ReloadToMainMenu();
+            { StageMusic.Stop(); GameLifecycle.ReloadToMainMenu(); }
         row++;   // a gap before leaving the game
         if (MenuItem(Row(), Tx("خروج", "QUIT"), Tx("الخروج إلى سطح المكتب", "Quit to desktop"), ref about, danger: true))
-            Application.Quit();
+            { StageMusic.Stop(); Application.Quit(); }
 
         var stAbout = new GUIStyle(UiKit.StSmallLead) { wordWrap = false };
         UiKit.LabelShadow(new Rect(mx, my + (ih + gap) * row + h * 0.02f, mw, h * 0.03f),
@@ -1120,15 +1120,25 @@ public class GameStart : MonoBehaviour
         }
         y += rowH + gap;
 
-        UiKit.Section(new Rect(px, y, pw, h * 0.038f), Tx("لغة الواجهة والقوائم", "INTERFACE LANGUAGE"));
-        if (SimpleBtn(new Rect(px, y + h * 0.044f, pw * 0.49f, h * 0.060f), UiKit.ShapeAr("العربية"), Loc.IsArabic)) Loc.Set(Loc.Lang.Arabic);
-        if (SimpleBtn(new Rect(px + pw * 0.51f, y + h * 0.044f, pw * 0.49f, h * 0.060f), "ENGLISH", !Loc.IsArabic)) Loc.Set(Loc.Lang.English);
+        // the language (one half) and the music's level (the other): off, low, medium, high - in the menus and the fight
+        float lx = Loc.IsArabic ? px + pw * 0.52f : px, half = pw * 0.48f;
+        UiKit.Section(new Rect(lx, y, half, h * 0.038f), Tx("لغة الواجهة والقوائم", "INTERFACE LANGUAGE"));
+        if (SimpleBtn(new Rect(lx, y + h * 0.044f, half * 0.49f, h * 0.060f), UiKit.ShapeAr("العربية"), Loc.IsArabic)) Loc.Set(Loc.Lang.Arabic);
+        if (SimpleBtn(new Rect(lx + half * 0.51f, y + h * 0.044f, half * 0.49f, h * 0.060f), "ENGLISH", !Loc.IsArabic)) Loc.Set(Loc.Lang.English);
+        float mx = Loc.IsArabic ? px : px + pw * 0.52f, mw = (half - 21f) / 4f;
+        UiKit.Section(new Rect(mx, y, half, h * 0.038f), Tx("الموسيقى (المرحلة والقوائم)", "MUSIC (STAGE AND MENUS)"));
+        string[] musAr = { "كتم", "منخفض", "متوسط", "مرتفع" }, musEn = { "OFF", "LOW", "MED", "HIGH" };
+        for (int i = 0; i < 4; i++)
+        {
+            float rx = Loc.IsArabic ? mx + (3 - i) * (mw + 7f) : mx + i * (mw + 7f);
+            if (SimpleBtn(new Rect(rx, y + h * 0.044f, mw, h * 0.060f), Tx(musAr[i], musEn[i]), MusicSettings.Level == i)) MusicSettings.Level = i;
+        }
 
         var footR = new Rect(px, h * 0.872f, pw, h * 0.096f);
         UiKit.DrawGlassPanel(footR, UiKit.ObsidianDeep, UiKit.BorderDim);
         UiKit.LabelShadow(new Rect(footR.x + 20 * UiKit.U, footR.y + footR.height * 0.08f, footR.width - 40 * UiKit.U, footR.height * 0.42f),
-            Tx("ESC إيقاف مؤقت  ·  4 الرشاش  ·  1 أو 2 أو 5 سلاحك الثاني  ·  3 السكين  ·  6 القنبلة",
-               "ESC Pause  ·  4 Machine gun  ·  1, 2 or 5 Your second weapon  ·  3 Knife  ·  6 Grenade"),
+            Tx("ESC إيقاف مؤقت  ·  1 البندقية  ·  2 الرشاش  ·  3 آر بي جي  ·  4 القنبلة  ·  F السكين  ·  B تثبيت السلاح على الساتر",
+               "ESC Pause  ·  1 Rifle  ·  2 Machine gun  ·  3 RPG  ·  4 Grenade  ·  F Knife  ·  B Rest the gun on cover"),
             UiKit.StSmall, UiKit.TextMuted);
         UiKit.LabelShadow(new Rect(footR.x + 20 * UiKit.U, footR.y + footR.height * 0.50f, footR.width - 40 * UiKit.U, footR.height * 0.42f),
             Tx("G التقاط الذخيرة والتزوّد من الصناديق  ·  E (3 ث) فتح باب  ·  F اقتحام  ·  F1-F4 أوامر المغاوير",

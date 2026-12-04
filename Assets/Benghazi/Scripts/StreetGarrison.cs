@@ -34,6 +34,14 @@ public class StreetGarrison : MonoBehaviour
     }
 
     public static StreetGarrison Instance { get; private set; }
+    // the opening fight on the Corniche (MissionDirector): no man of the streets is posted within HoldRadius of HoldAt
+    public static Vector3 HoldAt; public static float HoldRadius;
+    public static int HeldBack;
+    public static void ClearHold()
+    {
+        if (HoldRadius <= 0) return; float r2 = HoldRadius * HoldRadius;
+        foreach (var s in Streets) for (int i = 0; i < s.Men; i++) { var m = s.man[i]; if (m && !m.IsDead && (m.transform.position - HoldAt).sqrMagnitude < r2) { mine.Remove(m); Destroy(m.gameObject); s.man[i] = null; HeldBack++; } }
+    }
     public static readonly List<Street> Streets = new();
     static readonly HashSet<EnemyAI> mine = new();
     public static int Alive { get; private set; }
@@ -48,7 +56,7 @@ public class StreetGarrison : MonoBehaviour
     EnemySpawner sp; Transform player; PlayerHealth ph; bool built, off; float next;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetStatics() { Instance = null; Streets.Clear(); mine.Clear(); Alive = Placed = Recycled = FallBacks = Calls = 0; }
+    static void ResetStatics() { HoldRadius = 0; HeldBack = 0; Instance = null; Streets.Clear(); mine.Clear(); Alive = Placed = Recycled = FallBacks = Calls = 0; }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Boot()
@@ -279,6 +287,7 @@ public class StreetGarrison : MonoBehaviour
             {
                 if (s.man[i] || s.fallen[i]) continue;
                 var at = s.posts[i]; float pd = Vector3.Distance(at, pp);
+                if (HoldRadius > 0 && (at - HoldAt).sqrMagnitude < HoldRadius * HoldRadius) continue;     // the opening fight is the first line's alone
                 if (pd < 14f) continue;                                             // you are standing on his place
                 if (pd < 60f && Seen(eye, at)) continue;                            // not in front of your eyes: wait until you look away or he is behind something
                 if (Alive >= MaxAlive && !MakeRoom(pp, eye, pd)) continue;

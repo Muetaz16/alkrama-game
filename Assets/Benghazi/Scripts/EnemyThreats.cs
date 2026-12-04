@@ -22,7 +22,7 @@ public class EnemyThreats : MonoBehaviour
     public static EnemyThreats Instance { get; private set; }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetStatics() { CalledTechnicals = CalledRiders = 0; FightAt = -1; MachineGunners = Snipers = RpgMen = RocketsFired = MinesLaid = MinesCalled = MinesBlown = CarBombsSent = CarBombsBlown = CarBombsStopped = TechnicalsSent = TechnicalsDestroyed = TechnicalRounds = TechnicalPauses = GunnersKilled = Garrisoned = Pushed = 0; Instance = null; clips = null; }
+    static void ResetStatics() { StageCarBombs = 0; AlleyStreetTime = 0; CalledTechnicals = CalledRiders = 0; FightAt = -1; MachineGunners = Snipers = RpgMen = RocketsFired = MinesLaid = MinesCalled = MinesBlown = AlleyWaves = AlleyWaveMen = AlleyWaveHeld = AlleyWaveNoRoom = CarBombsSent = CarBombsBlown = CarBombsStopped = TechnicalsSent = TechnicalsDestroyed = TechnicalRounds = TechnicalPauses = GunnersKilled = Garrisoned = Pushed = TechnicalsTaken = 0; Instance = null; clips = null; }
 
     EnemySpawner sp; Transform player; PlayerHealth ph; PlayerController pc;
     readonly Dictionary<EnemyAI, Role> roles = new();
@@ -36,6 +36,7 @@ public class EnemyThreats : MonoBehaviour
     public const int MaxTechnicals = 5, MaxCarBombs = 5;
     public static int CarBombsPlanned => 1 + ExtraCarBombs((int)Difficulty.Current);
     public static int ExtraCarBombs(int level) => level <= 0 ? 0 : Mathf.Clamp(level + 1, 2, 4);
+    public const int MaxCarBombsPerStage = 2; public static int StageCarBombs; int bombStage = -1;
     public static float FightAt = -1;                          // when the shooting started (the quiet start / the infiltration over)
     int Level => (int)Difficulty.Current;                      // 0 beginner .. 3 "you will not survive"
 
@@ -67,7 +68,10 @@ public class EnemyThreats : MonoBehaviour
             nextTech = Mathf.Max(nextTech, now + 30f);
             Debug.Log($"[threats] the fight is on: car bombs this mission {CarBombsPlanned} (one on the open Corniche{(CarBombsPlanned > 1 ? $", {CarBombsPlanned - 1} later in the open or the streets" : ", no more")})");
         }
-        if (now >= nextMine) { nextMine = now + 3f; LayMines(); }
+        // mines are laid in the streets and alleys, not on the open seafront
+        if (now >= nextMine) { nextMine = now + 3f; if (sp.Where == EnemySpawner.Ground.Street) LayMines(); }
+        if (MissionDirector.OpeningHold) { Mines(now); return; }
+        AlleyWave(now);        // the opening: its eight men and its one truck, nothing sent besides
         Mines(now);
         // (the men dug in along the streets are StreetGarrison's: four to ten on every street of the map)
         techs.RemoveAll(t => !t || t.Out);
@@ -76,14 +80,17 @@ public class EnemyThreats : MonoBehaviour
             nextTech = now + Mathf.Lerp(80f, 40f, Level / 3f) * Random.Range(0.8f, 1.25f);
             SendTechnical(Random.value < 0.35f);
         }
-        if (!car && now >= nextCar && CarBombsSent < CarBombsPlanned)
+        // the owner: never more than two car bombs in one stage, whatever the difficulty
+        var mdNow = MissionDirector.Active; int stageNow = mdNow ? (int)mdNow.Current : 0;
+        if (stageNow != bombStage) { bombStage = stageNow; StageCarBombs = 0; }
+        if (!car && now >= nextCar && CarBombsSent < CarBombsPlanned && StageCarBombs < MaxCarBombsPerStage)
         {
             // the first: on the open Corniche, before you are in the streets (left behind if you are already in them);
             // the later ones: in the open or in the streets and alleys, never indoors
             bool first = CarBombsSent == 0;
             bool here = first ? sp.Where == EnemySpawner.Ground.Open : sp.Where != EnemySpawner.Ground.Inside;
             if (!here) nextCar = now + 3f;
-            else if (SendCarBomb()) nextCar = now + Mathf.Lerp(85f, 50f, Level / 3f) * Random.Range(0.85f, 1.25f);
+            else if (SendCarBomb()) { StageCarBombs++; nextCar = now + Mathf.Lerp(85f, 50f, Level / 3f) * Random.Range(0.85f, 1.25f); }
             else nextCar = now + 5f;
         }
     }
@@ -104,7 +111,7 @@ public class EnemyThreats : MonoBehaviour
             // Nobody sits out the battle behind a wall: a man on the ground who has not had you in his sights for
             // a while leaves his cover and comes to where he can shoot (men on roofs stay where they are)
             if (e.SeesPlayer || !unseen.ContainsKey(e)) unseen[e] = now;
-            else if (!sp.Quiet && !MissionDirector.Infiltrating && !e.Posted && !e.Entering && now - unseen[e] > 9f && (e.GetHashCode() & 3) != 0 && !StreetGarrison.Holds(e, player.position))     // one in four holds his barricade whatever happens
+            else if (!sp.Quiet && !MissionDirector.Infiltrating && !e.Posted && !e.Entering && now - unseen[e] > (AlleyMan(e) ? 22f : 9f) && (e.GetHashCode() & (AlleyMan(e) ? 1 : 3)) != 0 && !StreetGarrison.Holds(e, player.position))     // one in four holds his barricade whatever happens; in the alleys one in two waits in ambush, and longer
             {
                 unseen[e] = now - 3f; Pushed++;
                 e.Release(0f); e.Hunt(player.position);
@@ -132,7 +139,7 @@ public class EnemyThreats : MonoBehaviour
     // you come back to it - by the level (more of the lightly armed blocks at the beginner level). The armoury is how
     // many machine guns, launchers and scoped rifles that block has IN ACTION at once: when a gunner falls his gun may
     // be picked up by the next man to come up, but there are never more of them than the block has.
-    class Armoury { public string kind; public int mg, rpg, sniper; }
+    class Armoury { public string kind; public int mg, rpg, sniper; public bool alley; }
     readonly Dictionary<Vector2Int, Armoury> armouries = new();
     public static string ArmouryLog = "";
     Vector2Int Block(Vector3 p) => new(Mathf.FloorToInt(p.x / 70f), Mathf.FloorToInt(p.z / 70f));
@@ -146,10 +153,41 @@ public class EnemyThreats : MonoBehaviour
         if (x < light) a = new Armoury { kind = "light: rifles", mg = y < 0.3 ? 1 : 0 };
         else if (x < light + mixed) a = new Armoury { kind = "mixed", mg = 1, rpg = Level >= 1 || y < 0.5 ? 1 : 0, sniper = y < 0.6 ? 1 : 0 };
         else a = new Armoury { kind = "strongpoint", mg = 2, rpg = Level >= 2 ? 2 : 1, sniper = Level >= 2 ? 2 : 1 };
+        // the streets and alleys are held differently from the open seafront: launchers at the corners and marksmen
+        // up above, men who wait for you in ambush rather than run at you (and the mines, see LayMines)
+        if (sp && sp.Narrow(p))
+        {
+            a.alley = true; a.rpg = Mathf.Max(a.rpg, Level >= 1 ? 2 : 1); a.sniper = Mathf.Max(a.sniper, 1); a.mg = Mathf.Min(a.mg, 1);
+            a.kind += " (alleys: launchers and marksmen)";
+        }
         armouries[key] = a;
         ArmouryLog += $"block {key}: {a.kind} (mg {a.mg}, rpg {a.rpg}, sniper {a.sniper}); ";
         Debug.Log($"[threats] block {key}: {a.kind} - machine guns {a.mg}, launchers {a.rpg}, scoped rifles {a.sniper}");
         return a;
+    }
+
+    bool AlleyMan(EnemyAI e) => armouries.TryGetValue(Block(e.transform.position), out var a) && a.alley;
+
+    // In the streets and alleys: every minute or so (sooner at the harder levels) a wave of riflemen comes out of the
+    // doorways and side lanes ahead of you - three to five with their AKs - over and above the street's own men.
+    // the clock runs only while he is in the streets and lanes (a step out into a square does not start it over)
+    public static int AlleyWaves, AlleyWaveMen, AlleyWaveHeld, AlleyWaveNoRoom; public static float AlleyStreetTime; float nextWave = -1;
+    void AlleyWave(float _)
+    {
+        if (sp.Where != EnemySpawner.Ground.Street) return;
+        float now = AlleyStreetTime += Time.deltaTime;
+        if (nextWave < 0) { nextWave = now + 12f; return; }
+        if (now < nextWave) return;
+        nextWave = now + Mathf.Lerp(70f, 38f, Level / 3f) * Random.Range(0.85f, 1.2f);
+        // the streets' garrisons fill the town's total, so the wave is held back by what is already round him, not by it
+        int near = 0; foreach (var e in EnemyAI.All) if (e && !e.IsDead && e.Alerted && (e.transform.position - player.position).sqrMagnitude < 70f * 70f) near++;
+        if (near >= 6 + Level * 2) { AlleyWaveHeld++; nextWave = now + 12f; return; }
+        int n = Level == 0 ? 3 : Random.Range(3, Level >= 2 ? 6 : 5);
+        var fwd = player.forward; fwd.y = 0; if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward; fwd.Normalize();
+        int got = sp.SpawnTacticalWave(player.position + fwd * 42f, n, 26f, false, false, EnemySpawner.Mobile + n);
+        if (got <= 0) { AlleyWaveNoRoom++; nextWave = now + 10f; return; }
+        AlleyWaves++; AlleyWaveMen += got; nextRadio = 0;
+        Radio(Loc.T($"موجة من {got} مسلحين تخرج من الأبواب والأزقة أمامكم! ببطء — تفقّدوا كل زاوية ونافذة.", $"{got} gunmen coming out of the doorways and lanes ahead! Slowly - check every corner and window."), 5f);
     }
 
     Role Draw(EnemyAI e, Armoury a)
@@ -243,6 +281,7 @@ public class EnemyThreats : MonoBehaviour
             }
         }
         foreach (var m in SquadManager.Mates) if (m && !m.IsDown) { float d = Vector3.Distance(m.transform.position, p); if (d < radius) m.TakeDamage(Mathf.Lerp(atCentre, atEdge, d / radius) * 0.6f); }
+        for (int i = SquadManager.Troopers.Count - 1; i >= 0; i--) { var m = SquadManager.Troopers[i]; if (m && !m.IsDown) { float d = Vector3.Distance(m.transform.position, p); if (d < radius) m.TakeDamage(Mathf.Lerp(atCentre, atEdge, d / radius) * 0.9f); } }
         for (int i = EnemyAI.All.Count - 1; i >= 0; i--)
         {
             var e = EnemyAI.All[i]; if (!e || e.IsDead || (spare && e.transform == spare)) continue;
@@ -282,6 +321,20 @@ public class EnemyThreats : MonoBehaviour
     // ---------- technicals ----------
     // A four-wheel-drive with a heavy machine gun or a twin anti-aircraft gun on it. It comes up the road to where
     // it can see you, stops, and rakes the street. Rifle fire into it will stop it in the end; a rocket does it at once.
+    /// <summary>The opening's truck: parked on the Corniche with the first line, broadside to the beach, its crew in it.
+    /// It does not drive about: it holds its place and its gun covers the seafront.</summary>
+    public Technical PlaceTechnical(Vector3 near, Vector3 lookAt, bool antiAircraft)
+    {
+        if (!player) { var p = FindFirstObjectByType<PlayerController>(); if (p) { player = p.transform; ph = p.GetComponent<PlayerHealth>(); } }
+        if (!NavMesh.SamplePosition(near, out var nh, 14f, NavMesh.AllAreas)) return null;
+        var carrier = new GameObject(antiAircraft ? "Technical (ZU-23-2) on the Corniche" : "Technical (KPV 14.5) on the Corniche"); carrier.transform.position = nh.position;
+        var to = Vector3.ProjectOnPlane(lookAt - nh.position, Vector3.up).normalized; if (to == Vector3.zero) to = Vector3.forward;
+        carrier.transform.rotation = Quaternion.LookRotation(Vector3.Cross(Vector3.up, to));      // broadside on to the beach
+        var t = carrier.AddComponent<Technical>(); t.Posted = true; t.Init(this, player, antiAircraft, Level); techs.Add(t);
+        TechnicalsSent++;
+        return t;
+    }
+
     public bool SendTechnical(bool antiAircraft)
     {
         if (TechnicalsSent >= MaxTechnicals) { StartWhy = $"the mission's {MaxTechnicals} vehicles have all been sent"; return false; }
@@ -320,6 +373,10 @@ public class EnemyThreats : MonoBehaviour
     }
 
     public static int GunnersKilled;
+    public static int TechnicalsTaken;
+    public void DriverDown(bool gunSilent) { nextRadio = 0; Radio(gunSilent ? Loc.T("أصبتَ السائق! العربة متوقفة.", "Driver down! The truck has stopped.") : Loc.T("أصبتَ السائق! العربة متوقفة والرامي مرتبك - أجهز عليه!", "Driver down! The truck has stopped and the gunner is rattled - finish him!"), 3f); }
+    public void TechnicalAbandoned() { nextRadio = 0; Radio(Loc.T("طاقم الفنية قُتل والعربة سليمة! اصعد إلى الرشاش واقلبه عليهم [E]", "The technical's crew is dead and the truck is whole! Get on the gun and turn it on them [E]"), 4f); }
+    public void Commandeered(bool driven) { TechnicalsTaken++; nextRadio = 0; Radio(driven ? Loc.T("على الرشاش! أحد رجالنا خلف المقود - نتقدّم ونتوقف عند الاشتباك.", "On the gun! One of ours is at the wheel - we push on and stop on contact.") : Loc.T("على الرشاش! لا أحد من رجالنا قريب ليقود - العربة ثابتة.", "On the gun! None of ours is near enough to drive - the truck stays put."), 4f); }
     public void GunnerDown() { GunnersKilled++; nextRadio = 0; Radio(Loc.T("سقط رامي المدفع! العربة صامتة!", "Gunner down! The gun is silent!"), 3f); }
     public void BeltChange() => Radio(Loc.T("الرامي يبدّل شريط الذخيرة! الآن، اضربه!", "He is changing belts! Hit him now!"), 5f);
 
@@ -449,15 +506,21 @@ public class EnemyThreats : MonoBehaviour
         if (CarBombsSent >= MaxCarBombs) { StartWhy = $"the mission's {MaxCarBombs} car bombs have all been sent"; return false; }
         // one of the cars of this street, started up out of your sight and driven at you
         var cars = FindObjectsByType<LODGroup>(FindObjectsInactive.Exclude).Where(l => l.transform.parent && l.transform.parent.name == "Cars" && !l.name.Contains("burnt") && !l.GetComponent<CarBomb>()).ToList();
-        if (cars.Count == 0 || sp.spots == null) return false;
+        if ((cars.Count == 0 && !GunFactory.SaloonReady) || sp.spots == null) return false;
         if (!StartPoint(55f, 130f, out var at)) return false;
         {
             var nh = new NavMeshHit { position = at };
-            var src = cars[Random.Range(0, cars.Count)];
             var carrier = new GameObject("Car bomb"); carrier.transform.position = nh.position;
             carrier.transform.rotation = Quaternion.LookRotation(Vector3.ProjectOnPlane(player.position - nh.position, Vector3.up).normalized);
-            var body = Instantiate(src.gameObject, carrier.transform); body.name = src.name;
-            body.transform.localPosition = Vector3.zero; body.transform.localRotation = Quaternion.identity;
+            // the old saloon (GunFactorySaloon), in one of the city's paints - or, without it, one of this street's cars
+            GameObject body = GunFactory.SaloonReady ? GunFactory.Saloon(carrier.transform, GunFactory.SaloonState.Clean, 4 + Random.Range(0, 6), Random.Range(0, 1000)) : null;
+            if (body) body.name = "saloon car bomb";
+            else
+            {
+                var src = cars[Random.Range(0, cars.Count)];
+                body = Instantiate(src.gameObject, carrier.transform); body.name = src.name;
+                body.transform.localPosition = Vector3.zero; body.transform.localRotation = Quaternion.identity;
+            }
             car = carrier.AddComponent<CarBomb>(); car.Init(this, player, body, Mathf.Lerp(8.5f, 12.5f, Level / 3f));
             CarBombsSent++;
             nextRadio = 0;
@@ -699,15 +762,17 @@ public class EnemyRocket : MonoBehaviour
 // straight, and goes off when it reaches him - or when enough rounds have gone into it, wherever it then is.
 public class CarBomb : MonoBehaviour
 {
-    EnemyThreats owner; Transform player; NavMeshAgent agent; Damageable hp; float nextPath, born; bool done, warned;
+    EnemyThreats owner; Transform player; NavMeshAgent agent; Damageable hp; float nextPath, born; bool done, warned; GameObject body; Transform[] wheels; float spin;
 
     public void Init(EnemyThreats o, Transform p, GameObject body, float speed)
     {
-        owner = o; player = p; born = Time.time;
+        owner = o; player = p; born = Time.time; this.body = body;
+        wheels = body.name.StartsWith("saloon") ? GunFactory.SaloonWheels(body) : new Transform[0];
         var fire = body.GetComponent<CarFire>(); if (fire) Destroy(fire);
         agent = gameObject.AddComponent<NavMeshAgent>();
         agent.radius = 1.0f; agent.height = 1.6f; agent.speed = speed; agent.acceleration = 7f; agent.angularSpeed = 110f; agent.stoppingDistance = 0f; agent.autoBraking = false;
         agent.obstacleAvoidanceType = ObstacleAvoidanceType.LowQualityObstacleAvoidance;
+        NoClip.ForVehicle(gameObject).Settle();
         hp = gameObject.AddComponent<Damageable>(); hp.health = 260f; hp.fallsOver = false; hp.onHit = _ => { if (hp.health <= 0) Blow(true); };
         VehicleEngine.Attach(gameObject, VehicleEngine.Kind.CarBomb, agent, player);       // heard coming: a flat-out old engine, nothing else
     }
@@ -716,6 +781,8 @@ public class CarBomb : MonoBehaviour
     {
         if (done || !player) return;
         if (Time.time >= nextPath && agent.isOnNavMesh) { nextPath = Time.time + 0.3f; agent.SetDestination(player.position); }
+        spin += agent.velocity.magnitude / 0.31f * Mathf.Rad2Deg * Time.deltaTime;          // the wheels turn with the road
+        foreach (var w in wheels) if (w) w.localRotation = Quaternion.Euler(spin, 0, 0);
         var d = player.position - transform.position; d.y = 0;
         if (!warned && d.magnitude < 60f) { warned = true; if (owner) owner.CarBombClose(transform.position, d.magnitude); }
         if (d.magnitude < 5.5f) Blow(false);
@@ -732,56 +799,123 @@ public class CarBomb : MonoBehaviour
         if (owner) owner.CarBombDone(stopped);
         // what is left of it: a blackened shell, burning
         if (agent) Destroy(agent);
-        foreach (var r in GetComponentsInChildren<Renderer>()) foreach (var m in r.materials) Rp.Color(m, new Color(0.07f, 0.06f, 0.055f));
-        foreach (Transform t in GetComponentsInChildren<Transform>()) if (t.name.StartsWith("Pane ")) t.gameObject.SetActive(false);
-        var body = transform.childCount > 0 ? transform.GetChild(0).gameObject : gameObject;
+        GameObject wreck = null;
+        if (body && body.name.StartsWith("saloon"))
+        {
+            // the saloon as the fire leaves it: black and rust, no glass, no tyres, the seat frames
+            wreck = GunFactory.Saloon(transform, GunFactory.SaloonState.Burnt, 4, Random.Range(0, 1000));
+            if (wreck) { wreck.name = "saloon car bomb burnt"; Destroy(body); body = wreck; }
+        }
+        if (!wreck)
+        {
+            foreach (var r in GetComponentsInChildren<Renderer>()) foreach (var m in r.materials) Rp.Color(m, new Color(0.07f, 0.06f, 0.055f));
+            foreach (Transform t in GetComponentsInChildren<Transform>()) if (t.name.StartsWith("Pane ")) t.gameObject.SetActive(false);
+            if (!body) body = transform.childCount > 0 ? transform.GetChild(0).gameObject : gameObject;
+        }
         if (!body.GetComponent<CarFire>()) body.AddComponent<CarFire>();
         Destroy(hp); Destroy(this);
     }
 }
 
-// A "technical": a pickup with a heavy gun in its bed and a gunner on the seat. It drives up to where it has the
-// street, turns broadside (the gun cannot fire through its own cab), and rakes the street in bursts. BETWEEN bursts
-// the gun is silent for a few seconds while the gunner finds you again, and after every fourth burst for longer
-// while he changes belts - that is when to shoot him, or to put a rocket or a grenade into the truck.
-// The gunner sits in the open and is a target of his own: with him dead the gun does not fire again.
+// A "technical": a pickup with a heavy gun in its bed, a driver in the cab and a gunner on the gun's seat. It drives
+// up to where it has the street, turns broadside (the gun cannot fire through its own cab), and rakes the street in
+// bursts. BETWEEN bursts the gun is silent for a few seconds while the gunner finds you again, and after every fourth
+// burst for longer while he changes belts - that is when to shoot him, or to put a rocket or a grenade into the truck.
+// The two men are targets of their own (SeatedCrew):
+//   - the driver, through the windscreen or a side window: the truck rolls to a stop where it is, and the gunner,
+//     shaken, looks round for a few seconds before he fires again - wildly;
+//   - the gunner: the gun is silent; a driver still alive turns the truck round and drives off out of the fight;
+//   - both of them, with the truck still whole: it stands abandoned in the street - the player can climb up to the
+//     gun (MountedGun) and turn it on them, and a man of his own takes the wheel.
+// Wrecked (enough rounds, a rocket, grenades) it burns, with whoever is in it.
 public class Technical : MonoBehaviour
 {
-    EnemyThreats owner; Transform player; NavMeshAgent agent; Damageable hp, gunnerHp; PlayerHealth ph; TechnicalModel.Built m;
-    bool aa, done, silenced; int level, burst, bursts; float nextPath, nextShot, pauseUntil, born, yawA, pitchA;
+    EnemyThreats owner; Transform player; NavMeshAgent agent; Damageable hp; PlayerHealth ph; TechnicalModel.Built m;
+    SeatedCrew driver, gunner;
+    bool aa, done, silenced, driverDead, fleeing; int level, burst, bursts; float nextPath, nextShot, pauseUntil, born, yawA, pitchA, shakenUntil = -1, fledAt;
     public bool Firing { get; private set; }
+    public bool Posted;                 // the opening's truck: holds its place on the Corniche (it moves only if it loses you for long)
+    float lostSince = -1;
     public bool Paused => Time.time < pauseUntil;
     public bool GunnerAlive => !silenced && !done;
-    public bool Out => done || silenced;
+    public bool DriverAlive => !driverDead && !done;
+    public bool Wrecked => done;
+    public bool Out => done || silenced || Captured;
+    public bool Captured { get; private set; }
+    public bool Shaken => !done && !silenced && Time.time < shakenUntil;
+    public bool Wild => driverDead && !silenced && !done;
+    /// <summary>Both of the crew dead and the truck whole: the player can take the gun.</summary>
+    public bool Abandoned => !done && silenced && driverDead && !Captured;
     public Transform Gunner => m?.gunner;
+    public Transform DriverMan => m?.driver;
+    public TechnicalModel.Built Model => m;
+    public bool AntiAircraft => aa;
+    public float Health => hp ? hp.health : 0f;
+    public static int DriversKilled, Abandons, Fled;
+    public static readonly List<Technical> All = new();
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetStatics() { DriversKilled = Abandons = Fled = 0; All.Clear(); }
 
     public void Init(EnemyThreats o, Transform p, bool antiAircraft, int lvl)
     {
-        owner = o; player = p; aa = antiAircraft; level = lvl; born = Time.time; ph = p.GetComponent<PlayerHealth>();
+        owner = o; player = p; aa = antiAircraft; level = lvl; born = Time.time; ph = p ? p.GetComponent<PlayerHealth>() : null;
         m = TechnicalModel.Build(transform, aa);
         agent = gameObject.AddComponent<NavMeshAgent>();
         agent.radius = 1.1f; agent.height = 1.9f; agent.speed = 9f; agent.acceleration = 6f; agent.angularSpeed = 100f; agent.stoppingDistance = 2f;
         agent.obstacleAvoidanceType = ObstacleAvoidanceType.LowQualityObstacleAvoidance;
+        NoClip.ForVehicle(gameObject, m.yaw).Settle();                                      // never through a wall or a railing
         hp = gameObject.AddComponent<Damageable>(); hp.health = aa ? 520f : 420f; hp.fallsOver = false; hp.onHit = _ => { if (hp && hp.health <= 0) Wreck(); };
-        gunnerHp = m.gunner.gameObject.AddComponent<Damageable>(); gunnerHp.health = 55f; gunnerHp.fallsOver = false; gunnerHp.onHit = _ => { if (gunnerHp && gunnerHp.health <= 0) GunnerDown(); };
+        driver = SeatedCrew.Place("Driver", m.driverSeat, m.driverHandL, m.driverHandR, m.driverFootL, m.driverFootR, true, 70f);
+        gunner = SeatedCrew.Place("Gunner", m.gunnerSeat, m.gunnerHandL, m.gunnerHandR, m.gunnerFootL, m.gunnerFootR, false, 60f);
+        m.driver = driver.transform; m.gunner = gunner.transform;
+        driver.onDeath = _ => DriverDown(); gunner.onDeath = _ => GunnerDown();
         VehicleEngine.Attach(gameObject, VehicleEngine.Kind.Technical, agent, player);     // heard coming: a deep diesel
+        All.Add(this); MountedGun.Ensure(player);
+    }
+
+    void OnDestroy() => All.Remove(this);
+
+    /// <summary>For the probes: held still for a picture (no driving, no shooting).</summary>
+    public void ProbeHold(bool hold) { enabled = !hold; if (agent && agent.isOnNavMesh) agent.isStopped = hold; }
+
+    void Wheels()
+    {
+        if (m?.wheels == null) return;
+        Vector3 v = agent && agent.enabled ? agent.velocity : Vector3.zero;
+        float speed = Vector3.Dot(v, transform.forward); if (Mathf.Abs(speed) < 0.02f) return;
+        float deg = speed / GunFactory.WheelR * Mathf.Rad2Deg * Time.deltaTime;
+        foreach (var w in m.wheels) if (w) w.Rotate(transform.right, deg, Space.World);
     }
 
     void Update()
     {
-        if (done || silenced || !player) return;
+        if (done) return;
+        Wheels();
+        if (Captured) { Commandeered(); return; }
+        if (!player) return;
         float now = Time.time;
+        if (silenced) { if (fleeing) Flee(now); return; }
+        if (MissionDirector.Infiltrating)
+        {
+            // nobody knows he is here yet: the gunner idles on his seat, the gun turning slowly over the seafront
+            yawA = Mathf.Sin(now * 0.12f) * 35f; m.yaw.localRotation = Quaternion.Euler(0, yawA, 0); m.cradle.localRotation = Quaternion.Euler(pitchA = -3f, 0, 0);
+            if (agent && agent.isOnNavMesh) agent.isStopped = true; Firing = false; return;
+        }
         var tgt = player.position + Vector3.up * 1.0f; var eye = m.yaw.position + Vector3.up * 0.25f; float dist = Vector3.Distance(eye, tgt);
         bool line = !Physics.Linecast(eye, tgt, out var h, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) || h.collider.transform.IsChildOf(player) || h.collider.transform.IsChildOf(transform);
         bool stand = line && dist < 80f;
-        // comes on until it has the street, then stands; moves again if you get out of its sight
+        // comes on until it has the street, then stands; moves again if you get out of its sight. No driver: it stays
         if (now >= nextPath && agent && agent.isOnNavMesh)
         {
-            nextPath = now + 0.4f; agent.isStopped = stand; agent.updateRotation = !stand;
-            if (!stand) agent.SetDestination(player.position);
+            nextPath = now + 0.4f;
+            if (Posted) lostSince = line ? -1 : lostSince < 0 ? now : lostSince;
+            bool hold = Posted && (lostSince < 0 || now - lostSince < 25f);        // the posted truck moves only when it has lost you for a while
+            if (driverDead || hold) { agent.isStopped = true; agent.updateRotation = false; }
+            else { agent.isStopped = stand; agent.updateRotation = !stand; if (!stand) agent.SetDestination(player.position); }
         }
         var flat = Vector3.ProjectOnPlane(tgt - transform.position, Vector3.up).normalized;
-        if (stand && flat != Vector3.zero)
+        if (stand && flat != Vector3.zero && !driverDead)
         {
             // broadside on: whichever side is nearer
             var side = Vector3.Cross(Vector3.up, flat); if (Vector3.Dot(side, transform.forward) < 0) side = -side;
@@ -790,26 +924,37 @@ public class Technical : MonoBehaviour
         // the gun: round on its pedestal, up and down in its cradle
         var local = m.body.InverseTransformDirection((tgt - m.yaw.position).normalized);
         float wantYaw = Mathf.Atan2(local.x, local.z) * Mathf.Rad2Deg, wantPitch = Mathf.Clamp(-Mathf.Asin(Mathf.Clamp(local.y, -1, 1)) * Mathf.Rad2Deg, -70f, 12f);
+        bool shaken = now < shakenUntil;
+        if (shaken)
+        {
+            // the driver is hit: the gunner looks round, swings the gun one way and the other, does not fire
+            wantYaw = yawA + Mathf.Sin(now * 1.7f) * 60f; wantPitch = -6f + Mathf.Sin(now * 2.3f) * 8f;
+            if (gunner) gunner.headYaw = Mathf.Sin(now * 2.6f) * 55f;
+        }
+        else if (gunner) gunner.headYaw = 0f;
         bool changing = now < pauseUntil && pauseUntil - now > 0.6f && beltChange;
-        yawA = Mathf.MoveTowardsAngle(yawA, wantYaw, (changing ? 0f : 65f) * Time.deltaTime);
+        yawA = Mathf.MoveTowardsAngle(yawA, wantYaw, (changing ? 0f : shaken ? 40f : 65f) * Time.deltaTime);
         pitchA = Mathf.MoveTowards(pitchA, changing ? -18f : wantPitch, 45f * Time.deltaTime);       // muzzles up while he works on the feed
         m.yaw.localRotation = Quaternion.Euler(0, yawA, 0); m.cradle.localRotation = Quaternion.Euler(pitchA, 0, 0);
-        // the gunner: into the gun while it fires, back off it in the pauses, over to the ammunition box for a belt
-        float lean = now < pauseUntil ? (beltChange ? 1f : 0.45f) : 0f; gunnerLean = Mathf.MoveTowards(gunnerLean, lean, Time.deltaTime * 2.5f);
-        m.gunner.localRotation = Quaternion.Euler(-9f * gunnerLean, (aa ? -1 : 1) * 24f * (beltChange ? gunnerLean : 0), 0);
-        bool overCab = Mathf.Abs(Mathf.DeltaAngle(yawA, 0)) < 28f && pitchA > -14f;
-        Firing = line && dist < 170f && !overCab && Mathf.Abs(Mathf.DeltaAngle(yawA, wantYaw)) < 5f && Mathf.Abs(pitchA - wantPitch) < 5f;
+        pitchA = Mathf.Min(pitchA, -GunClearance.MinUp(m, yawA));             // over the cab, not through it (GunClearance)
+        m.cradle.localRotation = Quaternion.Euler(pitchA, 0, 0);
+        GunClearance.Sway(m, Time.deltaTime);                                  // the truck rocks on its springs as he fires
+        // where the cab hides the target the barrels can only go over it: a man spraying wildly fires anyway (high, over
+        // the roof), an aimed burst is held unless the target sits just above the cab's line
+        float lowest = -GunClearance.MinUp(m, yawA), canPitch = Mathf.Min(wantPitch, lowest);
+        bool overCab = !Wild && wantPitch - lowest > 4f;
+        Firing = !shaken && line && dist < 170f && !overCab && Mathf.Abs(Mathf.DeltaAngle(yawA, wantYaw)) < (Wild ? 12f : 5f) && Mathf.Abs(pitchA - canPitch) < (Wild ? 10f : 5f);
         if (now < pauseUntil) { Firing = false; return; }
         beltChange = false;
-        if (!Firing || now < nextShot) { if (now - born > 240f && !line) Wreck(); return; }
+        if (!Firing || now < nextShot) { if (!Posted && now - born > 240f && !line && !driverDead) Wreck(); return; }
         if (burst <= 0) burst = aa ? Random.Range(12, 20) : Random.Range(8, 14);
         nextShot = now + (aa ? 0.085f : 0.105f);
         var mz = (burst & 1) == 0 ? m.muzzleA : m.muzzleB;
-        // a heavy gun on a rocking truck: it walks its fire on to you; cover stops it
-        float chance = Mathf.Lerp(0.2f, 0.04f, Mathf.InverseLerp(25f, 150f, dist)) * Mathf.Lerp(0.7f, 1.3f, level / 3f);
+        // a heavy gun on a rocking truck: it walks its fire on to you; cover stops it. Without his driver he sprays
+        float chance = Mathf.Lerp(0.2f, 0.04f, Mathf.InverseLerp(25f, 150f, dist)) * Mathf.Lerp(0.7f, 1.3f, level / 3f) * (Wild ? 0.35f : 1f);
         var pc = player.GetComponent<PlayerController>(); if (pc && pc.crouch) chance *= 0.6f; if (pc && pc.Speed > 3f) chance *= 0.7f;
         bool hit = Random.value < chance;
-        var end = hit ? tgt : tgt + new Vector3(Random.Range(-1f, 1f), Random.Range(-0.6f, 0.9f), Random.Range(-1f, 1f)) * Mathf.Lerp(1.2f, 4f, dist / 120f);
+        var end = hit ? tgt : tgt + new Vector3(Random.Range(-1f, 1f), Random.Range(-0.6f, 0.9f), Random.Range(-1f, 1f)) * Mathf.Lerp(1.2f, 4f, dist / 120f) * (Wild ? 2.2f : 1f);
         var dir = (end - mz.position).normalized; var stop = mz.position + dir * 260f;
         if (Physics.Raycast(mz.position, dir, out var rh, 260f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
         {
@@ -817,7 +962,7 @@ public class Technical : MonoBehaviour
             if (rh.collider.transform.IsChildOf(player)) { if (ph) ph.Damage(aa ? Random.Range(16f, 24f) : Random.Range(10f, 16f), transform.position); }
             else if (!rh.collider.transform.IsChildOf(transform) && CarDamage.Hit(rh, dir, true) == CarDamage.None) CombatFx.Impact(rh, dir);
         }
-        CombatFx.Tracer(mz.position, stop, false, true); CombatFx.Muzzle(mz.position, dir, true, false); CombatAudio.Shot(aa ? CombatAudio.Hmg : CombatAudio.Pkm, mz.position, false);
+        CombatFx.Tracer(mz.position, stop, false, true); CombatFx.Muzzle(mz.position, dir, true, false); CombatAudio.Shot(aa ? CombatAudio.Hmg : CombatAudio.Pkm, mz.position, false); GunClearance.Kick(m);
         EnemyThreats.TechnicalRounds++;
         if (--burst <= 0)
         {
@@ -828,33 +973,131 @@ public class Technical : MonoBehaviour
             if (beltChange && owner) owner.BeltChange();
         }
     }
-    bool beltChange; float gunnerLean;
+    bool beltChange;
 
-    void Slump()
+    // the gunner is dead and the driver is not: he turns the truck round and gets out of the fight
+    void Flee(float now)
     {
-        if (!m.gunner) return;
-        var col = m.gunner.GetComponent<Collider>(); if (col) col.enabled = false;
-        m.gunner.localRotation = Quaternion.Euler(38f, 0, (aa ? -1 : 1) * 62f); m.gunner.localPosition += new Vector3(0, -0.12f, 0);
-        m.cradle.localRotation = Quaternion.Euler(-26f, 0, 0);
+        if (!agent || !agent.isOnNavMesh) return;
+        if (now >= nextPath)
+        {
+            nextPath = now + 1.0f; agent.isStopped = false; agent.updateRotation = true; agent.speed = 11f;
+            var away = transform.position + (transform.position - player.position).normalized * 70f;
+            if (NavMesh.SamplePosition(away, out var nh, 25f, NavMesh.AllAreas)) agent.SetDestination(nh.position);
+        }
+        // gone round a corner and far enough: out of this fight
+        var cam = Camera.main;
+        if (now - fledAt > 14f && Vector3.Distance(transform.position, player.position) > 90f && cam)
+        {
+            var vp = cam.WorldToViewportPoint(transform.position);
+            if (vp.z < 0 || vp.x < -0.1f || vp.x > 1.1f || Physics.Linecast(cam.transform.position, transform.position + Vector3.up, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            { Fled++; Debug.Log($"[technical] the driver got away with it at {now:F0} s"); Destroy(gameObject); }
+        }
+    }
+
+    void DriverDown()
+    {
+        if (done || driverDead) return;
+        driverDead = true; DriversKilled++;
+        if (agent && agent.isOnNavMesh) { agent.isStopped = true; agent.updateRotation = false; agent.velocity *= 0.3f; }
+        fleeing = false;
+        if (!silenced) { shakenUntil = Time.time + Random.Range(3.5f, 5.5f); pauseUntil = 0; burst = 0; }
+        var eng = GetComponent<VehicleEngine>(); if (eng && silenced) eng.Kill();
+        if (owner) owner.DriverDown(silenced);
+        if (Abandoned) { Abandons++; if (owner) owner.TechnicalAbandoned(); }
     }
 
     void GunnerDown()
     {
         if (done || silenced) return; silenced = true; Firing = false;
-        Slump(); if (agent && agent.isOnNavMesh) agent.isStopped = true;
-        if (gunnerHp) Destroy(gunnerHp);
+        m.cradle.localRotation = Quaternion.Euler(-26f, 0, 0);
         if (owner) owner.GunnerDown();
+        if (!driverDead) { fleeing = true; fledAt = Time.time; nextPath = 0; }
+        else
+        {
+            if (agent && agent.isOnNavMesh) agent.isStopped = true;
+            var eng = GetComponent<VehicleEngine>(); if (eng) eng.Kill();
+            Abandons++; if (owner) owner.TechnicalAbandoned();
+        }
     }
 
-    void Wreck()
+    // ---------------------------------------------------------------------------------------------------------
+    // taken: the player on the gun, a man of his own at the wheel (MountedGun drives this)
+    // ---------------------------------------------------------------------------------------------------------
+    SeatedCrew mate; Transform mateWas; Vector3? goal; float contactUntil, nextGoal; public static int Commandeers;
+    public SeatedCrew Mate => mate;
+    public bool Stopped => !agent || !agent.isOnNavMesh || agent.isStopped || agent.velocity.magnitude < 0.3f;
+    public string DriveState { get; private set; } = "";
+
+    /// <summary>The dead are pulled out; the player takes the gun; "mateGo" (a squad mate, or null) takes the wheel.</summary>
+    public SeatedCrew DriverCrew => driver;
+    public SeatedCrew GunnerCrew => gunner;
+    public void Commandeer(GameObject mateGo, bool deadOut = false)
+    {
+        if (!Abandoned) return;
+        Captured = true; Commandeers++; Firing = false;
+        // the dead out on the road, on the far side from the fight (the cinematic has already put them there)
+        var side = transform.right * (Vector3.Dot(transform.right, (player.position - transform.position)) > 0 ? -1f : 1f);
+        if (!deadOut) foreach (var c in new[] { driver, gunner })
+            if (c) c.Unseat(Ground(transform.position + side * 2.1f + transform.forward * (c == driver ? 0.6f : -1.6f)), Quaternion.LookRotation(transform.forward), true);
+        driver = gunner = null; m.driver = m.gunner = null;
+        if (mateGo)
+        {
+            mate = SeatedCrew.Mate(mateGo, m.driverSeat, m.driverHandL, m.driverHandR, m.driverFootL, m.driverFootR);
+            var eng = GetComponent<VehicleEngine>(); if (eng) eng.Revive();
+        }
+        if (agent) { agent.enabled = true; agent.speed = 4.6f; agent.acceleration = 2.4f; agent.angularSpeed = 55f; agent.stoppingDistance = 4f; }      // carefully: a man at the wheel who has just taken it
+        hp.health = Mathf.Max(hp.health, 160f);
+        if (owner) owner.Commandeered(mate != null);
+    }
+
+    /// <summary>The player gets off: the mate gets out too and goes back to the squad.</summary>
+    public SeatedCrew Release()
+    {
+        var mt = mate; mate = null;
+        if (agent && agent.isOnNavMesh) agent.isStopped = true;
+        Captured = false;  // abandoned again: it can be taken again
+        return mt;
+    }
+
+    static Vector3 Ground(Vector3 p) => Physics.Raycast(p + Vector3.up * 2f, Vector3.down, out var h, 5f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) ? h.point : p;
+
+    void Commandeered()
+    {
+        if (!agent || !agent.isOnNavMesh || !mate) { DriveState = mate ? "no road" : "no driver: the truck stands"; return; }
+        float now = Time.time;
+        // contact: an enemy close enough and in the open - he stops so the gun has a steady platform
+        bool contact = false;
+        foreach (var e in EnemyAI.All)
+        {
+            if (!e || e.IsDead) continue;
+            float d = Vector3.Distance(e.transform.position, transform.position); if (d > 55f) continue;
+            if (!Physics.Linecast(m.yaw.position, e.transform.position + Vector3.up * 1.3f, out var lh, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) || lh.collider.transform.IsChildOf(e.transform)) { contact = true; break; }
+        }
+        if (contact) contactUntil = now + 4f;
+        if (now < contactUntil) { agent.isStopped = true; DriveState = "contact: holding"; return; }
+        if (now >= nextGoal || !goal.HasValue)
+        {
+            nextGoal = now + 2f;
+            var wp = TacticalHud.Instance ? TacticalHud.Instance.Waypoint : null;
+            Vector3 want = wp ?? transform.position + transform.forward * 40f;
+            if ((want - transform.position).sqrMagnitude < 36f) want = transform.position + transform.forward * 40f;
+            if (NavMesh.SamplePosition(want, out var nh, 20f, NavMesh.AllAreas)) { goal = nh.position; agent.SetDestination(nh.position); }
+        }
+        agent.isStopped = false; agent.updateRotation = true;
+        DriveState = goal.HasValue ? $"driving, {Vector3.Distance(transform.position, goal.Value):F0} m to go" : "driving";
+    }
+
+    public void Wreck()
     {
         if (done) return; done = true; Firing = false; EnemyThreats.TechnicalsDestroyed++;
         var eng = GetComponent<VehicleEngine>(); if (eng) eng.Kill();
         EnemyThreats.Blast(transform.position + Vector3.up, 8f, 60f, 6f);
         if (agent) Destroy(agent);
-        Slump(); TechnicalModel.Burn(transform);
+        foreach (var c in new[] { driver, gunner }) if (c && !c.Dead) c.Die();
+        m.cradle.localRotation = Quaternion.Euler(-26f, 0, 0);
+        TechnicalModel.Burn(transform);
         if (m.body && !m.body.GetComponent<CarFire>()) m.body.gameObject.AddComponent<CarFire>();
-        if (gunnerHp) Destroy(gunnerHp);
         Destroy(hp);
     }
 }

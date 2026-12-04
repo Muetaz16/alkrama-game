@@ -50,7 +50,7 @@ public class BuildingDoor : MonoBehaviour
         if (doorway) doorway.open = OpenOutward;
     }
     void OnDisable() { All.Remove(this); if (doorway && doorway.open == OpenOutward) doorway.open = null; }
-    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)] static void ResetStatics() { All.Clear(); player = null; nextFind = 0; HoldProgress = 0f; HoldingDoor = null; }
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)] static void ResetStatics() { All.Clear(); Stopped = 0; player = null; nextFind = 0; HoldProgress = 0f; HoldingDoor = null; }
     public static void ClearSceneCaches() { player = null; nextFind = 0; HoldProgress = 0f; HoldingDoor = null; }
 
     /// <summary>The door nearest to a point (for tests and scripted moves); null when none is within maxDist.</summary>
@@ -78,6 +78,29 @@ public class BuildingDoor : MonoBehaviour
     public void Close() => Swing(0f, swingTime);
     public void Toggle(Vector3 from) { if (IsOpen) Close(); else Open(from); }
 
+    public static int Stopped;
+    static readonly Collider[] hits = new Collider[16];
+    BoxCollider leaf;
+    /// <summary>Does the leaf (shrunk a little, and clear of its own hinge and jamb) overlap anything solid but men?</summary>
+    bool Blocked()
+    {
+        if (!leaf) { foreach (var b in GetComponentsInChildren<BoxCollider>()) if (!b.isTrigger) { leaf = b; break; } if (!leaf) return false; }
+        var lt = leaf.transform; var c = leaf.center; var sz = leaf.size;
+        // its long horizontal side runs from the hinge: shorten it at the hinge end (the jamb), thin it, lift it off the floor
+        int ax = sz.x >= sz.z ? 0 : 2; var hingeL = lt.InverseTransformPoint(transform.position);
+        float side = Mathf.Sign(c[ax] - hingeL[ax]); c[ax] += side * 0.06f; sz[ax] = Mathf.Max(0.1f, sz[ax] - 0.28f);      // 0.2 m off at the hinge, 0.08 m at the free edge (the far jamb)
+        int th = ax == 0 ? 2 : 0; sz[th] = Mathf.Max(0.01f, sz[th] * 0.6f); sz.y = Mathf.Max(0.2f, sz.y - 0.22f);      // off the floor and the lintel
+        var half = Vector3.Scale(sz * 0.5f, lt.lossyScale);
+        int n = Physics.OverlapBoxNonAlloc(lt.TransformPoint(c), half, hits, lt.rotation, ~(1 << 2), QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < n; i++)
+        {
+            var col = hits[i]; if (!col || col.transform.IsChildOf(transform) || NoClip.IsMan(col)) continue;
+            if (col.attachedRigidbody && !col.attachedRigidbody.isKinematic) continue;
+            return true;
+        }
+        return false;
+    }
+
     void Swing(float to, float duration)
     {
         if (Mathf.Approximately(to, target)) return;
@@ -91,8 +114,11 @@ public class BuildingDoor : MonoBehaviour
         {
             t = Mathf.Min(1f, t + Time.deltaTime / Mathf.Max(0.05f, activeSwing));
             float e = t * t * (3f - 2f * t);                         // eases in and out
+            float was = angle;
             angle = Mathf.Lerp(from, target, e);
             transform.localRotation = closed * Quaternion.Euler(0f, angle, 0f);
+            // the leaf stops where it meets something (a shelf, a rack, a wall at an angle) - never through it
+            if (target != 0f && Blocked()) { angle = was; transform.localRotation = closed * Quaternion.Euler(0f, angle, 0f); target = angle; t = 1f; Stopped++; }
             if (t >= 1f && target == 0f) Latch();
         }
 

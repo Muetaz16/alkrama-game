@@ -1,0 +1,445 @@
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+// The enemy's gun turned on them. A technical whose driver and gunner are both dead, and the truck still whole,
+// stands abandoned (Technical.Abandoned). Walk up to its bed and press E (gamepad: X/Square): the dead are pulled out,
+// you climb on to the gun's seat and the nearest of your squad runs to the cab and takes the wheel. He drives on
+// towards the objective and stops as soon as there is an enemy in the open within 55 m, so the gun has a steady
+// platform; with no one of yours near enough to drive, the truck stays where it is and the gun still turns.
+// On the gun: the mouse (right stick) lays it - round on its carriage, up in its cradle (the ZU-23-2 to 82 degrees,
+// it is an anti-aircraft gun) - the left button (right trigger) fires, the two barrels in turn, high-explosive
+// rounds that burst where they land; R (Y/Triangle) a new pair of boxes; the right button looks through the sight.
+// E again, at any moment, and you jump down beside the truck (your driver gets out too). If the truck is wrecked
+// with you on it, you are thrown off, hurt.
+[DefaultExecutionOrder(700)]
+public class MountedGun : MonoBehaviour
+{
+    public static bool OwnsCamera, On, ProbeFree;
+    public static MountedGun Instance;
+    public static int Mounts, Dismounts, Ejects, Rounds, Kills, HitsOnMen, Reloads;
+    public static string Report = "";
+    [System.NonSerialized] public bool probePress, probeFire; [System.NonSerialized] public Vector2 probeLook;
+
+    PlayerController pc; WeaponController wc; CharacterController cc; PlayerHealth ph; Camera cam;
+    Technical tk, near; SquadMateAI mateAi; readonly List<GameObject> mateGuns = new();
+    readonly List<Renderer> hidden = new();
+    float yaw, pitch, shownUp, shownYaw, nextShot, reloadUntil, shake, fov0, zoom; int ammo, boxes; bool barrel;
+    string prompt = "";
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetStatics() { Cine = false; CineRuns = CineSkips = BodiesDropped = 0; LastDropHeight = 0; OwnsCamera = On = false; Instance = null; Mounts = Dismounts = Ejects = Rounds = Kills = HitsOnMen = Reloads = 0; Report = ""; }
+
+    public static void Ensure(Transform player)
+    {
+        if (player && !player.GetComponent<MountedGun>()) player.gameObject.AddComponent<MountedGun>();
+    }
+
+    void Awake()
+    {
+        Instance = this; pc = GetComponent<PlayerController>(); wc = GetComponent<WeaponController>(); cc = GetComponent<CharacterController>(); ph = GetComponent<PlayerHealth>();
+    }
+
+    /// <summary>For the probes: lay the gun on a point.</summary>
+    public void LayOn(Vector3 world)
+    {
+        if (!On || !tk) return; var m = tk.Model;
+        for (int i = 0; i < 3; i++)          // the sight's line, not the pivot's: lay, move the sight with it, lay again
+        {
+            var from = m.eye ? m.eye.position : m.yaw.position;
+            var local = m.body.InverseTransformDirection((world - from).normalized);
+            yaw = Mathf.Atan2(local.x, local.z) * Mathf.Rad2Deg; pitch = Mathf.Clamp(Mathf.Asin(Mathf.Clamp(local.y, -1, 1)) * Mathf.Rad2Deg, -8f, tk.AntiAircraft ? 82f : 60f);
+            m.yaw.localRotation = Quaternion.Euler(0, yaw, 0); m.cradle.localRotation = Quaternion.Euler(-pitch, 0, 0);
+        }
+    }
+    public int Ammo => ammo;
+    /// <summary>For the probes: the heading and elevation asked of the gun, and the elevation it shows.</summary>
+    public void ProbeAim(float y, float p) { yaw = y; pitch = p; }
+    public float ShownUp => shownUp; public float AskedYaw => yaw; public float ShownYaw => shownYaw;
+
+    public Technical Current => tk;
+    public Technical Near => near;
+    int Capacity => tk && tk.AntiAircraft ? 100 : 150;
+    float Interval => tk && tk.AntiAircraft ? 0.055f : 0.1f;
+
+    bool PressE()
+    {
+        if (probePress) { probePress = false; return true; }
+        if (GameStart.MenuOpen) return false;
+        var k = Keyboard.current; var g = Gamepad.current;
+        return (k != null && k.eKey.wasPressedThisFrame) || (g != null && g.buttonWest.wasPressedThisFrame);
+    }
+
+    void Update()
+    {
+        if (!On)
+        {
+            near = null; prompt = "";
+            if (ph && ph.Dead) return;
+            float best = 4.2f;
+            foreach (var t in Technical.All)
+            {
+                if (!t || !t.Abandoned || t.Model == null || !t.Model.yaw) continue;
+                float d = Vector3.Distance(transform.position, t.Model.yaw.position - Vector3.up * 0.6f);
+                if (d < best) { best = d; near = t; }
+            }
+            if (near) { prompt = Loc.T("[E] اصعد إلى رشاش العربة", "[E] Get on the truck's gun"); if (PressE()) Mount(near); }
+            return;
+        }
+        if (Cine) { if (tk && tk.Wrecked) skipCine = true; return; }
+        if (MissionDirector.CineCam) return;
+        if (!tk || tk.Wrecked || (ph && ph.Dead)) { Eject(); return; }
+        if (PressE()) { Dismount(); return; }
+        Aim(); Fire();
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    public void Mount(Technical t)
+    {
+        if (On || !t || !t.Abandoned) return;
+        cam = Camera.main; if (!cam) return;
+        // the nearest of the squad, standing, within 60 m: he takes the wheel
+        mateAi = SquadManager.Mates.Where(m => m && !m.IsDown && m.isActiveAndEnabled && Vector3.Distance(m.transform.position, t.transform.position) < 60f)
+                                    .OrderBy(m => Vector3.Distance(m.transform.position, t.transform.position)).FirstOrDefault();
+        GameObject mateGo = null;
+        if (mateAi)
+        {
+            mateGo = mateAi.gameObject;
+            var ag = mateGo.GetComponent<UnityEngine.AI.NavMeshAgent>(); if (ag) ag.enabled = false;
+            mateAi.enabled = false;
+            mateGuns.Clear();
+            foreach (var tr in mateGo.GetComponentsInChildren<Transform>(true)) if (tr.name == "Rifle" && tr.gameObject.activeSelf) { tr.gameObject.SetActive(false); mateGuns.Add(tr.gameObject); }
+        }
+        tk = t;
+        On = OwnsCamera = true; Mounts++;
+        // the player: off his feet, his own weapons put away (his body stays in sight for the cinematic)
+        if (cc) cc.enabled = false; if (pc) pc.enabled = false;
+        if (wc) { wc.frozen = true; wc.fireHeld = wc.aimHeld = false; if (wc.View) wc.View.visible = false; }
+        fov0 = cam.fieldOfView; zoom = 0;
+        StartCoroutine(Takeover(t, mateGo));
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // The cinematic of taking the truck (about six seconds; Space / Enter / gamepad A skips it):
+    //   1. from the side the dead will fall to: you climb into the bed, take the dead gunner under the arms and heave
+    //      him over the side - he drops some 80 cm from the rail to the road and lands with the thud of a body
+    //   2. from ahead of the cab on the driver's side: your mate runs up, pulls the door open, drags the dead driver
+    //      out on to the road, gets in behind the wheel and slams the door
+    //   3. back to the gun, behind its sight; the truck moves off, carefully, stopping as soon as there is contact
+    public static bool Cine; public static int CineRuns, CineSkips, BodiesDropped; public static float LastDropHeight;
+    float cineT0; bool skipCine; string cineLine = "";
+    System.Collections.IEnumerator Takeover(Technical t, GameObject mateGo)
+    {
+        Cine = true; CineRuns++; skipCine = false; cineT0 = Time.time;
+        var m = t.Model; var tr = t.transform; var up = Vector3.up;
+        // the dead go over the side away from the fight
+        Vector3 threat = transform.position; float bd = float.MaxValue;
+        foreach (var e in EnemyAI.All) if (e && !e.IsDead) { float d = Vector3.Distance(e.transform.position, tr.position); if (d < bd) { bd = d; threat = e.transform.position; } }
+        if (bd == float.MaxValue) threat = tr.position + tr.right * 10f;
+        var side = tr.right * (Vector3.Dot(tr.right, threat - tr.position) > 0 ? -1f : 1f);
+        var gunnerC = t.GunnerCrew; var driverC = t.DriverCrew;
+        float clock = 0f;
+        bool Skip() { var k = Keyboard.current; var g = Gamepad.current; return skipCine || (k != null && (k.spaceKey.wasPressedThisFrame || k.enterKey.wasPressedThisFrame)) || (g != null && g.buttonSouth.wasPressedThisFrame); }
+        void Shot(Vector3 from, Vector3 at, float fov) { if (cam) { cam.transform.SetPositionAndRotation(from, Quaternion.LookRotation(at - from)); cam.fieldOfView = fov; } }
+        float E(float a, float b) => Mathf.SmoothStep(0, 1, Mathf.InverseLerp(a, b, clock));
+
+        // ---- 1. the gunner
+        var seat = m.gunnerSeat ? m.gunnerSeat.position : tr.position + up * 1.3f;
+        // over the side away from the enemy - unless that side falls away (the truck at the edge of the promenade, the
+        // sea wall): then over the other side, on to the road it stands on
+        if (Mathf.Abs(Ground(tr.position + side * 1.65f - tr.forward * 1.3f).y - tr.position.y) > 0.35f
+            && Mathf.Abs(Ground(tr.position - side * 1.65f - tr.forward * 1.3f).y - tr.position.y) <= 0.35f) side = -side;
+        var p0 = transform.position; var stand = seat - side * 0.55f; stand.y = tr.position.y + 0.64f;
+        Vector3 cStart = default; Quaternion cRot0 = default; var over = seat + side * 0.80f; over.y = tr.position.y + 0.88f;     // on the rail, ready to go over
+        var land = ClearGround(tr.position + side * 1.65f - tr.forward * 1.3f, Quaternion.LookRotation(tr.forward, up), tr) + up * 0.14f;
+        over.y = Mathf.Clamp(land.y - 0.14f + 0.82f, tr.position.y + 0.80f, tr.position.y + 0.95f);     // about 80 cm to the road, never through the rail
+        var lie = Quaternion.LookRotation(tr.forward, up) * Quaternion.Euler(-90f, 0, Vector3.Dot(side, tr.right) > 0 ? 25f : -25f);
+        if (gunnerC) { gunnerC.TakeOut(); cStart = gunnerC.transform.position; cRot0 = gunnerC.transform.rotation; }
+        bool landed = false; cineLine = Loc.T("يصعد إلى صندوق العربة ويزيح جثة الرامي", "Into the bed - the dead gunner heaved over the side");
+        while (clock < 2.5f && !Skip())
+        {
+            clock += Time.deltaTime;
+            float u = E(0f, 0.9f);
+            transform.position = Vector3.Lerp(p0, stand, u) + up * Mathf.Sin(u * Mathf.PI) * 0.45f;
+            transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(Vector3.ProjectOnPlane(seat - transform.position, up).normalized + tr.forward * 1e-3f), Time.deltaTime * 6f);
+            if (gunnerC)
+            {
+                if (clock < 1.55f) { float v = E(0.95f, 1.55f); gunnerC.transform.SetPositionAndRotation(Vector3.Lerp(cStart, over, v) + up * Mathf.Sin(v * Mathf.PI) * 0.18f, Quaternion.Slerp(cRot0, lie, v * 0.65f)); }
+                else if (!landed)
+                {
+                    // the drop: under gravity from the rail to the road
+                    float f = Mathf.Clamp01((clock - 1.55f) / 0.4f);
+                    gunnerC.transform.SetPositionAndRotation(Vector3.Lerp(over, land, f) + up * ((over.y - land.y) * (1 - f * f) - (over.y - land.y) * (1 - f)), Quaternion.Slerp(Quaternion.Slerp(cRot0, lie, 0.65f), lie, f));
+                    if (f >= 1f) { landed = true; LastDropHeight = over.y - land.y + 0.14f; BodiesDropped++; SeatedCrew.Thud(land, 1f); }
+                }
+            }
+            float dolly = clock / 2.5f;
+            Shot(seat + side * (5.4f - dolly * 0.6f) + tr.forward * (1.6f - dolly * 0.8f) + up * 0.55f, Vector3.Lerp(seat, land, 0.35f) + up * 0.1f, 46f);
+            yield return null;
+        }
+        if (gunnerC && !landed) { gunnerC.transform.SetPositionAndRotation(land, lie); BodiesDropped++; LastDropHeight = over.y - land.y + 0.14f; SeatedCrew.Thud(land, 1f); }
+
+        // ---- 2. the driver
+        var mateT = mateGo ? mateGo.transform : null;
+        if (mateT && m.doorL && !Skip())
+        {
+            var door = m.doorL; var left = -tr.right;
+            var doorAt = door.position; var standM = Ground(doorAt + left * 0.85f - tr.forward * 0.6f);
+            var startM = Ground(doorAt + left * 3.2f - tr.forward * 2.6f);
+            mateT.SetPositionAndRotation(startM, Quaternion.LookRotation(Vector3.ProjectOnPlane(standM - startM, up)));
+            var anim = mateT.GetComponentInChildren<Animator>(); if (anim) anim.enabled = true;
+            Vector3 dStart = default; Quaternion dRot0 = default;
+            var dOut = Ground(doorAt + left * 0.95f + tr.forward * 0.15f) + up * 0.9f;
+            var dLand = ClearGround(doorAt + left * 1.45f + tr.forward * 0.55f, Quaternion.LookRotation(tr.forward, up), tr) + up * 0.14f;
+            var dLie = Quaternion.LookRotation(-tr.right, up) * Quaternion.Euler(-90f, 0, 15f);
+            if (driverC) { driverC.TakeOut(); dStart = driverC.transform.position; dRot0 = driverC.transform.rotation; }
+            bool opened = false, shut = false, dLanded = false; clock = 0f; var drvSeat = m.driverSeat;
+            cineLine = Loc.T("أحد رجالك يفتح الباب، يسحب جثة السائق ويأخذ المقود", "One of yours opens the door, drags the dead driver out and takes the wheel");
+            while (clock < 3.3f && !Skip())
+            {
+                clock += Time.deltaTime;
+                // he runs to the door
+                float w = E(0f, 0.75f); SetWalk(anim, clock < 0.75f ? 1f : 0f);
+                if (clock < 1.75f) mateT.position = Vector3.Lerp(startM, standM, w);
+                // the door
+                float o = clock < 2.25f ? E(0.7f, 0.95f) : 1f - E(2.25f, 2.45f);
+                door.localRotation = Quaternion.Euler(0, 68f * o, 0);
+                if (m.doorHoleL) m.doorHoleL.gameObject.SetActive(o > 0.05f);
+                if (!opened && clock > 0.72f) { opened = true; SeatedCrew.DoorSound(doorAt, false); }
+                if (!shut && clock > 2.42f) { shut = true; SeatedCrew.DoorSound(doorAt, true); }
+                // the dead driver dragged out and dropped
+                if (driverC)
+                {
+                    if (clock < 1.35f) { float v = E(0.95f, 1.35f); driverC.transform.SetPositionAndRotation(Vector3.Lerp(dStart, dOut, v), Quaternion.Slerp(dRot0, dLie, v * 0.5f)); }
+                    else if (!dLanded)
+                    {
+                        float f = Mathf.Clamp01((clock - 1.35f) / 0.38f);
+                        driverC.transform.SetPositionAndRotation(Vector3.Lerp(dOut, dLand, f) + up * ((dOut.y - dLand.y) * (1 - f * f) - (dOut.y - dLand.y) * (1 - f)), Quaternion.Slerp(Quaternion.Slerp(dRot0, dLie, 0.5f), dLie, f));
+                        if (f >= 1f) { dLanded = true; BodiesDropped++; SeatedCrew.Thud(dLand, 0.9f); }
+                    }
+                }
+                // he gets in, quickly
+                if (clock >= 1.75f && clock < 2.25f && drvSeat)
+                {
+                    float g = E(1.75f, 2.2f);
+                    mateT.SetPositionAndRotation(Vector3.Lerp(standM, drvSeat.position, g) + up * Mathf.Sin(g * Mathf.PI) * 0.12f, Quaternion.Slerp(mateT.rotation, drvSeat.rotation, g));
+                }
+                float k = clock / 3.3f;
+                Shot(doorAt + left * (4.1f - k * 0.5f) + tr.forward * (3.4f - k * 0.4f) + up * 0.45f, doorAt + left * 0.6f - tr.forward * 0.2f + up * 0.05f, 44f);
+                yield return null;
+            }
+            if (driverC && !dLanded) { driverC.transform.SetPositionAndRotation(dLand, dLie); BodiesDropped++; }
+            door.localRotation = Quaternion.identity; if (m.doorHoleL) m.doorHoleL.gameObject.SetActive(false);
+            SetWalk(anim, 0f);
+        }
+        else if (driverC) { driverC.TakeOut(); driverC.transform.SetPositionAndRotation(Ground(tr.position - tr.right * 2.2f + tr.forward * 0.6f) + up * 0.14f, Quaternion.LookRotation(tr.forward) * Quaternion.Euler(-90f, 0, 0)); }
+        if (Skip()) CineSkips++;
+
+        // ---- 3. the truck is ours: the gun where the gunner left it
+        t.Commandeer(mateGo, true);
+        hidden.Clear(); foreach (var r in GetComponentsInChildren<Renderer>()) if (r.enabled) { r.enabled = false; hidden.Add(r); }
+        yaw = Mathf.DeltaAngle(0, m.yaw.localEulerAngles.y); pitch = 8f; shownYaw = yaw; shownUp = pitch;
+        ammo = Capacity; boxes = tk.AntiAircraft ? 3 : 2; reloadUntil = 0;
+        Cine = false; cineLine = "";
+        Report = $"mounted at {Time.time:F0} s after a {Time.time - cineT0:F1} s cinematic, driver {(mateAi ? mateAi.name : "none")}";
+        Debug.Log("[mounted] " + Report);
+    }
+
+    static void SetWalk(Animator a, float v)
+    {
+        if (!a) return;
+        foreach (var p in a.parameters)
+            if (p.type == AnimatorControllerParameterType.Float && (p.name == "VelZ" || p.name == "Speed" || p.name == "Forward" || p.name == "MoveSpeed")) a.SetFloat(p.name, v * (p.name == "VelZ" ? 1f : 4f));
+            else if (p.type == AnimatorControllerParameterType.Bool && p.name == "Crouch") a.SetBool(p.name, false);
+    }
+
+    public void Dismount() => GetOff(false);
+    void Eject() => GetOff(true);
+
+    void GetOff(bool thrown)
+    {
+        if (!On) return;
+        On = OwnsCamera = false;
+        if (thrown) Ejects++; else Dismounts++;
+        Vector3 at = transform.position;
+        if (tk)
+        {
+            var side = -tk.transform.right;          // down on the left, by the gunner's seat
+            at = Ground(tk.transform.position + side * 2.3f - tk.transform.forward * 1.2f);
+            var mt = tk.Wrecked ? null : tk.Release();
+            if (mateAi)
+            {
+                var seat = mateAi.GetComponent<SeatedCrew>(); if (seat) Destroy(seat);
+                mateAi.transform.SetParent(null, true);
+                var mAt = Ground(tk.transform.position + side * 2.3f + tk.transform.forward * 0.6f);
+                mateAi.transform.SetPositionAndRotation(mAt, Quaternion.LookRotation(tk.transform.forward));
+                var an = mateAi.GetComponentInChildren<Animator>(); if (an) an.enabled = true;
+                mateAi.enabled = true; mateAi.WarpTo(mAt, tk.transform.forward);
+                foreach (var g in mateGuns) if (g) g.SetActive(true);
+                if (thrown) mateAi.TakeDamage(50f);
+            }
+        }
+        mateAi = null; mateGuns.Clear();
+        transform.position = at + Vector3.up * 0.05f;
+        if (cc) cc.enabled = true; if (pc) pc.enabled = true;
+        if (wc) { wc.frozen = false; if (wc.View) wc.View.visible = wc.FirstPersonBody; }
+        foreach (var r in hidden) if (r) r.enabled = true; hidden.Clear();
+        if (cam) cam.fieldOfView = fov0 > 1 ? fov0 : cam.fieldOfView;
+        if (thrown && ph) ph.Damage(35f, at + Vector3.up);
+        Report = $"{(thrown ? "thrown off" : "got down")} at {Time.time:F0} s, {Rounds} rounds, {Kills} killed";
+        Debug.Log("[mounted] " + Report);
+        tk = null;
+    }
+
+    static Vector3 Ground(Vector3 p) => Physics.Raycast(p + Vector3.up * 2.5f, Vector3.down, out var h, 6f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) ? h.point : p;
+    /// <summary>Where a body can lie: the ground at 'p' if a man's length is clear there, else the nearest clear spot round it.</summary>
+    static Vector3 ClearGround(Vector3 p, Quaternion lie, Transform truck)
+    {
+        for (float r = 0; r <= 2.4f; r += 0.4f)
+            for (int i = 0; i < (r == 0 ? 1 : 8); i++)
+            {
+                var q = Ground(p + Quaternion.Euler(0, i * 45f, 0) * Vector3.forward * r);
+                if (truck && Mathf.Abs(q.y - truck.position.y) > 0.35f) continue;      // the road he stands on, not down off the kerb or the sea wall
+                if (Clearance.Fits(q, lie, new Vector3(0.3f, 0.25f, 0.95f), new Vector3(0, 0.25f, 0), truck)) return q;
+            }
+        return Ground(p);
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    void Aim()
+    {
+        Vector2 d = probeLook; probeLook = Vector2.zero;
+        var rig = FindAnyObjectByType<ThirdPersonCamera>(); float sens = rig ? rig.mouseSensitivity : 0.12f;
+        if (!GameStart.MenuOpen)
+        {
+            if (Mouse.current != null) d += Mouse.current.delta.ReadValue() * sens * (zoom > 0.5f ? 0.45f : 1f);
+            if (Gamepad.current != null) d += Gamepad.current.rightStick.ReadValue() * 110f * Time.deltaTime;
+        }
+        yaw += d.x; pitch = Mathf.Clamp(pitch + d.y, -8f, tk.AntiAircraft ? 82f : 60f);
+        bool look = !GameStart.MenuOpen && ((Mouse.current != null && Mouse.current.rightButton.isPressed) || (Gamepad.current != null && Gamepad.current.leftTrigger.ReadValue() > 0.5f));
+        zoom = Mathf.MoveTowards(zoom, look ? 1f : 0f, Time.deltaTime * 5f);
+    }
+
+    void LateUpdate()
+    {
+        if (!On || !tk || cam == null || Cine || MissionDirector.CineCam) return;
+        var m = tk.Model;
+        // round on its pedestal; where the cab is in the way it rises over it and comes down again (GunClearance)
+        // the traverse goes on only as far as the elevation already clears: coming round to the cab, the barrels rise
+        // first and then go over it; past it, they come down to where they are laid
+        float dt = Time.deltaTime, step = Mathf.Clamp(Mathf.DeltaAngle(shownYaw, yaw), -150f * dt, 150f * dt);
+        float next = shownYaw + step, ahead = shownYaw + Mathf.Sign(step) * 12f;
+        float needNow = Mathf.Max(GunClearance.MinUp(m, next), Mathf.Abs(step) > 1e-4f ? GunClearance.MinUp(m, ahead) : -90f);
+        if (shownUp >= GunClearance.MinUp(m, next) - 0.25f) shownYaw = next;                   // clear: turn
+        float want = Mathf.Max(pitch, needNow, GunClearance.MinUp(m, shownYaw));
+        shownUp = Mathf.MoveTowards(shownUp, want, (want > shownUp ? 200f : 120f) * dt);
+        if (want > pitch) GunClearance.Lift(m, shownYaw, pitch);                               // counted for the probes
+        m.yaw.localRotation = Quaternion.Euler(0, shownYaw, 0); m.cradle.localRotation = Quaternion.Euler(-shownUp, 0, 0);
+        GunClearance.Sway(m, Time.deltaTime);                                  // the truck rocking on its springs as it fires
+        if (ProbeFree) return;
+        // the player is where the gunner sat (that is where they shoot at)
+        if (m.gunnerSeat) transform.SetPositionAndRotation(m.gunnerSeat.position, Quaternion.LookRotation(Vector3.ProjectOnPlane(m.yaw.forward, Vector3.up).normalized + Vector3.forward * 1e-4f));
+        // the camera behind the sight, with the gun; it shakes as the gun fires
+        shake = Mathf.MoveTowards(shake, 0f, Time.deltaTime * 6f);
+        var jitter = Quaternion.Euler(Random.Range(-1f, 1f) * shake * 0.6f, Random.Range(-1f, 1f) * shake * 0.4f, 0);
+        var eye = m.eye ? m.eye : m.cradle;
+        cam.transform.SetPositionAndRotation(eye.position + Random.insideUnitSphere * shake * 0.006f, eye.rotation * jitter);
+        cam.fieldOfView = Mathf.Lerp(fov0 > 1 ? fov0 : 60f, 24f, zoom);
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    void Fire()
+    {
+        float now = Time.time; var m = tk.Model;
+        bool reload = !GameStart.MenuOpen && ((Keyboard.current != null && Keyboard.current.rKey.wasPressedThisFrame) || (Gamepad.current != null && Gamepad.current.buttonNorth.wasPressedThisFrame));
+        if (now < reloadUntil) return;
+        if (reloadUntil > 0) { reloadUntil = 0; ammo = Capacity; }
+        if ((reload && ammo < Capacity || ammo <= 0) && boxes > 0) { boxes--; Reloads++; reloadUntil = now + (tk.AntiAircraft ? 5.5f : 4.5f); return; }
+        bool trigger = probeFire || (!GameStart.MenuOpen && ((Mouse.current != null && Mouse.current.leftButton.isPressed) || (Gamepad.current != null && Gamepad.current.rightTrigger.ReadValue() > 0.5f)));
+        if (!trigger || ammo <= 0 || now < nextShot) return;
+        nextShot = now + Interval; ammo--; Rounds++; barrel = !barrel;
+        var mz = barrel ? m.muzzleA : m.muzzleB;
+        // where the sight is laid: the first thing along its line that is not this truck or the player
+        var origin = cam.transform.position; var dir = cam.transform.forward;
+        dir = (dir + Random.insideUnitSphere * 0.0035f).normalized;     // a heavy gun on a truck: a little dispersion
+        var hits = Physics.RaycastAll(origin, dir, 1500f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore).OrderBy(h => h.distance);
+        RaycastHit hit = default; bool any = false;
+        foreach (var h in hits) { if (h.collider.transform.IsChildOf(tk.transform) || h.collider.transform.IsChildOf(transform)) continue; hit = h; any = true; break; }
+        var end = any ? hit.point : origin + dir * 1500f; var shotDir = (end - mz.position).normalized;
+        CombatFx.Muzzle(mz.position, m.cradle.forward, true, false);
+        CombatFx.Tracer(mz.position, end, true, true);
+        CombatAudio.Shot(tk.AntiAircraft ? CombatAudio.Hmg : CombatAudio.Heavy, mz.position, true);
+        shake = Mathf.Min(1f, shake + 0.35f); GunClearance.Kick(m);
+        if (!any) return;
+        // the round: a direct hit, then its burst (23 mm and 14.5 mm high explosive)
+        var e = hit.collider.GetComponentInParent<EnemyAI>();
+        if (e && !e.IsDead) { e.Hit(260f, hit.point, shotDir); HitsOnMen++; if (e.IsDead) Kills++; }
+        else
+        {
+            var dm = hit.collider.GetComponentInParent<Damageable>();
+            if (dm && !(dm is EnemyAI)) dm.Hit(tk.AntiAircraft ? 150f : 110f, hit.point, shotDir);
+            else if (CarDamage.Hit(hit, shotDir, true) == CarDamage.None) CombatFx.Impact(hit, shotDir, true);
+        }
+        CombatFx.Muzzle(hit.point + hit.normal * 0.15f, hit.normal, true, false);                 // the burst's flash
+        float radius = tk.AntiAircraft ? 2.8f : 1.8f;
+        for (int i = EnemyAI.All.Count - 1; i >= 0; i--)
+        {
+            var x = EnemyAI.All[i]; if (!x || x.IsDead || x == e) continue;
+            float d = Vector3.Distance(x.transform.position + Vector3.up * 0.9f, hit.point); if (d > radius) continue;
+            x.Hit(Mathf.Lerp(120f, 25f, d / radius), x.transform.position + Vector3.up, (x.transform.position - hit.point).normalized);
+            HitsOnMen++; if (x.IsDead) Kills++;
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    void OnGUI()
+    {
+        if (GameStart.MenuOpen) return;
+        float w = Screen.width, h = Screen.height, u = h / 1080f;
+        var st = UiKit.StHudSmall; if (st == null) return;
+        if (!On)
+        {
+            if (prompt.Length == 0) return;
+            var r = new Rect(w * 0.5f - 300 * u, h * 0.62f, 600 * u, 40 * u);
+            UiKit.LabelShadow(r, UiKit.ShapeIfArabic(prompt), Centered(st, 26 * u), new Color(1f, 0.92f, 0.7f));
+            return;
+        }
+        if (Cine)
+        {
+            float bar = h * 0.11f;
+            UiKit.Fill(new Rect(0, 0, w, bar), Color.black, 0f); UiKit.Fill(new Rect(0, h - bar, w, bar), Color.black, 0f);
+            UiKit.LabelShadow(new Rect(0, h - bar + 10 * u, w, 40 * u), UiKit.ShapeIfArabic(cineLine), Centered(st, 26 * u), new Color(1f, 0.95f, 0.85f));
+            UiKit.LabelShadow(new Rect(w - 360 * u, h - 40 * u, 340 * u, 30 * u), UiKit.ShapeIfArabic(Loc.T("[مسافة] تخطٍّ", "[Space] Skip")), Centered(st, 18 * u), new Color(1f, 1f, 1f, 0.6f));
+            return;
+        }
+        // the sight: the collimator ring and its cross (bigger through the sight)
+        float R = Mathf.Lerp(90f, 220f, zoom) * u; var c = new Vector2(w * 0.5f, h * 0.5f);
+        var col = new Color(1f, 0.55f, 0.15f, 0.85f);
+        Ring(c, R, 2f * u, col); Ring(c, R * 0.5f, 1.5f * u, new Color(col.r, col.g, col.b, 0.55f));
+        UiKit.Fill(new Rect(c.x - R, c.y - u, R * 0.75f, 2 * u), col, 0f); UiKit.Fill(new Rect(c.x + R * 0.25f, c.y - u, R * 0.75f, 2 * u), col, 0f);
+        UiKit.Fill(new Rect(c.x - u, c.y + R * 0.25f, 2 * u, R * 0.75f), col, 0f); UiKit.Fill(new Rect(c.x - 2 * u, c.y - 2 * u, 4 * u, 4 * u), col, 0f);
+        // the panel: the gun, rounds, boxes, the driver
+        string gun = tk.AntiAircraft ? "ZU-23-2" : "KPV 14.5";
+        string rounds = Time.time < reloadUntil ? Loc.T("تلقيم صناديق جديدة...", "Loading new boxes...") : Loc.T($"الطلقات {ammo}/{Capacity}", $"Rounds {ammo}/{Capacity}");
+        string drv = tk.Mate ? Loc.T(tk.DriveState.StartsWith("contact") ? "السائق: اشتباك - متوقف" : "السائق: يتقدّم", tk.DriveState.StartsWith("contact") ? "Driver: contact - holding" : "Driver: pushing on") : Loc.T("لا سائق - العربة ثابتة", "No driver - the truck stands");
+        var panel = new Rect(w * 0.5f - 330 * u, h - 150 * u, 660 * u, 120 * u);
+        UiKit.Fill(panel, new Color(0, 0, 0, 0.45f), 0f);
+        var s1 = Centered(st, 24 * u);
+        UiKit.LabelShadow(new Rect(panel.x, panel.y + 6 * u, panel.width, 30 * u), gun + "   " + UiKit.ShapeIfArabic(rounds) + "   " + UiKit.ShapeIfArabic(Loc.T($"صناديق {boxes}", $"Boxes {boxes}")), s1, Color.white);
+        UiKit.LabelShadow(new Rect(panel.x, panel.y + 42 * u, panel.width, 30 * u), UiKit.ShapeIfArabic(drv), s1, new Color(0.85f, 0.95f, 0.8f));
+        UiKit.LabelShadow(new Rect(panel.x, panel.y + 80 * u, panel.width, 30 * u), UiKit.ShapeIfArabic(Loc.T("[E] نزول   [R] تلقيم   [الزر الأيمن] المنظار", "[E] Get down   [R] Reload   [RMB] Sight")), Centered(st, 20 * u), new Color(1f, 1f, 1f, 0.75f));
+    }
+
+    static GUIStyle Centered(GUIStyle s, float size) => new GUIStyle(s) { alignment = TextAnchor.MiddleCenter, fontSize = Mathf.RoundToInt(size) };
+
+    static void Ring(Vector2 c, float r, float thick, Color col)
+    {
+        int n = 48;
+        for (int i = 0; i < n; i++)
+        {
+            float a = i / (float)n * Mathf.PI * 2; var p = c + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * r;
+            UiKit.Fill(new Rect(p.x - thick, p.y - thick, thick * 2, thick * 2), col, 0f);
+        }
+    }
+}

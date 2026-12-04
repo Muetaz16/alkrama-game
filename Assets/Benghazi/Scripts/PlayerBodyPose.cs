@@ -223,7 +223,7 @@ public class PlayerBodyPose : MonoBehaviour
         float roll = Mathf.Lerp(-Mathf.Sin(ph) * 40f, 8f + 58f * onSide, css) * mv * k;      // right shoulder up while the right arm recovers; on his left side in the side stroke
         model.RotateAround(hips.position, fwd, roll * 0.45f);                              // the hips roll about half as far as the shoulders
         // high in the water: the back of the head, the shoulder blades and the seat at the surface
-        float wantY = PlayerController.WaterLevel - Mathf.Lerp(0.46f, Mathf.Lerp(0.115f, 0.135f, css), mv) + Mathf.Sin(ph * 2f) * 0.012f;
+        float wantY = PlayerController.WaterLevel + SeaWaves.Surface(hips.position.x, hips.position.z) - Mathf.Lerp(0.46f, Mathf.Lerp(0.115f, 0.135f, css), mv) + Mathf.Sin(ph * 2f) * 0.012f;
         model.position += up * ((wantY - hips.position.y) * k) + fwd * (0.32f * k * mv);
         if (spine != null) foreach (var b in spine) b.rotation = Quaternion.AngleAxis(roll * 0.55f / spine.Length, fwd) * b.rotation;
 

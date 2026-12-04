@@ -19,3 +19,26 @@ Earlier gunshots (in git history), CC0, from "The Free Firearm Sound Library" on
 Vehicle sounds in Vehicles/: the owner's own recordings, used with the owner's permission (veh_motor and
 veh_technical_1 looped as the car bomb's and the technicals' engines; veh_far_street, veh_accel_1 and
 veh_technical_2 as the warnings of a car bomb or a technical on its way; veh_accel_2 for a car bomb flooring it).
+
+Voices in Voices/ (since 4 Dec 2026): cut from recordings in a folder the owner supplied ("آهات الإصابات"), all from
+Freesound.org (https://freesound.org/s/<id>/). Cut into single grunts and cries, made mono 44.1 kHz.
+  hero_hurt_*   (the player and the commandos, hit): 643670 by SnowFightStudios, 166944 by qubodup, 128227 by
+                trettfilms, 874593 by samrad20, 517847 by mf_gloom - all CC0
+  hero_death_*  (the hero's last breath): 166944 by qubodup, 517847 by mf_gloom - CC0
+  enemy_hurt_*  (the gunmen, hit): 610998 by unfa (CC0), 103072 by iggy1345 (CC0), 387153 by seachangeau (CC0),
+                256603 by Kodack (CC0), 80438 by bennychico11 (CC BY 4.0), 44430 by thecheeseman (CC BY 4.0)
+  enemy_death_* (the gunmen, dying): 554443 by Blankened, 103072 by iggy1345, 517847 by mf_gloom, 610998 by unfa - CC0
+  ATTRIBUTION REQUIRED (CC BY 4.0, https://creativecommons.org/licenses/by/4.0/) - put in the game's credits screen:
+    "Pain grunt" sounds by bennychico11 (freesound.org/s/80438) and thecheeseman (freesound.org/s/44430), CC BY 4.0, cut.
+  Notes: 166944's page says it was taken from a US government video (public domain there); 610998's author asks that it
+  is not used to train AI or clone voices (it is not - only played in the game). Left out of the folder's files: 262279
+  (non-commercial licence), 848188 (a compilation of others' sounds), 129346 and 156506 (CC BY 3.0, not needed).
+
+Music in Music/:
+  stage_anthem.wav = "يا وطننا دونك سرايا نموت", the owner's file of that name (supplied again 4 Dec 2026, replacing the
+                     earlier stage_anthem.ogg): 3.55 s of silence cut from the start, 96 -> 44.1 kHz; Unity streams it
+                     as Vorbis. Played in the battle of each stage. Rights: as the owner holds them - NOT VERIFIED here.
+  shahada.ogg      = "أشهد أن لا إله إلا الله", supplied by the owner, played when the hero falls. Rights: NOT VERIFIED here.
+
+Sea surf (SeaSurf.cs) and water running off the player (WetFx.cs): made in code, no recording.
+Support of the commandos (BattleSupport.cs, SupportAudio): the BTR-90's 2A42 30 mm cannon, its diesel engine, the Mi-24's rotor/turbines and nose gun, the S-8 rocket launch, the MiG-23's roar, the sonic boom and the bombs' ground rumble are all GENERATED IN CODE (procedural synthesis, no recordings, no third-party files). The bomb blasts themselves reuse the existing CC0 explosion recordings listed above.

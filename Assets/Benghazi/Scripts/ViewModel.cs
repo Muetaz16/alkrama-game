@@ -106,12 +106,171 @@ public class ViewModel : MonoBehaviour
         {
             cover = GunFactory.Find(model[i], "Cover"); coverGrip = GunFactory.Find(model[i], "CoverGrip"); belt = GunFactory.Find(model[i], "Belt");
             bipod = GunFactory.Find(model[i], "Bipod"); legL = GunFactory.Find(model[i], "LegL"); legR = GunFactory.Find(model[i], "LegR");
-            butt[i] = new Vector3(0, 0f, mgKind == 1 ? -0.43f : -0.5f);
+            butt[i] = new Vector3(0, 0f, mgKind == 1 ? -0.376f : -0.400f);      // the butt plates of the stocks at the real guns' length
             var pgl = GunFactory.Find(model[i], "GripL"); if (pgl) gripL[i] = model[i].InverseTransformPoint(pgl.position);
             SetPkmOptic(HeroRoster.PkmOptic);
             pkmStock = System.Array.FindAll(model[i].GetComponentsInChildren<Renderer>(true), r => r.name.StartsWith("stock") || r.name.StartsWith("butt"));
         }
         renderers[i] = model[i].GetComponentsInChildren<Renderer>(true);
+        BuildHandColliders(i);
+        if (i != Knife && model[i]) BuildGunTris(i);
+    }
+
+    // ---- the gun's real surface for the fingers: every part of each weapon as a mesh collider, in a physics scene of
+    //      its own (the game's rays never meet them), each weapon at its own place there, in the gun's own space
+    static UnityEngine.SceneManagement.Scene handScene; static PhysicsScene handPhys; static int handScenes;
+    readonly Transform[] handCol = new Transform[Slots];
+    void BuildHandColliders(int i)
+    {
+        if (i == Knife || !model[i]) return;
+        if (!handScene.IsValid())
+        {
+            handScene = UnityEngine.SceneManagement.SceneManager.CreateScene("hands on the guns " + (++handScenes), new UnityEngine.SceneManagement.CreateSceneParameters(UnityEngine.SceneManagement.LocalPhysicsMode.Physics3D));
+            handPhys = handScene.GetPhysicsScene();
+        }
+        if (handCol[i]) Destroy(handCol[i].gameObject);
+        var root = new GameObject("hand surface " + i); UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(root, handScene);
+        root.transform.position = new Vector3(i * 20f, 0, 0); handCol[i] = root.transform;
+        var gm = model[i]; int n = 0;
+        foreach (var mf in gm.GetComponentsInChildren<MeshFilter>(false))
+        {
+            var m = mf.sharedMesh; if (!m || !m.isReadable || m.vertexCount < 3) continue;
+            var mr = mf.GetComponent<MeshRenderer>(); if (!mr || !mr.enabled) continue;
+            var nm = mf.name.ToLowerInvariant(); if (nm.Contains("flash") || nm.Contains("belt")) continue;
+            var go = new GameObject(mf.name); go.transform.SetParent(root.transform, false);
+            go.transform.localPosition = gm.InverseTransformPoint(mf.transform.position);
+            go.transform.localRotation = Quaternion.Inverse(gm.rotation) * mf.transform.rotation;
+            var gs = gm.lossyScale; var ms = mf.transform.lossyScale; go.transform.localScale = new Vector3(ms.x / gs.x, ms.y / gs.y, ms.z / gs.z);
+            go.AddComponent<MeshCollider>().sharedMesh = m; n++;
+        }
+        handColCount[i] = n;
+    }
+    readonly int[] handColCount = new int[Slots];
+    void OnDestroy() { foreach (var c in handCol) if (c) Destroy(c.gameObject); }
+    static readonly Collider[] handHits = new Collider[4];
+    int settleW = -1; public static int SettleOpened, SettleClosed;
+    public string SettleDebug() => $"settle on slot {settleW} (shown {Shown}), surface parts {(settleW >= 0 ? handColCount[settleW] : -1)}, opened {SettleOpened}, closed {SettleClosed}, hand lifted {SeatPushed}";
+
+    /// <summary>A length of finger (a capsule round the bones) cuts into the gun.</summary>
+    bool Cuts(Vector3 a, Vector3 b, float r)
+    {
+        var gm = model[settleW]; var off = handCol[settleW].position; float s = 1f / Mathf.Max(1e-4f, gm.lossyScale.x);
+        return handPhys.OverlapCapsule(gm.InverseTransformPoint(a) + off, gm.InverseTransformPoint(b) + off, r * s, handHits, ~0, QueryTriggerInteraction.Ignore) > 0;
+    }
+    static Vector3 Tip(Transform[] f) { var last = f[2] ? f[2] : f[1] ? f[1] : f[0]; if (last.childCount > 0) return last.GetChild(0).position; var prev = last.parent; return last.position + (last.position - prev.position) * 0.8f; }
+    bool FingerCuts(Transform[] f, int from, float r)
+    {
+        for (int j = from; j < 3; j++)
+        {
+            if (!f[j]) continue;
+            var next = j < 2 && f[j + 1] ? f[j + 1].position : Tip(f);
+            // from a third of the way along: a joint resting on the gun is not a finger through it
+            if (Cuts(Vector3.Lerp(f[j].position, next, 0.33f), next, r)) return true;
+        }
+        return false;
+    }
+
+    // ---- the hand's seat on its grip, from the gun's own triangles (exact where parts overlap): for each weapon and
+    //      each hand's role, over the first frames it is held, the knuckles and the palm are tested; any sunk in the
+    //      gun moves the hand out the shortest way, and the correction is kept in the gun's space from then on.
+    readonly System.Collections.Generic.List<(Vector3 a, Vector3 b, Vector3 c, int mesh)>[] gunTris = new System.Collections.Generic.List<(Vector3 a, Vector3 b, Vector3 c, int mesh)>[Slots];
+    readonly Vector3[,] seatOfs = new Vector3[Slots, 2]; readonly int[,] seatTries = new int[Slots, 2];
+    static readonly Vector3[] parityDirs = { new Vector3(0.577f, 0.613f, 0.540f).normalized, new Vector3(-0.71f, 0.33f, -0.62f).normalized, new Vector3(0.21f, -0.86f, 0.46f).normalized };
+    void BuildGunTris(int i)
+    {
+        var tris = new System.Collections.Generic.List<(Vector3 a, Vector3 b, Vector3 c, int mesh)>(); int mi = 0; var gm = model[i];
+        foreach (var mf in gm.GetComponentsInChildren<MeshFilter>(false))
+        {
+            var m = mf.sharedMesh; if (!m || !m.isReadable) continue;
+            var mr = mf.GetComponent<MeshRenderer>(); if (!mr || !mr.enabled) continue;
+            var nm = mf.name.ToLowerInvariant(); if (nm.Contains("flash")) continue;
+            var v = m.vertices; var ix = m.triangles; var to = gm.worldToLocalMatrix * mf.transform.localToWorldMatrix;
+            var pp = new Vector3[v.Length]; for (int k = 0; k < v.Length; k++) pp[k] = to.MultiplyPoint3x4(v[k]);
+            for (int k = 0; k + 2 < ix.Length; k += 3) tris.Add((pp[ix[k]], pp[ix[k + 1]], pp[ix[k + 2]], mi));
+            mi++;
+        }
+        gunTris[i] = tris; seatOfs[i, 0] = seatOfs[i, 1] = Vector3.zero; seatTries[i, 0] = seatTries[i, 1] = 0;
+    }
+    /// <summary>How deep a point (gun space) lies in the gun, and the nearest point of its surface (0 if it is outside).</summary>
+    float SunkIn(int w, Vector3 q, out Vector3 surface)
+    {
+        surface = q; var tris = gunTris[w]; if (tris == null) return 0f;
+        float best = 9f;
+        foreach (var tr in tris) { var c = ClosestOnTri(q, tr.a, tr.b, tr.c); float d = (c - q).sqrMagnitude; if (d < best) { best = d; surface = c; } }
+        best = Mathf.Sqrt(best); if (best > 0.04f) return 0f;
+        var votes = new System.Collections.Generic.Dictionary<int, int>(); var cross = new System.Collections.Generic.Dictionary<int, int>();
+        foreach (var dir in parityDirs)
+        {
+            cross.Clear();
+            foreach (var tr in tris) if (RayTri(q, dir, tr.a, tr.b, tr.c)) cross[tr.mesh] = (cross.TryGetValue(tr.mesh, out var c) ? c : 0) + 1;
+            foreach (var kv in cross) if ((kv.Value & 1) == 1) votes[kv.Key] = (votes.TryGetValue(kv.Key, out var c2) ? c2 : 0) + 1;
+        }
+        foreach (var kv in votes) if (kv.Value >= 2) return best;
+        return 0f;
+    }
+    /// <summary>One step of seating a hand: the knuckles (where the fingers leave the palm) and the palm cannot be bent
+    /// out of the gun, so if any is sunk in it the whole hand comes off the shortest way, a finger's half thickness clear.</summary>
+    void SeatStep(int h, bool support)
+    {
+        int w = settleW, role = support ? 1 : 0; if (w < 0 || w == Knife || gunTris[w] == null || seatTries[w, role] >= 10 || !midH[h]) return;
+        if (Playing(reloadAnim) || sprintT > 0.2f) return;
+        var gm = model[w]; var hand = arm[h][2];
+        var pts = new System.Collections.Generic.List<Vector3>();
+        for (int i = 0; i < 5; i++) if (fing[h][i][0]) pts.Add(fing[h][i][0].position);
+        pts.Add(hand.position); pts.Add(Vector3.Lerp(hand.position, midH[h].position, 0.5f)); pts.Add(midH[h].position);
+        float worst = 0; Vector3 way = Vector3.zero;
+        foreach (var pw in pts)
+        {
+            var q = gm.InverseTransformPoint(pw); float d = SunkIn(w, q, out var surf);
+            if (d > worst) { worst = d; way = (surf - q).normalized; }
+        }
+        seatTries[w, role]++;
+        if (worst <= 0) { seatTries[w, role] = 10; return; }
+        seatOfs[w, role] += way * (worst + 0.008f); SeatPushed++;
+    }
+
+    /// <summary>The fingers against the gun's real surface, after they have been put round the grip: a joint whose length
+    /// of finger cuts into the gun opens until it lies on it; a finger that should be closed on the gun but whose tip
+    /// stands off it closes until it touches. (The owner: "no finger through the body of the gun, no slack grip, no
+    /// finger out of its place".)</summary>
+    void Settle(int h, bool support)
+    {
+        if (settleW < 0 || settleW == Knife || !handCol[settleW] || handColCount[settleW] == 0 || !midH[h] || !idxH[h] || !litH[h]) return;
+        var hand = arm[h][2]; var fs = fing[h];
+        Vector3 aF = (midH[h].position - hand.position).normalized, axis = (idxH[h].position - litH[h].position).normalized;
+        var palm = Vector3.Cross(aF, axis).normalized * (h == 0 ? 1 : -1);
+        const float R = 0.0065f, step = 4f;
+        for (int i = 0; i < 5; i++)
+        {
+            var f = fs[i]; if (!f[0]) continue;
+            bool thumb = i == 4; var ax = thumb ? aF : axis;
+            bool trigger = !support && i == 0 && trigT > 0.5f;
+            float r = trigger ? 0.0045f : R;
+            // which way closes it (towards the palm)
+            var before = f[0].rotation;
+            f[0].rotation = Quaternion.AngleAxis(20f, ax) * before; float plus = Vector3.Dot(Tip(f) - f[0].position, palm);
+            f[0].rotation = Quaternion.AngleAxis(-20f, ax) * before; float minus = Vector3.Dot(Tip(f) - f[0].position, palm);
+            f[0].rotation = before; float sgn = plus >= minus ? 1 : -1;
+            // open each joint, from the knuckle out, while what lies beyond it cuts into the gun
+            for (int j = 0; j < 3; j++)
+            {
+                if (!f[j]) continue;
+                for (int k = 0; k < 14 && FingerCuts(f, j, r); k++) { f[j].rotation = Quaternion.AngleAxis(-step * sgn, ax) * f[j].rotation; SettleOpened++; }
+            }
+            // a finger that belongs on the gun with its tip in the air: close it, knuckle and joints in turn, onto the surface
+            bool belongs = thumb ? !support || settleW == Launcher : !(i == 0 && !support && !trigger);
+            if (!belongs || trigger || Playing(reloadAnim) || sprintT > 0.2f) continue;
+            if (!FingerCuts(f, 1, R + 0.012f))
+            {
+                for (int k = 0; k < 27; k++)
+                {
+                    int j = k % 3 == 0 ? 0 : k % 3 == 1 ? 1 : 2; if (!f[j]) j = 1; if (!f[j]) break;
+                    f[j].rotation = Quaternion.AngleAxis(step * sgn, ax) * f[j].rotation; SettleClosed++;
+                    if (FingerCuts(f, j, R)) { f[j].rotation = Quaternion.AngleAxis(-step * sgn, ax) * f[j].rotation; break; }
+                    if (FingerCuts(f, 1, R + 0.004f)) break;
+                }
+            }
+        }
     }
 
     /// <summary>The other machine gun in the hands (0 PKM, 1 M249 SAW): the old model goes, the new one is measured afresh.</summary>
@@ -285,6 +444,90 @@ public class ViewModel : MonoBehaviour
         }
         return sb.ToString();
     }
+
+    // ---- the hands against the gun's real surface, for every weapon: no joint of a finger inside the gun, none left
+    //      hanging off it. The gun's meshes in its own space; a joint is inside when rays from it cross the mesh an odd
+    //      number of times (two of three rays agreeing); 'gap' is the distance from the joint to the nearest surface
+    //      (a finger is about 16 mm thick: a joint lying on the gun is 6-10 mm off it; over 22 mm the finger is not on it).
+    public struct HandCheck { public int inside, loose, joints; public float worst; public string detail; }
+    public HandCheck CheckHands()
+    {
+        var r = new HandCheck { detail = "" }; int w = Shown; var gm = model[w]; if (!gm || !arms || w == Knife) { r.detail = "-"; return r; }
+        var tris = new System.Collections.Generic.List<(Vector3 a, Vector3 b, Vector3 c, int mesh)>(); int mi = 0; var meshNames = new System.Collections.Generic.List<string>();
+        foreach (var mf in gm.GetComponentsInChildren<MeshFilter>(false))
+        {
+            var m = mf.sharedMesh; if (!m || !m.isReadable || !mf.gameObject.activeInHierarchy) continue;
+            var mr = mf.GetComponent<MeshRenderer>(); if (mr && !mr.enabled) continue;
+            var v = m.vertices; var ix = m.triangles; var to = gm.worldToLocalMatrix * mf.transform.localToWorldMatrix;
+            var p = new Vector3[v.Length]; for (int i = 0; i < v.Length; i++) p[i] = to.MultiplyPoint3x4(v[i]);
+            for (int i = 0; i + 2 < ix.Length; i += 3) tris.Add((p[ix[i]], p[ix[i + 1]], p[ix[i + 2]], mi));
+            meshNames.Add(mf.name);
+            mi++;
+        }
+        if (tris.Count == 0) { r.detail = "the gun is not drawn (behind the scope)"; return r; }
+        var dirs = new[] { new Vector3(0.577f, 0.613f, 0.540f).normalized, new Vector3(-0.71f, 0.33f, -0.62f).normalized, new Vector3(0.21f, -0.86f, 0.46f).normalized };
+        string[] nm = { "index", "middle", "ring", "little", "thumb" };
+        var sb = new System.Text.StringBuilder();
+        for (int h = 0; h < 2; h++)
+        {
+            bool sup = (h == 1) == (shoulderT >= 0);
+            for (int i = 0; i < 5; i++)
+            {
+                var pts = new System.Collections.Generic.List<(Vector3 p, string n)>();
+                for (int j = 0; j < 3; j++) if (fing[h][i][j]) pts.Add((fing[h][i][j].position, $"{j + 1}"));
+                var last = fing[h][i][2]; if (last && last.childCount > 0) pts.Add((last.GetChild(0).position, "tip"));
+                float tipGap = 0;
+                foreach (var (pw, jn) in pts)
+                {
+                    var q = gm.InverseTransformPoint(pw); r.joints++;
+                    float best = 9f; var odd = new System.Collections.Generic.Dictionary<int, int>();
+                    foreach (var tr in tris)
+                    {
+                        float d = (ClosestOnTri(q, tr.a, tr.b, tr.c) - q).magnitude; if (d < best) best = d;
+                    }
+                    bool inside = false; string inMesh = "";
+                    if (best < 0.03f)
+                    {
+                        var votes = new System.Collections.Generic.Dictionary<int, int>();
+                        foreach (var dir in dirs)
+                        {
+                            var cross = new System.Collections.Generic.Dictionary<int, int>();
+                            foreach (var tr in tris) if (RayTri(q, dir, tr.a, tr.b, tr.c)) cross[tr.mesh] = (cross.TryGetValue(tr.mesh, out var c) ? c : 0) + 1;
+                            foreach (var kv in cross) if ((kv.Value & 1) == 1) votes[kv.Key] = (votes.TryGetValue(kv.Key, out var c2) ? c2 : 0) + 1;
+                        }
+                        foreach (var kv in votes) if (kv.Value >= 2) { inside = true; inMesh = meshNames[kv.Key]; }
+                    }
+                    if (jn == "tip") tipGap = best;
+                    if (inside) { r.inside++; r.worst = Mathf.Max(r.worst, best); sb.Append($"{(sup ? "support" : "firing")} {nm[i]} {jn} INSIDE by {best * 1000:F0} mm ({inMesh}); "); }
+                }
+                // a finger that should be closed on the gun with its tip standing off it: loose
+                bool shouldClose = sup ? i != 4 || w != Launcher : i != 0 || trigT < 0.5f;
+                if (shouldClose && tipGap > 0.022f) { r.loose++; sb.Append($"{(sup ? "support" : "firing")} {nm[i]} tip {tipGap * 1000:F0} mm off; "); }
+            }
+        }
+        r.detail = sb.Length > 0 ? sb.ToString() : "every finger on the gun, none inside it";
+        return r;
+    }
+    static Vector3 ClosestOnTri(Vector3 p, Vector3 a, Vector3 b, Vector3 c)
+    {
+        Vector3 ab = b - a, ac = c - a, ap = p - a; float d1 = Vector3.Dot(ab, ap), d2 = Vector3.Dot(ac, ap);
+        if (d1 <= 0 && d2 <= 0) return a;
+        Vector3 bp = p - b; float d3 = Vector3.Dot(ab, bp), d4 = Vector3.Dot(ac, bp); if (d3 >= 0 && d4 <= d3) return b;
+        float vc = d1 * d4 - d3 * d2; if (vc <= 0 && d1 >= 0 && d3 <= 0) return a + ab * (d1 / (d1 - d3));
+        Vector3 cp = p - c; float d5 = Vector3.Dot(ab, cp), d6 = Vector3.Dot(ac, cp); if (d6 >= 0 && d5 <= d6) return c;
+        float vb = d5 * d2 - d1 * d6; if (vb <= 0 && d2 >= 0 && d6 <= 0) return a + ac * (d2 / (d2 - d6));
+        float va = d3 * d6 - d5 * d4; if (va <= 0 && (d4 - d3) >= 0 && (d5 - d6) >= 0) return b + (c - b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6)));
+        float den = 1f / (va + vb + vc); return a + ab * (vb * den) + ac * (vc * den);
+    }
+    static bool RayTri(Vector3 o, Vector3 d, Vector3 a, Vector3 b, Vector3 c)
+    {
+        Vector3 e1 = b - a, e2 = c - a, pv = Vector3.Cross(d, e2); float det = Vector3.Dot(e1, pv); if (Mathf.Abs(det) < 1e-12f) return false;
+        float inv = 1f / det; var tv = o - a; float u = Vector3.Dot(tv, pv) * inv; if (u < 0 || u > 1) return false;
+        var qv = Vector3.Cross(tv, e1); float v = Vector3.Dot(d, qv) * inv; if (v < 0 || u + v > 1) return false;
+        return Vector3.Dot(e2, qv) * inv > 0;
+    }
+    /// <summary>Where the hands hold the gun in hand now, in the camera's space (for the test's close-ups).</summary>
+    public Vector3 HandCam(bool support) { int w = Shown; var gm = model[w]; return gm ? cam.transform.InverseTransformPoint(gm.TransformPoint(support ? gripL[w] : gripR[w])) : Vector3.zero; }
 
     // where the hands hold the AK, in the camera's space (for the test's close-ups)
     public Vector3 SupportGripCamSpace() => cam.transform.InverseTransformPoint(model[AK].TransformPoint(new Vector3(0, 0.053f, gripL[AK].z)));
@@ -895,13 +1138,15 @@ public class ViewModel : MonoBehaviour
         public Vector3 wrist, pole; public Quaternion rot; public float i, m, r, l, t;
         public Vector3 pad; public float padW;          // where the pad of the index finger goes (trigger / along the frame), and how much
         public Wrap wrap; public float wrapW;           // the fingers laid round the real section of the grip / handguard, and how much
+        public bool support;                            // the support hand's hold (the firing hand's when false)
         public static Grip Mix(Grip a, Grip b, float k)
         {
             var g = new Grip
             {
                 wrist = Vector3.Lerp(a.wrist, b.wrist, k), pole = Vector3.Lerp(a.pole, b.pole, k), rot = Quaternion.Slerp(a.rot, b.rot, k),
                 i = Mathf.Lerp(a.i, b.i, k), m = Mathf.Lerp(a.m, b.m, k), r = Mathf.Lerp(a.r, b.r, k), l = Mathf.Lerp(a.l, b.l, k), t = Mathf.Lerp(a.t, b.t, k),
-                pad = a.padW > 0 && b.padW > 0 ? Vector3.Lerp(a.pad, b.pad, k) : a.padW > 0 ? a.pad : b.pad, padW = Mathf.Lerp(a.padW, b.padW, k)
+                pad = a.padW > 0 && b.padW > 0 ? Vector3.Lerp(a.pad, b.pad, k) : a.padW > 0 ? a.pad : b.pad, padW = Mathf.Lerp(a.padW, b.padW, k),
+                support = k < 0.5f ? a.support : b.support
             };
             // two different holds on one hand (changing shoulders): the fingers open on the way from one to the other
             if (a.wrapW > 0 && b.wrapW > 0) { g.wrap = k < 0.5f ? a.wrap : b.wrap; g.wrapW = Mathf.Lerp(a.wrapW, b.wrapW, k) * Mathf.Abs(1 - 2 * k); }
@@ -1139,7 +1384,7 @@ public class ViewModel : MonoBehaviour
     Grip Support(int w, float s, int kind)
     {
         var gm = model[w]; var ct = cam.transform; Vector3 f = gm.forward, u = gm.up, rs = gm.right * s;
-        var g = new Grip { pole = -ct.up - ct.right * 0.6f * s - ct.forward * 0.2f };
+        var g = new Grip { pole = -ct.up - ct.right * 0.6f * s - ct.forward * 0.2f, support = true };
         var held = kind == 2 ? spare[w] : kind == 3 ? mag[w] : null;
         if (w == Launcher && kind == 8)
         {
@@ -1251,6 +1496,7 @@ public class ViewModel : MonoBehaviour
 
     void Arms(int w, bool scoped)
     {
+        settleW = w == Knife ? -1 : w;
         if (!arms) return;
         arms.gameObject.SetActive(!scoped);
         if (scoped) return;
@@ -1353,6 +1599,7 @@ public class ViewModel : MonoBehaviour
     // elbow high. Half a cycle apart. Hands flat, fingers together, palm down then back.
     void SwimArms()
     {
+        settleW = -1;
         var ct = cam.transform; float moving = Mathf.Clamp01(player.Speed / PlayerController.SwimSpeed);
         for (int h = 0; h < 2; h++)
         {
@@ -1390,8 +1637,14 @@ public class ViewModel : MonoBehaviour
     readonly float[] wristMiss = new float[2], knuckleMiss = new float[2];
 
     // put a hand on its grip: arm bent onto the wrist point, hand turned, fingers curled
-    void Place(int h, Grip g)
+    void Place(int h, Grip g) => Place(h, g, 0);
+    void Place(int h, Grip g, int depth)
     {
+        if (settleW >= 0 && settleW != Knife && model[settleW])
+        {
+            var so = model[settleW].TransformVector(seatOfs[settleW, g.support ? 1 : 0]);
+            g.wrist += so; if (g.wrapW > 0.01f) g.wrap.knuckle += so;
+        }
         var a = arm[h];
         var hand = a[2];
         bool wrap = g.wrapW > 0.01f && midH[h] && idxH[h] && litH[h];
@@ -1411,7 +1664,10 @@ public class ViewModel : MonoBehaviour
         if (wrap) WrapFingers(h, g.wrap, g.wrapW);
         padMiss[h] = -1;
         if (g.padW > 0.01f) IndexPad(h, g.pad, g.padW);
+        if (settleW >= 0) Settle(h, g.support);
+        if (settleW >= 0) SeatStep(h, g.support);
     }
+    public static int SeatPushed;
 
     // Take the pad of the index finger to a point: the finger is a two-bone chain (first and second
     // phalanx) bent the way a finger bends - middle knuckle out towards the back of the hand - with the

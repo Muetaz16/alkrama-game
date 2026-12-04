@@ -262,7 +262,7 @@ public class SideTasks : MonoBehaviour
 
     void OnGUI()
     {
-        if (off || !built || DiverIntro.Running || GameStart.MenuOpen || (rooms.Count == 0 && stores.Count == 0)) return;
+        if (off || !built || DiverIntro.AnyCine || GameStart.MenuOpen || (rooms.Count == 0 && stores.Count == 0)) return;
         float w = Screen.width, h = Screen.height;
         float size = Mathf.Clamp(h * 0.24f, 154f, 232f);
         var r = new Rect(26f, 16f + size + 24f + h * 0.03f + 2f, Mathf.Max(size * 1.9f, 300f), h * 0.028f);

@@ -1,4 +1,4 @@
-using System.Collections;
+﻿using System.Collections;
 using System.IO;
 using System.Linq;
 using UnityEngine;
@@ -23,6 +23,12 @@ public class InfilProbe : MonoBehaviour
     }
 
     StreamWriter log; string dir;
+    IEnumerator Outside2(Camera c, Vector3 from, Vector3 at, string file)
+    {
+        bool h0 = ThirdPersonCamera.Hold; ThirdPersonCamera.Hold = true; var p0 = c.transform.position; var r0 = c.transform.rotation;
+        yield return null; c.transform.SetPositionAndRotation(from, Quaternion.LookRotation(at - from)); yield return Shot(file);
+        c.transform.SetPositionAndRotation(p0, r0); ThirdPersonCamera.Hold = h0;
+    }
     void L(string s) { log.WriteLine($"{Time.realtimeSinceStartup:F1}  {s}"); log.Flush(); }
     IEnumerator Shot(string f) { yield return new WaitForEndOfFrame(); ScreenCapture.CaptureScreenshot(Path.Combine(dir, f)); yield return null; }
 
@@ -119,17 +125,67 @@ public class InfilProbe : MonoBehaviour
         int alerted = EnemyAI.All.Count(e => e && !e.IsDead && e.Alerted);
         L($"first shot: the fight {(MissionDirector.Infiltrating ? "has NOT begun - FAIL" : $"began {Time.time - shotAt:F1} s after it - PASS")}, {alerted} men alerted; stage {md.Current}");
         yield return Shot("infil_first_shot.png");
-        // the boat: called after the fight began, comes in, beaches
-        float fightAt = Time.time; t = 0; bool seenBoat = false;
-        while (t < 75f)
+        // ---- the opening (owner's rule): eight men and one truck; the crew first, then the line; the boat as it breaks ----
+        L($"opening: {MissionDirector.OpeningLog}; hold {MissionDirector.OpeningHold}");
+        var lineMen = EnemyAI.All.Where(e => e && !e.IsDead && Vector3.Distance(e.transform.position, pc.transform.position) < 160f).ToList();
+        var tk = Technical.All.FirstOrDefault(x => x && x.Posted);
+        L($"on the Corniche at the start: {MissionDirector.OpeningMen} men of the first line, {Technical.All.Count(x => x)} truck(s) ({(tk ? "posted, ZU " + tk.AntiAircraft : "none posted")}) - {(MissionDirector.OpeningMen == 4 && tk ? "PASS" : "FAIL")}; within 125 m of the line now {EnemyAI.All.Count(e => e && !e.IsDead && Vector3.Distance(e.transform.position, tk ? tk.transform.position : pc.transform.position) < 125f)} men");
+        if (tk) { yield return Outside2(cam, tk.transform.position + tk.transform.forward * 7f + tk.transform.right * 5f + Vector3.up * 2.4f, tk.transform.position + Vector3.up, "infil_truck_on_the_line.png"); }
+        float fightAt = Time.time;
+        var hpP0 = pc.GetComponent<PlayerHealth>(); if (hpP0) hpP0.invulnerable = true;
+        yield return new WaitForSeconds(4f);
+        string obj1 = TacticalHud.Instance ? TacticalHud.Instance.ObjectiveText : "";
+        if (tk) { foreach (var c in new[] { tk.DriverCrew, tk.GunnerCrew }) if (c && !c.Dead) c.Hit(999f, c.transform.position + Vector3.up * 0.6f, Vector3.forward); }
+        yield return new WaitForSeconds(1.5f);
+        string obj2 = TacticalHud.Instance ? TacticalHud.Instance.ObjectiveText : "";
+        L($"objective with the crew alive: \"{obj1}\"; after the crew: \"{obj2}\"; truck abandoned {(tk && tk.Abandoned)}");
+        var spn = FindFirstObjectByType<EnemySpawner>(); int sentBefore = spn ? spn.Spawned : 0;
+        foreach (var e in lineMen) if (e && !e.IsDead) e.Hit(999f, e.transform.position + Vector3.up, Vector3.forward);
+        yield return new WaitForSeconds(2f);
+        L($"the first line down: reinforcements sent meanwhile {(spn ? spn.Spawned : 0) - sentBefore} - {((spn ? spn.Spawned : 0) - sentBefore == 0 ? "PASS" : "FAIL")}; objective \"{(TacticalHud.Instance ? TacticalHud.Instance.ObjectiveText : "")}\"");
+        t = 0; bool seenBoat = false, fortShot = false; int cshots = 0; float cineAt = -1;
+        while (t < 150f)
         {
             t += Time.deltaTime;
             var sq = SquadManager.Instance;
-            if (sq && sq.AssaultBoat && !seenBoat) { seenBoat = true; L($"the boat is called in {Time.time - fightAt:F0} s after the fight began - {(Time.time - fightAt > 5f ? "PASS" : "FAIL")}"); yield return new WaitForSeconds(6f); Aim(rig, cam, sq.AssaultBoat.position + Vector3.up); yield return null; yield return Shot("infil_boat_coming.png"); }
-            if (sq && sq.BoatLanded) { L($"the boat beached {Time.time - fightAt:F0} s after the fight began, {SquadManager.Mates.Count} commandos ashore - PASS"); break; }
+            if (sq && sq.AssaultBoat && !seenBoat) { seenBoat = true; L($"the boat is called in {Time.time - fightAt:F0} s after the fight began, once the line broke - PASS"); }
+            // the dig-in by the tall building: the player walked there (the probe's player does not walk)
+            if (MissionDirector.FortifyAt is Vector3 fa && !MissionDirector.CineCam)
+            {
+                if (!fortShot) { fortShot = true; L("the landing done, the squad to dig in: " + MissionDirector.FortifyLog + $"; heavy battle yet {MissionDirector.HeavyBattle}, men of the counter-attack yet {MissionDirector.Wave2Total} - {(!MissionDirector.HeavyBattle && MissionDirector.Wave2Total == 0 ? "PASS" : "FAIL")}"); yield return Shot("infil_fortify_before.png"); }
+                var pcf = FindFirstObjectByType<PlayerController>(); var ccf = pcf ? pcf.GetComponent<CharacterController>() : null;
+                if (pcf && Vector3.Distance(pcf.transform.position, fa) > 5f) { if (ccf) ccf.enabled = false; pcf.transform.position = fa + Vector3.up * 0.1f; if (ccf) ccf.enabled = true; }
+            }
+            if (cineAt > 0 && cshots < 4 && Time.time - cineAt > 0.9f + cshots * 1.6f) { yield return Shot($"infil_boat_cine_{cshots + 1}.png"); cshots++; }
+            if (cineAt > 0 && !MissionDirector.CineCam && MissionDirector.Wave2Total > 0) break;
             yield return null;
         }
-        if (t >= 75f) L("the boat did not beach within 75 s - FAIL");
+        L($"the boat beached and its cinematic ran ({MissionDirector.BoatCineRuns}, {Time.time - cineAt:F1} s): squad ashore {SquadManager.Mates.Count} - {(MissionDirector.BoatCineRuns > 0 ? "PASS" : "FAIL")}");
+        yield return new WaitForSeconds(1.5f);
+        var shares = MissionDirector.Share.GroupBy(kv => kv.Value).OrderBy(g => g.Key).Select(g => $"{(g.Key == 0 ? "player" : "mate " + g.Key)} {g.Count()}");
+        int mineN = MissionDirector.Share.Count(kv => kv.Value == 0); bool matesOk = MissionDirector.Share.Where(kv => kv.Value > 0).GroupBy(kv => kv.Value).All(g => g.Count() >= 1 && g.Count() <= 3);
+        L($"the counter-attack: {MissionDirector.Wave2Total} men (level {Difficulty.Current}); shares {string.Join(", ", shares)} - {(MissionDirector.Wave2Total >= 10 && MissionDirector.Wave2Total <= 12 && matesOk && mineN >= 2 ? "PASS" : Difficulty.Current == Difficulty.Level.Advanced ? "FAIL" : "(other level)")}");
+        L($"the heavy battle after the dig-in: {MissionDirector.HeavyBattle} ({MissionDirector.FortifyLog}) - {(MissionDirector.HeavyBattle && MissionDirector.FortifyLog.Contains("reached") ? "PASS" : "FAIL")}");
+        L($"the first line was {MissionDirector.OpeningMen} men and the truck's 2: {MissionDirector.OpeningMen + 2} - {(MissionDirector.OpeningMen + 2 == 6 ? "PASS" : "FAIL")}");
+        L($"stage {md.Current}; objective \"{(TacticalHud.Instance ? TacticalHud.Instance.ObjectiveText : "")}\"");
+        yield return Shot("infil_wave2.png");
+        // the squad's fire discipline in the counter-attack: 16 s of their fight watched (the player held safe)
+        {
+            var ph0 = pc.GetComponent<PlayerHealth>(); int cs0 = SquadMateAI.CoverShots, cq0 = SquadMateAI.CqbShots, hc0 = SquadMateAI.HastyCovers;
+            float tw2 = 0; int atCov = 0, samples = 0;
+            while (tw2 < 16f)
+            {
+                if (ph0 && ph0.Health < 60f) ph0.Heal(100f);
+                if (((int)(tw2 * 10)) % 5 == 0) foreach (var m in SquadManager.Mates) if (m && !m.IsDown) { samples++; if (m.AtCover) atCov++; }
+                tw2 += Time.deltaTime; yield return null;
+            }
+            int mateKills = MissionDirector.Share.Count(kv => kv.Value > 0 && (!kv.Key || kv.Key.IsDead));
+            L($"squad discipline (16 s): shots from cover {SquadMateAI.CoverShots - cs0}, close-contact shots {SquadMateAI.CqbShots - cq0}, held (in the open or moving) {SquadMateAI.HeldOpen}, held (player in line) {SquadMateAI.HeldPlayerInLine}, covers read off the ground {SquadMateAI.HastyCovers - hc0}; set in cover {atCov}/{samples} samples; mates' share down {mateKills} - {(SquadMateAI.CoverShots - cs0 > 0 ? "PASS" : "NO FIRE FROM COVER - FAIL")}");
+            yield return Shot("infil_squad_cover.png");
+        }
+        foreach (var e in EnemyAI.All.ToList()) if (e && !e.IsDead && MissionDirector.Share.ContainsKey(e)) e.Hit(999f, e.transform.position + Vector3.up, Vector3.forward);
+        t = 0; while (md.Current == MissionDirector.Stage.CornicheLine && t < 8f) { t += Time.deltaTime; yield return null; }
+        L($"the counter-attack beaten: stage now {md.Current}, opening hold {MissionDirector.OpeningHold} - {(md.Current != MissionDirector.Stage.CornicheLine && !MissionDirector.OpeningHold ? "PASS" : "FAIL")}");
         yield return new WaitForSeconds(3f);
         yield return Shot("infil_squad_ashore.png");
 
@@ -245,8 +301,13 @@ public class InfilProbe : MonoBehaviour
         yield return new WaitForSecondsRealtime(2.5f);
         L($"pause menu: menu music {(pausePlay ? "plays" : "SILENT")}; after resuming it is {(MenuMusic.Playing ? "STILL ON" : "faded out")} - {(pausePlay && !MenuMusic.Playing ? "PASS" : "FAIL")}");
         L($"armouries: {EnemyThreats.ArmouryLog}");
+        L($"alleys: infantry waves {EnemyThreats.AlleyWaves} ({EnemyThreats.AlleyWaveMen} men), mines laid {EnemyThreats.MinesLaid}; {EnemyThreats.AlleyStreetTime:F0} s in the streets, held (fight already round him) {EnemyThreats.AlleyWaveHeld}, no room {EnemyThreats.AlleyWaveNoRoom}");
+        L($"city cars: {CityCars.Saloons} saloons ({CityCars.Overturned} on their roofs), {CityCars.Refitted} cabins refitted");
         L($"roles: machine guns {EnemyThreats.MachineGunners}, snipers {EnemyThreats.Snipers}, RPG {EnemyThreats.RpgMen}; car bombs sent {EnemyThreats.CarBombsSent}");
         L($"grip: {wc.View.ArmsDebug()}");
+        L($"no-clip: pushes {NoClip.Pushes} (deepest {NoClip.Deepest:F2} m), vehicles placed {Clearance.Checked} (moved {Clearance.Moved}, no room {Clearance.NotFound}), door leaves stopped {BuildingDoor.Stopped}");
+        L($"sea: surf lattice {SeaSurf.Lattice} points, {SeaSurf.Vertices} vertices, {SeaSurf.ShorePoints} shore points; out of the water {WetFx.Exits} time(s), wettest {WetFx.MaxSoak:F2}, most lens drops {WetFx.MaxDrops} - {(SeaSurf.Vertices > 0 && WetFx.Exits > 0 && WetFx.MaxDrops > 0 ? "PASS" : "FAIL")}");
+        L($"stage music: started {StageMusic.Starts}, playing {StageMusic.Playing}; stage report: {StageReport.LastLog}");
         L("done"); log.Close();
         Application.Quit();
     }

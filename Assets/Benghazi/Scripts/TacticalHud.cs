@@ -116,7 +116,7 @@ public class TacticalHud : MonoBehaviour
 
     void OnGUI()
     {
-        if (GameStart.MenuOpen || hidden || DiverIntro.Running || Event.current.type != EventType.Repaint) return;
+        if (GameStart.MenuOpen || hidden || DiverIntro.AnyCine || Event.current.type != EventType.Repaint) return;
         float w = Screen.width, h = Screen.height;
         UiKit.Ensure(h);
         GUI.depth = -100;
@@ -492,109 +492,93 @@ public class TacticalHud : MonoBehaviour
         UiKit.LabelShadow(new Rect(sx - 36, sy, 72, 20), Disp(Loc.T($"{dist} م", $"{dist}m")), UiKit.StMicroCenter, UiKit.TextMain);
     }
 
+    // Small, see-through and out of the line of sight (owner's rule): the radio is a short line or two under the
+    // objective line, under the compass; the squad is a few compressed lines in the bottom-left corner; the weapon a
+    // small block in the bottom-right corner. No boxes behind any of them - a soft shadow under the letters only.
+    static GUIStyle Shrunk(GUIStyle b, float k, TextAnchor a, bool wrap = false) => new GUIStyle(b) { fontSize = Mathf.Max(9, Mathf.RoundToInt(b.fontSize * k)), alignment = a, wordWrap = wrap, clipping = TextClipping.Clip };
+
     void DrawRadio(float w, float h)
     {
-        // as wide as what is said (within limits); a longer message is set a little smaller so that it still fits
-        string said = Disp(currentRadio.text); var stSaid = UiKit.StHudSmall;
-        float need = stSaid.CalcSize(new GUIContent(said)).x, room = w * 0.70f - h * 0.088f * 0.5f - 40f;
-        if (need > room) { stSaid = new GUIStyle(stSaid) { fontSize = Mathf.Max(10, Mathf.FloorToInt(stSaid.fontSize * Mathf.Max(0.72f, room / need))), clipping = TextClipping.Clip }; need = room; }
-        float rh = h * 0.088f, rw = Mathf.Clamp(need + rh * 0.5f + 44f, w * 0.30f, w * 0.70f), rx = 18f, ry = h * 0.34f;
-        var r = new Rect(rx, ry, rw, rh);
-        UiKit.DrawGlassPanel(r, new Color(0.04f, 0.055f, 0.065f, 0.78f), new Color(UiKit.Emerald.r, UiKit.Emerald.g, UiKit.Emerald.b, 0.35f), UiKit.Emerald);
-
-        float icSz = rh * 0.50f;
-        float icX = Loc.IsArabic ? r.xMax - icSz - 14f : r.x + 14f;
-        if (UiKit.IcRadio)
-        {
-            float pulse = 0.75f + 0.25f * Mathf.Sin(Time.unscaledTime * 8f);
-            GUI.color = new Color(UiKit.Emerald.r, UiKit.Emerald.g, UiKit.Emerald.b, pulse);
-            GUI.DrawTexture(new Rect(icX, r.y + (rh - icSz) * 0.5f, icSz, icSz), UiKit.IcRadio, ScaleMode.ScaleToFit);
-        }
-        float tx = Loc.IsArabic ? r.x + 14f : icX + icSz + 10f;
-        float tw = rw - icSz - 36f;
-        string prefix = Loc.T("لاسلكي  ·  ", "RADIO  ·  ");
-        UiKit.LabelShadow(new Rect(tx, ry + 5, tw, rh * 0.42f), Disp(prefix + currentRadio.speaker), UiKit.StHudMed, UiKit.Gold);
-        UiKit.LabelShadow(new Rect(tx, ry + rh * 0.46f, tw, rh * 0.46f), said, stSaid, UiKit.TextMain);
+        float size = Mathf.Clamp(h * 0.24f, 154f, 232f);
+        float rw = Mathf.Max(size * 1.55f, 250f), rx = 18f, ry = 16f + size + 24f + h * 0.03f + 4f + h * 0.028f + 6f;     // under the objective and the side-tasks line (SideTasks)
+        var stWho = Shrunk(UiKit.StHudSmall, 0.86f, Loc.IsArabic ? TextAnchor.UpperRight : TextAnchor.UpperLeft);
+        var stSaid = Shrunk(UiKit.StHudSmall, 0.80f, Loc.IsArabic ? TextAnchor.UpperRight : TextAnchor.UpperLeft, true);
+        string text = currentRadio.text ?? "";
+        if (text.Length > 96) text = text.Substring(0, 94).TrimEnd() + "…";      // kept short: two lines at most
+        string said = Disp(text);
+        float lh = stSaid.CalcHeight(new GUIContent(said), rw - 10f); lh = Mathf.Min(lh, stSaid.fontSize * 2.9f);
+        float pulse = 0.55f + 0.45f * Mathf.Sin(Time.unscaledTime * 8f);
+        UiKit.Fill(new Rect(rx, ry + 2f, 2f, stWho.fontSize + lh + 2f), new Color(UiKit.Emerald.r, UiKit.Emerald.g, UiKit.Emerald.b, 0.5f + 0.4f * pulse), 1f);
+        UiKit.LabelShadow(new Rect(rx + 8f, ry, rw - 10f, stWho.fontSize + 4f), Disp("◉ " + currentRadio.speaker), stWho, new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, 0.92f));
+        UiKit.LabelShadow(new Rect(rx + 8f, ry + stWho.fontSize + 4f, rw - 10f, lh), said, stSaid, new Color(1f, 1f, 1f, 0.86f));
     }
 
     void DrawSquadPanel(float w, float h)
     {
-        float sw = w * 0.285f, lineH = h * 0.0245f;
         int count = SquadManager.Mates.Count;
-        float sh = (count > 0 ? (count + 2) * lineH : 2 * lineH) + 22f;
-        float sx = 18f, sy = h - sh - 18f;
-        UiKit.DrawGlassPanel(new Rect(sx, sy, sw, sh), new Color(0.038f, 0.050f, 0.064f, 0.74f), UiKit.BorderDim);
-
+        var st = Shrunk(UiKit.StHudSmall, 0.76f, Loc.IsArabic ? TextAnchor.MiddleRight : TextAnchor.MiddleLeft);
+        float lineH = st.fontSize * 1.35f, sw = Mathf.Max(w * 0.17f, 220f), sx = 14f;
+        int lines = count > 0 ? count : 1;
+        float sy = h - 14f - lines * lineH - 7f;
+        // his own health: a thin line over the names
         float hp = ph ? Mathf.Clamp01(ph.Health / 100f) : 1f;
-        var barBg = new Rect(sx + 10f, sy + 8f, sw - 20f, 7f);
-        GUI.color = new Color(0.12f, 0.14f, 0.17f, 0.92f); GUI.DrawTexture(barBg, Texture2D.whiteTexture);
-        GUI.color = hp > 0.35f ? UiKit.TextMain : new Color(0.96f, 0.22f, 0.18f);
-        GUI.DrawTexture(new Rect(barBg.x, barBg.y, barBg.width * hp, barBg.height), Texture2D.whiteTexture);
-
-        float curY = sy + 20f;
+        UiKit.Fill(new Rect(sx, sy, sw * 0.6f, 3f), new Color(1f, 1f, 1f, 0.16f), 1f);
+        UiKit.Fill(new Rect(sx, sy, sw * 0.6f * hp, 3f), hp > 0.35f ? new Color(0.9f, 0.94f, 0.92f, 0.85f) : new Color(0.96f, 0.22f, 0.18f, 0.95f), 1f);
+        float curY = sy + 7f;
         if (count > 0)
         {
-            string hdr = Loc.T($"فرقة المغاوير ({count + 1} مقاتلين)  ·  انتشار تكتيكي حر", $"COMMANDO TEAM ({count + 1})  ·  AUTONOMOUS TACTICS");
-            UiKit.LabelShadow(new Rect(sx + 10, curY, sw - 20, lineH), Disp(hdr), UiKit.StHudSmall, UiKit.Gold);
-            curY += lineH;
             for (int i = 0; i < count; i++)
             {
                 var m = SquadManager.Mates[i]; if (!m) continue;
-                Color dotCol = m.IsDown ? new Color(0.95f, 0.30f, 0.25f) : UiKit.Emerald;
-                float dotX = Loc.IsArabic ? sx + sw - 16f : sx + 10f;
-                GUI.color = dotCol;
-                GUI.DrawTexture(new Rect(dotX, curY + lineH * 0.36f, 5f, 5f), Texture2D.whiteTexture);
-                Color txtCol = m.IsDown ? new Color(0.96f, 0.42f, 0.38f) : new Color(0.90f, 0.94f, 0.92f);
-                UiKit.LabelShadow(new Rect(sx + 20, curY, sw - 42, lineH), Disp($"{m.DisplayName}  —  {m.StatusText}"), UiKit.StHudSmall, txtCol);
+                Color c = m.IsDown ? new Color(0.96f, 0.42f, 0.38f, 0.9f) : new Color(0.88f, 0.93f, 0.90f, 0.78f);
+                string name = m.DisplayName; int sp = name.LastIndexOf(' '); if (sp > 0 && name.Length > 14) name = name.Substring(sp + 1);   // the family name only
+                UiKit.LabelShadow(new Rect(sx, curY, sw, lineH), Disp($"{(m.IsDown ? "✚" : "•")} {name} · {m.StatusText}"), st, c);
                 curY += lineH;
             }
-            string ordTxt = Loc.T("F1 حر  ·  F2 هجوم  ·  F3 تثبيت  ·  F4 اقتحام", "F1 AUTO  ·  F2 ASSAULT  ·  F3 HOLD  ·  F4 BREACH");
-            UiKit.LabelShadow(new Rect(sx + 10, curY + 2f, sw - 20, lineH * 0.9f), Disp(ordTxt), UiKit.StHudSmall, new Color(0.66f, 0.76f, 0.72f));
         }
         else
         {
-            string waiting = MissionDirector.Infiltrating
-                ? Loc.T("وحدك على الشاطئ — زورق الرفاق ينتظر طلقتك الأولى", "ALONE ON THE BEACH — THE SQUAD'S BOAT WAITS FOR YOUR FIRST SHOT")
-                : SquadManager.Instance && SquadManager.Instance.AssaultBoat && !SquadManager.Instance.BoatLanded
-                ? Loc.T("زورق الرفاق في الطريق إلى الشاطئ", "THE SQUAD'S BOAT IS ON ITS WAY IN")
+            string waiting = MissionDirector.Infiltrating ? Loc.T("وحدك — الزورق ينتظر طلقتك", "ALONE — THE BOAT WAITS FOR YOUR SHOT")
+                : SquadManager.Instance && SquadManager.Instance.AssaultBoat && !SquadManager.Instance.BoatLanded ? Loc.T("الزورق في الطريق", "THE BOAT IS COMING IN")
                 : Loc.T("تقاتل وحدك", "FIGHTING ALONE");
-            UiKit.LabelShadow(new Rect(sx + 10, curY, sw - 20, lineH), Disp(waiting), UiKit.StHudSmall, UiKit.Gold);
+            UiKit.LabelShadow(new Rect(sx, curY, sw, lineH), Disp(waiting), st, new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, 0.8f));
         }
     }
 
     void DrawWeaponPanel(float w, float h)
     {
         if (!wc) return;
-        float ww = w * 0.27f, wh = h * 0.132f, wx = w - ww - 18f, wy = h - wh - 18f;
-        UiKit.DrawGlassPanel(new Rect(wx, wy, ww, wh), new Color(0.038f, 0.050f, 0.064f, 0.76f), UiKit.BorderDim, UiKit.Gold);
-
-        var wep = wc.W;
-        bool nade = wc.GrenadeInHand;
+        var wep = wc.W; bool nade = wc.GrenadeInHand;
+        var stBig = Shrunk(UiKit.StAmmoBig, 0.55f, TextAnchor.LowerRight);
+        var stSub = Shrunk(UiKit.StAmmoSub, 0.62f, TextAnchor.LowerLeft);
+        var stName = Shrunk(UiKit.StHudSmall, 0.80f, TextAnchor.UpperRight);
+        var stKeys = Shrunk(UiKit.StHudSmall, 0.66f, TextAnchor.UpperRight);
+        float ww = Mathf.Max(w * 0.15f, 200f), wx = w - ww - 14f, bigH = stBig.fontSize * 1.05f;
+        float wy = h - 14f - bigH - stName.fontSize * 1.3f - stKeys.fontSize * 1.3f;
+        float subW = stSub.CalcSize(new GUIContent("/ 999")).x;
         if (nade)
         {
             int left = tm ? tm.CarriedLeft : 0;
-            UiKit.LabelShadow(new Rect(wx + 10, wy + 4, ww * 0.48f, wh * 0.46f), $"{left}", UiKit.StAmmoBig, left <= 1 ? new Color(1f, 0.30f, 0.24f) : UiKit.TextMain);
+            UiKit.LabelShadow(new Rect(wx, wy, ww - subW, bigH), $"{left}", stBig, left <= 1 ? new Color(1f, 0.30f, 0.24f) : new Color(1, 1, 1, 0.9f));
         }
-        else if (wep.melee)
+        else if (!wep.melee)
         {
-            UiKit.LabelShadow(new Rect(wx + 14, wy + 6, ww - 28, wh * 0.44f), Disp(Loc.T("قتال قريب", "MELEE")), UiKit.StHudTitle, UiKit.TextMain);
+            Color magCol = wep.mag <= Mathf.Max(3, wep.magSize / 6) ? new Color(1f, 0.30f, 0.24f) : new Color(1, 1, 1, 0.9f);
+            UiKit.LabelShadow(new Rect(wx, wy, ww - subW - 4f, bigH), $"{wep.mag}", stBig, magCol);
+            UiKit.LabelShadow(new Rect(w - 14f - subW, wy, subW, bigH * 0.92f), $"/ {wep.reserve}", stSub, new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, 0.85f));
         }
-        else
-        {
-            Color magCol = wep.mag <= Mathf.Max(3, wep.magSize / 6) ? new Color(1f, 0.30f, 0.24f) : UiKit.TextMain;
-            UiKit.LabelShadow(new Rect(wx + 10, wy + 4, ww * 0.48f, wh * 0.46f), $"{wep.mag}", UiKit.StAmmoBig, magCol);
-            UiKit.LabelShadow(new Rect(wx + ww * 0.54f, wy + 12, ww * 0.40f, wh * 0.36f), $"/  {wep.reserve}", UiKit.StAmmoSub, UiKit.Gold);
-        }
-        string mountTag = tm && tm.IsMounted ? Loc.T("  ·  مثبّت", "  ·  MOUNTED") : "";
-        UiKit.LabelShadow(new Rect(wx + 14, wy + wh * 0.49f, ww - 28, wh * 0.23f), Disp((nade ? (HeroRoster.Grenade == 1 ? Loc.T("قنبلة صوتية", "STUN GRENADE") : HeroRoster.Grenade == 2 ? Loc.T("قنبلة دخانية", "SMOKE GRENADE") : Loc.T("قنبلة يدوية", "FRAG GRENADE")) : Loc.WeaponName(wc.current, wep.name)) + mountTag), UiKit.StHudMed, UiKit.Gold);
+        string mountTag = tm && tm.IsMounted ? Loc.T(" · مثبّت", " · MOUNTED") : "";
+        string name = nade ? (HeroRoster.Grenade == 1 ? Loc.T("قنبلة صوتية", "STUN") : HeroRoster.Grenade == 2 ? Loc.T("قنبلة دخانية", "SMOKE") : Loc.T("قنبلة يدوية", "FRAG"))
+                    : wep.melee ? Loc.T("سكين", "KNIFE") : Loc.WeaponName(wc.current, wep.name);
+        float ny = wy + bigH;
+        UiKit.LabelShadow(new Rect(wx, ny, ww, stName.fontSize * 1.3f), Disp(name + mountTag), stName, new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, 0.9f));
         int sm = tm ? tm.SmokeCount : 0, fl = tm ? tm.FlashCount : 0, fr = tm ? tm.FragCount : 0;
-        // the slots in the order of the keys: 1 rifle, 2 machine gun (or the sniper rifle), 3 RPG-7, 4 grenades, F knife
-        string mg = HeroRoster.SecondWeapon == 2 ? Loc.T("[2] رشاش / قناصة", "[2] MG / SVD") : Loc.T("[2] رشاش", "[2] MG");
-        string first = HeroRoster.SecondWeapon == 0 ? Loc.T("[1] بندقية  ·  ", "[1] AK  ·  ") : "";
-        string rpg = HeroRoster.SecondWeapon == 1 ? Loc.T("  ·  [3] آر بي جي", "  ·  [3] RPG") : "";
-        string nadeKey = HeroRoster.Grenade == 1 ? Loc.T($"[4] صوتية {fl}", $"[4] STUN {fl}") : HeroRoster.Grenade == 2 ? Loc.T($"[4] دخان {sm}", $"[4] SMOKE {sm}") : Loc.T($"[4] رمانة {fr}", $"[4] FRAG {fr}");
-        string gear = HeroRoster.Unrestricted ? $"[6] SMOKE {sm}  ·  [7] FLASH {fl}  ·  [8] FRAG {fr}" : Loc.T($"{first}{mg}{rpg}  ·  {nadeKey}  ·  [F] سكين", $"{first}{mg}{rpg}  ·  {nadeKey}  ·  [F] KNIFE");
-        UiKit.LabelShadow(new Rect(wx + 14, wy + wh * 0.74f, ww - 28, wh * 0.22f), Disp(gear), UiKit.StHudSmall, UiKit.TextMuted);
+        string mg = HeroRoster.SecondWeapon == 2 ? "2 SVD" : Loc.T("2 رشاش", "2 MG");
+        string first = HeroRoster.SecondWeapon == 0 ? Loc.T("1 بندقية · ", "1 AK · ") : "";
+        string rpg = HeroRoster.SecondWeapon == 1 ? " · 3 RPG" : "";
+        string nadeKey = HeroRoster.Grenade == 1 ? Loc.T($"4 صوتية {fl}", $"4 STUN {fl}") : HeroRoster.Grenade == 2 ? Loc.T($"4 دخان {sm}", $"4 SMOKE {sm}") : Loc.T($"4 رمانة {fr}", $"4 FRAG {fr}");
+        string gear = HeroRoster.Unrestricted ? $"6 SMOKE {sm} · 7 FLASH {fl} · 8 FRAG {fr}" : $"{first}{mg}{rpg} · {nadeKey} · F";
+        UiKit.LabelShadow(new Rect(wx - ww * 0.3f, ny + stName.fontSize * 1.3f, ww * 1.3f, stKeys.fontSize * 1.3f), Disp(gear), stKeys, new Color(1f, 1f, 1f, 0.5f));
     }
 
     // ---- Real Top-Down Benghazi District Radar Scan (<15 ms once at Start!) ----

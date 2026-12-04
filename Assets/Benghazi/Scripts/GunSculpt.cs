@@ -167,6 +167,39 @@ public static partial class GunFactory
             Slab(outline, length, bevel, round, holes); m = keep; return this;
         }
 
+        /// <summary>A body lofted through cross-sections (points x, y; every section the same count, going round the same
+        /// way) standing at the given z: a hull with sloping sides and a wedge bow, a fuselage, a pod. Closed at both
+        /// ends. The faces are turned outwards from the line through the sections' middles.</summary>
+        public Sculpt Loft(float[] zs, Vector2[][] sec, bool capStart = true, bool capEnd = true)
+        {
+            int n = sec[0].Length;
+            Vector3 P(int k, int i) => new Vector3(sec[k][i].x, sec[k][i].y, zs[k]);
+            Vector3 Mid(int k) { var c = Vector2.zero; foreach (var p in sec[k]) c += p; c /= sec[k].Length; return new Vector3(c.x, c.y, zs[k]); }
+            for (int k = 0; k + 1 < zs.Length; k++)
+            {
+                var axis = (Mid(k) + Mid(k + 1)) * 0.5f;
+                for (int i = 0; i < n; i++)
+                {
+                    int j = (i + 1) % n;
+                    Vector3 a = P(k, i), b = P(k, j), c = P(k + 1, j), d = P(k + 1, i);
+                    var q = (a + b + c + d) * 0.25f; var o = q - axis; o.z = 0; if (o.sqrMagnitude < 1e-10f) o = Vector3.up;
+                    if ((a - b).sqrMagnitude < 1e-12f) Face(o, a, c, d);
+                    else if ((c - d).sqrMagnitude < 1e-12f) Face(o, a, b, c);
+                    else { Face(o, a, b, c); Face(o, a, c, d); }
+                }
+            }
+            if (capStart) { var c0 = Mid(0); for (int i = 0; i < n; i++) Face(Vector3.back, c0, P(0, i), P(0, (i + 1) % n)); }
+            if (capEnd) { int L = zs.Length - 1; var c1 = Mid(L); for (int i = 0; i < n; i++) Face(Vector3.forward, c1, P(L, i), P(L, (i + 1) % n)); }
+            return this;
+        }
+
+        /// <summary>A round section (for Loft): centre (x, y), radii rx, ry, n points from the top, going round.</summary>
+        public static Vector2[] Oval(float x, float y, float rx, float ry, int n = 16)
+        {
+            var r = new Vector2[n]; for (int i = 0; i < n; i++) { float a = i / (float)n * Mathf.PI * 2f; r[i] = new Vector2(x + Mathf.Sin(a) * rx, y + Mathf.Cos(a) * ry); }
+            return r;
+        }
+
         static Vector2[] Wind(Vector2[] p, bool ccw)
         {
             float area = 0; for (int i = 0; i < p.Length; i++) { var a = p[i]; var b = p[(i + 1) % p.Length]; area += a.x * b.y - b.x * a.y; }

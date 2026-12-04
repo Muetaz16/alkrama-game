@@ -11,6 +11,10 @@ using UnityEngine.InputSystem;
 public class TacticalMechanics : MonoBehaviour
 {
     public bool IsMounted { get; private set; }
+    /// <summary>There is cover in front to rest the gun on (B rests it).</summary>
+    public bool CanMount { get; private set; }
+    public static int Mounts;
+    float coverTop = -1f; bool mountCrouched;
     public int SmokeCount { get; private set; } = 2;
     public int FlashCount { get; private set; } = 2;
     public int FragCount { get; private set; } = 4;          // fragmentation grenades (key 8)
@@ -70,7 +74,7 @@ public class TacticalMechanics : MonoBehaviour
 
         // 2. Context prompt & checks
         string prompt = "";
-        bool canMount = CheckMountSurface();
+        bool canMount = !IsMounted && CheckMountSurface(); CanMount = canMount;
         BuildingDoor nearDoor = BuildingDoor.Nearest(transform.position, 2.2f);
         if (nearDoor && !nearDoor.IsOpen)
             prompt = BuildingDoor.HoldProgress > 0.01f
@@ -84,11 +88,12 @@ public class TacticalMechanics : MonoBehaviour
         bool mountPressed = (k != null && k.bKey.wasPressedThisFrame) || (m != null && m.middleButton.wasPressedThisFrame);
         if (mountPressed)
         {
-            if (IsMounted) IsMounted = false;
-            else if (canMount) { IsMounted = true; mountAnchor = transform.position; CombatFx.Shake(0.06f, 0.1f); }
+            if (IsMounted) Release();
+            else if (canMount) Rest();
         }
-        if (IsMounted && (Vector3.Distance(transform.position, mountAnchor) > 0.45f || pc.Sprinting || pc.prone))
-            IsMounted = false;
+        // stepping off, sprinting, lying down or jumping lifts the gun off the cover
+        if (IsMounted && (Vector3.Distance(transform.position, mountAnchor) > 0.3f || pc.moveInput.sqrMagnitude > 0.25f || pc.Sprinting || pc.prone || pc.jumpPressed || pc.Swimming))
+            Release();
 
         // 4. Tactical Vault over low cover (Space while pressing forward into waist-high barrier)
         if (k != null && k.spaceKey.wasPressedThisFrame && pc.moveInput.y > 0.35f && !pc.prone && TryFindVault(out Vector3 land))
@@ -118,15 +123,47 @@ public class TacticalMechanics : MonoBehaviour
         }
     }
 
+    // the gun rested: on top of a wall, a wreck, sandbags - the eyes come to just over its edge (kneeling behind it if
+    // it is low), the sights barely drift and the recoil is held; on a corner, at the height he stands at
+    void Rest()
+    {
+        IsMounted = true; Mounts++; mountAnchor = transform.position; CombatFx.Shake(0.06f, 0.1f);
+        mountCrouched = false;
+        if (coverTop > 0f)
+        {
+            float eye = Mathf.Clamp(coverTop - transform.position.y + 0.12f, 0.8f, 1.62f);
+            if (eye < 1.3f && !pc.crouch) { pc.crouch = true; mountCrouched = true; }
+            ThirdPersonCamera.EyeOverride = eye;
+        }
+        else ThirdPersonCamera.EyeOverride = -1f;
+    }
+    void Release()
+    {
+        IsMounted = false; ThirdPersonCamera.EyeOverride = -1f;
+        if (mountCrouched && pc) pc.crouch = false; mountCrouched = false;
+    }
+    void OnDisable() { if (IsMounted) Release(); }
+
     bool CheckMountSurface()
     {
-        if (!cam || pc.prone || pc.Swimming) return false;
+        coverTop = -1f;
+        if (!cam || pc.prone || pc.Swimming || vaulting) return false;
         Vector3 fwd = new Vector3(cam.transform.forward.x, 0, cam.transform.forward.z).normalized;
         if (fwd.sqrMagnitude < 0.01f) return false;
-        // Waist/chest height cover ahead with clear sightline above it, OR wall corner to left/right
-        bool lowCover = Physics.Raycast(transform.position + Vector3.up * 0.95f, fwd, 1.05f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
-                     && !Physics.Raycast(transform.position + Vector3.up * 1.52f, fwd, 1.25f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
-        if (lowCover) return true;
+        var mask = Physics.DefaultRaycastLayers; var q = QueryTriggerInteraction.Ignore;
+        // cover ahead whose top is between knee and chest height, with a clear line over it: its top found from above
+        // (where the gun will lie), and the space over it free for the barrel
+        if (Physics.Raycast(transform.position + Vector3.up * 0.5f, fwd, out var face, 1.1f, mask, q) && !face.collider.transform.IsChildOf(transform))
+        {
+            var over = transform.position + fwd * (face.distance + 0.12f) + Vector3.up * 1.75f;
+            if (Physics.Raycast(over, Vector3.down, out var top, 1.5f, mask, q) && !top.collider.transform.IsChildOf(transform))
+            {
+                float h = top.point.y - transform.position.y;
+                if (h > 0.55f && h < 1.45f && top.normal.y > 0.5f
+                    && !Physics.Raycast(new Vector3(transform.position.x, top.point.y + 0.14f, transform.position.z), fwd, 1.6f, mask, q))
+                { coverTop = top.point.y; return true; }
+            }
+        }
         Vector3 side = Vector3.Cross(Vector3.up, fwd);
         bool leftCorner = Physics.Raycast(transform.position + Vector3.up * 1.35f - side * 0.25f, fwd, 0.95f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
                        && !Physics.Raycast(transform.position + Vector3.up * 1.35f + side * 0.35f, fwd, 1.2f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);

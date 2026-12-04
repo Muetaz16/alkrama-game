@@ -251,6 +251,13 @@ public static class CombatFx
     }
 
     /// <summary>A man hit: a brief dark red mist where the round went in and out. Nothing more than that.</summary>
+    /// <summary>A drop of sea water falling off a wet man (WetFx).</summary>
+    public static void Drip(Vector3 point, Vector3 vel, float size)
+    {
+        if (!Ready()) return;
+        Emit(chunk, point, vel, size, 0.55f, new Color32(196, 214, 222, 170));
+    }
+
     public static void Blood(Vector3 point, Vector3 dir)
     {
         if (!Ready()) return;

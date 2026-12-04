@@ -112,6 +112,7 @@ public class EnemyAI : Damageable
         pc = FindFirstObjectByType<PlayerController>();
         if (pc) { player = pc.transform; ph = pc.GetComponent<PlayerHealth>(); }
         All.Add(this);
+        NoClip.ForMan(gameObject);                 // never through a wall, a rack, a car (NoClip)
         var dp = Difficulty.P;
         flanker = spawnCount++ % 5 >= 5 - Mathf.RoundToInt(dp.flank * 5); flankSide = R < 0.5f ? -1 : 1;      // two in five go round your side (ADVANCED)
         if (flankOrder == 2) flanker = false; else if (flankOrder != 0) { flanker = true; flankSide = flankOrder; }
@@ -420,7 +421,7 @@ public class EnemyAI : Damageable
         else if (Time.time >= mateLookAt)
         {
             mateLookAt = Time.time + 0.3f + R * 0.15f; mateTgt = null; float best = Mathf.Min(sightRange, 75f);
-            foreach (var m in SquadManager.Mates)
+            for (int li = 0; li < 2; li++) foreach (var m in li == 0 ? SquadManager.Mates : SquadManager.Troopers)     // the squad, and the BTR's men
             {
                 if (!m || m.IsDown) continue;
                 var mp = m.transform.position + Vector3.up * 1.25f; float d = Vector3.Distance(Eye, mp);
@@ -998,7 +999,7 @@ public class EnemyAI : Damageable
         else
         {
             // re-acquire: quicker close in, slower at range and when he is being shot at
-            shootT = (0.4f + R * 0.65f) * tempo * roleTempo * Mathf.Lerp(0.65f, 1.3f, Mathf.InverseLerp(10f, 40f, distToPlayer)) * (1f + supp * 0.8f);
+            shootT = (0.4f + R * 0.65f) * tempo * roleTempo * Mathf.Lerp(0.65f, 1.3f, Mathf.InverseLerp(10f, 40f, distToPlayer)) * (1f + supp * 0.8f) * (1f + BattleSupport.Lull * 1.6f);     // after the air strikes: shaken, sparing, intermittent
             settle *= 0.5f;
         }
         if (--ammo <= 0) { reloadT = ReloadTime; burst = 0; }
@@ -1309,7 +1310,7 @@ public class EnemyAI : Damageable
         if (flash) flash.gameObject.SetActive(false);
         if (rifle) { rifle.localPosition = rifleLocalPos; rifle.localRotation = rifleLocalRot; }
         if (anim) { anim.SetFloat(VelX, 0); anim.SetFloat(VelZ, 0); anim.CrossFade(DeathClip(dir, head), 0.12f); }
-        if (ph) ph.AddKill(head);
+        if (ph) { ph.AddKill(head); StageStats.Kill(transform.position, head, ph.transform); }
         Destroy(gameObject, 14f);
     }
 

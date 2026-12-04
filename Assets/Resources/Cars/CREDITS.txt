@@ -1,0 +1,10 @@
+Saloon.bytes - the old two-door saloon (car bomb, parked cars, burnt and overturned wrecks)
+
+Source: the FBX the project owner supplied ("سيارة مفخخ.fbx"). Its texture paths point to a BlenderKit download
+(blenderkit_data/models/bmw-e30-car_24f409eb-...), so it is a BlenderKit model.
+Changed for the game in Blender 5.3 (headless): the maker's badges deleted (badge objects and badge-textured faces),
+the number-plate textures dropped (plain plates), the heaviest parts decimated (436k -> about 130k triangles),
+split into body / seats / steering wheel / glass panes / wheels and tyres, written as raw meshes (no textures kept).
+
+LICENCE: NOT VERIFIED. BlenderKit models are under the BlenderKit "Royalty Free" or CC0 licence depending on the
+asset; check this asset's page and licence before any release. The car's shape is that of a real production car.

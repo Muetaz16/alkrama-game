@@ -6,6 +6,11 @@ using UnityEngine.InputSystem;
 // is between the camera and the soldier.
 public class ThirdPersonCamera : MonoBehaviour
 {
+    /// <summary>A probe has the camera for its pictures.</summary>
+    public static bool Hold;
+    /// <summary>The eyes' height while the rifle rests on cover (TacticalMechanics), or below 0.</summary>
+    public static float EyeOverride = -1f;
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)] static void ResetHold() { Hold = false; EyeOverride = -1f; }
     public PlayerController target;
     public Vector3 shoulder = new Vector3(0.55f, 1.6f, 0f);
     public float distance = 3.2f, mouseSensitivity = 0.12f, stickSensitivity = 160f;
@@ -82,7 +87,7 @@ public class ThirdPersonCamera : MonoBehaviour
     {
         if (GameStart.MenuOpen && !MenuMusic.Finished && !System.Environment.CommandLine.Contains("-autotest")) { MenuWatch(); return; }
         EndWatch();
-        if (DiverIntro.OwnsCamera) return;          // the opening scene has the camera (it used to be overwritten here every frame)
+        if (DiverIntro.OwnsCamera || MountedGun.OwnsCamera || Hold) return;          // the opening scene has the camera (it used to be overwritten here every frame)
         if (!target || GameStart.MenuOpen || Time.timeScale <= 0.0001f) return;
         var d = lookDelta; lookDelta = Vector2.zero;
         if (!externalInput && !GameStart.MenuOpen)
@@ -120,7 +125,8 @@ public class ThirdPersonCamera : MonoBehaviour
         if (firstPerson)
         {
             // eyes of the soldier: lower when crouched, a light bob (the gun does most of the moving)
-            eye = Mathf.Lerp(eye, target.Swimming ? PlayerController.FloatDepth + 0.13f : target.prone ? proneEye : target.crouch ? crouchEye : eyeHeight, 1 - Mathf.Exp(-(target.prone || eye < crouchEye - 0.1f ? 5.5f : 10f) * dt));
+            float eyeWant = target.Swimming ? PlayerController.FloatDepth + 0.13f : target.prone ? proneEye : EyeOverride > 0f ? EyeOverride : target.crouch ? crouchEye : eyeHeight;
+            eye = Mathf.Lerp(eye, eyeWant, 1 - Mathf.Exp(-(target.prone || eye < crouchEye - 0.1f ? 5.5f : 10f) * dt));
             var eyePos = target.transform.position + Vector3.up * (eye + target.LandDip * 0.6f) + Quaternion.Euler(0, yaw, 0) * (new Vector3(0, 0, 0.1f) + bob * 0.55f);
             // leaning: head out to the side, never through the wall
             var side = Quaternion.Euler(0, yaw, 0) * Vector3.right; float leanWant = target.Lean * 0.34f;

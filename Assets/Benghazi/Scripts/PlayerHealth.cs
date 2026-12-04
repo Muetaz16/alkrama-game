@@ -44,7 +44,19 @@ public class PlayerHealth : MonoBehaviour
         float dt = Time.deltaTime;
         if (Dead)
         {
-            if (Time.time >= respawnAt) Respawn();
+            if (Time.time >= respawnAt)
+            {
+                // the owner: he does not come back in seconds where he fell - the game goes back to the last save point
+                // (the stage it was saved at, with what he had then); the test harness keeps the quick redeploy
+                if (!ReturnsToSave) Respawn();
+                else if (!reloading)
+                {
+                    reloading = true;
+                    bool story = HeroRoster.Mode == HeroRoster.MissionMode.VerticalSlice && CheckpointSystem.HasActiveCheckpoint;
+                    Debug.Log($"[health] killed ({LastDeath}): back to the last save point ({(story ? "stage " + CheckpointSystem.Data.phaseIndex + "/6" : "the mission's start")})");
+                    if (story) GameLifecycle.ResumeFromCheckpoint(); else GameLifecycle.RestartCurrentMission();
+                }
+            }
             return;
         }
         // the sea: water up to the chest (or deeper) uses up your breath, then you drown
@@ -67,15 +79,16 @@ public class PlayerHealth : MonoBehaviour
     void Hurt(float amount, Vector3 from, string cause, bool always)
     {
         if (Dead || (invulnerable && !always)) return;
-        Health -= amount; lastHurt = Time.time; hurtFrom = from;
+        Health -= amount; lastHurt = Time.time; hurtFrom = from; StageStats.Hurt(amount);
         if (cause != "drowned") hurtFlash = Mathf.Min(1, hurtFlash + 0.45f);
         if (Health <= 0) Die(cause);
     }
 
     void Die(string cause)
     {
-        Dead = true; Health = 0; Deaths++; LastDeath = cause;
-        respawnAt = Time.time + 4f;
+        Dead = true; Health = 0; Deaths++; LastDeath = cause; StageStats.Died();
+        // he lies where he fell while the shahada is said over him (HitFeedback), then he is back in the fight
+        respawnAt = Time.time + (HitFeedback.ShahadaLength > 0f ? 1.35f + HitFeedback.ShahadaLength + 1.2f : 4f);
         if (Kills > Best)
         {
             Best = Kills;
@@ -84,6 +97,8 @@ public class PlayerHealth : MonoBehaviour
         if (pc) pc.frozen = true; if (wc) wc.frozen = true;
     }
 
+    bool reloading;
+    static readonly bool ReturnsToSave = !(System.Environment.CommandLine.Contains("probe") || System.Environment.CommandLine.Contains("-autotest") || System.Environment.CommandLine.Contains("-fullplaytest"));
     void Respawn()
     {
         if (cc) cc.enabled = false;
@@ -124,7 +139,7 @@ public class PlayerHealth : MonoBehaviour
         if (GameStart.MenuOpen) return;
         float w = Screen.width, h = Screen.height; var white = Texture2D.whiteTexture;
         // under water: blue wash
-        if (cam && cam.transform.position.y < waterLevel) { GUI.color = new Color(0.05f, 0.3f, 0.42f, 0.55f); GUI.DrawTexture(new Rect(0, 0, w, h), white); }
+        if (cam && cam.transform.position.y < waterLevel + SeaWaves.Surface(cam.transform.position.x, cam.transform.position.z)) { GUI.color = new Color(0.05f, 0.3f, 0.42f, 0.55f); GUI.DrawTexture(new Rect(0, 0, w, h), white); }
         // hurt: red edges, stronger when badly wounded
         float low = Mathf.Clamp01(1 - Health / (maxHealth * 0.5f)) * 0.7f;
         float red = Mathf.Max(hurtFlash * 0.8f, Dead ? 0.9f : low);
@@ -165,13 +180,15 @@ public class PlayerHealth : MonoBehaviour
             GUI.DrawTexture(new Rect(cx, cy, cw * Breath, 12), white);
             UiKit.LabelShadow(new Rect(cx, cy - 32, cw, 28), UiKit.ShapeIfArabic(Breath > 0 ? Loc.T("النفس", "BREATH") : Loc.T("خطر الغرق", "DROWNING")), UiKit.StHudCenter, UiKit.TextMain);
         }
-        if (Time.time < feedUntil)
-            UiKit.LabelShadow(new Rect(0, h * 0.28f, w, 44), UiKit.ShapeIfArabic(feed), UiKit.StHudTitle, UiKit.Gold);
         if (Dead)
         {
             string deadTitle = LastDeath == "drowned" ? Loc.T("سقطت غرقاً", "YOU DROWNED") : Loc.T("سقطت في الميدان", "KILLED IN ACTION");
-            string deadSub = Loc.T($"أفضل سجل: {Best}   ·   العودة للمعركة خلال {Mathf.Max(0, respawnAt - Time.time):F0} ث",
-                                   $"BEST RUN: {Best} KILLS   ·   REDEPLOYING IN {Mathf.Max(0, respawnAt - Time.time):F0}s");
+            string deadSub = ReturnsToSave
+                ? Loc.T($"أفضل سجل: {Best}   ·   العودة إلى آخر نقطة حفظ خلال {Mathf.Max(0, respawnAt - Time.time):F0} ث", $"BEST RUN: {Best} KILLS   ·   BACK TO THE LAST SAVE POINT IN {Mathf.Max(0, respawnAt - Time.time):F0}s")
+                : Loc.T($"أفضل سجل: {Best}   ·   العودة للمعركة خلال {Mathf.Max(0, respawnAt - Time.time):F0} ث", $"BEST RUN: {Best} KILLS   ·   REDEPLOYING IN {Mathf.Max(0, respawnAt - Time.time):F0}s");
+            // the last moments go to black before the save point is loaded
+            float fade = ReturnsToSave ? Mathf.Clamp01(1f - (respawnAt - Time.time) / 1.2f) : 0f;
+            if (fade > 0f) { GUI.color = new Color(0, 0, 0, fade); GUI.DrawTexture(new Rect(0, 0, w, h), white); GUI.color = Color.white; }
             UiKit.LabelShadow(new Rect(0, h * 0.38f, w, 64), UiKit.ShapeIfArabic(deadTitle), UiKit.StHero, new Color(1f, 0.26f, 0.22f));
             UiKit.LabelShadow(new Rect(0, h * 0.47f, w, 44), UiKit.ShapeIfArabic(deadSub), UiKit.StHudTitle, UiKit.TextMain);
         }

@@ -62,6 +62,8 @@ public class VehicleEngine : MonoBehaviour
     }
 
     /// <summary>The vehicle is wrecked or blown: the engine dies with a falling note, the alert and the horn stop.</summary>
+    /// <summary>A captured truck started again.</summary>
+    public void Revive() { if (!dead || !engine) return; dead = false; enabled = true; engine.volume = baseVol * 0.6f; engine.pitch = 0.8f; if (!engine.isPlaying) engine.Play(); }
     public void Kill() { if (dead) return; dead = true; if (hornSrc) hornSrc.Stop(); if (alert) alert.Stop(); if (floor) floor.Stop(); }
 
     void Update()

@@ -225,7 +225,7 @@ public class PlayerController : MonoBehaviour
         if (Swimming)
         {
             // buoyancy: held with the shoulders at the surface, riding a little with each stroke
-            float want = WaterLevel - FloatDepth + Mathf.Sin(SwimPhase * 2f) * 0.03f * Mathf.Clamp01(Speed);
+            float want = WaterLevel + SeaWaves.Surface(transform.position.x, transform.position.z) - FloatDepth + Mathf.Sin(SwimPhase * 2f) * 0.03f * Mathf.Clamp01(Speed);
             vy = Mathf.Clamp((want - transform.position.y) * 5f, -1.5f, 1.5f);
             SwimPhase += dt * Mathf.Lerp(2.2f, 6.2f, Mathf.Clamp01(Speed / SwimSprint));       // strokes follow the speed; treading water when still
         }

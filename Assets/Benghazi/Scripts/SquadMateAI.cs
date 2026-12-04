@@ -15,6 +15,8 @@ public class SquadManager : MonoBehaviour
     public enum Order { TacticalAuto, Assault, Hold, Breach }
     public static SquadManager Instance { get; private set; }
     public static readonly List<SquadMateAI> Mates = new();
+    // the men the BTR brings (BattleSupport): regulars fighting beside the commandos, not of the squad (no HUD row, no orders)
+    public static readonly List<SquadMateAI> Troopers = new();
 
     public Order CurrentOrder { get; private set; } = Order.TacticalAuto;
     public Vector3 OrderPoint { get; private set; }
@@ -37,7 +39,7 @@ public class SquadManager : MonoBehaviour
     ParticleSystem boatWake;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetStatics() { Instance = null; Mates.Clear(); }
+    static void ResetStatics() { Instance = null; Mates.Clear(); Troopers.Clear(); SquadMateAI.TroopersKilled = 0; SquadMateAI.CoverShots = SquadMateAI.HeldOpen = SquadMateAI.HeldPlayerInLine = SquadMateAI.HastyCovers = SquadMateAI.CqbShots = 0; }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Boot() => EnsureBooted();
@@ -306,6 +308,8 @@ public class SquadManager : MonoBehaviour
     {
         for (int i = Mates.Count - 1; i >= 0; i--) if (Mates[i]) Destroy(Mates[i].gameObject);
         Mates.Clear();
+        for (int i = Troopers.Count - 1; i >= 0; i--) if (Troopers[i]) Destroy(Troopers[i].gameObject);
+        Troopers.Clear();
         if (AssaultBoat) { Destroy(AssaultBoat.gameObject); AssaultBoat = null; }
         spawned = false; boatMoving = false; BoatLanded = false;
     }
@@ -410,6 +414,17 @@ public class SquadMateAI : MonoBehaviour
     public float Health { get; private set; } = 185f;
     public float MaxHealth { get; private set; } = 185f;
     public bool IsDown { get; private set; }
+    /// <summary>One of the BTR's infantry (BattleSupport): weaker than a commando, and when he falls he is dead.</summary>
+    public bool Trooper { get; private set; }
+    public bool Dead { get; private set; }
+    public static int TroopersKilled;
+    /// <summary>Until when he salutes the aircraft, and toward where (BattleSupport).</summary>
+    public float SaluteUntil; public Vector3 SaluteAt;
+    public void Salute(float secs, Vector3 toward) { SaluteUntil = Time.time + secs; SaluteAt = toward; saluted = true; }
+    bool saluted;
+    /// <summary>The vehicle he shelters behind and his place in its lee (its own space), while it carries him out of the open.</summary>
+    public Transform EscortOf; public Vector3 EscortLocal;
+    public void ReleaseEscort() { if (!EscortOf) return; EscortOf = null; if (agent) { agent.speed = 5.2f; agent.obstacleAvoidanceType = ObstacleAvoidanceType.HighQualityObstacleAvoidance; } }
     public InsertPhase Insertion { get; private set; } = InsertPhase.ActiveCombat;
 
     public string DisplayName => Loc.IsArabic ? Profile.nameAr : Profile.nameEn;
@@ -460,6 +475,7 @@ public class SquadMateAI : MonoBehaviour
         var cap = gameObject.AddComponent<CapsuleCollider>();
         cap.height = 1.75f; cap.radius = 0.28f; cap.center = new Vector3(0, 0.9f, 0);
         cap.isTrigger = true; // trigger never shoves or blocks the player!
+        NoClip.ForMan(gameObject);                 // never through a wall, a rack, a car (NoClip)
 
         agent = GetComponent<NavMeshAgent>() ?? gameObject.AddComponent<NavMeshAgent>();
         agent.speed = 5.2f; agent.acceleration = 15f; agent.angularSpeed = 480f; agent.stoppingDistance = 0.85f;
@@ -484,6 +500,15 @@ public class SquadMateAI : MonoBehaviour
         }
     }
 
+    /// <summary>A soldier of the regular army off the BTR: the commando's brain and rifle, a third of his toughness,
+    /// a poorer shot, no radio chatter; he fights round the player in a wide, forward fan.</summary>
+    public void InitTrooper(HeroRoster.HeroProfile profile, int slot, Vector2 offset, Transform playerT, SquadManager manager)
+    {
+        Trooper = true;
+        Init(profile, slot, offset, playerT, manager, null, default, default, transform.position, false);
+        MaxHealth = Health = 70f; calloutCool = float.MaxValue;
+    }
+
     void CacheBones()
     {
         if (!anim) return;
@@ -503,7 +528,8 @@ public class SquadMateAI : MonoBehaviour
     {
         foreach (var r in GetComponentsInChildren<Renderer>())
             foreach (var m in r.materials)
-                if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", m.GetColor("_BaseColor") * new Color(0.72f, 0.78f, 0.84f));
+                if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", m.GetColor("_BaseColor") * (Trooper ? new Color(0.92f, 0.86f, 0.66f) : new Color(0.72f, 0.78f, 0.84f)));
+        if (Trooper) return;                    // the army's faded desert pattern; the commandos' IFF patch and band are theirs
 
         Color iff = Profile.role == HeroRoster.Role.Commander ? new Color(0.95f, 0.78f, 0.28f) : new Color(0.28f, 0.86f, 0.44f);
         Transform head = anim ? anim.GetBoneTransform(HumanBodyBones.Head) : null;
@@ -600,21 +626,38 @@ public class SquadMateAI : MonoBehaviour
 
     public void Heal(float amount) => Health = Mathf.Min(MaxHealth, Health + amount);
 
+    float nextGrunt;
     public void TakeDamage(float dmg)
     {
         if (IsDown) return;
         Health -= dmg;
+        if (Trooper && Health <= 0f) { Fall(); return; }
+        if (Time.time >= nextGrunt) { nextGrunt = Time.time + Random.Range(1.4f, 2.6f); HitFeedback.MateHit(transform.position, Profile.voicePitch); }
         if (Health <= 0f)
         {
-            Health = 0f; IsDown = true; downUntil = Time.time + 12f;
+            Health = 0f; IsDown = true; downUntil = Time.time + 12f; StageStats.MateDown();
             if (agent && agent.enabled) agent.isStopped = true;
             TacticalHud.PostRadio(DisplayName, Loc.T("تحت نار كثيفة، أعيد التموضع والإسعاف!", "Pinned down, stabilizing!"), Profile.voicePitch);
         }
     }
 
+    // a trooper's death: he goes down where he stands and stays there
+    void Fall()
+    {
+        Health = 0f; IsDown = true; Dead = true; TroopersKilled++;
+        if (agent && agent.enabled) { agent.isStopped = true; agent.enabled = false; }
+        if (flash) flash.gameObject.SetActive(false);
+        CombatAudio.BodyFall(transform.position);
+        HitFeedback.MateHit(transform.position, Profile.voicePitch);
+        if (anim) { anim.SetFloat(VelX, 0); anim.SetFloat(VelZ, 0); anim.CrossFade(Random.value < 0.5f ? "death from the front" : "death from right", 0.12f); }
+        SquadManager.Troopers.Remove(this);
+        BattleSupport.TrooperFell(this);
+        Destroy(gameObject, 30f);
+    }
+
     void Update()
     {
-        if (GameStart.MenuOpen || !player) return;
+        if (GameStart.MenuOpen || !player || Dead) return;
         float dt = Time.deltaTime, now = Time.time;
 
         if (flash && flash.gameObject.activeSelf && now > flashOff) flash.gameObject.SetActive(false);
@@ -629,6 +672,34 @@ public class SquadMateAI : MonoBehaviour
                 if (agent && agent.enabled) agent.isStopped = false;
                 TacticalHud.PostRadio(DisplayName, Loc.T("جاهز! رجعت للتغطية والاشتباك!", "Back in the fight! Covering!"), Profile.voicePitch);
             }
+            return;
+        }
+
+        // ---- the salute to the jets (BattleSupport): he stops, faces them and raises his rifle to the sky ----
+        if (now < SaluteUntil)
+        {
+            if (agent && agent.enabled && agent.isOnNavMesh) agent.isStopped = true;
+            var sky = SaluteAt - transform.position; sky.y = 0;
+            if (sky.sqrMagnitude > 0.01f) transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(sky), dt * 4f);
+            hasAim = true; aimPoint = transform.position + transform.forward * 3f + Vector3.up * 30f; wantCrouchNow = false;
+            UpdateAnim(Vector3.zero, false, false);
+            return;
+        }
+        if (saluted && agent && agent.enabled && agent.isOnNavMesh) { agent.isStopped = false; saluted = false; }
+
+        // ---- behind the BTR (BattleSupport): two files close in on its lee, crouched, moving with it out of the open ----
+        if (EscortOf)
+        {
+            var slot = EscortOf.TransformPoint(EscortLocal);
+            if (agent && agent.enabled && agent.isOnNavMesh)
+            {
+                agent.isStopped = false; agent.speed = 3.4f; agent.obstacleAvoidanceType = ObstacleAvoidanceType.NoObstacleAvoidance;
+                if ((agent.destination - slot).sqrMagnitude > 0.2f) agent.SetDestination(slot);
+            }
+            var face = EscortOf.forward; face.y = 0;
+            if (face.sqrMagnitude > 0.01f) transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(face), dt * 5f);
+            hasAim = true; aimPoint = transform.position + face.normalized * 12f + Vector3.up * 1.2f; wantCrouchNow = true;
+            UpdateAnim(agent && agent.enabled ? agent.velocity : Vector3.zero, true, false);
             return;
         }
 
@@ -795,6 +866,8 @@ public class SquadMateAI : MonoBehaviour
             // Role-specific target prioritization: Sniper hunts rooftops first, Pointman handles close threats
             float score = d - (Profile.role == HeroRoster.Role.Sniper && e.Posted ? 40f : 0f)
                             - (SlotIndex == 0 && d < 22f ? 15f : 0f);
+            // the defence of the Corniche: two or three men for each of us, the rest the player's (MissionDirector.Share)
+            if (MissionDirector.Share.TryGetValue(e, out int owner)) score += owner == SlotIndex + 1 ? -45f : owner == 0 ? (d < 12f ? 0f : 35f) : 15f;
             if (score < bestScore) { bestScore = score; best = e; }
         }
         bool spottedNew = currentTarget == null && best != null;
@@ -847,8 +920,26 @@ public class SquadMateAI : MonoBehaviour
             if (mgr.CurrentOrder == SquadManager.Order.Assault) desired += fwd * 9f;
             Vector3 threatDir = currentTarget ? (currentTarget.transform.position - desired) : fwd;
             inCover = mgr.TryFindCover(desired, threatDir, 12f, this, out Vector3 cov, out float cTop);
+            // no marked cover in reach of the sector: read the ground itself - a kerb, a low wall, a car's flank,
+            // a corner - something solid between him and the man he is to fight (searched every 1.2 s, not every think)
+            if (!inCover && currentTarget)
+            {
+                if (now < hastyUntil && hastyFor == currentTarget) { inCover = true; cov = hastyPos; cTop = hastyTop; }
+                else if (FindHastyCover(desired, currentTarget, out cov, out cTop) || FindHastyCover(transform.position, currentTarget, out cov, out cTop))
+                {
+                    inCover = true; hastyPos = cov; hastyTop = cTop; hastyFor = currentTarget; hastyUntil = now + 1.2f; HastyCovers++;
+                }
+            }
             if (inCover) { desired = cov; coverTop = cTop; }
             else coverTop = 1.0f;
+        }
+        coverGoal = desired;
+
+        // bounding overwatch, as it is done: the bounding man leaves his cover only while another is set in his and covering
+        if (currentTarget && myTurnToBound && AtCover && !AnotherCovering())
+        {
+            if (agent.hasPath) agent.ResetPath();
+            return;
         }
 
         float distGoal = Vector3.Distance(transform.position, desired);
@@ -859,9 +950,85 @@ public class SquadMateAI : MonoBehaviour
         else if (distGoal > 2.0f && NavMesh.SamplePosition(desired, out var navHit, 7f, NavMesh.AllAreas))
         {
             AssignedGoal = navHit.position;
-            agent.speed = distGoal > 14f ? 6.4f : currentTarget ? 4.3f : 4.9f;
+            // under fire the move between covers is a short rush ("I'm up - he sees me - I'm down"), not a walk
+            agent.speed = distGoal > 14f ? 6.4f : currentTarget ? 5.7f : 4.6f;
             agent.SetDestination(navHit.position);
         }
+    }
+
+    // ---- elite cover discipline -------------------------------------------------------------------------------
+    Vector3 coverGoal, hastyPos; float hastyTop, hastyUntil; EnemyAI hastyFor;
+    public static int CoverShots, HeldOpen, HeldPlayerInLine, HastyCovers, CqbShots;
+    /// <summary>Set in his cover: arrived where the cover is and standing still in it.</summary>
+    public bool AtCover => inCover && agent && agent.enabled && (transform.position - coverGoal).sqrMagnitude < 2.2f * 2.2f
+                           && agent.velocity.sqrMagnitude < 0.6f;
+
+    bool AnotherCovering()
+    {
+        for (int i = 0; i < SquadManager.Mates.Count; i++)
+        {
+            var m = SquadManager.Mates[i];
+            if (m && m != this && !m.IsDown && m.Insertion == InsertPhase.ActiveCombat && m.AtCover) return true;
+        }
+        return false;
+    }
+
+    static bool SolidBetween(Vector3 a, Vector3 b, float within, Transform self, Transform target)
+    {
+        var d = b - a; float len = d.magnitude; if (len < 0.1f) return false;
+        foreach (var h in Physics.RaycastAll(a, d / len, Mathf.Min(within, len), Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+        {
+            var t = h.collider.transform;
+            if (t.IsChildOf(self) || (target && t.IsChildOf(target)) || NoClip.IsMan(h.collider) || h.collider.name.StartsWith("Pane ")) continue;
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>Studies the ground round 'around' (rings of 2-8 m on the walkable map) for a place where something
+    /// solid masks him from 'enemy' and he can still bring his rifle to bear: over a low wall, kerb or bonnet
+    /// (masked kneeling, clear standing) or round a corner (masked where he stands, clear 0.5 m to the side).</summary>
+    bool FindHastyCover(Vector3 around, EnemyAI enemy, out Vector3 pos, out float top)
+    {
+        pos = around; top = 1.1f;
+        Vector3 t = enemy.transform.position + Vector3.up * (enemy.Crouched ? 0.92f : 1.38f);
+        float best = float.MaxValue; bool found = false;
+        for (int ring = 0; ring < 4; ring++)
+        {
+            float r = 2f + ring * 2f;
+            for (int k = 0; k < 10; k++)
+            {
+                float a = (k + ring * 0.5f) * Mathf.PI * 2f / 10f;
+                var q = around + new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * r;
+                if (!NavMesh.SamplePosition(q, out var nh, 1.2f, NavMesh.AllAreas)) continue;
+                var p = nh.position;
+                if (player && (p - player.position).sqrMagnitude < 2.8f * 2.8f) continue;
+                bool taken = false;
+                for (int m = 0; m < SquadManager.Mates.Count; m++)
+                { var o = SquadManager.Mates[m]; if (o && o != this && (o.AssignedGoal - p).sqrMagnitude < 3.6f * 3.6f) { taken = true; break; } }
+                if (taken) continue;
+                Vector3 toT = t - p; toT.y = 0; float dT = toT.magnitude; if (dT < 6f) continue;
+                Vector3 side = Vector3.Cross(Vector3.up, toT / dT);
+                float kind = 0f;                                                      // 0 none, 1 low, 2 corner
+                if (SolidBetween(p + Vector3.up * 0.75f, t, 2.4f, transform, enemy.transform)
+                    && HasClearShot(p + Vector3.up * 1.5f, t, enemy.transform)) kind = 1f;
+                else if (SolidBetween(p + Vector3.up * 1.45f, t, 2.4f, transform, enemy.transform)
+                    && (HasClearShot(p + side * 0.55f + Vector3.up * 1.45f, t, enemy.transform) || HasClearShot(p - side * 0.55f + Vector3.up * 1.45f, t, enemy.transform))) kind = 2f;
+                if (kind == 0f) continue;
+                float score = (p - around).magnitude + (kind == 2f ? 0.8f : 0f);
+                if (score < best) { best = score; pos = p; top = kind == 1f ? 1.1f : 2.6f; found = true; }
+            }
+            if (found) return true;                                                   // the nearest ring that has one
+        }
+        return false;
+    }
+
+    bool PlayerInLine(Vector3 from, Vector3 to)
+    {
+        if (!player) return false;
+        var pp = player.position + Vector3.up * 1.1f; var ab = to - from; float L = ab.magnitude; if (L < 0.1f) return false;
+        float s = Vector3.Dot(pp - from, ab / L); if (s < 0f || s > L) return false;
+        return Vector3.Distance(from + ab / L * s, pp) < 0.9f;
     }
 
     void EngageAutonomous(float now, float dt)
@@ -923,7 +1090,14 @@ public class SquadMateAI : MonoBehaviour
         if (aimErr > 16f) return;
 
         Vector3 start = muzzle ? muzzle.position : transform.position + Vector3.up * (wantCrouchNow ? 1.05f : 1.48f);
+        // fire discipline: from cover only, never on the move, never across the player. The one exception is
+        // close contact (under 9 m: the immediate-action drill - the nearest man is engaged where you stand)
+        bool cqb = horizDist < 9f;
+        if (!cqb && (moving || !AtCover)) { HeldOpen++; return; }
+        if (!cqb && inCover && coverTop < 1.35f && wantCrouchNow) return;          // down behind the low wall: he rises to fire
+        if (PlayerInLine(start, targetBody)) { HeldPlayerInLine++; return; }
         if (!HasClearShot(start, targetBody, currentTarget.transform)) return;
+        if (cqb && !AtCover) CqbShots++; else CoverShots++;
 
         bool isSniper = Profile.weaponIndex == 1;
         bool isSupport = Profile.role == HeroRoster.Role.Support;

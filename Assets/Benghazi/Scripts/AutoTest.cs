@@ -166,6 +166,35 @@ public class AutoTest : MonoBehaviour
         yield return Inspect($"grip_{tag}_right_below.png", pg + new Vector3(0.02f, -0.16f, 0.05f), pg);
     }
 
+    // every weapon in his hands, ready and aiming: each joint of each finger against the gun's real surface (none inside
+    // it, none hanging off it), and close-ups of both hands from outside and from the far side
+    IEnumerator AllGrips(WeaponController gun)
+    {
+        var list = new (int slot, int mg, string name)[] { (0, -1, "ak"), (3, 0, "pkm"), (3, 1, "m249"), (1, -1, "svd"), (4, -1, "rpg") };
+        int bad = 0;
+        foreach (var (slot, mg, nm) in list)
+        {
+            if (mg >= 0) { HeroRoster.MachineGun = mg; gun.ApplyLoadout(); yield return null; }
+            gun.switchTo = slot; yield return new WaitForSeconds(1.6f);
+            for (int a = 0; a < 2; a++)
+            {
+                gun.aimHeld = a == 1; yield return new WaitForSeconds(0.9f);
+                string pose = a == 1 ? "aim" : "ready";
+                var c = gun.View.CheckHands();
+                bool ok = c.inside == 0 && c.loose == 0; if (!ok) bad++;
+                log.WriteLine($"hands on the {nm} ({pose}): {c.joints} joints, inside {c.inside} (deepest {c.worst * 1000:F0} mm), loose {c.loose} - {(ok ? "PASS" : "FAIL")}: {c.detail}");
+                log.WriteLine($"   {gun.View.SettleDebug()}");
+                var fr = gun.View.HandCam(false); var sp = gun.View.HandCam(true);
+                yield return Inspect($"hands_{nm}_{pose}_firing_out.png", fr + new Vector3(0.24f, 0.03f, 0.03f), fr);
+                yield return Inspect($"hands_{nm}_{pose}_firing_in.png", fr + new Vector3(-0.2f, -0.02f, 0.07f), fr);
+                yield return Inspect($"hands_{nm}_{pose}_support_under.png", sp + new Vector3(0.03f, -0.24f, 0.08f), sp);
+                yield return Inspect($"hands_{nm}_{pose}_support_out.png", sp + new Vector3(-0.25f, 0.02f, 0.03f), sp);
+            }
+            gun.aimHeld = false;
+        }
+        log.WriteLine($"hands on all weapons: {bad} poses with a finger inside or off the gun - {(bad == 0 ? "PASS" : "FAIL")}");
+    }
+
     // the same, looking at the soldier's body from outside: from / at are in the player's own space (x right, y up, z ahead)
     IEnumerator InspectBody(string file, Vector3 from, Vector3 at)
     {
@@ -265,9 +294,7 @@ public class AutoTest : MonoBehaviour
         {
             log.WriteLine(gun.View.GripGeometry());
             log.WriteLine("contact: " + gun.View.GripContact());
-            yield return GripPictures("ready");
-            gun.aimHeld = true; yield return new WaitForSeconds(0.6f);
-            yield return GripPictures("aim"); log.WriteLine("aiming, " + gun.View.TriggerDebug() + ", " + gun.View.ArmsDebug());
+            yield return AllGrips(gun);
             gun.aimHeld = false; yield break;
         }
         if (System.Environment.CommandLine.Contains("-knifeonly")) { yield return Inspect("inspect_trigger_finger.png", new Vector3(-0.05f, -0.02f, 0.5f), new Vector3(0.08f, -0.18f, 0.32f)); yield return KnifeTest(gun, near); yield break; }
@@ -554,7 +581,9 @@ public class AutoTest : MonoBehaviour
         yield return new WaitForSeconds(1.6f);
         yield return Shot("death_fade.png");
         yield return new WaitForSeconds(2.6f);
-        log.WriteLine($"player respawned: dead {hp.Dead}, health {hp.Health:F0}, view back up {HitFeedback.DeathView:F2}");
+        // he lies until the shahada has been said over him (HitFeedback / PlayerHealth.respawnAt), then he is back
+        { float tw = 0; while (hp.Dead && tw < 16f) { tw += Time.deltaTime; yield return null; } yield return new WaitForSeconds(0.6f); }
+        log.WriteLine($"player respawned: dead {hp.Dead}, health {hp.Health:F0}, view back up {HitFeedback.DeathView:F2}; the shahada played {HitFeedback.ShahadaPlayed}");
         hp.invulnerable = true;
         log.Flush();
     }
@@ -980,6 +1009,30 @@ public class AutoTest : MonoBehaviour
         gun.switchTo = 0; yield return new WaitForSeconds(0.8f);
     }
 
+    // the two machine guns side by side in profile, high over the town against the sky (the owner's photographs are
+    // side views): the M249 above the PKM, both muzzles to the right, then each from the stock end and close up
+    IEnumerator GunLook()
+    {
+        var mt = Camera.main.transform; var root = new GameObject("gun look").transform;
+        root.position = player.transform.position + Vector3.up * 45f; root.rotation = Quaternion.identity;
+        var pkm = GunFactory.PKM(root); pkm.localPosition = new Vector3(0, -0.16f, 0); pkm.localRotation = Quaternion.Euler(0, 90f, 0);
+        var saw = GunFactory.M249(root); saw.localPosition = new Vector3(0, 0.16f, 0); saw.localRotation = Quaternion.Euler(0, 90f, 0);
+        yield return null;
+        log.WriteLine($"gun look: PKM {Length(pkm):F3} m long, M249 {Length(saw):F3} m");
+        Vector3 W(Vector3 v) => mt.InverseTransformPoint(root.TransformPoint(v));
+        yield return Inspect("gunlook_side.png", W(new Vector3(0.1f, 0.02f, -2.3f)), W(new Vector3(0.1f, 0, 0)));
+        yield return Inspect("gunlook_stocks.png", W(new Vector3(-0.45f, 0.05f, -0.85f)), W(new Vector3(-0.45f, 0, 0)));
+        yield return Inspect("gunlook_rear_quarter.png", W(new Vector3(-1.2f, 0.35f, -1.0f)), W(new Vector3(-0.2f, 0, 0)));
+        yield return Inspect("gunlook_pkm_grip.png", W(new Vector3(-0.15f, -0.2f, -0.6f)), W(new Vector3(-0.15f, -0.24f, 0)));
+        Destroy(root.gameObject);
+    }
+    static float Length(Transform t)
+    {
+        bool any = false; var b = new Bounds();
+        foreach (var r in t.GetComponentsInChildren<Renderer>()) { if (!any) { b = r.bounds; any = true; } else b.Encapsulate(r.bounds); }
+        return any ? b.size.x : 0;
+    }
+
     // the same drill with the M249 SAW in the hands
     IEnumerator Saw()
     {
@@ -1123,7 +1176,7 @@ public class AutoTest : MonoBehaviour
         {
             foreach (var en in EnemyAI.All.ToArray()) if (en) Destroy(en.gameObject);
             var sp2 = FindFirstObjectByType<EnemySpawner>(); if (sp2) sp2.enabled = false;
-            if (System.Environment.CommandLine.Contains("-pkmonly")) { yield return Pkm(); yield return Saw(); yield return Loadout(); } else
+            if (System.Environment.CommandLine.Contains("-pkmonly")) { yield return GunLook(); yield return Pkm(); yield return Saw(); yield return Loadout(); } else
             yield return NeverStuck();
             log.WriteLine("done"); log.Close();
             Application.Quit(); yield break;

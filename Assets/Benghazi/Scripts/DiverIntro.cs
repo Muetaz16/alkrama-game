@@ -21,6 +21,8 @@ using UnityEngine.InputSystem;
 public class DiverIntro : MonoBehaviour
 {
     public static bool Running, OwnsCamera;
+    /// <summary>Any cut scene on screen (the diver intro, the truck taken, the boat in): the HUD stands aside for it.</summary>
+    public static bool AnyCine => Running || MountedGun.Cine || MissionDirector.CineCam;
     public static string Phase = "", Report = "";
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetStatics() { Running = OwnsCamera = false; Phase = Report = ""; PlayerBodyPose.ScriptW = 0; }
