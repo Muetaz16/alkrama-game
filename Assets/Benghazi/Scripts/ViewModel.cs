@@ -149,7 +149,7 @@ public class ViewModel : MonoBehaviour
     void OnDestroy() { foreach (var c in handCol) if (c) Destroy(c.gameObject); }
     static readonly Collider[] handHits = new Collider[4];
     int settleW = -1; public static int SettleOpened, SettleClosed;
-    public string SettleDebug() => $"settle on slot {settleW} (shown {Shown}), surface parts {(settleW >= 0 ? handColCount[settleW] : -1)}, opened {SettleOpened}, closed {SettleClosed}, hand lifted {SeatPushed}";
+    public string SettleDebug() => $"settle on slot {settleW} (shown {Shown}), surface parts {(settleW >= 0 ? handColCount[settleW] : -1)}, opened {SettleOpened}, closed {SettleClosed}, hand lifted {SeatPushed}, joints opened by the exact test {FingersOpened}";
 
     /// <summary>A length of finger (a capsule round the bones) cuts into the gun.</summary>
     bool Cuts(Vector3 a, Vector3 b, float r)
@@ -190,6 +190,7 @@ public class ViewModel : MonoBehaviour
             mi++;
         }
         gunTris[i] = tris; seatOfs[i, 0] = seatOfs[i, 1] = Vector3.zero; seatTries[i, 0] = seatTries[i, 1] = 0;
+        openTries[i, 0] = openTries[i, 1] = 0; for (int r = 0; r < 2; r++) for (int f = 0; f < 5; f++) for (int j = 0; j < 3; j++) openAdd[i, r, f, j] = 0;
     }
     /// <summary>How deep a point (gun space) lies in the gun, and the nearest point of its surface (0 if it is outside).</summary>
     float SunkIn(int w, Vector3 q, out Vector3 surface)
@@ -239,7 +240,7 @@ public class ViewModel : MonoBehaviour
         var hand = arm[h][2]; var fs = fing[h];
         Vector3 aF = (midH[h].position - hand.position).normalized, axis = (idxH[h].position - litH[h].position).normalized;
         var palm = Vector3.Cross(aF, axis).normalized * (h == 0 ? 1 : -1);
-        const float R = 0.0065f, step = 4f;
+        const float R = 0.0065f, step = 4f; bool learning = false;
         for (int i = 0; i < 5; i++)
         {
             var f = fs[i]; if (!f[0]) continue;
@@ -257,21 +258,65 @@ public class ViewModel : MonoBehaviour
                 if (!f[j]) continue;
                 for (int k = 0; k < 14 && FingerCuts(f, j, r); k++) { f[j].rotation = Quaternion.AngleAxis(-step * sgn, ax) * f[j].rotation; SettleOpened++; }
             }
-            // a finger that belongs on the gun with its tip in the air: close it, knuckle and joints in turn, onto the surface
+            // a finger that belongs on the gun with its tip in the air: close it onto the surface - the knuckle until the
+            // finger meets the gun, then the middle joint, then the last, each on its own (one joint touching first no
+            // longer stops the rest: the fingers wrap round the handguard instead of standing off it)
             bool belongs = thumb ? !support || settleW == Launcher : !(i == 0 && !support && !trigger);
-            if (!belongs || trigger || Playing(reloadAnim) || sprintT > 0.2f) continue;
-            if (!FingerCuts(f, 1, R + 0.012f))
+            bool still = !Playing(reloadAnim) && sprintT <= 0.2f;
+            if (belongs && !trigger && still && !FingerCuts(f, 1, R + 0.012f))
             {
-                for (int k = 0; k < 27; k++)
+                for (int pass = 0; pass < 2; pass++)
+                    for (int j = 0; j < 3; j++)
+                    {
+                        if (!f[j]) continue;
+                        for (int k = 0; k < 9; k++)
+                        {
+                            f[j].rotation = Quaternion.AngleAxis(step * sgn, ax) * f[j].rotation; SettleClosed++;
+                            if (FingerCuts(f, j, R)) { f[j].rotation = Quaternion.AngleAxis(-step * sgn, ax) * f[j].rotation; break; }
+                        }
+                    }
+            }
+            // the exact test (the gun's own triangles: a capsule wholly inside a part touches none of its faces, so the
+            // physics above never sees the deepest ones): a joint or the tip inside the gun opens the joint before it;
+            // what was learned in the first moments a weapon is held is kept for it, hand by hand, from then on
+            int role = support ? 1 : 0, w = settleW;
+            for (int j = 0; j < 3; j++) if (f[j] && openAdd[w, role, i, j] != 0) f[j].rotation = Quaternion.AngleAxis(-openAdd[w, role, i, j] * sgn, ax) * f[j].rotation;
+            if (still && gunTris[w] != null && openTries[w, role] < 30)
+            {
+                var gm = model[w];
+                // how deep the finger lies in the gun, joints and tip together
+                float Depth() { float d = 0; for (int k = 1; k <= 3; k++) { if (k < 3 && !f[k]) continue; d += SunkIn(w, gm.InverseTransformPoint(k < 3 ? f[k].position : Tip(f)), out _); } return d; }
+                for (int k = 1; k <= 3; k++)
                 {
-                    int j = k % 3 == 0 ? 0 : k % 3 == 1 ? 1 : 2; if (!f[j]) j = 1; if (!f[j]) break;
-                    f[j].rotation = Quaternion.AngleAxis(step * sgn, ax) * f[j].rotation; SettleClosed++;
-                    if (FingerCuts(f, j, R)) { f[j].rotation = Quaternion.AngleAxis(-step * sgn, ax) * f[j].rotation; break; }
-                    if (FingerCuts(f, 1, R + 0.004f)) break;
+                    if (k < 3 && !f[k]) continue;
+                    if (SunkIn(w, gm.InverseTransformPoint(k < 3 ? f[k].position : Tip(f)), out _) <= 0) continue;
+                    int pj = k - 1; while (pj > 0 && !f[pj]) pj--;
+                    if (!f[pj]) break;
+                    // straightening the joint before it is not always the way out (a finger round a pistol grip
+                    // straightened drives its tip into the grip): the joint opened, the joint closed, or the whole
+                    // finger lifted at the knuckle - whichever leaves it least in the gun
+                    float now = Depth(), bestD = now; int bj = -1; float bs = 0;
+                    foreach (var (cj, cs) in new[] { (pj, -step), (pj, step), (0, -step) })
+                    {
+                        if (!f[cj] || Mathf.Abs(openAdd[w, role, i, cj] - cs) > 60f) continue;
+                        var keep = f[cj].rotation; f[cj].rotation = Quaternion.AngleAxis(cs * sgn, ax) * keep;
+                        float d = Depth(); f[cj].rotation = keep;
+                        if (d < bestD - 1e-4f) { bestD = d; bj = cj; bs = cs; }
+                    }
+                    if (bj >= 0)
+                    {
+                        openAdd[w, role, i, bj] -= bs; f[bj].rotation = Quaternion.AngleAxis(bs * sgn, ax) * f[bj].rotation;
+                        FingersOpened++; learning = true;
+                    }
+                    break;
                 }
             }
         }
+        if (settleW >= 0 && settleW != Knife && openTries[settleW, support ? 1 : 0] < 30 && !Playing(reloadAnim) && sprintT <= 0.2f)
+            openTries[settleW, support ? 1 : 0] += learning ? 1 : 3;      // (ten clean frames in a row, or thirty in all, and it is settled)
     }
+    readonly float[,,,] openAdd = new float[Slots, 2, 5, 3]; readonly int[,] openTries = new int[Slots, 2];
+    public static int FingersOpened;
 
     /// <summary>The other machine gun in the hands (0 PKM, 1 M249 SAW): the old model goes, the new one is measured afresh.</summary>
     public void RebuildMg(int kind)
