@@ -12,7 +12,7 @@ public class PlayerController : MonoBehaviour
     // clip speeds (m/s) the blend tree is laid out with
     public const float WalkSpeed = 1.92f, RunSpeed = 4.8f, SprintSpeed = 7.2f, CrouchSpeed = 2.04f;
     // movement speeds (from the web game)
-    public const float JogSpeed = 4.2f, SprintMove = 7.5f, TacticalMove = 9.5f, AimMove = 2.4f, CrouchMove = 2.04f, CrouchAimMove = 1.6f, ProneMove = 1.0f, ProneAimMove = 0.45f;
+    public const float JogSpeed = 4.2f, SprintMove = 7.0f, TacticalMove = 9.5f, AimMove = 2.4f, CrouchMove = 2.04f, CrouchAimMove = 1.6f, ProneMove = 1.0f, ProneAimMove = 0.45f;
     public float accel = 11f, decel = 14f, airControl = 1.5f, jumpHeight = 1.1f, gravity = -22f, turnSpeed = 900f;
 
     [HideInInspector] public float yaw;          // look direction, set by the camera
@@ -203,7 +203,7 @@ public class PlayerController : MonoBehaviour
         // Measured again on the body from the owner's scan (AutoTest -gaitonly, "clip pace"): its strides are not the
         // old body's - a run forward 4.45 (was 4.16), sideways 3.89 (4.23), a sprint 6.14 (6.37)
         float f = Mathf.Max(0, dir.y), bk = Mathf.Max(0, -dir.y); f *= f; bk *= bk; float sd = dir.x * dir.x;
-        float walk = 1.82f * f + 1.76f * bk + 1.72f * sd, run = 4.45f * f + 4.17f * bk + 3.89f * sd, sprint = 6.14f;
+        float walk = 1.82f * f + 1.76f * bk + 1.72f * sd, run = 4.45f * f + 4.17f * bk + 3.89f * sd, sprint = 7.38f;     // sprint: the sprint clips sped up in the tree (UprightMoves) cover 7.38
         float g, real;
         if (speed < 0.6f) { g = speed; real = speed; }
         else if (speed < 1.2f) { float k = Mathf.InverseLerp(0.6f, 1.2f, speed); g = Mathf.Lerp(speed, WalkSpeed, k); real = Mathf.Lerp(speed, walk, k); }

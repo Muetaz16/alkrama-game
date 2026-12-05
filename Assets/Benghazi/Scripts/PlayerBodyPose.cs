@@ -150,12 +150,12 @@ public class PlayerBodyPose : MonoBehaviour
         // where he is looking (the body may still be turning to it)
         var look = rig ? Quaternion.Euler(rig.pitch, rig.yaw, 0) : transform.rotation;
         var aim = Quaternion.AngleAxis(player.aiming ? 0f : 9f, look * Vector3.right) * (look * Vector3.forward);       // low ready when not on the sights
-        var carryDir = (up * 0.7f + fwd * 0.7f + right * 0.08f).normalized;        // muzzle up and forward, not straight overhead
+        var carryDir = (up * 0.72f + fwd * 0.66f - right * 0.06f).normalized;        // muzzle up and forward, a touch in towards the centre line
         var dir = Vector3.Slerp(aim, carryDir, carry).normalized;
         var rot = Quaternion.LookRotation(dir, Vector3.Slerp(up, -fwd * 0.6f + up * 0.6f, carry)) * Quaternion.Euler(0, 0, Mathf.Lerp(-4f, -18f, carry));
         // the pocket of the right shoulder; for the carry the heel of the stock rides on top of it
         var pocket = armR.position - right * 0.055f + fwd * 0.07f - up * 0.015f;
-        pocket = Vector3.Lerp(pocket, armR.position - right * 0.03f + fwd * 0.05f + up * 0.05f, carry);
+        pocket = Vector3.Lerp(pocket, armR.position - right * 0.05f + fwd * 0.13f - up * 0.07f, carry);    // owner, Dec 2026: the heel of the stock against the front of the shoulder, not up on top of it - the firing hand rides at chin height, not above the head
         var plateLocal = new Vector3(0, 0, buttZ);
         var gunPos = pocket - rot * Vector3.Scale(plateLocal, gun.lossyScale);
         // the right hand goes where it has to be for the rifle to lie like that

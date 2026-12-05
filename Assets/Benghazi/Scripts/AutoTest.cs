@@ -293,6 +293,52 @@ public class AutoTest : MonoBehaviour
     }
 
     // the same, looking at the soldier's body from outside: from / at are in the player's own space (x right, y up, z ahead)
+    // the takes: the camera on his left, away from the sea wall the open-ground block runs along
+    IEnumerator FilmTakes()
+    {
+        player.aiming = false; player.sprint = false;
+        // the walk (standing, not crouched)
+        yield return Open(Vector2.up, 4f, 2.2f);
+        player.walk = true; player.moveInput = Vector2.up; yield return new WaitForSeconds(1.0f);
+        yield return Film("walk_side", 50, new Vector3(-2.4f, 0.9f, 0.6f), new Vector3(0f, 1.0f, 0.2f));
+        yield return Film("walk_front", 40, new Vector3(-0.9f, 1.1f, 3.2f), new Vector3(0f, 1.1f, 0f));
+        player.walk = false; player.moveInput = Vector2.zero; yield return new WaitForSeconds(0.4f);
+        yield return Open(Vector2.up, 3.5f, 5f);
+        player.moveInput = Vector2.up; yield return new WaitForSeconds(1.0f);
+        yield return Film("run_side", 60, new Vector3(-2.6f, 0.8f, 1.0f), new Vector3(0f, 1.0f, 0.3f));
+        yield return Film("run_front", 40, new Vector3(-1.0f, 0.95f, 3.4f), new Vector3(0f, 1.1f, 0f));
+        player.moveInput = Vector2.zero; yield return new WaitForSeconds(0.3f);
+        yield return Open(Vector2.up, 4f, 7.6f);
+        player.moveInput = Vector2.up; player.sprint = true; yield return new WaitForSeconds(0.8f);
+        yield return Film("sprint_side", 60, new Vector3(-2.8f, 0.75f, 1.4f), new Vector3(0f, 1.0f, 0.5f));
+        yield return Film("sprint_front", 40, new Vector3(-1.2f, 0.9f, 4.0f), new Vector3(0f, 1.1f, 0f));
+        player.sprint = false; player.moveInput = Vector2.zero;
+    }
+
+    // a run of frames from a camera that travels with him (offsets in his own frame), at a fixed 30 fps of game time
+    IEnumerator Film(string take, int frames, Vector3 from, Vector3 at)
+    {
+        Time.captureFramerate = 30;
+        var pt = player.transform;
+        var go = new GameObject("Film camera"); var c = go.AddComponent<Camera>(); c.CopyFrom(Camera.main); c.fieldOfView = 32f; c.nearClipPlane = 0.05f; c.enabled = false;
+        var rt = new RenderTexture(1280, 720, 24); var tex = new Texture2D(1280, 720, TextureFormat.RGB24, false);
+        Vector3 smooth = pt.position;
+        for (int f = 0; f < frames; f++)
+        {
+            yield return new WaitForEndOfFrame();
+            smooth = f == 0 ? pt.position : Vector3.Lerp(smooth, pt.position, 0.5f);       // a camera car, not bolted to his hips
+            var yaw = Quaternion.Euler(0, pt.eulerAngles.y, 0);
+            go.transform.position = smooth + yaw * from;
+            go.transform.rotation = Quaternion.LookRotation(smooth + yaw * at - go.transform.position, Vector3.up);
+            c.targetTexture = rt; c.Render(); RenderTexture.active = rt;
+            tex.ReadPixels(new Rect(0, 0, 1280, 720), 0, 0); tex.Apply(); RenderTexture.active = null; c.targetTexture = null;
+            File.WriteAllBytes(Path.Combine(outDir, $"film_{take}_{f:000}.png"), tex.EncodeToPNG());
+            yield return null;
+        }
+        Time.captureFramerate = 0;
+        Destroy(rt); Destroy(tex); Destroy(go);
+    }
+
     IEnumerator InspectBody(string file, Vector3 from, Vector3 at)
     {
         var mt = Camera.main.transform; var pt = player.transform;
@@ -1895,6 +1941,34 @@ public class AutoTest : MonoBehaviour
             log.WriteLine("done"); log.Close();
             Application.Quit(); yield break;
         }
+        if (System.Environment.CommandLine.Contains("-filmonly"))
+        {
+            // just the film takes, on open ground in third person, facing the open side (away from the sea wall)
+            foreach (var en in EnemyAI.All.ToArray()) if (en) Destroy(en.gameObject);
+            var spf = FindFirstObjectByType<EnemySpawner>(); if (spf) spf.enabled = false;
+            var wf = player.GetComponent<WeaponController>(); if (wf) wf.SetView(false);
+            cam.pitch = 8f; yield return new WaitForSeconds(0.6f);
+            // standing close-ups first: the boots from behind and in front, the arm from the side
+            player.moveInput = Vector2.zero; yield return new WaitForSeconds(1.2f);
+            yield return Film("stand_face", 12, new Vector3(-0.35f, 1.62f, 1.1f), new Vector3(0f, 1.58f, 0f));
+            yield return Film("stand_full_front", 12, new Vector3(-0.6f, 1.1f, 3.2f), new Vector3(0f, 0.95f, 0f));
+            yield return Film("stand_full_back", 12, new Vector3(0.6f, 1.2f, -3.2f), new Vector3(0f, 1.0f, 0f));
+            yield return Film("stand_feet_back", 20, new Vector3(0.1f, 0.45f, -1.6f), new Vector3(0f, 0.3f, 0f));
+            yield return Film("stand_feet_front", 20, new Vector3(-0.1f, 0.45f, 1.6f), new Vector3(0f, 0.3f, 0f));
+            yield return Film("stand_arm_left", 20, new Vector3(-1.5f, 1.3f, 0.6f), new Vector3(0f, 1.15f, 0.25f));
+            yield return Film("stand_arm_right", 20, new Vector3(1.5f, 1.3f, 0.6f), new Vector3(0f, 1.15f, 0.25f));
+            yield return FilmTakes();
+            // and through his own eyes: at the ready, then at a sprint
+            if (wf) wf.SetView(true);
+            player.moveInput = Vector2.zero; player.sprint = false; yield return new WaitForSeconds(1.0f);
+            yield return Shot("film_fp_ready.png");
+            yield return Open(Vector2.up, 2f, 7.6f);
+            player.moveInput = Vector2.up; player.sprint = true; yield return new WaitForSeconds(1.0f);
+            yield return Shot("film_fp_sprint.png");
+            player.moveInput = Vector2.zero; player.sprint = false;
+            log.WriteLine("film done"); log.Close();
+            Application.Quit(); yield break;
+        }
         if (System.Environment.CommandLine.Contains("-gaitonly"))
         {
             // just the legs: third person, the clips' own paces, then each way of moving with the foot-slip measure
@@ -1967,6 +2041,9 @@ public class AutoTest : MonoBehaviour
             for (int k = 0; k < 3; k++) { yield return InspectBody($"tp_run_side_{k}.png", new Vector3(2.4f, 1.7f, 0.6f), new Vector3(0f, 1.0f, 0.3f)); yield return new WaitForSeconds(0.11f); }
             yield return InspectBody("tp_run_front.png", new Vector3(0.5f, 1.4f, 3.2f), new Vector3(0f, 1.1f, 0f));
             yield return InspectBody("tp_run_back.png", new Vector3(-0.8f, 1.6f, -2.6f), new Vector3(0f, 1.15f, 0f));
+            // film: a low tracking camera beside him as a film crew would shoot it, at a steady 30 frames a second of
+            // game time (film_<take>_NNN.png, joined into a clip afterwards) - the sprint, then the run, then a slow walk
+            yield return FilmTakes();
             log.WriteLine($"third person, open-ground sprint: butt plate {PlayerBodyPose.LastButtGap * 100:F1} cm from where the carry puts it");
             player.moveInput = Vector2.zero; player.sprint = false;
             yield return new WaitForSeconds(0.5f);

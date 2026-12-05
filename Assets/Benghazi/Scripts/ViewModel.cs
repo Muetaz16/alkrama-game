@@ -1074,8 +1074,8 @@ public class ViewModel : MonoBehaviour
         // from the side. The firing hand is under the stock, almost out of sight.
         // the machine gun is carried lower and further to the side than a rifle, its butt in the shoulder: you see its
         // top cover, the sight on it and the belt going in
-        var ready = w == Knife ? HipPos[w] : w == PKM ? new Vector3(0.074f, -0.172f, 0.5f) : adsPos + (w == Launcher ? new Vector3(0.014f, -0.032f, 0.04f) : new Vector3(0.026f, -0.06f, 0.32f));        // far enough out to see the whole receiver cover and the first of the wooden stock behind it       // the eye a hand's breadth behind the receiver cover: its back end and the comb of the stock fill the bottom of the view
-        var readyRot = w == Knife ? HipRot[w] : w == PKM ? new Vector3(1.5f, -3.2f, 3f) : new Vector3(0.4f, -0.6f, 1.2f);
+        var ready = w == Knife ? HipPos[w] : w == PKM ? new Vector3(0.074f, -0.172f, 0.5f) : adsPos + (w == Launcher ? new Vector3(0.014f, -0.032f, 0.04f) : new Vector3(0.055f, -0.068f, 0.335f));   // owner, Dec 2026: a little to the firing side and out in front, the rifle lying forward on the threat (pulled in low and close it stood up on the screen like a stick in the fist)        // far enough out to see the whole receiver cover and the first of the wooden stock behind it       // the eye a hand's breadth behind the receiver cover: its back end and the comb of the stock fill the bottom of the view
+        var readyRot = w == Knife ? HipRot[w] : w == PKM ? new Vector3(1.5f, -3.2f, 3f) : w == Launcher ? new Vector3(0.4f, -0.6f, 1.2f) : new Vector3(0.8f, -2.4f, 2.2f);
         var pos = Vector3.Lerp(ready, adsPos, a);
         var rot = Vector3.Lerp(readyRot, Vector3.zero, a);
 
@@ -1107,7 +1107,8 @@ public class ViewModel : MonoBehaviour
         // against the side of the face with its heel on the shoulder; the other hand is off the rifle, down
         // by the body where the spare magazines are, pumping with the stride. (Knife: pumped low.)
         if (w == Knife) { pos += new Vector3(-0.01f, -0.03f, -0.02f) * sp; rot += new Vector3(22, 0, 8) * sp; }
-        else { pos += new Vector3(0.15f, -0.075f, -0.1f) * sp; rot += new Vector3(-54f, 7f, 12f) * sp; rot += new Vector3(Mathf.Sin(ph * 2) * 2.5f, 0, Mathf.Sin(ph) * 3f) * sp; }
+        else { pos += new Vector3(0.03f, -0.035f, 0.03f) * sp; rot += new Vector3(-20f, 30f, 28f) * sp;       // from the lower-right ready (Dec 2026): the rifle comes up across the chest with the firing hand and forearm in sight, not floating off the edge of the screen
+                rot += new Vector3(Mathf.Sin(ph * 2) * 2.5f, 0, Mathf.Sin(ph) * 3f) * sp; }
 
         // ready posture: low ready when nothing is happening (muzzle just under the line of sight), straight
         // up to the shoulder the moment there is a threat, a shot or the aim button
@@ -1405,7 +1406,7 @@ public class ViewModel : MonoBehaviour
     {
         if (!src || !root) return;
         // the trigger finger out of its glove, on the soldier's own body - the arms seen here are a copy of it
-        GloveCutTris = GloveCut.Apply(src.gameObject);
+        GloveCutTris = 0;      // owner, Dec 2026: the bare trigger finger read as a pink stub against the black glove - the glove stays whole (GloveCut.Apply(src.gameObject) to cut it again)
         var go = Instantiate(src.gameObject, root, true); go.name = "FP Arms";
         foreach (var t in go.GetComponentsInChildren<Transform>(true))
             if (t && (t.name == "Rifle" || t.name == "Sniper" || t.name == "Knife" || t.name == "Launcher" || t.name == "PKM" || t.name == "RPG pack" || t.name == "Vest kit")) { t.gameObject.SetActive(false); Destroy(t.gameObject); }

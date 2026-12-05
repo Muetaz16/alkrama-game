@@ -18,7 +18,14 @@ public static class PlayerBody
     const float HandX = 0.475f;         // his scanned forearms and hands are taken off past this (the soldier's elbow is at 0.44)
     const float SoldierArmX = 0.455f;   // ...and the soldier's own forearms and gloves go on from here (a little overlap at the join)
     const float BootCut = 0.13f;        // his scanned feet (socks) are taken off below this, and the soldier's boots go on
-    const float BootTop = 0.20f;        // the soldier's boots: everything of his below this
+    const float BootTop = 0.20f;
+    // Owner, Dec 2026: his head on the soldier's whole body. The scan wears a T-shirt; built on to the soldier's
+    // forearms, gloves and boots it always showed a join (a cut arm, two colours, a pinched ankle). Now everything
+    // from the collar down is the soldier's own uniform - made for this skeleton, long-sleeved, gloved and booted,
+    // in our desert camouflage - with the sci-fi kit taken off it, and only his head and neck are from the scan.
+    // false brings back the whole scanned body.
+    const bool HeadOnSoldier = true;
+    const float Collar = 1.555f, NeckCut = 1.545f;        // the soldier's boots: everything of his below this
 
     public static void Run()
     {
@@ -108,6 +115,52 @@ public static class PlayerBody
             float bl = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(BootCut + 0.06f, 0.50f, v[i].y));
             var o = offS[SliceOf(Mathf.Max(v[i].y, BootCut + 0.02f)), legSide[i] > 0 ? 1 : 0];                  // his cuffs over the boots
             v[i] += o * bl;
+        }
+
+        // ...and bloused over the boot tops (owner, Dec 2026: "his foot looks crooked at the bottom" - the trouser
+        // leg narrowed in to the ankle above the wider boot, a pinch that read as a bent ankle). Below 0.30 m each
+        // trouser leg is let out round the soldier's leg until it stands just clear of the boot's widest, fading out
+        // by 0.30 m, so the cloth falls straight on to the boot the way trousers bloused into boots do.
+        {
+            var bootC = new Vector2[2]; var bootR = new float[2]; var shaft = new List<Vector3>[2];
+            for (int sd = 0; sd < 2; sd++)
+            {
+                int sign = sd == 0 ? -1 : 1;
+                var pts = sv.Where(q => q.y > 0.19f && q.y < 0.23f && q.x * sign > 0.01f).ToList();      // the shaft, above the foot
+                shaft[sd] = sv.Where(q => q.y > 0.18f && q.y < BootTop + 0.005f && q.x * sign > 0.01f).ToList();
+                if (pts.Count == 0) continue;
+                bootC[sd] = new Vector2(pts.Average(q => q.x), pts.Average(q => q.z));
+                var rs = pts.Select(q => (new Vector2(q.x, q.z) - bootC[sd]).magnitude).OrderBy(r => r).ToList();
+                bootR[sd] = rs[(int)(rs.Count * 0.7f)];
+            }
+            int let = 0;
+            for (int i = 0; i < v.Length; i++)
+            {
+                if (legSide[i] == 0 || v[i].y > 0.30f || v[i].y < BootCut) continue;
+                int sd = legSide[i] > 0 ? 1 : 0; if (bootR[sd] <= 0) continue;
+                var d = new Vector2(v[i].x, v[i].z) - bootC[sd]; float r = d.magnitude; if (r < 1e-4f) continue;
+                // how far the boot's shaft reaches out this way (within 20 degrees), at the top of the boot
+                float boot = 0;
+                foreach (var q in shaft[sd]) { var e = new Vector2(q.x, q.z) - bootC[sd]; if (Vector2.Angle(e, d) < 20f) boot = Mathf.Max(boot, e.magnitude); }
+                if (boot <= 0) continue;
+                boot = Mathf.Min(boot, 0.065f);
+                float want, f;
+                if (v[i].y < BootTop - 0.005f)
+                {
+                    // tucked: inside the boot's shaft, so its rim covers the hem (the scan's frayed cuff never shows)
+                    want = boot - 0.008f; f = 1f;
+                    if (r <= want) continue;
+                }
+                else
+                {
+                    // just above the rim the cloth sits flush on it, easing back to his own leg by 0.30 m
+                    want = boot + 0.006f; f = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(BootTop, 0.30f, v[i].y));
+                    if (r >= want) continue;
+                }
+                var nd = d / r * Mathf.Lerp(r, want, f);
+                v[i].x = bootC[sd].x + nd.x; v[i].z = bootC[sd].y + nd.y; let++;
+            }
+            Debug.Log($"[player body] trousers bloused over the boots: {let} points let out (boot tops {bootR[0] * 100:F1} / {bootR[1] * 100:F1} cm across the half)");
         }
 
         // His back. The scan stood with his chest back and his head forward, and the big hood made a hump between his
@@ -340,12 +393,114 @@ public static class PlayerBody
         bool HandV(int j) { var w = sw[j]; float s = 0; if (isHand[w.boneIndex0]) s += w.weight0; if (isHand[w.boneIndex1]) s += w.weight1; if (isHand[w.boneIndex2]) s += w.weight2; if (isHand[w.boneIndex3]) s += w.weight3; return Mathf.Abs(sv[j].x) > SoldierArmX && sv[j].y > 1.1f || sv[j].y < BootTop; }       // the soldier's forearms and gloves (first person shows them close up: his thick bare forearm ended in an open tube beside the thin glove), and his boots
         var allV = v.ToList(); var allN = nrm.ToList(); var allUv = src.uv.ToList(); var allW = weights.ToList();
         var sN = sm.normals; var sUv = sm.uv; var map = new Dictionary<int, int>(); var handSubs = new List<int>[sm.subMeshCount];
+        bool[] soldierKeep = null;
+        if (HeadOnSoldier)
+        {
+            // the soldier's mesh in its separate pieces (welded by position): the exoskeleton's pieces are dropped whole
+            var parent = Enumerable.Range(0, sv.Length).ToArray();
+            int Find(int x) { while (parent[x] != x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; }
+            void Union(int a, int b) { a = Find(a); b = Find(b); if (a != b) parent[a] = b; }
+            var byPos = new Dictionary<Vector3Int, int>();
+            for (int j = 0; j < sv.Length; j++) { var k = Vector3Int.RoundToInt(sv[j] * 100000f); if (byPos.TryGetValue(k, out var o)) Union(j, o); else byPos[k] = j; }
+            for (int sub = 0; sub < sm.subMeshCount; sub++) { var st = sm.GetTriangles(sub); for (int t = 0; t < st.Length; t += 3) { Union(st[t], st[t + 1]); Union(st[t], st[t + 2]); } }
+            var lo = new Dictionary<int, Vector3>(); var hi = new Dictionary<int, Vector3>();
+            for (int j = 0; j < sv.Length; j++)
+            {
+                int r = Find(j); var q = new Vector3(Mathf.Abs(sv[j].x), sv[j].y, -sv[j].z);       // across, up, backwards
+                lo[r] = lo.TryGetValue(r, out var qa) ? Vector3.Min(qa, q) : q; hi[r] = hi.TryGetValue(r, out var qb) ? Vector3.Max(qb, q) : q;
+            }
+            bool SciFi(Vector3 l, Vector3 h)
+            {
+                float cx = (l.x + h.x) / 2;
+                // the spine with its lights, its rods and the arms off it over the shoulders and hips: all behind him
+                if (l.z >= 0.06f && l.y >= 0.84f && h.y <= 1.52f && cx < 0.32f) return true;
+                if (l.z >= 0.02f && h.z >= 0.12f && l.y >= 0.84f && h.y <= 0.96f) return true;
+                // the braces down the outside of his legs
+                if (l.x >= 0.15f && h.x <= 0.28f && l.y >= 0.15f && h.y <= 1.0f && h.y - l.y >= 0.3f) return true;
+                // the rails along the backs of his arms
+                if (l.x >= 0.38f && h.x <= 0.65f && l.z >= 0.02f && h.z - l.z <= 0.05f && h.y - l.y <= 0.06f) return true;
+                return false;
+            }
+            var dropIsland = lo.Keys.Where(r => SciFi(lo[r], hi[r])).ToHashSet();
+            soldierKeep = new bool[sv.Length];
+            int dropped = 0;
+            for (int j = 0; j < sv.Length; j++) { soldierKeep[j] = !dropIsland.Contains(Find(j)) && sv[j].y <= Collar; if (dropIsland.Contains(Find(j))) dropped++; }
+            Debug.Log($"[player body] head on the soldier: {dropIsland.Count} pieces of sci-fi kit off ({dropped} vertices), the helmet and mask above {Collar} m off");
+
+            // his head and neck only, stood in the middle of the soldier's collar
+            Vector2 Mid(IEnumerable<Vector3> pts) { var l = pts.ToList(); return new Vector2(l.Average(q => q.x), l.Average(q => q.z)); }
+            var collarC = Mid(sv.Where(q => q.y > 1.53f && q.y < 1.56f && Mathf.Abs(q.x) < 0.12f));
+            var neckC = Mid(v.Where(q => q.y > 1.57f && q.y < 1.60f && Mathf.Abs(q.x) < 0.12f));
+            var shift = new Vector3(collarC.x - neckC.x, 0, collarC.y - neckC.y);
+            bool HeadV(int i) => v[i].y > NeckCut && ((v[i].y > 1.565f && Mathf.Abs(v[i].x - neckC.x) < (v[i].y < 1.60f ? 0.08f : 0.10f)) || new Vector2(v[i].x - neckC.x, v[i].z - neckC.y).magnitude < 0.075f);     // the neck, and all of the head above his shoulders (chin and jaw too)
+            var head = new List<int>();
+            for (int t = 0; t < keepTris.Count; t += 3) if (HeadV(keepTris[t]) && HeadV(keepTris[t + 1]) && HeadV(keepTris[t + 2])) { head.Add(keepTris[t]); head.Add(keepTris[t + 1]); head.Add(keepTris[t + 2]); }
+            keepTris.Clear(); keepTris.AddRange(head);
+            for (int i = 0; i < allV.Count; i++) allV[i] += shift;
+            Debug.Log($"[player body] his head: {head.Count / 3} triangles, moved {shift.x * 100:F1} cm across and {shift.z * 100:F1} cm forward on to the collar");
+        }
+        // A long-sleeved combat shirt (owner, Dec 2026: his scan wears a T-shirt, so the arm went shirt - bare skin - the
+        // soldier's camouflage - glove, and looked cut off). From partway down his short sleeve to the glove, his arm
+        // and the soldier's forearm become one sleeve in the cloth of his own shirt: a patch of his chest is drawn into
+        // a texture (PlayerSleeve.png) and wrapped round the arm (round = across the patch, along = down it, mirrored
+        // at the edges so the camouflage never breaks). The gloves stay the soldier's.
+        const float ArmCut = 0.30f;
+        var hv = soldier.bones.Select(x => x.name.Contains("Hand")).ToArray();
+        float HandW(int j) { var w = sw[j]; float h = 0; if (hv[w.boneIndex0]) h += w.weight0; if (hv[w.boneIndex1]) h += w.weight1; if (hv[w.boneIndex2]) h += w.weight2; if (hv[w.boneIndex3]) h += w.weight3; return h; }
+        bool Sleeve(int a, int b, int c) => !HeadOnSoldier && sv[a].y > 1.1f && (HandW(a) + HandW(b) + HandW(c)) / 3f < 0.5f;
+        SleeveTexture(v, src.uv, keepTris);
+        // the arm's axis, slice by slice, to wrap round
+        var axis = new Dictionary<(int, int), Vector2>();
+        Vector2 Axis(float sg, float ax)
+        {
+            var k = ((int)sg, (int)Mathf.Round(ax * 100));
+            if (axis.TryGetValue(k, out var c)) return c;
+            var pts = sv.Where(q => Mathf.Sign(q.x) == sg && Mathf.Abs(Mathf.Abs(q.x) - ax) < 0.012f && q.y > 1.1f).Select(q => new Vector2(q.y, q.z)).ToList();
+            return axis[k] = pts.Count == 0 ? new Vector2(1.38f, 0f) : new Vector2(pts.Average(q => q.x), pts.Average(q => q.y));
+        }
+        Vector2 SleeveUv(Vector3 p)
+        {
+            float sg = Mathf.Sign(p.x), ax = Mathf.Abs(p.x); var c = Axis(sg, Mathf.Clamp(ax, 0.2f, 0.7f));
+            float ang = Mathf.Atan2(p.z - c.y, -(p.y - c.x));          // the seam (+-180 deg) on top of the arm, mirrored so it never shows
+            return new Vector2(ang / (2 * Mathf.PI) * 0.29f / SleevePatchW, ax / SleevePatchH);
+        }
+        var sleeveSub = new List<int>(); var scanSleeve = new Dictionary<int, int>();
+        // his own arm beyond the cut moves to the sleeve
+        if (!HeadOnSoldier)
+        {
+            var still = new List<int>(keepTris.Count);
+            for (int t = 0; t < keepTris.Count; t += 3)
+            {
+                int ia = keepTris[t], ib = keepTris[t + 1], ic = keepTris[t + 2];
+                float cx = Mathf.Abs((v[ia].x + v[ib].x + v[ic].x) / 3f), cy = (v[ia].y + v[ib].y + v[ic].y) / 3f;
+                if (cx < ArmCut || cy < 1.1f) { still.Add(ia); still.Add(ib); still.Add(ic); continue; }
+                foreach (var i in new[] { ia, ib, ic })
+                {
+                    if (!scanSleeve.TryGetValue(i, out var ni)) { ni = allV.Count; scanSleeve[i] = ni; allV.Add(v[i]); allN.Add(nrm[i]); allUv.Add(SleeveUv(v[i])); allW.Add(weights[i]); }
+                    sleeveSub.Add(ni);
+                }
+            }
+            keepTris.Clear(); keepTris.AddRange(still);
+        }
+        var sleeveMap = new Dictionary<int, int>(); int sleeveTris = 0;
         for (int s = 0; s < sm.subMeshCount; s++)
         {
             handSubs[s] = new List<int>(); var st = sm.GetTriangles(s);
             for (int t = 0; t < st.Length; t += 3)
             {
-                if (!HandV(st[t]) || !HandV(st[t + 1]) || !HandV(st[t + 2])) continue;
+                if (HeadOnSoldier ? !soldierKeep[st[t]] || !soldierKeep[st[t + 1]] || !soldierKeep[st[t + 2]] : !HandV(st[t]) || !HandV(st[t + 1]) || !HandV(st[t + 2])) continue;
+                if (Sleeve(st[t], st[t + 1], st[t + 2]))
+                {
+                    // the forearm of the sleeve, in his own shirt (owner, Dec 2026: the soldier's camouflage below the
+                    // elbow against his scanned shirt above it made the arm look cut off)
+                    for (int e = 0; e < 3; e++)
+                    {
+                        int j = st[t + e];
+                        if (!sleeveMap.TryGetValue(j, out var ni)) { ni = allV.Count; sleeveMap[j] = ni; allV.Add(sv[j]); allN.Add(sN[j]); allUv.Add(SleeveUv(sv[j])); allW.Add(sw[j]); }
+                        sleeveSub.Add(ni);
+                    }
+                    sleeveTris++; continue;
+                }
                 for (int e = 0; e < 3; e++)
                 {
                     int j = st[t + e];
@@ -355,15 +510,70 @@ public static class PlayerBody
             }
         }
         Debug.Log($"[player body] the soldier's hands and boots: {map.Count} vertices, {handSubs.Sum(x => x.Count) / 3} triangles");
+        Debug.Log($"[player body] long sleeves: the soldier's forearms {sleeveTris} triangles, his own arm past {ArmCut} m {scanSleeve.Count} points");
 
-        var m = new Mesh { name = "PlayerBody", indexFormat = v.Length > 65000 ? UnityEngine.Rendering.IndexFormat.UInt32 : UnityEngine.Rendering.IndexFormat.UInt16 };
+        var m = new Mesh { name = "PlayerBody", indexFormat = allV.Count > 65000 ? UnityEngine.Rendering.IndexFormat.UInt32 : UnityEngine.Rendering.IndexFormat.UInt16 };
         m.SetVertices(allV); m.SetNormals(allN); m.SetUVs(0, allUv);
-        m.subMeshCount = 1 + sm.subMeshCount; m.SetTriangles(keepTris, 0);
+        m.subMeshCount = 2 + sm.subMeshCount; m.SetTriangles(keepTris, 0);
         for (int s = 0; s < sm.subMeshCount; s++) m.SetTriangles(handSubs[s], 1 + s);
+        m.SetTriangles(sleeveSub, 1 + sm.subMeshCount);           // the sleeves, last (PlayerSleeve.mat)
         m.boneWeights = allW.ToArray(); m.bindposes = sm.bindposes;
         m.RecalculateBounds(); m.RecalculateTangents();
         Save(m, Dir + "/PlayerBody.asset");
         return AssetDatabase.LoadAssetAtPath<Mesh>(Dir + "/PlayerBody.asset");
+    }
+
+    const float SleevePatchW = 0.26f, SleevePatchH = 0.30f;
+    // A patch of his shirt front (x -0.13..0.13, y 1.10..1.40), drawn from his own scan and texture into an image: the
+    // cloth for his sleeves.
+    static void SleeveTexture(Vector3[] v, Vector2[] uv, List<int> tris)
+    {
+        var albedo = new Texture2D(2, 2); albedo.LoadImage(System.IO.File.ReadAllBytes(Dir + "/PlayerBody_Albedo.png"));
+        const int W = 260, H = 300; float x0 = -SleevePatchW / 2, y0 = 1.10f;
+        var px = new Color[W * H]; var depth = new float[W * H]; for (int i = 0; i < depth.Length; i++) depth[i] = float.MinValue;
+        for (int t = 0; t < tris.Count; t += 3)
+        {
+            int a = tris[t], b = tris[t + 1], c = tris[t + 2];
+            if (v[a].z < 0 || v[b].z < 0 || v[c].z < 0) continue;              // the front only
+            Vector2 P(int i) => new Vector2((v[i].x - x0) / SleevePatchW * W, (v[i].y - y0) / SleevePatchH * H);
+            Vector2 pa = P(a), pb = P(b), pc = P(c);
+            int minX = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(pa.x, Mathf.Min(pb.x, pc.x)))), maxX = Mathf.Min(W - 1, Mathf.CeilToInt(Mathf.Max(pa.x, Mathf.Max(pb.x, pc.x))));
+            int minY = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(pa.y, Mathf.Min(pb.y, pc.y)))), maxY = Mathf.Min(H - 1, Mathf.CeilToInt(Mathf.Max(pa.y, Mathf.Max(pb.y, pc.y))));
+            if (minX > maxX || minY > maxY) continue;
+            float den = (pb.y - pc.y) * (pa.x - pc.x) + (pc.x - pb.x) * (pa.y - pc.y); if (Mathf.Abs(den) < 1e-6f) continue;
+            for (int yy = minY; yy <= maxY; yy++) for (int xx = minX; xx <= maxX; xx++)
+            {
+                var q = new Vector2(xx + 0.5f, yy + 0.5f);
+                float l1 = ((pb.y - pc.y) * (q.x - pc.x) + (pc.x - pb.x) * (q.y - pc.y)) / den, l2 = ((pc.y - pa.y) * (q.x - pc.x) + (pa.x - pc.x) * (q.y - pc.y)) / den, l3 = 1 - l1 - l2;
+                if (l1 < -0.001f || l2 < -0.001f || l3 < -0.001f) continue;
+                float z = l1 * v[a].z + l2 * v[b].z + l3 * v[c].z; int k = yy * W + xx; if (z <= depth[k]) continue;
+                depth[k] = z; var u = l1 * uv[a] + l2 * uv[b] + l3 * uv[c]; px[k] = albedo.GetPixelBilinear(u.x, u.y);
+            }
+        }
+        // any holes from their neighbours
+        for (int pass = 0; pass < 6; pass++)
+            for (int k = 0; k < px.Length; k++)
+            {
+                if (depth[k] != float.MinValue) continue;
+                int x = k % W, y = k / W; Color sum = Color.clear; int n = 0;
+                for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) { int xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue; int q = yy * W + xx; if (depth[q] != float.MinValue) { sum += px[q]; n++; } }
+                if (n > 0) { px[k] = sum / n; depth[k] = 0; }
+            }
+        var tex = new Texture2D(W, H, TextureFormat.RGB24, false); tex.SetPixels(px); tex.Apply();
+        var path = Dir + "/PlayerSleeve.png"; System.IO.File.WriteAllBytes(path, tex.EncodeToPNG());
+        AssetDatabase.ImportAsset(path);
+        var ti = (TextureImporter)AssetImporter.GetAtPath(path); ti.wrapMode = TextureWrapMode.Mirror; ti.sRGBTexture = true; ti.SaveAndReimport();
+    }
+
+    static Material SleeveMaterial()
+    {
+        var path = Dir + "/PlayerSleeve.mat";
+        var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+        if (!mat) { mat = new Material(Shader.Find("Universal Render Pipeline/Lit")); AssetDatabase.CreateAsset(mat, path); }
+        mat.SetTexture("_BaseMap", AssetDatabase.LoadAssetAtPath<Texture2D>(Dir + "/PlayerSleeve.png")); mat.SetColor("_BaseColor", Color.white);
+        mat.SetFloat("_Smoothness", 0.12f); mat.SetFloat("_Metallic", 0f); mat.SetFloat("_Cull", 0f); mat.doubleSidedGI = true;
+        EditorUtility.SetDirty(mat); AssetDatabase.SaveAssets();
+        return mat;
     }
 
     static Material Material()
@@ -385,7 +595,7 @@ public static class PlayerBody
         var root = PrefabUtility.LoadPrefabContents(SoldierSetup.PrefabPath);
         var body = root.GetComponentsInChildren<SkinnedMeshRenderer>(true).First(r => r.name == "Ch15");
         var soldierMats = AssetDatabase.LoadAssetAtPath<GameObject>(SoldierSetup.EnemyPrefabPath).GetComponentsInChildren<SkinnedMeshRenderer>(true).First(r => r.name == "Ch15").sharedMaterials;
-        body.sharedMesh = mesh; body.sharedMaterials = new[] { mat }.Concat(soldierMats.Take(mesh.subMeshCount - 1)).ToArray(); body.updateWhenOffscreen = true;
+        body.sharedMesh = mesh; body.sharedMaterials = new[] { mat }.Concat(soldierMats.Take(mesh.subMeshCount - 2)).Append(SleeveMaterial()).ToArray(); body.updateWhenOffscreen = true;
         Debug.Log($"[player body] materials: {string.Join(", ", body.sharedMaterials.Select(x => x ? x.name : "-"))}");
         var face = body.transform.parent.Find("Face"); if (face) Object.DestroyImmediate(face.gameObject);     // Adam's head: he has his own
         PrefabUtility.SaveAsPrefabAsset(root, SoldierSetup.PrefabPath);
