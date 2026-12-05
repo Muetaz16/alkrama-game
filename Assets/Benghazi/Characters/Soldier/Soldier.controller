@@ -1433,164 +1433,132 @@ BlendTree:
   m_Name: Move
   m_Childs:
   - serializedVersion: 2
-    m_Motion: {fileID: -203655887218126122, guid: 5edb5fcc6d6d83b4cbdcb92e8bfd4c01, type: 3}
+    m_Motion: {fileID: -203655887218126122, guid: 6879280afe9a5e94a87435e434d539b9, type: 3}
     m_Threshold: 0
     m_Position: {x: 0, y: 0}
     m_TimeScale: 1
     m_CycleOffset: 0
-    m_DirectBlendParameter: Blend
+    m_DirectBlendParameter: VelX
     m_Mirror: 0
   - serializedVersion: 2
     m_Motion: {fileID: -203655887218126122, guid: a684e34680b7a1a4f806022a762aec47, type: 3}
-    m_Threshold: 0.05263158
+    m_Threshold: 0.06666667
     m_Position: {x: 0, y: 1.92}
     m_TimeScale: 1
     m_CycleOffset: 0
-    m_DirectBlendParameter: Blend
-    m_Mirror: 0
-  - serializedVersion: 2
-    m_Motion: {fileID: -203655887218126122, guid: 980e40ffe9fe18a4985d13cc74676366, type: 3}
-    m_Threshold: 0.10526316
-    m_Position: {x: -1.3576319, y: 1.3576319}
-    m_TimeScale: 1
-    m_CycleOffset: 0
-    m_DirectBlendParameter: Blend
-    m_Mirror: 0
-  - serializedVersion: 2
-    m_Motion: {fileID: -203655887218126122, guid: e133f30cd4e153b42844e79f77c8e021, type: 3}
-    m_Threshold: 0.15789473
-    m_Position: {x: 1.3576319, y: 1.3576319}
-    m_TimeScale: 1
-    m_CycleOffset: 0
-    m_DirectBlendParameter: Blend
-    m_Mirror: 0
-  - serializedVersion: 2
-    m_Motion: {fileID: -203655887218126122, guid: 1fc4e7673ff9a6d48b6b77212e41a86d, type: 3}
-    m_Threshold: 0.21052632
-    m_Position: {x: -1.92, y: 0}
-    m_TimeScale: 1
-    m_CycleOffset: 0
-    m_DirectBlendParameter: Blend
-    m_Mirror: 0
-  - serializedVersion: 2
-    m_Motion: {fileID: -203655887218126122, guid: bd461fefee54e1e40b62f6af137fc678, type: 3}
-    m_Threshold: 0.2631579
-    m_Position: {x: 1.92, y: 0}
-    m_TimeScale: 1
-    m_CycleOffset: 0
-    m_DirectBlendParameter: Blend
+    m_DirectBlendParameter: VelX
     m_Mirror: 0
   - serializedVersion: 2
     m_Motion: {fileID: -203655887218126122, guid: 0b67a7355ad006f4896744c0e4bdf14c, type: 3}
-    m_Threshold: 0.31578946
+    m_Threshold: 0.13333334
     m_Position: {x: 0, y: -1.92}
     m_TimeScale: 1
     m_CycleOffset: 0
-    m_DirectBlendParameter: Blend
+    m_DirectBlendParameter: VelX
+    m_Mirror: 0
+  - serializedVersion: 2
+    m_Motion: {fileID: -203655887218126122, guid: 1fc4e7673ff9a6d48b6b77212e41a86d, type: 3}
+    m_Threshold: 0.2
+    m_Position: {x: -1.92, y: 0}
+    m_TimeScale: 1
+    m_CycleOffset: 0
+    m_DirectBlendParameter: VelX
+    m_Mirror: 0
+  - serializedVersion: 2
+    m_Motion: {fileID: -203655887218126122, guid: bd461fefee54e1e40b62f6af137fc678, type: 3}
+    m_Threshold: 0.26666668
+    m_Position: {x: 1.92, y: 0}
+    m_TimeScale: 1
+    m_CycleOffset: 0
+    m_DirectBlendParameter: VelX
+    m_Mirror: 0
+  - serializedVersion: 2
+    m_Motion: {fileID: -203655887218126122, guid: 980e40ffe9fe18a4985d13cc74676366, type: 3}
+    m_Threshold: 0.33333334
+    m_Position: {x: -1.3576319, y: 1.3576319}
+    m_TimeScale: 1
+    m_CycleOffset: 0
+    m_DirectBlendParameter: VelX
+    m_Mirror: 0
+  - serializedVersion: 2
+    m_Motion: {fileID: -203655887218126122, guid: e133f30cd4e153b42844e79f77c8e021, type: 3}
+    m_Threshold: 0.4
+    m_Position: {x: 1.3576319, y: 1.3576319}
+    m_TimeScale: 1
+    m_CycleOffset: 0
+    m_DirectBlendParameter: VelX
     m_Mirror: 0
   - serializedVersion: 2
     m_Motion: {fileID: -203655887218126122, guid: f63ff252825c3f040acaa8aa6b035a35, type: 3}
-    m_Threshold: 0.36842105
+    m_Threshold: 0.46666667
     m_Position: {x: -1.3576319, y: -1.3576319}
     m_TimeScale: 1
     m_CycleOffset: 0
-    m_DirectBlendParameter: Blend
+    m_DirectBlendParameter: VelX
     m_Mirror: 0
   - serializedVersion: 2
     m_Motion: {fileID: -203655887218126122, guid: 08455b5846bf0bb44b3298581b87fa1c, type: 3}
-    m_Threshold: 0.42105263
+    m_Threshold: 0.53333336
     m_Position: {x: 1.3576319, y: -1.3576319}
     m_TimeScale: 1
     m_CycleOffset: 0
-    m_DirectBlendParameter: Blend
+    m_DirectBlendParameter: VelX
     m_Mirror: 0
   - serializedVersion: 2
-    m_Motion: {fileID: -203655887218126122, guid: ddc36cd5e97a60f44a415b964b9646cd, type: 3}
-    m_Threshold: 0.47368422
-    m_Position: {x: 0, y: 4.8}
-    m_TimeScale: 1
+    m_Motion: {fileID: -203655887218126122, guid: 00d2f7850a6bbc64c84577ab23113617, type: 3}
+    m_Threshold: 0.6
+    m_Position: {x: 0, y: 3.46}
+    m_TimeScale: 1.45
     m_CycleOffset: 0
-    m_DirectBlendParameter: Blend
+    m_DirectBlendParameter: VelX
     m_Mirror: 0
   - serializedVersion: 2
-    m_Motion: {fileID: -203655887218126122, guid: ea8f45499f096464a858bf1e526f08b4, type: 3}
-    m_Threshold: 0.5263158
-    m_Position: {x: -3.39408, y: 3.39408}
-    m_TimeScale: 1
+    m_Motion: {fileID: -203655887218126122, guid: aa988417a1208914e93879bb22f93819, type: 3}
+    m_Threshold: 0.6666667
+    m_Position: {x: 0, y: -2.57}
+    m_TimeScale: 1.45
     m_CycleOffset: 0
-    m_DirectBlendParameter: Blend
+    m_DirectBlendParameter: VelX
     m_Mirror: 0
   - serializedVersion: 2
-    m_Motion: {fileID: -203655887218126122, guid: 75fb9ae6ba8f46e499533aa451cf7643, type: 3}
-    m_Threshold: 0.57894737
-    m_Position: {x: 3.39408, y: 3.39408}
-    m_TimeScale: 1
+    m_Motion: {fileID: -203655887218126122, guid: 90ce21eea7c2fa64cbed344149ac04e6, type: 3}
+    m_Threshold: 0.73333335
+    m_Position: {x: -2.83, y: 0}
+    m_TimeScale: 1.45
     m_CycleOffset: 0
-    m_DirectBlendParameter: Blend
+    m_DirectBlendParameter: VelX
     m_Mirror: 0
   - serializedVersion: 2
-    m_Motion: {fileID: -203655887218126122, guid: 54d2cbad05beaa0449b788afd35cb9c4, type: 3}
-    m_Threshold: 0.6315789
-    m_Position: {x: -4.8, y: 0}
-    m_TimeScale: 1
+    m_Motion: {fileID: -203655887218126122, guid: 2e31cd7411aebd643aed28e563494267, type: 3}
+    m_Threshold: 0.8
+    m_Position: {x: 3.2, y: 0}
+    m_TimeScale: 1.45
     m_CycleOffset: 0
-    m_DirectBlendParameter: Blend
-    m_Mirror: 0
-  - serializedVersion: 2
-    m_Motion: {fileID: -203655887218126122, guid: b05af8765f1e23a4a90052ee8c3e532d, type: 3}
-    m_Threshold: 0.68421054
-    m_Position: {x: 4.8, y: 0}
-    m_TimeScale: 1
-    m_CycleOffset: 0
-    m_DirectBlendParameter: Blend
-    m_Mirror: 0
-  - serializedVersion: 2
-    m_Motion: {fileID: -203655887218126122, guid: 8e21da3ca17b9d24c8be67a758410ee1, type: 3}
-    m_Threshold: 0.7368421
-    m_Position: {x: 0, y: -4.8}
-    m_TimeScale: 1
-    m_CycleOffset: 0
-    m_DirectBlendParameter: Blend
-    m_Mirror: 0
-  - serializedVersion: 2
-    m_Motion: {fileID: -203655887218126122, guid: 0765deb55b9e8a74ea789ca2f3515b99, type: 3}
-    m_Threshold: 0.7894737
-    m_Position: {x: -3.39408, y: -3.39408}
-    m_TimeScale: 1
-    m_CycleOffset: 0
-    m_DirectBlendParameter: Blend
-    m_Mirror: 0
-  - serializedVersion: 2
-    m_Motion: {fileID: -203655887218126122, guid: 304cd8537d137744ba4f9bd99dd57c55, type: 3}
-    m_Threshold: 0.84210527
-    m_Position: {x: 3.39408, y: -3.39408}
-    m_TimeScale: 1
-    m_CycleOffset: 0
-    m_DirectBlendParameter: Blend
+    m_DirectBlendParameter: VelX
     m_Mirror: 0
   - serializedVersion: 2
     m_Motion: {fileID: -203655887218126122, guid: 85fd0b895f78f414d89ec04acdd16ef3, type: 3}
-    m_Threshold: 0.8947368
+    m_Threshold: 0.8666667
     m_Position: {x: 0, y: 7.2}
-    m_TimeScale: 1
+    m_TimeScale: 1.2162162
     m_CycleOffset: 0
-    m_DirectBlendParameter: Blend
+    m_DirectBlendParameter: VelX
     m_Mirror: 0
   - serializedVersion: 2
     m_Motion: {fileID: -203655887218126122, guid: bf8a0617c1725a04d80a4790f6263333, type: 3}
-    m_Threshold: 0.94736844
+    m_Threshold: 0.93333334
     m_Position: {x: -5.09112, y: 5.09112}
-    m_TimeScale: 1
+    m_TimeScale: 1.2162162
     m_CycleOffset: 0
-    m_DirectBlendParameter: Blend
+    m_DirectBlendParameter: VelX
     m_Mirror: 0
   - serializedVersion: 2
     m_Motion: {fileID: -203655887218126122, guid: a258e0e0335f62e459e955e1239b45c4, type: 3}
     m_Threshold: 1
     m_Position: {x: 5.09112, y: 5.09112}
-    m_TimeScale: 1
+    m_TimeScale: 1.2162162
     m_CycleOffset: 0
-    m_DirectBlendParameter: Blend
+    m_DirectBlendParameter: VelX
     m_Mirror: 0
   m_BlendParameter: VelX
   m_BlendParameterY: VelZ
