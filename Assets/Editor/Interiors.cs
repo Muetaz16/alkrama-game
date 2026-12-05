@@ -638,7 +638,9 @@ public static partial class Interiors
             stair = levels == 2;
             nSt = Mathf.Max(8, Mathf.RoundToInt((FloorH * sy - yF) / StepR));
             zs = stair ? Dp - Landing - nSt * StepG : Dp;                    // foot of the stair
-            zw0 = zs + 4 * StepG;                                            // where the hole in the first floor starts (2 m of headroom)
+            // where the hole in the first floor starts: before the foot of the flight, so a man going up never meets the
+            // slab's edge with his head (it began 4 steps up - the player's 1.8 m capsule stuck 1 m up every stair)
+            zw0 = zs - 0.35f;
             bool stub0 = !stair && p.floors >= 2 && Dp > 6.5f;               // stair there but choked with rubble
             float zStub = Dp - 0.9f - 5 * StepG;
             float accessEnd = stair ? zs - StepG - 0.1f : stub0 ? zStub - StepG - 0.1f : Dp - 0.35f;

@@ -14,6 +14,12 @@ using UnityEngine.AI;
 public class VehicleCrush : MonoBehaviour
 {
     public static int Smashed, Dents;
+    [System.NonSerialized] public bool Armour;          // armour without a BtrUnit (the wall probe's hull)
+    /// <summary>Driven straight on by a script (VehicleRam), its agent off: the speed it is going at.</summary>
+    [System.NonSerialized] public float RamSpeed;
+    public bool Ramming => RamSpeed > 0.1f;
+    /// <summary>Going fast enough to break the low wall (under it, the wall stops it).</summary>
+    public bool Breaks => known && RamSpeed >= LowWall.BreakSpeed(kind == Kind.Armour, kind == Kind.Military);
     public static string Last = "";
     enum Kind { Armour, Military, Car }
     Kind kind; bool known; Vector3 centre, size; NavMeshAgent agent; float rideHeight = float.NaN, b0;
@@ -34,10 +40,10 @@ public class VehicleCrush : MonoBehaviour
 
     void LateUpdate()
     {
-        if (!known) { kind = GetComponent<BtrUnit>() ? Kind.Armour : GetComponent<Technical>() ? Kind.Military : Kind.Car; known = true; }
+        if (!known) { kind = GetComponent<BtrUnit>() || Armour ? Kind.Armour : GetComponent<Technical>() ? Kind.Military : Kind.Car; known = true; }
         if (!agent) { agent = GetComponent<NavMeshAgent>(); if (agent) b0 = agent.baseOffset; }
         bool driving = agent && agent.enabled && agent.isOnNavMesh;
-        float speed = driving ? agent.velocity.magnitude : 0f;
+        float speed = driving ? agent.velocity.magnitude : RamSpeed;
         if (speed > 0.25f) Sweep(speed);
         if (driving) KeepOnRoad();
     }
@@ -67,7 +73,19 @@ public class VehicleCrush : MonoBehaviour
         var c = transform.TransformPoint(new Vector3(centre.x, 0.55f, centre.z + size.z * 0.25f + reach * 0.5f));
         var half = new Vector3(size.x * 0.5f, 0.45f, size.z * 0.25f + reach * 0.5f);
         int n = Physics.OverlapBoxNonAlloc(c, half, buf, rot, Mask, QueryTriggerInteraction.Ignore);
-        for (int i = 0; i < n; i++) if (Furniture(buf[i])) Smash(buf[i], speed);
+        for (int i = 0; i < n; i++)
+        {
+            // the low wall round the lighthouse field (LowWall): broken at the speed for this kind of vehicle
+            var lw = LowWall.Piece(buf[i]);
+            if (lw)
+            {
+                if (lw.Down || speed < LowWall.BreakSpeed(kind == Kind.Armour, kind == Kind.Military)) continue;
+                LowWall.Break(lw, transform.forward, speed, name);
+                if (kind != Kind.Armour) { Dent(buf[i].ClosestPoint(transform.TransformPoint(new Vector3(centre.x, 0.55f, centre.z + size.z * 0.5f))), 0.07f); if (agent && agent.enabled) agent.velocity *= 0.6f; }
+                continue;
+            }
+            if (Furniture(buf[i])) Smash(buf[i], speed);
+        }
     }
 
     void Smash(Collider c, float speed)

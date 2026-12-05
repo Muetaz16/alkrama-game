@@ -857,7 +857,7 @@ public class Technical : MonoBehaviour
     public static readonly List<Technical> All = new();
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetStatics() { DriversKilled = Abandons = Fled = 0; All.Clear(); }
+    static void ResetStatics() { DriversKilled = Abandons = Fled = 0; Commandeers = ManBrakes = 0; TopPace = 0; Bangs = TailTurns = OrderHalts = 0; LastTailAngle = -1; All.Clear(); }
 
     public void Init(EnemyThreats o, Transform p, bool antiAircraft, int lvl)
     {
@@ -1017,7 +1017,7 @@ public class Technical : MonoBehaviour
     // ---------------------------------------------------------------------------------------------------------
     // taken: the player on the gun, a man of his own at the wheel (MountedGun drives this)
     // ---------------------------------------------------------------------------------------------------------
-    SeatedCrew mate; Transform mateWas; Vector3? goal; float contactUntil, nextGoal; public static int Commandeers;
+    SeatedCrew mate; Transform mateWas; Vector3? goal; float contactUntil, nextGoal; public static int Commandeers, ManBrakes; public static float TopPace;
     public SeatedCrew Mate => mate;
     public bool Stopped => !agent || !agent.isOnNavMesh || agent.isStopped || agent.velocity.magnitude < 0.3f;
     public string DriveState { get; private set; } = "";
@@ -1039,7 +1039,7 @@ public class Technical : MonoBehaviour
             mate = SeatedCrew.Mate(mateGo, m.driverSeat, m.driverHandL, m.driverHandR, m.driverFootL, m.driverFootR);
             var eng = GetComponent<VehicleEngine>(); if (eng) eng.Revive();
         }
-        if (agent) { agent.enabled = true; agent.speed = 4.6f; agent.acceleration = 2.4f; agent.angularSpeed = 55f; agent.stoppingDistance = 4f; }      // carefully: a man at the wheel who has just taken it
+        if (agent) { agent.enabled = true; agent.speed = 3.5f; agent.acceleration = 2.6f; agent.angularSpeed = 70f; agent.stoppingDistance = 4f; agent.autoBraking = true; agent.obstacleAvoidanceType = ObstacleAvoidanceType.MedQualityObstacleAvoidance; }      // moving off gently: the pace comes up as the road opens (Commandeered)
         hp.health = Mathf.Max(hp.health, 160f);
         if (owner) owner.Commandeered(mate != null);
     }
@@ -1047,7 +1047,7 @@ public class Technical : MonoBehaviour
     /// <summary>The player gets off: the mate gets out too and goes back to the squad.</summary>
     public SeatedCrew Release()
     {
-        var mt = mate; mate = null;
+        var mt = mate; mate = null; Ordered = Order.Auto;
         if (agent && agent.isOnNavMesh) agent.isStopped = true;
         Captured = false;  // abandoned again: it can be taken again
         return mt;
@@ -1055,10 +1055,84 @@ public class Technical : MonoBehaviour
 
     static Vector3 Ground(Vector3 p) => Physics.Raycast(p + Vector3.up * 2f, Vector3.down, out var h, 5f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) ? h.point : p;
 
+    // ---- the gunner's fist on the cab roof (MountedGun, F): the old way of talking to the man at the wheel ----
+    //   one bang (moving on, or standing):  "give them the tail" - he pulls out to a place 9-15 m off, driving away
+    //                                       from the threat so the truck comes to rest with its bed, the gun's clear
+    //                                       arc over the tailgate, toward it (the cab is no longer in the way)
+    //   a bang while he is doing that:      "stop!" - he brakes hard but steadily and holds where he is
+    //   standing on your order with nothing within 70 m for 20 s, he takes the truck on toward the objective again
+    public enum Order { Auto, Turning, Halted }
+    public Order Ordered { get; private set; }
+    public Vector3 OrderThreat { get; private set; }
+    Vector3 orderGoal; float orderAt, quietSince = -1;
+    public static int Bangs, TailTurns, OrderHalts; public static float LastTailAngle = -1;
+
+    /// <summary>The fist on the roof: what the driver does with it ("tail", "halt", "none" with no driver).</summary>
+    public string Bang(Vector3 look)
+    {
+        if (!Captured || !mate || done) return "none";
+        Bangs++; orderAt = Time.time;
+        if (Ordered == Order.Turning) { Ordered = Order.Halted; OrderHalts++; quietSince = -1; return "halt"; }
+        // the threat: the nearest of them that are alive (up to three, within 160 m); none, where the gun is looking
+        var near = EnemyAI.All.Where(e => e && !e.IsDead && Vector3.Distance(e.transform.position, transform.position) < 160f)
+                               .OrderBy(e => Vector3.Distance(e.transform.position, transform.position)).Take(3).ToList();
+        Vector3 threat = near.Count > 0 ? near.Aggregate(Vector3.zero, (a, e) => a + e.transform.position) / near.Count : transform.position + look * 60f;
+        OrderThreat = threat;
+        var away = transform.position - threat; away.y = 0; if (away.sqrMagnitude < 0.01f) away = -transform.forward; away.Normalize();
+        bool found = false;
+        foreach (float d in new[] { 12f, 9f, 15f })
+        {
+            foreach (float a in new[] { 0f, 25f, -25f, 50f, -50f, 75f, -75f })
+            {
+                var want = transform.position + Quaternion.Euler(0, a, 0) * away * d;
+                if (!NavMesh.SamplePosition(want, out var nh, 3f, NavMesh.AllAreas)) continue;
+                var path = new NavMeshPath();
+                if (!NavMesh.CalculatePath(transform.position, nh.position, NavMesh.AllAreas, path) || path.status != NavMeshPathStatus.PathComplete) continue;
+                float len = 0; for (int i = 1; i < path.corners.Length; i++) len += Vector3.Distance(path.corners[i - 1], path.corners[i]);
+                if (len > d * 2f + 6f) continue;
+                orderGoal = nh.position; found = true; break;
+            }
+            if (found) break;
+        }
+        if (!found) { Ordered = Order.Halted; OrderHalts++; return "halt"; }        // nowhere to go: he holds
+        Ordered = Order.Turning; TailTurns++; goal = orderGoal;
+        if (agent && agent.isOnNavMesh) { agent.isStopped = false; agent.SetDestination(orderGoal); }
+        return "tail";
+    }
+
+    /// <summary>The angle between the truck's tail and the threat it was ordered to give it to (0: square on).</summary>
+    public float TailAngle()
+    {
+        var to = OrderThreat - transform.position; to.y = 0;
+        return to.sqrMagnitude < 0.01f ? -1f : Vector3.Angle(-transform.forward, to);
+    }
+
     void Commandeered()
     {
         if (!agent || !agent.isOnNavMesh || !mate) { DriveState = mate ? "no road" : "no driver: the truck stands"; return; }
         float now = Time.time;
+        if (Ordered == Order.Halted)
+        {
+            // stopped on the gunner's word: hard but steady - no jolt of the platform, no skid
+            agent.isStopped = true; agent.velocity = Vector3.MoveTowards(agent.velocity, Vector3.zero, 7f * Time.deltaTime);
+            bool anyone = EnemyAI.All.Any(e => e && !e.IsDead && Vector3.Distance(e.transform.position, transform.position) < 70f);
+            quietSince = anyone ? -1 : quietSince < 0 ? now : quietSince;
+            if (quietSince > 0 && now - quietSince > 20f) { Ordered = Order.Auto; goal = null; nextGoal = 0; }
+            DriveState = "halted: on your order"; return;
+        }
+        if (Ordered == Order.Turning)
+        {
+            if (VehicleDrive.ManAhead(transform, 2.6f, 1.0f, 4.5f, false, mate ? mate.transform : null)) { agent.isStopped = true; DriveState = "a man ahead: braking"; ManBrakes++; return; }
+            agent.isStopped = false; agent.updateRotation = true;
+            agent.speed = Mathf.MoveTowards(agent.speed, Mathf.Clamp(agent.remainingDistance * 0.5f, 2f, 5f), 3f * Time.deltaTime);
+            if (!agent.pathPending && agent.remainingDistance < 2.2f)
+            {
+                agent.isStopped = true; agent.velocity = Vector3.MoveTowards(agent.velocity, Vector3.zero, 6f * Time.deltaTime);
+                LastTailAngle = TailAngle();
+                DriveState = "in position: the tail on them"; return;
+            }
+            DriveState = "turning: the tail to them"; return;
+        }
         // contact: an enemy close enough and in the open - he stops so the gun has a steady platform
         bool contact = false;
         foreach (var e in EnemyAI.All)
@@ -1068,7 +1142,9 @@ public class Technical : MonoBehaviour
             if (!Physics.Linecast(m.yaw.position, e.transform.position + Vector3.up * 1.3f, out var lh, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) || lh.collider.transform.IsChildOf(e.transform)) { contact = true; break; }
         }
         if (contact) contactUntil = now + 4f;
-        if (now < contactUntil) { agent.isStopped = true; DriveState = "contact: holding"; return; }
+        if (now < contactUntil) { agent.isStopped = true; agent.speed = 3.5f; DriveState = "contact: holding"; return; }
+        // one of ours in the way (or lying in the road): he brakes and waits for him
+        if (VehicleDrive.ManAhead(transform, 2.6f, 1.0f, 4.5f, false, mate ? mate.transform : null)) { agent.isStopped = true; agent.speed = 2.5f; DriveState = "a man ahead: braking"; ManBrakes++; return; }
         if (now >= nextGoal || !goal.HasValue)
         {
             nextGoal = now + 2f;
@@ -1078,7 +1154,16 @@ public class Technical : MonoBehaviour
             if (NavMesh.SamplePosition(want, out var nh, 20f, NavMesh.AllAreas)) { goal = nh.position; agent.SetDestination(nh.position); }
         }
         agent.isStopped = false; agent.updateRotation = true;
-        DriveState = goal.HasValue ? $"driving, {Vector3.Distance(transform.position, goal.Value):F0} m to go" : "driving";
+        // the pace: up to 7 m/s down a straight road, back to 3 into a sharp turn, easing off for the last of the way
+        // (a steady platform for the gun behind him, never a skid)
+        float pace = 7f;
+        var turn = agent.steeringTarget - transform.position; turn.y = 0;
+        if (turn.sqrMagnitude > 1f) pace = Mathf.Lerp(7f, 3f, Mathf.InverseLerp(12f, 65f, Vector3.Angle(transform.forward, turn)));
+        if (!agent.pathPending) pace = Mathf.Min(pace, Mathf.Max(2f, agent.remainingDistance * 0.45f));
+        agent.speed = Mathf.MoveTowards(agent.speed, pace, (pace < agent.speed ? 4f : 1.5f) * Time.deltaTime);
+        TopPace = Mathf.Max(TopPace, agent.velocity.magnitude);
+        bool there = !agent.pathPending && agent.remainingDistance <= agent.stoppingDistance + 0.5f;
+        DriveState = there ? "there: holding" : goal.HasValue ? $"driving, {Vector3.Distance(transform.position, goal.Value):F0} m to go" : "driving";
     }
 
     public void Wreck()

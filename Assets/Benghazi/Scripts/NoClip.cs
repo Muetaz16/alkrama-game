@@ -114,6 +114,7 @@ public class NoClip : MonoBehaviour
         return n;
     }
 
+    VehicleCrush ram;
     void Awake() { agent = GetComponent<NavMeshAgent>(); phase = Random.Range(0, 2); }
 
     /// <summary>A vehicle's box from its own meshes (its gun and anything under 'skip' left out), in its own space.</summary>
@@ -152,6 +153,7 @@ public class NoClip : MonoBehaviour
     {
         if (!probe || ((Time.frameCount + phase) & 1) != 0) return;
         if (!agent) agent = GetComponent<NavMeshAgent>();
+        if (kind == Kind.Vehicle && !ram) ram = GetComponent<VehicleCrush>();
         if (kind == Kind.Man)
         {
             // not while he is carried by something else: seated in a truck, in a scripted move, dead
@@ -165,6 +167,7 @@ public class NoClip : MonoBehaviour
         {
             var c = buf[i]; if (!c || c.transform.IsChildOf(transform)) continue;
             if (IsMan(c)) continue;                                                 // men keep apart by their own steering
+            if (kind == Kind.Vehicle && ram && ram.Breaks && LowWall.Piece(c)) continue;   // going through the low wall on purpose: it breaks (VehicleCrush)
             if (kind == Kind.Man && c.attachedRigidbody && !c.attachedRigidbody.isKinematic) continue;   // loose things he kicks
             if (!Physics.ComputePenetration(probe, probe.transform.position, probe.transform.rotation, c, c.transform.position, c.transform.rotation, out var dir, out float dist)) continue;
             dir.y = 0; if (dir.sqrMagnitude < 0.25f || dist < 0.015f) continue;     // floor and steps: not this guard's

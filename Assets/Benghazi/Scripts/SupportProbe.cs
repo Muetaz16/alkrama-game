@@ -55,7 +55,7 @@ public class SupportProbe : MonoBehaviour
         yield return new WaitForSecondsRealtime(1.5f);
         Loc.Set(Loc.Lang.Arabic);
         GameStart.DeployForTest(HeroRoster.MissionMode.VerticalSlice, 3);
-        BattleSupport.ProbeFast = true;
+        BattleSupport.ProbeFast = true; BattleSupport.ProbeManoeuvre = true;
         var pc = FindFirstObjectByType<PlayerController>(); var ph = pc.GetComponent<PlayerHealth>(); if (ph) ph.invulnerable = true;
         BattleSupport.ShotTaken = n => StartCoroutine(Shot($"{n}.png"));
         float t0 = Time.time;
@@ -114,7 +114,26 @@ public class SupportProbe : MonoBehaviour
         L($"advance: {BattleSupport.BtrAdvanceM:F0} m - {P(BattleSupport.BtrAdvanceM > 8f)}; men in its lee {BattleSupport.BtrLeeShare:P0} of the time - {P(BattleSupport.BtrLeeShare > 0.6f)}; in the fight now {SquadManager.Troopers.Count}");
         yield return new WaitForSeconds(3f);
         if (u) yield return Render("support_btr_firing.png", u.transform.position - u.transform.forward * 9f + u.transform.right * 4f + Vector3.up * 3.6f, u.Built.muzzle.position + u.Built.muzzle.forward * 12f, 50f);
-        while (BattleSupport.Now == BattleSupport.Phase.BtrFighting) yield return null;
+        {
+            // the fight: it changes position east, west and south inside its ground, the gun working; the frame time meanwhile
+            float worst = 0, sum = 0; int frames = 0, shot = 0, legs0 = 0; float lift = 0; Vector3 last = u ? u.transform.position : Vector3.zero;
+            while (BattleSupport.Now == BattleSupport.Phase.BtrFighting)
+            {
+                float dt = Time.unscaledDeltaTime; worst = Mathf.Max(worst, dt); sum += dt; frames++;
+                if (u && !u.Wrecked)
+                {
+                    float g = LowWall.Ground(u.transform.position, u.transform);
+                    if (!float.IsNaN(g)) lift = Mathf.Max(lift, Mathf.Abs(u.transform.position.y - g));
+                    if (u.Advancing && BtrUnit.Legs >= legs0 && shot < 2 && Vector3.Distance(last, u.transform.position) > 4f)
+                    { shot++; legs0 = BtrUnit.Legs + 1; last = u.transform.position; yield return Render($"support_btr_manoeuvre_{shot}.png", u.transform.position - u.transform.forward * 14f + u.transform.right * 9f + Vector3.up * 5f, u.transform.position + Vector3.up * 1.2f, 52f); }
+                }
+                yield return null;
+            }
+            int dirs = (BtrUnit.LegsEast > 0 ? 1 : 0) + (BtrUnit.LegsWest > 0 ? 1 : 0) + (BtrUnit.LegsSouth > 0 ? 1 : 0);
+            L($"BTR under fire changed position {BtrUnit.Legs} times - east {BtrUnit.LegsEast}, west {BtrUnit.LegsWest}, south {BtrUnit.LegsSouth} (no room {BtrUnit.LegsSkipped}, through the low wall {BtrUnit.LegsRam}); {BtrUnit.LegLog}");
+            L($"   its ground: at most {BtrUnit.Farthest:F0} m from where it settled (the edge {BtrUnit.AreaRadius:F0} m) - {P(BtrUnit.Farthest <= BtrUnit.AreaRadius + 3f)}; legs {P(BtrUnit.Legs >= 2 && dirs >= 2)}; braked for a man {BtrUnit.ManBrakes} frames; the hull off the ground at most {lift:F2} m - {P(lift < 0.9f)}");
+            L($"   frame time while it fought and moved: mean {sum / Mathf.Max(1, frames) * 1000f:F1} ms, worst {worst * 1000f:F0} ms over {frames} frames (the probe's pictures included)");
+        }
         L($"BTR fought: 30 mm rounds {BattleSupport.BtrRounds} (at facades {BattleSupport.BtrFacadeRounds}), coax {BattleSupport.CoaxRounds}, killed {BattleSupport.BtrKills} - {P(BattleSupport.BtrRounds > 0)}");
         t0 = Time.time; while (BattleSupport.BtrLostAt < 0 && Time.time - t0 < 20f) yield return null;
         if (u) yield return Render("support_btr_destroyed.png", u.transform.position + u.transform.right * 12f + Vector3.up * 3f, u.transform.position + Vector3.up * 1.4f, 46f);

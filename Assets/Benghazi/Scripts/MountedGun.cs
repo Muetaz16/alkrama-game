@@ -20,6 +20,7 @@ public class MountedGun : MonoBehaviour
     public static MountedGun Instance;
     public static int Mounts, Dismounts, Ejects, Rounds, Kills, HitsOnMen, Reloads;
     public static string Report = "";
+    public static float DriverFrom = -1f;          // how far off the man who took the wheel was
     [System.NonSerialized] public bool probePress, probeFire; [System.NonSerialized] public Vector2 probeLook;
 
     PlayerController pc; WeaponController wc; CharacterController cc; PlayerHealth ph; Camera cam;
@@ -29,7 +30,7 @@ public class MountedGun : MonoBehaviour
     string prompt = "";
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetStatics() { Cine = false; CineRuns = CineSkips = BodiesDropped = 0; LastDropHeight = 0; OwnsCamera = On = false; Instance = null; Mounts = Dismounts = Ejects = Rounds = Kills = HitsOnMen = Reloads = 0; Report = ""; }
+    static void ResetStatics() { Cine = false; CineRuns = CineSkips = BodiesDropped = 0; LastDropHeight = 0; OwnsCamera = On = false; Instance = null; DriverFrom = -1f; Mounts = Dismounts = Ejects = Rounds = Kills = HitsOnMen = Reloads = 0; Report = ""; }
 
     public static void Ensure(Transform player)
     {
@@ -63,6 +64,34 @@ public class MountedGun : MonoBehaviour
     int Capacity => tk && tk.AntiAircraft ? 100 : 150;
     float Interval => tk && tk.AntiAircraft ? 0.055f : 0.1f;
 
+    [System.NonSerialized] public bool probeFist;
+    bool PressF()
+    {
+        if (probeFist) { probeFist = false; return true; }
+        if (GameStart.MenuOpen) return false;
+        var k = Keyboard.current; var g = Gamepad.current;
+        return (k != null && k.fKey.wasPressedThisFrame) || (g != null && g.dpad.up.wasPressedThisFrame);
+    }
+
+    // the fist on the cab roof (F, gamepad d-pad up): the first bang sends the driver to give them the tail, the second,
+    // harder, stops him (Technical.Bang). The hand comes down on the steel just ahead of the gun: the sound of it at the
+    // roof, the sight jolted, the driver's shout on the radio
+    public static string LastFist = ""; float fistUntil; string fistLine = "";
+    void Fist()
+    {
+        if (!tk || Time.time < fistUntil - 0.6f) return;
+        bool hard = tk.Ordered == Technical.Order.Turning;
+        string r = tk.Bang(cam ? Vector3.ProjectOnPlane(cam.transform.forward, Vector3.up).normalized : tk.transform.forward);
+        var roof = tk.Model.driverSeat ? tk.Model.driverSeat.position + Vector3.up * 0.95f : tk.transform.position + Vector3.up * 1.9f;
+        MetalKnock.Play(hard ? MetalKnock.FistHard : MetalKnock.FistKnock, roof, hard ? 1f : 0.8f, 0.55f);
+        shake = Mathf.Min(1f, shake + (hard ? 0.9f : 0.55f));
+        LastFist = r; fistUntil = Time.time + 1.4f;
+        string who = mateAi ? mateAi.DisplayName : Loc.T("السائق", "Driver");
+        fistLine = r == "tail" ? Loc.T("تحرّك — أعطِهم المؤخرة!", "Move - give them the tail!") : r == "halt" ? Loc.T("قف!", "Stop!") : Loc.T("لا أحد خلف المقود", "Nobody at the wheel");
+        if (r == "tail") TacticalHud.PostRadio(who, Loc.T("حاضر! أستدير وأعطيك المؤخرة نحوهم!", "Got it! Turning - the tail's yours on them!"));
+        else if (r == "halt") TacticalHud.PostRadio(who, Loc.T("ثابتين! العربة متوقفة — ارمِ!", "Holding! She's stopped - fire!"));
+    }
+
     bool PressE()
     {
         if (probePress) { probePress = false; return true; }
@@ -91,6 +120,7 @@ public class MountedGun : MonoBehaviour
         if (MissionDirector.CineCam) return;
         if (!tk || tk.Wrecked || (ph && ph.Dead)) { Eject(); return; }
         if (PressE()) { Dismount(); return; }
+        if (PressF()) Fist();
         Aim(); Fire();
     }
 
@@ -99,9 +129,13 @@ public class MountedGun : MonoBehaviour
     {
         if (On || !t || !t.Abandoned) return;
         cam = Camera.main; if (!cam) return;
-        // the nearest of the squad, standing, within 60 m: he takes the wheel
-        mateAi = SquadManager.Mates.Where(m => m && !m.IsDown && m.isActiveAndEnabled && Vector3.Distance(m.transform.position, t.transform.position) < 60f)
+        // a commando takes the wheel the moment you take the gun: the nearest of the squad standing, wherever he is
+        // (the cinematic brings him running to the door); none of them left on his feet, one of the BTR's men
+        mateAi = SquadManager.Mates.Where(m => m && !m.IsDown && m.isActiveAndEnabled)
+                                    .OrderBy(m => Vector3.Distance(m.transform.position, t.transform.position)).FirstOrDefault()
+              ?? SquadManager.Troopers.Where(m => m && !m.IsDown && m.isActiveAndEnabled)
                                     .OrderBy(m => Vector3.Distance(m.transform.position, t.transform.position)).FirstOrDefault();
+        DriverFrom = mateAi ? Vector3.Distance(mateAi.transform.position, t.transform.position) : -1f;
         GameObject mateGo = null;
         if (mateAi)
         {
@@ -422,13 +456,24 @@ public class MountedGun : MonoBehaviour
         // the panel: the gun, rounds, boxes, the driver
         string gun = tk.AntiAircraft ? "ZU-23-2" : "KPV 14.5";
         string rounds = Time.time < reloadUntil ? Loc.T("تلقيم صناديق جديدة...", "Loading new boxes...") : Loc.T($"الطلقات {ammo}/{Capacity}", $"Rounds {ammo}/{Capacity}");
-        string drv = tk.Mate ? Loc.T(tk.DriveState.StartsWith("contact") ? "السائق: اشتباك - متوقف" : "السائق: يتقدّم", tk.DriveState.StartsWith("contact") ? "Driver: contact - holding" : "Driver: pushing on") : Loc.T("لا سائق - العربة ثابتة", "No driver - the truck stands");
+        // your part: the gunner; his: the wheel (what he is doing now)
+        string who = mateAi ? mateAi.DisplayName : "";
+        string ds = tk.DriveState;
+        string drv = !tk.Mate ? Loc.T("أنت الرامي · لا سائق - العربة ثابتة", "You're the gunner · no driver - the truck stands")
+            : ds.StartsWith("contact") ? Loc.T($"أنت الرامي · السائق {who}: اشتباك - متوقف لتثبيت الرماية", $"You're the gunner · driver {who}: contact - holding for your aim")
+            : ds.StartsWith("a man") ? Loc.T($"أنت الرامي · السائق {who}: يكبح - أحد رجالنا أمام العربة", $"You're the gunner · driver {who}: braking - one of ours ahead")
+            : ds.StartsWith("there") ? Loc.T($"أنت الرامي · السائق {who}: وصلنا - متوقف", $"You're the gunner · driver {who}: there - holding")
+            : ds.StartsWith("turning") ? Loc.T($"أنت الرامي · السائق {who}: يستدير ليعطيهم المؤخرة", $"You're the gunner · driver {who}: turning the tail to them")
+            : ds.StartsWith("in position") ? Loc.T($"أنت الرامي · السائق {who}: في الموقع - المؤخرة نحوهم", $"You're the gunner · driver {who}: in position - tail on them")
+            : ds.StartsWith("halted") ? Loc.T($"أنت الرامي · السائق {who}: متوقف بأمرك", $"You're the gunner · driver {who}: stopped on your order")
+            : Loc.T($"أنت الرامي · السائق {who}: يتقدّم", $"You're the gunner · driver {who}: pushing on");
         var panel = new Rect(w * 0.5f - 330 * u, h - 150 * u, 660 * u, 120 * u);
         UiKit.Fill(panel, new Color(0, 0, 0, 0.45f), 0f);
         var s1 = Centered(st, 24 * u);
         UiKit.LabelShadow(new Rect(panel.x, panel.y + 6 * u, panel.width, 30 * u), gun + "   " + UiKit.ShapeIfArabic(rounds) + "   " + UiKit.ShapeIfArabic(Loc.T($"صناديق {boxes}", $"Boxes {boxes}")), s1, Color.white);
         UiKit.LabelShadow(new Rect(panel.x, panel.y + 42 * u, panel.width, 30 * u), UiKit.ShapeIfArabic(drv), s1, new Color(0.85f, 0.95f, 0.8f));
-        UiKit.LabelShadow(new Rect(panel.x, panel.y + 80 * u, panel.width, 30 * u), UiKit.ShapeIfArabic(Loc.T("[E] نزول   [R] تلقيم   [الزر الأيمن] المنظار", "[E] Get down   [R] Reload   [RMB] Sight")), Centered(st, 20 * u), new Color(1f, 1f, 1f, 0.75f));
+        UiKit.LabelShadow(new Rect(panel.x, panel.y + 80 * u, panel.width, 30 * u), UiKit.ShapeIfArabic(Loc.T("[E] نزول   [R] تلقيم   [الزر الأيمن] المنظار   [F] ضربة على السقف", "[E] Get down   [R] Reload   [RMB] Sight   [F] Bang the roof")), Centered(st, 20 * u), new Color(1f, 1f, 1f, 0.75f));
+        if (Time.time < fistUntil) UiKit.LabelShadow(new Rect(panel.x, panel.y - 44 * u, panel.width, 36 * u), UiKit.ShapeIfArabic(fistLine), Centered(st, 28 * u), new Color(1f, 0.85f, 0.55f, Mathf.Clamp01((fistUntil - Time.time) * 2f)));
     }
 
     static GUIStyle Centered(GUIStyle s, float size) => new GUIStyle(s) { alignment = TextAnchor.MiddleCenter, fontSize = Mathf.RoundToInt(size) };

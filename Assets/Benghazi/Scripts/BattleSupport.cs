@@ -30,6 +30,7 @@ public class BattleSupport : MonoBehaviour
     /// <summary>0..1: how far the enemy's fire, the far-off battle and his reinforcements have died down after the strikes.</summary>
     public static float Lull;
     public static bool ProbeFast;                       // the support probe: the same, quicker
+    public static bool ProbeManoeuvre;                  // ... with the BTR's fight long enough to see it change position
     public static int BtrRounds, BtrFacadeRounds, BtrKills, CoaxRounds, TroopsOut, TroopsLost, HeliRockets, HeliRounds, HeliKills, JetPasses, BombsDropped, StrikeKills, Salutes, Booms, TargetsHit;
     public static int TroopsInFiles; public static float BtrAdvanceM, BtrLeeShare = -1, BtrFiredBeforeOut; public static bool BtrEntryShot;
     public static float BtrAt = -1, BtrStoppedAt = -1, BtrLostAt = -1, HeliAt = -1, JetsAt = -1, LullAt = -1;
@@ -40,7 +41,7 @@ public class BattleSupport : MonoBehaviour
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetStatics()
     {
-        Instance = null; Now = Phase.Waiting; Lull = 0; ProbeFast = false; Log = Pilots = ""; StrikePoints.Clear();
+        Instance = null; Now = Phase.Waiting; Lull = 0; ProbeFast = ProbeManoeuvre = false; Log = Pilots = ""; StrikePoints.Clear();
         BtrRounds = BtrFacadeRounds = BtrKills = CoaxRounds = TroopsOut = TroopsLost = HeliRockets = HeliRounds = HeliKills = JetPasses = BombsDropped = StrikeKills = Salutes = Booms = TargetsHit = 0;
         BtrAt = BtrStoppedAt = BtrLostAt = HeliAt = JetsAt = LullAt = -1;
         TroopsInFiles = 0; BtrAdvanceM = 0; BtrLeeShare = -1; BtrFiredBeforeOut = 0; BtrEntryShot = false;
@@ -103,13 +104,13 @@ public class BattleSupport : MonoBehaviour
             }
             case Phase.BtrComing:
                 if (btr && btr.Stopped && BtrStoppedAt < 0) BtrStoppedAt = now;
-                if (btr && btr.Ready) { Now = Phase.BtrFighting; phaseT = now; }
+                if (btr && btr.Ready) { Now = Phase.BtrFighting; phaseT = now; btr.StartManoeuvre(); }
                 else if (!btr) Now = Phase.Waiting;
                 break;
             case Phase.BtrFighting:
                 // it fights a good while; the enemy brings it down when its rockets come (or once most of its men are down)
                 // it has carried its men out of the open; it fights on from there until the enemy's rocket finds it
-                if (now - phaseT > T(55f, 10f) || (TroopsLost >= 5 && now - phaseT > T(25f, 6f)))
+                if (now - phaseT > T(55f, ProbeManoeuvre ? 48f : 10f) || (TroopsLost >= 5 && now - phaseT > T(25f, ProbeManoeuvre ? 48f : 6f)))
                 {
                     Now = Phase.BtrLost; phaseT = now; StartCoroutine(BtrIsHit());
                 }
@@ -153,7 +154,7 @@ public class BattleSupport : MonoBehaviour
     }
 
     // ============================================================ the BTR ============================================================
-    static readonly Vector3 BtrHalf = new Vector3(1.62f, 1.05f, 3.95f), BtrCentre = new Vector3(0, 1.25f, 0.05f);
+    internal static readonly Vector3 BtrHalf = new Vector3(1.62f, 1.05f, 3.95f), BtrCentre = new Vector3(0, 1.25f, 0.05f);
 
     /// <summary>The probe: the BTR now, wherever the squad is.</summary>
     public bool ForceBtr() { if (Now != Phase.Waiting) return false; if (!CallBtr()) return false; Now = Phase.BtrComing; phaseT = Time.time; return true; }
@@ -309,11 +310,13 @@ public class BattleSupport : MonoBehaviour
     IEnumerator BtrIsHit()
     {
         if (!btr) yield break;
+        btr.HoldStill();                         // no more changing position: it stops where it is
         foreach (var m in SquadManager.Troopers) if (m) m.ReleaseEscort();
         var p = btr.transform.position + Vector3.up * 1.4f;
         var shooters = EnemyAI.All.Where(e => e && !e.IsDead).OrderBy(e => Vector3.Distance(e.transform.position, p)).Take(3).ToList();
         for (int k = 0; k < 2; k++)
         {
+            if (btr) p = btr.transform.position + Vector3.up * 1.4f;     // where it rolled to as it stopped
             Vector3 from = shooters.Count > 0 ? shooters[k % shooters.Count].transform.position + Vector3.up * 1.5f : p + Ahead() * 70f + Vector3.up * 3f;
             if ((from - p).magnitude > 140f) from = p + (from - p).normalized * 140f;
             if (k == 0) TacticalHud.PostRadio(Loc.T("قائد الناقلة", "BTR commander"), Loc.T("آر بي جي على الناقلة! آر بي جي!", "RPG on the BTR! RPG!"));
@@ -851,7 +854,7 @@ public class BtrUnit : MonoBehaviour
     bool entered;
     BattleSupport boss; NavMeshAgent agent; Vector3 stop; Quaternion stopRot; bool drive;
     AudioSource engine; float yaw, pitch, nextBurst, nextCoax; int burstLeft; float burstGap; Vector3 aimAt; bool atFacade; EnemyAI target;
-    float arriveBy;
+    float arriveBy, accS, lastSigned; VehicleCrush crush;
 
     public void Init(BattleSupport b, Vector3 stopAt, Quaternion stopRotation, bool driveIn)
     {
@@ -872,7 +875,7 @@ public class BtrUnit : MonoBehaviour
             arriveBy = Time.time + 32f;
         }
         else { transform.SetPositionAndRotation(stop, stopRot); Arrive(); }
-        NoClip.ForVehicle(gameObject, Built.turret);
+        NoClip.ForVehicle(gameObject, Built.turret); crush = GetComponent<VehicleCrush>();
         VehicleWheels.Attach(gameObject, Built.root, Built.wheels, 0.18f, 26f);          // its eight wheels: the roll, the front two axles' steer, on the ground
         // silent until its entry: the shot of it rolling up is when it opens fire
         nextBurst = nextCoax = Time.time + 999f;
@@ -901,7 +904,10 @@ public class BtrUnit : MonoBehaviour
             if (there || Time.time > arriveBy) Arrive();
         }
         if (engine) { engine.pitch = Mathf.Lerp(engine.pitch, 0.78f + Mathf.Clamp01(speed / 7f) * 0.45f, dt * 2f); engine.volume = Mathf.Lerp(engine.volume, 0.65f + Mathf.Clamp01(speed / 7f) * 0.35f, dt * 2f); }
-        if (Stopped && Built.body) Built.body.localRotation = Quaternion.Slerp(Built.body.localRotation, Quaternion.identity, dt * 3f);
+        // the hull on its springs: the nose up as it pulls away, down as it brakes (backing, the other way round)
+        float signed = Advancing ? (agent && agent.enabled ? Vector3.Dot(agent.velocity, transform.forward) : crush ? crush.RamSpeed : 0f) : 0f;
+        accS = Mathf.Lerp(accS, (signed - lastSigned) / Mathf.Max(dt, 1e-3f), dt * 4f); lastSigned = signed;
+        if (Stopped && Built.body) Built.body.localRotation = Quaternion.Slerp(Built.body.localRotation, Quaternion.Euler(Mathf.Clamp(-accS * 0.9f, -1.8f, 2.4f), 0, 0), dt * 3f);
         Fight(dt);
     }
 
@@ -961,6 +967,128 @@ public class BtrUnit : MonoBehaviour
         if (obs) obs.enabled = true;
         Advancing = false;
     }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // Under fire it does not sit still: from where it settled with its men (the centre of its ground) it changes
+    // position east, west and south in turn - 12 to 20 m each leg, a few seconds' halt between, the 30 mm and the
+    // coax working the whole time. Its ground: 30 m round the centre, never forward of it toward the enemy, every
+    // leg a clear place for the hull (Clearance) the walk map reaches by a short road; it waits for a man in its
+    // way; backing (the place behind it) it keeps its bow to the enemy. Where the low wall round the lighthouse
+    // field stands across a leg and the walk map has no short way round, it goes straight through it (VehicleDrive.Ram).
+    // ---------------------------------------------------------------------------------------------------------
+    public const float AreaRadius = 30f;
+    public Vector3 AreaCentre { get; private set; }
+    public static int Legs, LegsEast, LegsWest, LegsSouth, LegsSkipped, LegsRam; public static float Farthest, LegSeconds; public static string LegLog = "";
+    Coroutine manoeuvre; bool hold;
+    public void StartManoeuvre()
+    {
+        if (Wrecked || manoeuvre != null) return;
+        AreaCentre = transform.position; Legs = LegsEast = LegsWest = LegsSouth = LegsSkipped = LegsRam = 0; Farthest = 0; LegSeconds = 0; LegLog = "";
+        manoeuvre = StartCoroutine(Manoeuvre());
+    }
+    public void HoldStill() { hold = true; if (agent && agent.enabled && agent.isOnNavMesh) agent.isStopped = true; }
+
+    IEnumerator Manoeuvre()
+    {
+        bool fast = BattleSupport.ProbeFast;
+        var legs = new[] { (Vector3.right, "east", "شرقاً"), (Vector3.left, "west", "غرباً"), (Vector3.back, "south", "جنوباً") };
+        float radioAt = -99f; int k = 0;
+        yield return new WaitForSeconds(fast ? 2f : Random.Range(4f, 6f));
+        while (!Wrecked && !hold)
+        {
+            bool went = false;
+            for (int tries = 0; tries < legs.Length && !went && !hold && !Wrecked; tries++, k++)
+            {
+                var (dir, en, ar) = legs[k % legs.Length];
+                if (!Plan(AreaCentre + dir * Random.Range(12f, 20f), out var to, out bool ram)) { LegsSkipped++; LegLog += $"{en}: no room; "; continue; }
+                if (Time.time - radioAt > 14f)
+                {
+                    radioAt = Time.time;
+                    TacticalHud.PostRadio(Loc.T("قائد الناقلة", "BTR commander"), Loc.T($"نغيّر الموقع {ar}! ابتعدوا عن العجلات — المدفع يواصل!", $"Changing position, {en}! Clear of the wheels - the gun keeps firing!"));
+                }
+                float t0 = Time.time; var from = transform.position;
+                Advancing = true;
+                if (ram) { LegsRam++; yield return VehicleDrive.Ram(transform, agent, to, 5.5f, BattleSupport.BtrHalf.z, BattleSupport.BtrHalf.x, () => hold || Wrecked); }
+                else yield return Drive(to, fast ? 5f : 4.2f);
+                Advancing = false;
+                var obs = GetComponent<NavMeshObstacle>(); if (obs) obs.enabled = true;
+                float moved = Vector3.Distance(from, transform.position);
+                Farthest = Mathf.Max(Farthest, Vector3.Distance(new Vector3(transform.position.x, 0, transform.position.z), new Vector3(AreaCentre.x, 0, AreaCentre.z)));
+                LegSeconds += Time.time - t0;
+                if (moved > 5f)
+                {
+                    Legs++; went = true;
+                    if (en == "east") LegsEast++; else if (en == "west") LegsWest++; else LegsSouth++;
+                }
+                LegLog += $"{en}{(ram ? " (through the wall)" : "")}: {moved:F0} m in {Time.time - t0:F0} s; ";
+            }
+            if (!went) { yield return new WaitForSeconds(4f); continue; }
+            yield return new WaitForSeconds(fast ? 2.5f : Random.Range(5f, 8f));
+        }
+    }
+
+    /// <summary>A place for the hull near 'want', inside its ground, reached by a short road (or straight through the low wall).</summary>
+    bool Plan(Vector3 want, out Vector3 to, out bool ram)
+    {
+        to = want; ram = false;
+        if (!NavMesh.SamplePosition(want, out var nh, 5f, NavMesh.AllAreas)) return false;
+        to = nh.position; var rot = transform.rotation;
+        if (!Clearance.Find(ref to, ref rot, BattleSupport.BtrHalf, BattleSupport.BtrCentre, transform, 5f)) return false;
+        var flat = new Vector3(to.x - AreaCentre.x, 0, to.z - AreaCentre.z);
+        if (flat.magnitude > AreaRadius) return false;
+        // never forward of its ground toward the enemy (the axis of the attack), never on to a man of ours
+        var md = MissionDirector.Active; var ahead = md ? md.LighthouseAt - md.StartGround : transform.forward; ahead.y = 0;
+        if (ahead.sqrMagnitude > 0.01f && Vector3.Dot(flat, ahead.normalized) > 14f) return false;
+        foreach (var m in SquadManager.Mates) if (m && Vector3.Distance(m.transform.position, to) < 5f) return false;
+        foreach (var m in SquadManager.Troopers) if (m && Vector3.Distance(m.transform.position, to) < 4f) return false;
+        var pc = FindFirstObjectByType<PlayerController>(); if (pc && Vector3.Distance(pc.transform.position, to) < 6f) return false;
+        float straight = Vector3.Distance(new Vector3(transform.position.x, 0, transform.position.z), new Vector3(to.x, 0, to.z));
+        var path = new NavMeshPath();
+        bool road = NavMesh.CalculatePath(transform.position, to, NavMesh.AllAreas, path) && path.status == NavMeshPathStatus.PathComplete;
+        if (road)
+        {
+            float len = 0; for (int i = 1; i < path.corners.Length; i++) len += Vector3.Distance(path.corners[i - 1], path.corners[i]);
+            foreach (var c in path.corners) if (new Vector3(c.x - AreaCentre.x, 0, c.z - AreaCentre.z).magnitude > AreaRadius + 6f) road = false;
+            if (len > straight * 1.7f + 4f) road = false;
+        }
+        if (road) return true;
+        // the low wall across it, and level ground: through it, if it can gather speed first and has its bow that way
+        var dir = to - transform.position; dir.y = 0;
+        if (Vector3.Angle(transform.forward, dir) > 60f) return false;
+        ram = LowWall.Crossing(transform.position, to, BattleSupport.BtrHalf.x, transform, out float first) > 0 && first > BattleSupport.BtrHalf.z + 2.5f;
+        return ram;
+    }
+
+    /// <summary>On the walk map to 'to': slow into the turns, the hull swung round no faster than it can, backing when the place is behind it.</summary>
+    IEnumerator Drive(Vector3 to, float top)
+    {
+        var obs = GetComponent<NavMeshObstacle>(); if (obs) obs.enabled = false;
+        if (!agent) agent = gameObject.AddComponent<NavMeshAgent>();
+        agent.enabled = true; agent.radius = 1.6f; agent.height = 2.6f; agent.angularSpeed = 30f; agent.acceleration = 1.8f; agent.speed = top; agent.stoppingDistance = 1.0f; agent.autoBraking = true;
+        agent.obstacleAvoidanceType = ObstacleAvoidanceType.LowQualityObstacleAvoidance; agent.avoidancePriority = 10;
+        agent.Warp(transform.position); agent.updateRotation = false; agent.isStopped = false; agent.SetDestination(to);
+        bool reverse = Vector3.Dot((to - transform.position).normalized, transform.forward) < -0.3f;
+        float t0 = Time.time, limit = Vector3.Distance(transform.position, to) / top * 2.5f + 10f;
+        while (!Wrecked && !hold && Time.time - t0 < limit)
+        {
+            float dt = Time.deltaTime;
+            if (!agent.pathPending && agent.remainingDistance < 1.2f) break;
+            bool man = VehicleDrive.ManAhead(transform, BattleSupport.BtrHalf.z, BattleSupport.BtrHalf.x, 4f, reverse);
+            agent.isStopped = man; if (man) ManBrakes++;
+            var v = agent.desiredVelocity; v.y = 0;
+            if (v.sqrMagnitude > 0.04f)
+            {
+                var want = reverse ? -v : v;
+                transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(want), 30f * dt);
+                // slow while the hull is still swinging on to the way it is going: no crabbing sideways
+                float off = Vector3.Angle(transform.forward, want);
+                agent.speed = top * Mathf.Lerp(1f, 0.12f, Mathf.InverseLerp(8f, 70f, off));
+            }
+            yield return null;
+        }
+        if (agent && agent.enabled) { agent.isStopped = true; agent.enabled = false; }
+    }
+    public static int ManBrakes;
 
     bool AimTurret(float dt)
     {

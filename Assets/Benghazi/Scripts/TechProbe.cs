@@ -168,7 +168,8 @@ public class TechProbe : MonoBehaviour
 
         // ---- the capture ----
         int mates = SquadManager.Mates.Count(m => m && !m.IsDown);
-        foreach (var m in SquadManager.Mates.Where(m => m && !m.IsDown).Take(1)) m.WarpTo(T.position - T.right * 6f, T.forward);
+        // the squad left where it is (it used to be brought to 6 m): a commando must take the wheel however far off he is
+        float nearMate = SquadManager.Mates.Where(m => m && !m.IsDown).Select(m => Vector3.Distance(m.transform.position, T.position)).DefaultIfEmpty(-1f).Min();
         Put(M.yaw.position - T.right * 1.9f - Vector3.up * 1.3f);
         yield return new WaitForSeconds(0.4f);
         var mg = pc.GetComponent<MountedGun>();
@@ -181,6 +182,7 @@ public class TechProbe : MonoBehaviour
         L($"cinematic: {Time.time - c0:F1} s, bodies dropped {MountedGun.BodiesDropped}, the gunner's drop {MountedGun.LastDropHeight:F2} m, door shut again {(M.doorL ? Quaternion.Angle(M.doorL.localRotation, Quaternion.identity) < 1f : false)} - {P(MountedGun.BodiesDropped >= 2 && MountedGun.LastDropHeight > 0.6f && MountedGun.LastDropHeight < 1.1f)}");
         yield return new WaitForSeconds(0.3f);
         L($"E: on the gun {MountedGun.On}, the camera his {MountedGun.OwnsCamera}, captured {zu.Captured}, driver {(zu.Mate ? zu.Mate.name : "none")}, player controller off {!pc.enabled} - {P(MountedGun.On && zu.Captured)}");
+        L($"a commando at the wheel at once: {(zu.Mate ? zu.Mate.name : "NONE")}, he was {MountedGun.DriverFrom:F0} m off (the nearest of the squad {nearMate:F0} m; the old 60 m rule would have {(nearMate >= 0 && nearMate < 60f ? "found him too" : "left the truck with no driver")}) - {P(zu.Mate != null)}");
         var foe = EnemyAI.All.Where(e => e && !e.IsDead).OrderBy(e => Vector3.Distance(e.transform.position, T.position)).FirstOrDefault();
         if (foe && mg) mg.LayOn(foe.transform.position + Vector3.up * 1.0f);
         yield return new WaitForSeconds(0.5f);
@@ -209,7 +211,29 @@ public class TechProbe : MonoBehaviour
         L($"3 s on the trigger at a man {(foe ? Vector3.Distance(foe.transform.position, T.position).ToString("F0") : "?")} m off: rounds {MountedGun.Rounds - rnd0}, ammo left {(mg ? mg.Ammo : -1)}, men hit {MountedGun.HitsOnMen - h0}, killed {MountedGun.Kills - k0} - {P(MountedGun.Rounds - rnd0 > 20)}");
         foreach (var e in EnemyAI.All.ToList()) if (e && !e.IsDead && Vector3.Distance(e.transform.position, T.position) < 70f) e.Hit(999f, e.transform.position + Vector3.up, Vector3.forward);
         var pd = T.position; for (float t = 0; t < 8f; t += Time.deltaTime) yield return null;
-        L($"the street cleared within 70 m: the driver {zu.DriveState}; the truck moved {Vector3.Distance(pd, T.position):F1} m in 8 s (mate {(zu.Mate ? "at the wheel" : "none")}) - {P(Vector3.Distance(pd, T.position) > 3f || zu.DriveState.StartsWith("contact"))}");
+        L($"the street cleared within 70 m: the driver {zu.DriveState}; the truck moved {Vector3.Distance(pd, T.position):F1} m in 8 s (mate {(zu.Mate ? "at the wheel" : "none")}), top pace {Technical.TopPace:F1} m/s, braked for a man {Technical.ManBrakes} frames - {P(Vector3.Distance(pd, T.position) > 3f || zu.DriveState.StartsWith("contact") || zu.DriveState.StartsWith("there"))}");
+        // ---- the fist on the cab roof: once, the driver gives them the tail; again, he stops ----
+        if (mg && zu.Mate)
+        {
+            var fp0 = T.position; mg.probeFist = true; yield return null; yield return null;
+            L($"fist on the roof: the driver's answer \"{MountedGun.LastFist}\", order {zu.Ordered} - {P(MountedGun.LastFist == "tail" || MountedGun.LastFist == "halt")}");
+            float f0 = Time.time; bool shotTurn = false;
+            while (Time.time - f0 < 14f && zu.Ordered == Technical.Order.Turning && !zu.DriveState.StartsWith("in position"))
+            { if (!shotTurn && Time.time - f0 > 2f) { shotTurn = true; yield return Frame(T.position - T.forward * 9f + T.right * 6f + Vector3.up * 3f, T.position + Vector3.up * 1.0f, "tech_16_fist_turning.png", 50f); } yield return null; }
+            float tail = zu.TailAngle();
+            L($"   {Time.time - f0:F1} s later: {zu.DriveState}, moved {Vector3.Distance(fp0, T.position):F1} m, the tail {tail:F0} deg off the threat - {P(MountedGun.LastFist == "halt" || (zu.DriveState.StartsWith("in position") && tail < 60f))}");
+            yield return Frame(T.position - T.forward * 10f + T.right * 5f + Vector3.up * 3f, T.position + Vector3.up * 1.0f, "tech_17_fist_tail_on.png", 50f);
+            // a second order to move, then the hard bang while he is at it
+            if (zu.Ordered == Technical.Order.Turning) { mg.probeFist = true; yield return new WaitForSeconds(1.0f); }      // (in position: this one stops him)
+            mg.probeFist = true; yield return new WaitForSeconds(1.8f);                                                 // a new order: on the move again
+            var agent0 = zu.GetComponent<UnityEngine.AI.NavMeshAgent>(); float movingAt = agent0 ? agent0.velocity.magnitude : 0;
+            mg.probeFist = true;                                                                                       // the hard one, while he drives
+            L($"   moving at {movingAt:F1} m/s ({zu.DriveState}) when the hard bang came");
+            yield return new WaitForSeconds(1.5f);
+            var hp = T.position; yield return new WaitForSeconds(1.0f);
+            var agent = zu.GetComponent<UnityEngine.AI.NavMeshAgent>();
+            L($"second bang (hard): order {zu.Ordered}, {zu.DriveState}; moved {Vector3.Distance(hp, T.position):F2} m in the second after, speed {(agent ? agent.velocity.magnitude : 0):F2} m/s; bangs {Technical.Bangs}, tail turns {Technical.TailTurns}, halts {Technical.OrderHalts} - {P(zu.Ordered == Technical.Order.Halted && Vector3.Distance(hp, T.position) < 0.3f)}");
+        }
         yield return Frame(T.position + T.forward * 7f + T.right * 4f + Vector3.up * 2.2f, T.position + Vector3.up * 1.2f, "tech_14_captured.png", 50f);
         ThirdPersonCamera.Hold = false;
         if (mg) mg.probePress = true;
