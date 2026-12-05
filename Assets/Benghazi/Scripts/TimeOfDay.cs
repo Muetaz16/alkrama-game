@@ -38,6 +38,26 @@ public class TimeOfDay : MonoBehaviour
 
     public static int Current { get; private set; } = 2;
     public static string Name => Presets[Current].name;
+
+    // The depth pass (contrast, haze, the blacks, the light off the ground), per time of day in the order above.
+    // Seen before it: noon flat and grey-blue (everything one brightness, the far city washed out), dawn fogged in at
+    // 150 m, the sunset foreground near black, a man in dark kit in the shade a silhouette against the sunlit paving.
+    //   contrast  the scene's grade has 7 for all times: more where the light is hard, less at night
+    //   haze      less of it near the eye, so the street keeps its colour and the far city still recedes
+    //   lift      the blacks lifted where the sun is low, so a shaded man and the ground stay readable
+    //   bounce    the warm light thrown up off the sand, a little stronger: undersides, faces, the shaded side of kit
+    // "-oldlook" on the command line keeps the old values (the test's before/after in one build).
+    public static readonly bool OldLook = System.Environment.CommandLine.Contains("-oldlook");
+    static readonly float[] Contrast = { 12f, 16f, 14f, 11f, 6f }, HazeScale = { 0.72f, 0.76f, 0.8f, 0.86f, 1f }, Lift = { 0.038f, 0.03f, 0.03f, 0.04f, 0.03f };
+    // Second pass, the low sun. Lifting the blacks further only turned the sunset's shade milky; what the eye sees
+    // there is light that is really in the air: the glowing sky and the warm ground throwing light back into the
+    // shade. So the fill comes as LIGHT, not as a grade:
+    //   lowFill  the warm up-light off the ground, kept on when the sun is on the horizon (it scaled with the sun's
+    //            height and went to almost nothing - 0.09 at sunset)
+    //   ambient  the sky's light a little stronger at dawn and sunset (the whole sky glows then)
+    //   sun      the sunset sun a little stronger: it is what draws the warm rim along every edge facing it
+    static readonly float[] LowFill = { 0.18f, 0f, 0f, 0.34f, 0f }, AmbientScale = { 1.12f, 1f, 1f, 1.3f, 1f }, SunScale = { 1f, 1f, 1f, 1.15f, 1f };
+    const float BounceShare = 0.27f, OldBounceShare = 0.2f;
     static TimeOfDay inst;
     static int pendingStart = -1;
 
@@ -77,6 +97,7 @@ public class TimeOfDay : MonoBehaviour
         volume = vg.AddComponent<Volume>(); volume.isGlobal = true; volume.priority = 40;
         var prof = ScriptableObject.CreateInstance<VolumeProfile>(); grade = prof.Add<ColorAdjustments>(true);
         grade.postExposure.overrideState = true; grade.saturation.overrideState = true; grade.colorFilter.overrideState = true;
+        if (!OldLook) { grade.contrast.overrideState = true; lgg = prof.Add<LiftGammaGain>(true); lgg.lift.overrideState = true; }
         volume.profile = prof;
 
         // the photographed skies, and where the light is in each
@@ -117,7 +138,7 @@ public class TimeOfDay : MonoBehaviour
             return;
         }
         inst.dirFrom = inst.CurrentDir(); inst.dirTo = inst.Dir(index);
-        Current = index; inst.from = inst.now; inst.to = Presets[index]; inst.blend = instant ? 1 : 0; inst.labelUntil = Time.time + 3f;
+        inst.fromIndex = Current; Current = index; inst.from = inst.now; inst.to = Presets[index]; inst.blend = instant ? 1 : 0; inst.labelUntil = Time.time + 3f;
         if (instant) { inst.now = inst.to; inst.ShowSky(index); inst.Apply(inst.now); inst.Environment(); }
     }
 
@@ -143,6 +164,9 @@ public class TimeOfDay : MonoBehaviour
     WeaponController weapon;
     WeaponController FindPlayerWeapon() { if (!weapon) weapon = FindFirstObjectByType<WeaponController>(); return weapon; }
 
+    LiftGammaGain lgg; int fromIndex = -1;
+    // a depth-pass value for what is on screen now: blended the way the presets are while the time changes
+    float DepthMix(float[] v) => Mathf.Lerp(v[(fromIndex < 0 ? Current : Mathf.Clamp(fromIndex, 0, v.Length - 1))], v[Current], blend >= 1 ? 1 : Mathf.SmoothStep(0, 1, blend));
     static Preset Mix(Preset a, Preset b, float t) => new Preset
     {
         name = b.name, clock = b.clock, elevation = Mathf.Lerp(a.elevation, b.elevation, t), bearing = Mathf.LerpAngle(a.bearing, b.bearing, t),
@@ -178,8 +202,14 @@ public class TimeOfDay : MonoBehaviour
             if (sky.HasProperty("_Tint")) sky.SetColor("_Tint", real ? new Color(0.5f, 0.5f, 0.5f) : p.sky);
             if (sky.HasProperty("_Exposure")) sky.SetFloat("_Exposure", (real ? RealSkyExposure[skyShown] : p.skyExposure) * dip);
         }
-        RenderSettings.ambientIntensity = p.skyLight; RenderSettings.reflectionIntensity = Mathf.Clamp01(p.skyLight);
-        RenderSettings.fogColor = p.haze; RenderSettings.fogDensity = p.hazeDensity * 1.25f;
+        if (!OldLook) sun.intensity = p.sunPower * DepthMix(SunScale);
+        RenderSettings.ambientIntensity = p.skyLight * (OldLook ? 1f : DepthMix(AmbientScale)); RenderSettings.reflectionIntensity = Mathf.Clamp01(p.skyLight);
+        RenderSettings.fogColor = p.haze; RenderSettings.fogDensity = p.hazeDensity * 1.25f * (OldLook ? 1f : DepthMix(HazeScale));
+        if (!OldLook)
+        {
+            grade.contrast.value = DepthMix(Contrast);
+            if (lgg) lgg.lift.value = new Vector4(0.98f, 1f, 1.03f, DepthMix(Lift));         // the scene's own tint of the blacks, a little higher
+        }
         // documentary look: every time of day a little under, drained of colour, with more dust in the air
         baseExposure = p.exposure - 0.03f;
         grade.postExposure.value = baseExposure + eye; grade.saturation.value = p.saturation - 10f; grade.colorFilter.value = p.filter;
@@ -233,7 +263,8 @@ public class TimeOfDay : MonoBehaviour
         }
         float high = Mathf.Clamp01(toSun.y);                         // nothing to bounce when the sun is on the horizon
         bounce.color = p.sun * new Color(0.95f, 0.8f, 0.62f);
-        bounce.intensity = p.sunPower * 0.2f * Mathf.Sqrt(high);
+        bounce.intensity = p.sunPower * (OldLook ? OldBounceShare : BounceShare) * Mathf.Sqrt(high);
+        if (!OldLook) bounce.intensity = Mathf.Max(bounce.intensity, DepthMix(LowFill));      // the low sun's warm fill
         bounce.enabled = bounce.intensity > 0.01f;
     }
 

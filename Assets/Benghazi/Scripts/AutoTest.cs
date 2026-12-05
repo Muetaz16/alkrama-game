@@ -1373,6 +1373,49 @@ public class AutoTest : MonoBehaviour
                 yield return Shot($"time_{i}_{TimeOfDay.Presets[i].name.ToLowerInvariant()}.png");
                 cam.yaw = startYaw + 150f; yield return new WaitForSeconds(0.8f);
                 yield return Shot($"time_{i}_{TimeOfDay.Presets[i].name.ToLowerInvariant()}_b.png");
+                if (i == 1 || i == 3)
+                {
+                    // the surface audit, at noon and at sunset: a building's face and corners close up, and a man in
+                    // dark kit in the open, seen from the side away from the sun and from the lit side
+                    string tn = TimeOfDay.Presets[i].name.ToLowerInvariant();
+                    var eye = player.transform.position + Vector3.up * 1.2f; var mt = Camera.main.transform;
+                    cam.yaw = startYaw; cam.pitch = 2f; yield return null;
+                    var flat = Vector3.ProjectOnPlane(mt.forward, Vector3.up).normalized;
+                    IEnumerator World(string f, Vector3 from, Vector3 at) => Inspect(f, mt.InverseTransformPoint(from), mt.InverseTransformPoint(at));
+                    // (the balustrade close-up is the editor's SurfacePolish.Audit: from here the camera lands in the player)
+                    // a building: the first tall face found turning from the view, beyond the promenade
+                    bool built = false;
+                    for (int a = 0; a <= 120 && !built; a += 10)
+                        for (int sg = -1; sg <= 1 && !built; sg += 2)
+                        {
+                            var dir = Quaternion.Euler(0, a * sg, 0) * flat;
+                            if (!Physics.Raycast(eye + Vector3.up * 3f, dir, out var bh, 150f, ~(1 << 2), QueryTriggerInteraction.Ignore) || bh.distance < 12f || bh.collider.bounds.size.y < 6f || Mathf.Abs(bh.normal.y) > 0.3f) continue;
+                            var side = Vector3.Cross(Vector3.up, bh.normal).normalized;
+                            yield return World($"audit_{tn}_building.png", bh.point + bh.normal * 5f + side * 3.5f - Vector3.up * 1.5f, bh.point + side * 0.5f);
+                            log.WriteLine($"audit: building face {bh.distance:F0} m away ({bh.collider.name})"); built = true;
+                        }
+                    var wcA = FindFirstObjectByType<WeaponController>();
+                    if (wcA)
+                    {
+                        wcA.SetView(false); yield return new WaitForSeconds(0.6f);
+                        var toSun = -RenderSettings.sun.transform.forward; toSun.y = 0; toSun.Normalize();
+                        var pt = player.transform;
+                        // from the shaded side (the sun behind him) and from the lit side
+                        yield return Inspect($"audit_{tn}_soldier_shade.png", mt.InverseTransformPoint(pt.position - toSun * 2.6f + Vector3.up * 1.5f), mt.InverseTransformPoint(pt.position + Vector3.up * 1.15f));
+                        yield return Inspect($"audit_{tn}_soldier_lit.png", mt.InverseTransformPoint(pt.position + toSun * 2.6f + Vector3.up * 1.5f), mt.InverseTransformPoint(pt.position + Vector3.up * 1.15f));
+                        wcA.SetView(true); yield return new WaitForSeconds(0.4f);
+                    }
+                }
+                // the cost of the picture: frame time with no cap (vsync off), over 150 frames of each view
+                int vs = QualitySettings.vSyncCount, tf = Application.targetFrameRate; QualitySettings.vSyncCount = 0; Application.targetFrameRate = -1;
+                float ms = 0, worstMs = 0; int fr = 0;
+                for (int v = 0; v < 2; v++)
+                {
+                    cam.yaw = startYaw + 150f * v; yield return new WaitForSeconds(0.4f);
+                    for (int k = 0; k < 150; k++) { yield return null; float d = Time.unscaledDeltaTime * 1000f; ms += d; worstMs = Mathf.Max(worstMs, d); fr++; }
+                }
+                QualitySettings.vSyncCount = vs; Application.targetFrameRate = tf;
+                log.WriteLine($"time of day {TimeOfDay.Name} ({(TimeOfDay.OldLook ? "old look" : "depth pass")}): {ms / fr:F2} ms a frame uncapped ({1000f * fr / ms:F0} fps), worst {worstMs:F1} ms, fog {RenderSettings.fogDensity:F4}");
                 log.WriteLine($"time of day {TimeOfDay.Name}: sun {RenderSettings.sun.intensity:F2} at {Vector3.Angle(-RenderSettings.sun.transform.forward, Vector3.ProjectOnPlane(-RenderSettings.sun.transform.forward, Vector3.up)):F0} deg up, sky light {RenderSettings.ambientIntensity:F2}, {1f / Time.smoothDeltaTime:F0} fps");
             }
             log.WriteLine("done"); log.Close();
