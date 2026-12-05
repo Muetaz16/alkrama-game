@@ -1,0 +1,43 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c999b284c945fb84e83dbead89107da5, type: 3}
+  m_Name: m84
+  m_EditorClassIdentifier: Assembly-CSharp::WeaponDef
+  id: m84
+  category: 6
+  nameAr: "\u0642\u0646\u0628\u0644\u0629 \u0635\u0648\u062A\u064A\u0629  \xB7  M84"
+  nameEn: "Stun grenade  \xB7  M84"
+  binding: 5
+  bindingKey: 1
+  camo: 0
+  fullCoat: 0
+  optics: 0
+  muzzle: 0
+  weightKg: 0.96
+  modelResource: 
+  explodeCuts: {x: 0, y: 0, z: 0}
+  variants:
+  - key: stun
+    previewEntry: 10
+    nameAr: 
+    nameEn: 
+    subAr: "\u0623\u0646\u0628\u0648\u0628 \u0641\u0648\u0644\u0627\u0630\u064A \u0645\u062B\u0642\u0648\u0628  \xB7  \u0648\u0645\u064A\u0636 \u0648\u0627\u0646\u0641\u062C\u0627\u0631 \u0628\u0644\u0627 \u0634\u0638\u0627\u064A\u0627  \xB7  \xD7 4"
+    subEn: "Pierced steel tube  \xB7  flash and bang, no fragments  \xB7  \xD7 4"
+    line1Ar: "\u062A\u0639\u0645\u064A \u0648\u062A\u0635\u0645\u0651 \u0645\u0646 \u0641\u064A \u0627\u0644\u063A\u0631\u0641\u0629 \u0644\u062B\u0648\u0627\u0646\u064D: \u0627\u062F\u062E\u0644 \u062E\u0644\u0641\u0647\u0627 \u0645\u0628\u0627\u0634\u0631\u0629 \u0642\u0628\u0644 \u0623\u0646 \u064A\u0641\u064A\u0642\u0648\u0627."
+    line1En: 'Blinds and deafens a room for seconds: go in right behind it before they recover.'
+    line2Ar: "\u0644\u0627 \u062A\u0642\u062A\u0644: \u0647\u064A \u0644\u0644\u0627\u0642\u062A\u062D\u0627\u0645 \u0648\u0625\u0646\u0642\u0627\u0630 \u0627\u0644\u0631\u0647\u0627\u0626\u0646\u060C \u0644\u0627 \u0644\u062A\u0637\u0647\u064A\u0631 \u0627\u0644\u0634\u0627\u0631\u0639."
+    line2En: 'It does not kill: it is for entering rooms and rescues, not for clearing a street.'
+    sightAr: 
+    sightEn: 
+    stats: {x: 0.15, y: 0.3, z: 0.1}
+    mag: 4
+    reload: 1.4

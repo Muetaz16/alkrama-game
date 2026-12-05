@@ -38,7 +38,7 @@ public static class CombatAudio
         AkP, SnP, DryFire, MagOut, MagIn, BoltBack, BoltFwd, StepConcrete, StepAsphalt, StepSand, StepWater, Gear,
         ImpConcrete, ImpMetal, ImpSand, ImpWater, ImpFlesh, ImpWood, AkE, AkFar, Whiz, Rico, Shell, Swish, KnifeHard,
         Jump, Land, BodyFall, NadeBounce, Explosion, Ring, Wind, Surf, FarBurst, FarBoom,
-        PkmP, SawP, PkmE, SawE, HmgE, HmgFar, Count
+        PkmP, SawP, PkmE, SawE, HmgE, HmgFar, Ak74P, FalP, G36P, Count
     }
 
     sealed class Job { public Id id; public int v, rate; public System.Func<float[]> gen; public float[] data; }
@@ -117,7 +117,7 @@ public static class CombatAudio
     // ============================================================ public API ============================================================
 
     /// <summary>Weapon numbers for Shot: each has a voice of its own.</summary>
-    public const int Ak = 0, Heavy = 1, Pkm = 2, Saw = 3, Hmg = 4, Svd = 5, SvdQuiet = 6;   // Svd: the player's Dragunov (the recorded 7.62x54R); SvdQuiet: with its suppressor
+    public const int Ak = 0, Heavy = 1, Pkm = 2, Saw = 3, Hmg = 4, Svd = 5, SvdQuiet = 6, RifleQuiet = 7;   // RifleQuiet: the player's rifle with its suppressor   // Svd: the player's Dragunov (the recorded 7.62x54R); SvdQuiet: with its suppressor
 
     /// <summary>A round fired. weapon: Ak, Heavy (sniper / rocket), Pkm (7.62x54R), Saw (M249, 5.56) or Hmg (the heavy
     /// anti-aircraft gun on a technical). The player's own gun is 2D; enemy fire is placed in the world, delayed by
@@ -137,8 +137,17 @@ public static class CombatAudio
                 PlayLocal(clip, WeaponLevel * (q ? 0.42f : 1.2f), Random.Range(0.965f, 1.035f) * (q ? 1.12f : 0.97f), 0, 0);
                 return;
             }
-            Id pid = weapon == Heavy ? Id.SnP : weapon == Pkm ? Id.PkmP : weapon == Saw ? Id.SawP : weapon == Hmg ? Id.HmgE : Id.AkP;
-            float lv = weapon == Heavy ? 1.15f : weapon == Pkm ? 1.1f : weapon == Saw ? 0.95f : 1f;
+            // the rifle with its suppressor: the same way as the SVD's - the duller take of a rifle shot heard from the
+            // side, much quieter and a little higher (the gas let out slowly; the bullet's crack is left)
+            if (weapon == RifleQuiet)
+            {
+                PlayLocal(Pick(Id.AkE) ?? Pick(Id.AkP), WeaponLevel * 0.40f, Random.Range(0.965f, 1.035f) * 1.15f, 0, 0);
+                return;
+            }
+            // the AK-74 has a voice of its own (5.45x39: sharper and thinner than the AK-47's 7.62x39); a recording
+            // dropped in as Resources/Audio/SFX/Ak74P(_2..) takes its place, and nothing else is borrowed for it
+            Id pid = weapon == Heavy ? Id.SnP : weapon == Pkm ? Id.PkmP : weapon == Saw ? Id.SawP : weapon == Hmg ? Id.HmgE : GunFactory.G36 ? Id.G36P : GunFactory.Fal ? Id.FalP : GunFactory.Ak74 ? Id.Ak74P : Id.AkP;
+            float lv = weapon == Heavy ? 1.15f : weapon == Pkm ? 1.1f : weapon == Saw ? 0.95f : pid == Id.FalP ? 1.1f : 1f;
             PlayLocal(Pick(pid) ?? Pick(Id.AkP), WeaponLevel * lv, Random.Range(0.965f, 1.035f), 0, 0);
             return;
         }
@@ -481,6 +490,9 @@ public static class CombatAudio
         var list = new List<Job>(100);
         // in the order they are needed: the player's own gun and feet first, the far-off battle last
         Def(list, Id.AkP, 5, 44100, v => GenAk(101 + v * 7, false));
+        Def(list, Id.Ak74P, 5, 44100, v => GenAk(1101 + v * 7, false, 1));
+        Def(list, Id.G36P, 5, 44100, v => GenAk(1301 + v * 7, false, 3));
+        Def(list, Id.FalP, 5, 44100, v => GenAk(1201 + v * 7, false, 2));
         Def(list, Id.DryFire, 1, 44100, v => GenDryFire(40));
         Def(list, Id.StepConcrete, 4, 44100, v => GenStep(200 + v, 0));
         Def(list, Id.StepAsphalt, 4, 44100, v => GenStep(220 + v, 1));
@@ -694,18 +706,26 @@ public static class CombatAudio
 
     // 7.62x39 from a stamped-steel rifle: a hard crack, a harsh mid bark, the thump in the chest, the carrier
     // slamming back and home, then the street answering - a few slaps off the facades and a wash of noise
-    static float[] GenAk(int seed, bool enemy)
+    // kind 1, the AK-74: the 5.45x39 - a smaller, faster round through a big two-chamber brake: a sharper, higher crack,
+    // less chest, a little more blast thrown sideways by the brake, the same AK action.
+    // kind 2, the FAL: the 7.62x51 - a full-power round: a harder crack, a deep heavy body and a longer, louder roll
+    // off the walls; its own action (a tilting bolt), heavier and slower than the AK's
+    static float[] GenAk(int seed, bool enemy, int kind = 0)
     {
+        // kind 3, the G36 (5.56x45): the small fast round as on the AK-74 - a sharp high crack, a thin body - and a
+        // quicker, lighter action (the short-stroke piston, 750 rpm); a shorter tail
+        bool g36 = kind == 3, ak74 = kind == 1 || g36, fal = kind == 2;
         var r = new Rng(seed);
         var dry = new float[N(0.42f)];
-        Add(dry, Burst(ref r, 0.03f, r.R(360f, 500f), 11000f, 1600f), 0f, 1f);
-        Add(dry, Burst(ref r, 0.14f, r.R(48f, 62f), r.R(2400f, 2900f), 450f), 0.0004f, 0.8f);
-        Add(dry, Sweep(0.28f, r.R(185f, 215f), 58f, 34f, 24f), 0f, 0.95f);
-        Add(dry, Burst(ref r, 0.26f, 26f, 380f, 55f), 0.001f, 0.7f);
-        Add(dry, Ping(ref r, 0.05f, r.R(2100f, 2600f), 170f, 3, 0.5f), 0.024f, enemy ? 0.05f : 0.11f);
-        Add(dry, Ping(ref r, 0.06f, r.R(2900f, 3400f), 150f, 3, 0.6f), r.R(0.058f, 0.066f), enemy ? 0.05f : 0.10f);
-        Drive(dry, 2.6f);
-        float len = enemy ? 1.0f : 1.4f; var d = new float[N(len)];
+        Add(dry, Burst(ref r, 0.03f, g36 ? r.R(560f, 700f) : ak74 ? r.R(480f, 620f) : r.R(360f, 500f), g36 ? 13500f : ak74 ? 12500f : 11000f, ak74 ? 2000f : 1600f), 0f, 1f);
+        Add(dry, Burst(ref r, 0.14f, ak74 ? r.R(56f, 70f) : r.R(48f, 62f), ak74 ? r.R(2800f, 3300f) : r.R(2400f, 2900f), ak74 ? 560f : 450f), 0.0004f, ak74 ? 0.72f : 0.8f);
+        Add(dry, Sweep(0.28f, ak74 ? r.R(215f, 245f) : r.R(185f, 215f), ak74 ? 66f : 58f, 34f, 24f), 0f, ak74 ? 0.8f : 0.95f);
+        if (fal) Add(dry, Sweep(0.34f, r.R(160f, 180f), 46f, 28f, 20f), 0f, 0.9f);           // the deep body of the 7.62x51
+        Add(dry, Burst(ref r, 0.26f, 26f, 380f, 55f), 0.001f, fal ? 0.95f : 0.7f);
+        Add(dry, Ping(ref r, 0.05f, fal ? r.R(1800f, 2200f) : g36 ? r.R(2600f, 3100f) : r.R(2100f, 2600f), 170f, 3, 0.5f), fal ? 0.030f : g36 ? 0.019f : 0.024f, enemy ? 0.05f : 0.11f);
+        Add(dry, Ping(ref r, 0.06f, fal ? r.R(2500f, 2900f) : r.R(2900f, 3400f), 150f, 3, 0.6f), fal ? r.R(0.068f, 0.076f) : g36 ? r.R(0.046f, 0.052f) : r.R(0.058f, 0.066f), enemy ? 0.05f : 0.10f);
+        Drive(dry, fal ? 3.0f : 2.6f);
+        float len = enemy ? 1.0f : fal ? 1.7f : g36 ? 1.25f : 1.4f; var d = new float[N(len)];
         Add(d, dry, 0, 1f);
         float t = r.R(0.055f, 0.085f), g = 0.24f;
         for (int k = 0; k < 4; k++)

@@ -396,7 +396,7 @@ public static partial class GunFactory
             for (int i = 0; i < 5; i++) Plate(s, Vector3.zero, new Vector3(0, i * 72f, -2f), XZ(0.35f, 0.17f, 8.65f, 0.17f, 8.65f, -0.30f, 0.35f, -0.30f), 0.05f, 0.012f);
         }, default, default, false);
         b.blur = Shapes.Point("mi24 rotor blur", b.rotor, Vector3.zero);
-        Cast(b.blur, "mi24 disc", FxMat(ref fxDisc, "Rotor blur", new Color(0.08f, 0.08f, 0.07f, 0.14f)), false, 0, s => { s.Home().At(Vector3.zero, new Vector3(-90f, 0, 0)); s.seg = 40; s.Rev(0, 0, 0f, 8.6f, 0.01f, 8.6f, 0.02f, 0f); s.Home(); s.seg = 28; }, default, default, false);
+        Cast(b.blur, "mi24 disc", FxMat(ref fxDisc, "Rotor blur", new Color(0.08f, 0.08f, 0.07f, 0.09f)), false, 0, s => { s.Home().At(Vector3.zero, new Vector3(-90f, 0, 0)); s.seg = 40; s.Rev(0, 0, 0f, 8.6f, 0.01f, 8.6f, 0.02f, 0f); s.Home(); s.seg = 28; }, default, default, false);
         b.tailRotor = Shapes.Point("mi24 tail rotor", r, new Vector3(-0.22f, 3.90f, -10.95f));
         Cast(b.tailRotor, "mi24 tail blades", BladeMat(), false, 0, s =>
         {
@@ -484,7 +484,7 @@ public static partial class GunFactory
             s.Home(); s.seg = 28;
         }, default, default, false);
         b.vapour = Shapes.Point("mig vapour", r, new Vector3(0, 0.05f, -1.0f));
-        Cast(b.vapour, "mig vapour cone", FxMat(ref fxWhite, "Vapour cone", new Color(0.95f, 0.96f, 1f, 0.22f)), false, 0, s => { s.Home(); s.seg = 32; s.Rev(0, 0, 1.8f, 0.75f, 1.0f, 1.6f, 0.0f, 2.3f, -1.2f, 2.9f, -1.8f, 3.0f); s.Home(); s.seg = 28; }, default, default, false);
+        Cast(b.vapour, "mig vapour cone", FxMat(ref fxWhite, "Vapour cone", new Color(0.95f, 0.96f, 1f, 0.11f)), false, 0, s => { s.Home(); s.seg = 32; s.Rev(0, 0, 1.8f, 0.75f, 1.0f, 1.6f, 0.0f, 2.3f, -1.2f, 2.9f, -1.8f, 3.0f); s.Home(); s.seg = 28; }, default, default, false);
         b.vapour.gameObject.SetActive(false);
         // four bombs under the belly and the gloves, on their racks
         var bombs = new List<Transform>();

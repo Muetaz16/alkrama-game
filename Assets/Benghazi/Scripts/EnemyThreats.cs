@@ -764,7 +764,7 @@ public class EnemyRocket : MonoBehaviour
 // straight, and goes off when it reaches him - or when enough rounds have gone into it, wherever it then is.
 public class CarBomb : MonoBehaviour
 {
-    EnemyThreats owner; Transform player; NavMeshAgent agent; Damageable hp; float nextPath, born; bool done, warned; GameObject body; Transform[] wheels; float spin;
+    EnemyThreats owner; Transform player; NavMeshAgent agent; Damageable hp; float nextPath, born; bool done, warned; GameObject body; Transform[] wheels;
 
     public void Init(EnemyThreats o, Transform p, GameObject body, float speed)
     {
@@ -775,6 +775,7 @@ public class CarBomb : MonoBehaviour
         agent.radius = 1.0f; agent.height = 1.6f; agent.speed = speed; agent.acceleration = 7f; agent.angularSpeed = 110f; agent.stoppingDistance = 0f; agent.autoBraking = false;
         agent.obstacleAvoidanceType = ObstacleAvoidanceType.LowQualityObstacleAvoidance;
         NoClip.ForVehicle(gameObject).Settle();
+        VehicleWheels.Attach(gameObject, body.transform, wheels, 0.12f, 36f);              // the saloon's wheels: rolling, steering, on the road
         hp = gameObject.AddComponent<Damageable>(); hp.health = 260f; hp.fallsOver = false; hp.onHit = _ => { if (hp.health <= 0) Blow(true); };
         VehicleEngine.Attach(gameObject, VehicleEngine.Kind.CarBomb, agent, player);       // heard coming: a flat-out old engine, nothing else
     }
@@ -783,8 +784,6 @@ public class CarBomb : MonoBehaviour
     {
         if (done || !player) return;
         if (Time.time >= nextPath && agent.isOnNavMesh) { nextPath = Time.time + 0.3f; agent.SetDestination(player.position); }
-        spin += agent.velocity.magnitude / 0.31f * Mathf.Rad2Deg * Time.deltaTime;          // the wheels turn with the road
-        foreach (var w in wheels) if (w) w.localRotation = Quaternion.Euler(spin, 0, 0);
         var d = player.position - transform.position; d.y = 0;
         if (!warned && d.magnitude < 60f) { warned = true; if (owner) owner.CarBombClose(transform.position, d.magnitude); }
         if (d.magnitude < 5.5f) Blow(false);
@@ -801,6 +800,7 @@ public class CarBomb : MonoBehaviour
         if (owner) owner.CarBombDone(stopped);
         // what is left of it: a blackened shell, burning
         if (agent) Destroy(agent);
+        var vw = GetComponent<VehicleWheels>(); if (vw) Destroy(vw);
         GameObject wreck = null;
         if (body && body.name.StartsWith("saloon"))
         {
@@ -867,6 +867,7 @@ public class Technical : MonoBehaviour
         agent.radius = 1.1f; agent.height = 1.9f; agent.speed = 9f; agent.acceleration = 6f; agent.angularSpeed = 100f; agent.stoppingDistance = 2f;
         agent.obstacleAvoidanceType = ObstacleAvoidanceType.LowQualityObstacleAvoidance;
         NoClip.ForVehicle(gameObject, m.yaw).Settle();                                      // never through a wall or a railing
+        VehicleWheels.Attach(gameObject, m.body, m.wheels, 0.15f, 34f);                    // the wheels: rolling, the front pair steering, on the ground
         hp = gameObject.AddComponent<Damageable>(); hp.health = aa ? 520f : 420f; hp.fallsOver = false; hp.onHit = _ => { if (hp && hp.health <= 0) Wreck(); };
         driver = SeatedCrew.Place("Driver", m.driverSeat, m.driverHandL, m.driverHandR, m.driverFootL, m.driverFootR, true, 70f);
         gunner = SeatedCrew.Place("Gunner", m.gunnerSeat, m.gunnerHandL, m.gunnerHandR, m.gunnerFootL, m.gunnerFootR, false, 60f);
@@ -881,19 +882,9 @@ public class Technical : MonoBehaviour
     /// <summary>For the probes: held still for a picture (no driving, no shooting).</summary>
     public void ProbeHold(bool hold) { enabled = !hold; if (agent && agent.isOnNavMesh) agent.isStopped = hold; }
 
-    void Wheels()
-    {
-        if (m?.wheels == null) return;
-        Vector3 v = agent && agent.enabled ? agent.velocity : Vector3.zero;
-        float speed = Vector3.Dot(v, transform.forward); if (Mathf.Abs(speed) < 0.02f) return;
-        float deg = speed / GunFactory.WheelR * Mathf.Rad2Deg * Time.deltaTime;
-        foreach (var w in m.wheels) if (w) w.Rotate(transform.right, deg, Space.World);
-    }
-
     void Update()
     {
         if (done) return;
-        Wheels();
         if (Captured) { Commandeered(); return; }
         if (!player) return;
         float now = Time.time;

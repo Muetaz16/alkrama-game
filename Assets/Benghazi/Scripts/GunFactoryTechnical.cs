@@ -81,7 +81,7 @@ public static partial class GunFactory
                 }
                 c *= 0.9f + 0.2f * grain[i];
                 // the dust: heavy low down, in streaks running down from the window line, in drifts on the flat
-                float dust = side ? SS(1.25f, 0.25f, height) * 0.62f + 0.22f * dustN[i] + 0.22f * streak[i] * SS(1.75f, 0.9f, height)
+                float dust = side ? SS(1.25f, 0.25f, height) * 0.62f + 0.22f * dustN[i] + (kind >= 4 && kind <= 9 ? 0.07f : 0.22f) * streak[i] * SS(1.75f, 0.9f, height)      // a parked car's runs are faint (strong ones read as wood grain)
                                   : 0.32f + 0.42f * dustN[i] + 0.12f * streak[i];
                 dust = Mathf.Clamp01((dust - 0.12f) * 1.15f);
                 if (kind >= 11) dust *= 0.12f; else if (kind == 10) dust *= 0.7f;          // aircraft are not driven through the sand
@@ -122,6 +122,27 @@ public static partial class GunFactory
         return d;
     }
 
+    // the tyres: black rubber gone a little grey in the sun, the sand caked in patches (in the tread, low on the
+    // sidewall), not a coat of brown mud over all of it - the dust is the exception, the black is what reads
+    static TexData Rubber(int seed, int n = 256)
+    {
+        var rnd = new System.Random(seed);
+        var grain = Fbm(n, n, 48, 48, 3, 0.55f, 1.3f, rnd); var fade = Fbm(n, n, 5, 5, 3, 0.5f, 1.8f, rnd); var dn = Fbm(n, n, 12, 12, 4, 0.6f, 1.9f, rnd);
+        var d = new TexData { w = n, h = n, albedo = new Color32[n * n], ms = new Color32[n * n] }; var hgt = new float[n * n];
+        for (int i = 0; i < n * n; i++)
+        {
+            float du = SS(0.45f, 0.92f, dn[i]) * 0.42f;
+            var rub = Color.Lerp(new Color(0.055f, 0.054f, 0.052f), new Color(0.11f, 0.105f, 0.10f), fade[i] * 0.7f) * (0.88f + 0.24f * grain[i]);
+            var c = Color.Lerp(rub, Color.Lerp(Dust, new Color(0.2f, 0.19f, 0.18f), 0.4f) * 0.7f * (0.9f + 0.15f * grain[i]), du);
+            d.albedo[i] = new Color32(B8(c.r * 255f), B8(c.g * 255f), B8(c.b * 255f), 255);
+            float sm = Mathf.Lerp(0.30f, 0.06f, du) * (0.85f + 0.3f * grain[i]);
+            d.ms[i] = new Color32(0, 0, 0, B8(sm * 255f));
+            hgt[i] = grain[i] * 0.3f + du * 0.4f;
+        }
+        d.normal = NormalMap(hgt, n, n, 3f);
+        return d;
+    }
+
     // a faint grime for every flat-coloured material (Rp.Lit without a texture): large soft blotches and a fine
     // grain, 82..100 % of the colour - painted and bare surfaces stop looking like plastic toys
     static Texture2D grime;
@@ -149,8 +170,8 @@ public static partial class GunFactory
         }
         var g = Resources.Load<Material>("TechnicalGlass");
         tGlass = g ? new Material(g) { name = "Technical glass" } : Rp.Lit("Technical glass", new Color(0.05f, 0.07f, 0.08f), 0.3f, 0.92f);
-        if (g) { Rp.Color(tGlass, new Color(0.035f, 0.042f, 0.042f, 0.34f)); tGlass.SetFloat("_Smoothness", 0.66f); tGlass.SetFloat("_Metallic", 0.05f); }   // tinted, a film of dust on it
-        tRubber = TechPbr("TechRubber", Tile(new Color(0.075f, 0.072f, 0.068f), 0.55f, 0.28f, 0f, 901, 256, 3f), 0.8f);
+        if (g) { Rp.Color(tGlass, new Color(0.028f, 0.036f, 0.036f, 0.40f)); tGlass.SetFloat("_Smoothness", 0.42f); tGlass.SetFloat("_Metallic", 0.05f); }   // tinted, a film of dust on it: a smooth pane mirrors the bright sky white at this rake, the dust takes the shine down
+        tRubber = TechPbr("TechRubber", Rubber(901), 0.8f);
         tRim = TechPbr("TechRim", Tile(new Color(0.30f, 0.29f, 0.25f), 0.5f, 0.42f, 0.55f, 902, 256, 1.5f, 0.6f), 0.4f);
         tTrim = TechPbr("TechTrim", Tile(new Color(0.07f, 0.07f, 0.07f), 0.45f, 0.35f, 0.1f, 903, 256, 2f, 0.3f), 0.5f);
         tUnder = TechPbr("TechUnder", Tile(new Color(0.1f, 0.09f, 0.08f), 0.8f, 0.2f, 0.4f, 904, 256, 2.5f), 0.8f);

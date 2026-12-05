@@ -38,7 +38,7 @@ public static class Loc
 
     public static string WeaponName(int index, string fallback) => index switch
     {
-        0 => T("بندقية AK-47", "AK-47 ASSAULT RIFLE"),
+        0 => GunFactory.G36 ? T("بندقية G36", "G36 ASSAULT RIFLE") : GunFactory.Fal ? T("بندقية FN FAL", "FN FAL BATTLE RIFLE") : GunFactory.Ak74 ? T("بندقية AK-74", "AK-74 ASSAULT RIFLE") : T("بندقية AK-47", "AK-47 ASSAULT RIFLE"),
         1 => HeroRoster.SvdSuppressed ? T("قناصة دراغونوف SVD · بكاتم صوت", "SVD DRAGUNOV · SUPPRESSED") : T("قناصة دراغونوف SVD", "SVD DRAGUNOV SNIPER RIFLE"),
         2 => T("سكين قتالي", "COMBAT KNIFE"),
         3 => MgName(HeroRoster.MachineGun, HeroRoster.PkmOptic),

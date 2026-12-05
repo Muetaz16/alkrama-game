@@ -53,6 +53,7 @@ public class CarProbe : MonoBehaviour
         GameStart.DeployForTest(HeroRoster.MissionMode.VerticalSlice, 1);
         yield return new WaitForSeconds(3f);
         var pc = FindFirstObjectByType<PlayerController>(); var ph = pc ? pc.GetComponent<PlayerHealth>() : null; if (ph) ph.invulnerable = true;
+        L($"saloon badge: {GunFactory.BadgeTris} triangles of the twin grille taken out, a plain grille in their place - {(GunFactory.BadgeTris > 500 ? "PASS" : "FAIL")}");
         L($"city cars: {CityCars.Saloons} saloons, {CityCars.Overturned} on their roofs ({CityCars.Burning} burning), {CityCars.Crashed} crashed, {CityCars.Refitted} refitted");
 
         // the showroom: a slab of road in the sun, 150 m over the player
@@ -86,6 +87,23 @@ public class CarProbe : MonoBehaviour
             L($"city models: {string.Join(", ", seen)}");
         }
         yield return null; yield return null;
+
+        // on its roof: how far the body's shoulders (all of it below the glass) stand off the road - not on stilts
+        foreach (var (name, t) in made)
+        {
+            if (!name.Contains("overturned")) continue;
+            var lod = t.GetComponentsInChildren<MeshFilter>(); float gap = 9f, roof = 9f;
+            foreach (var mf in lod)
+            {
+                if (mf.name != "LOD0" || !mf.sharedMesh) continue;
+                foreach (var v in mf.sharedMesh.vertices)
+                {
+                    float wy = mf.transform.TransformPoint(v).y - t.position.y;
+                    if (v.y > 0.3f && v.y < 0.86f) gap = Mathf.Min(gap, wy); else if (v.y >= 0.86f) roof = Mathf.Min(roof, wy);
+                }
+            }
+            L($"{name}: shoulders {gap:F2} m off the road (must be under 0.25), roof down to {roof:F2} m - {(gap < 0.25f && roof > -0.12f ? "PASS" : "FAIL")}");
+        }
 
         foreach (var (name, t) in made)
         {

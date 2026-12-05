@@ -139,6 +139,7 @@ public class SupportProbe : MonoBehaviour
         float lt = Time.time; while (BattleSupport.Lull < 0.9f && Time.time - lt < 12f) yield return null;
         L($"lull: {BattleSupport.Lull:F2} after {Time.time - lt:F1} s - {P(BattleSupport.Lull > 0.5f)}");
         L($"sounds generated: {SupportAudio.Generated} of 8 - {P(SupportAudio.Generated == 8)}");
+        L($"air shots: {AirCine.Frames} frames, {(AirCine.Frames > 0 ? AirCine.FrameMs / AirCine.Frames : 0):F2} ms a frame, worst {AirCine.WorstMs:F1} ms ({AirCine.WorstAt}); most haze over a subject {AirCine.MaxSubjectFog:P0} (must be under 35 %) - {P(AirCine.MaxSubjectFog < 0.35f)}; fog put back {RenderSettings.fogDensity:F4}, operator gone {P(!AirCine.Running)}");
         L($"support log:\n{BattleSupport.Log}");
         L($"exceptions: {exceptions}");
         L("done");

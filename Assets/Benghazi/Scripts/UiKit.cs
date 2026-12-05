@@ -52,8 +52,23 @@ public static class UiKit
     public static string ShapeAr(string ar)
     {
         if (string.IsNullOrEmpty(ar)) return "";
+        // already shaped (its letters in their presentation forms, the line turned round): shaping it again turns it
+        // back and leaves the letters unjoined - the SVD's name in the armoury read "SVD فونوغارد ةصانق"
+        if (Shaped(ar)) return ar;
         if (!shapedCache.TryGetValue(ar, out var v)) { v = ArabicText.Shape(ar); shapedCache[ar] = v; }
         return v;
+    }
+
+    /// <summary>Has this string been through ArabicText.Shape already (presentation forms and no plain letters)?</summary>
+    public static bool Shaped(string s)
+    {
+        bool forms = false;
+        foreach (char c in s)
+        {
+            if (c >= 'ء' && c <= 'ي') return false;
+            if ((c >= 'ﹰ' && c <= 'ﻼ') || (c >= 'ﭐ' && c <= '﷿')) forms = true;
+        }
+        return forms;
     }
 
     public static string ShapeIfArabic(string s) => Loc.IsArabic ? ShapeAr(s) : (s ?? "");
@@ -153,9 +168,13 @@ public static class UiKit
     /// <summary>A level bar (a weapon's damage, range, rate of fire): a track and how full it is.</summary>
     public static void Meter(Rect r, float v, Color c)
     {
-        Fill(r, new Color(1f, 1f, 1f, 0.10f), r.height * 0.5f);
+        // the track a little brighter than it was (it vanished on the dark glass), the fill, and quarter marks cut
+        // through both so a bar can be read against the next one at a glance
+        Fill(r, new Color(1f, 1f, 1f, 0.16f), r.height * 0.5f);
         float fw = Mathf.Max(r.height, r.width * Mathf.Clamp01(v));
         Fill(new Rect(Loc.IsArabic ? r.xMax - fw : r.x, r.y, fw, r.height), c, r.height * 0.5f);
+        float tw = Mathf.Max(1f, r.height * 0.28f);
+        for (int i = 1; i < 4; i++) Fill(new Rect(r.x + r.width * i / 4f - tw * 0.5f, r.y, tw, r.height), new Color(0.03f, 0.035f, 0.04f, 0.85f), 0f);
         GUI.color = Color.white;
     }
 

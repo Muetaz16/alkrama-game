@@ -63,6 +63,7 @@ public class BattleSupport : MonoBehaviour
     {
         pc = FindFirstObjectByType<PlayerController>(); player = pc ? pc.transform : null;
         ph = pc ? pc.GetComponent<PlayerHealth>() : null; wc = pc ? pc.GetComponent<WeaponController>() : null;
+        AirCine.Prewarm();
     }
 
     static float T(float normal, float fast) => ProbeFast ? fast : normal;
@@ -396,14 +397,36 @@ public class BattleSupport : MonoBehaviour
         }
         StartCoroutine(Fly());
 
-        // the shot: from the ground by the wreck, looking back along the run-in - low over the rooftops, then the
-        // climb of the pop-up right over the camera
-        var camAt = CameraSpot(wreck, ahead, S, way[1]);
+        // the shot: from the ground by the wreck, on a long lens, looking back along the run-in - low over the
+        // rooftops, then the climb of the pop-up out of the smoke and onto the sky. Taken once it is near enough to
+        // be more than a grey speck in the haze (it came in from 700 m, behind the smoke of the battle); the view
+        // leads it a little, the way an operator keeps room ahead of what he follows.
+        while (flying && s < fp.WayS(1) - 30f) yield return null;
+        var camAt = CameraSpot(wreck, ahead, S, way[2]);
         yield return Cinematic(T(5.5f, 4.0f), Loc.T("مروحية Mi-24 تدخل على ارتفاع منخفض ثم ترتفع للانقضاض", "A Mi-24 comes in low, then pops up for its attack run"), u =>
         {
-            var hp = heli ? heli.transform.position : way[1];
-            return (camAt, hp + Vector3.up * 0.5f, Mathf.Lerp(26f, 50f, Mathf.Clamp01(1f - Vector3.Distance(camAt, hp) / 450f)));
-        }, "support_heli_arrives");
+            var hp = heli ? heli.transform.position + heli.Velocity * 0.3f : way[2];
+            return (camAt, hp + Vector3.up * 0.5f, Mathf.Lerp(20f, 42f, Mathf.Clamp01(1f - Vector3.Distance(camAt, hp) / 420f)));
+        }, "support_heli_arrives", new CineOpts { lag = 0.16f, hand = 0.22f });
+
+        // from the cockpit: the pilot's eye in the raised rear seat, looking down the nose over the gunner's bubble -
+        // the top of the pop-up, the nose going over, the dive onto them and the pair of rockets leaving the pods. The
+        // horizon takes only half its bank (the whole of it turns stomachs); the airframe's buzz, nothing more.
+        // (Behind the canopy and over it, as it was first, the blades swept a black slab right across the frame; inside
+        // the pilot's bubble the armoured glass, drawn from both sides, filled it. So: just in front of the pilot's
+        // glass, over the gunner's bubble - the pilot's view over the gunner's head.)
+        Vector3 Cockpit() => heli ? heli.transform.TransformPoint(0, 2.75f, 6.62f) : way[3];
+        StartCoroutine(Cinematic(T(4.5f, 3.5f), Loc.T("من قمرة الطيار: الأنف ينخفض نحو الهدف", "From the cockpit: the nose goes over onto the target"), u =>
+        {
+            var p = Cockpit();
+            var look = heli ? heli.transform.TransformPoint(0, -5.5f, 60f) : target;
+            return (p, look, 54f);
+        }, "support_heli_cockpit", new CineOpts
+        {
+            lag = 0.05f, hand = 0.04f, maxKick = 0.12f,
+            up = () => heli ? Vector3.Slerp(Vector3.up, heli.transform.up, 0.5f) : Vector3.up,
+            kick = () => 0.05f,
+        }));
 
         // ---- the first run: the dive, nose on them; the pair of rockets at about 200 m, the gun after ----
         float sTop = fp.WayS(3), sDive = fp.WayS(4), sBreak = fp.WayS(5);
@@ -441,9 +464,22 @@ public class BattleSupport : MonoBehaviour
         var t2 = GunTarget(target) ?? target;
         nose = () => t2 + Vector3.up;
         HeliPasses++;
+        // through the gunner's sight: stabilised, so the horizon stays level and the ring stays on the man whatever
+        // the airframe does; a narrow field; the gun's hammering a fraction of a degree (the aim stays readable),
+        // the tracers going out from under the view and the strikes round the mark
+        var sightAt = t2 + Vector3.up * 0.8f;
+        StartCoroutine(Cinematic(T(4.2f, 3.2f), Loc.T("منظار الرامي: الرشاش الأمامي على الهدف", "The gunner's sight: the nose gun on the target"), u =>
+        {
+            var p = heli ? heli.transform.TransformPoint(0, 0.95f, 8.9f) : sightAt + Vector3.up * 60f;
+            return (p, sightAt, 20f);
+        }, "support_heli_gunsight", new CineOpts
+        {
+            lag = 0.1f, hand = 0.06f, maxKick = 0.22f, sight = true,
+            kick = () => heli && heli.Firing ? 0.2f : 0.02f,
+        }));
         while (flying && heli && s < sDive2 - 25f) { if (Vector3.Distance(heli.transform.position, t2) < 190f) break; yield return null; }
         if (heli) yield return heli.Burst(t2, T(1.5f, 1.2f));
-        var t3 = GunTarget(t2); if (heli && t3.HasValue && s < sDive2 + 5f) { nose = () => t3.Value + Vector3.up; yield return heli.Burst(t3.Value, 0.9f); }
+        var t3 = GunTarget(t2); if (heli && t3.HasValue && s < sDive2 + 5f) { nose = () => t3.Value + Vector3.up; sightAt = t3.Value + Vector3.up * 0.8f; yield return heli.Burst(t3.Value, 0.9f); }
         while (flying && s < sDive2 + 8f) yield return null;
         nose = () => null;
         StartCoroutine(Flares(heli));
@@ -471,6 +507,9 @@ public class BattleSupport : MonoBehaviour
             if (player && Vector3.Distance(player.position, p) < 4f) men = true;
             if (btr && Vector3.Distance(btr.transform.position, p) < 7f) men = true;
             if (men) continue;
+            // a lamp post or a sign right in front of the lens splits the frame: the first 30 m along the view must be clear, a body wide
+            var lv = (look - p).normalized;
+            if (Physics.SphereCast(p, 0.6f, lv, out _, 30f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) continue;
             if (Physics.Linecast(p, look, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) { best = p; continue; }
             return p;
         }
@@ -601,14 +640,28 @@ public class BattleSupport : MonoBehaviour
         var crowd = SquadManager.Mates.Where(m => m && !m.IsDown).Select(m => m.transform.position).DefaultIfEmpty(player.position).Aggregate(Vector3.zero, (a, b) => a + b);
         int cn = Mathf.Max(1, SquadManager.Mates.Count(m => m && !m.IsDown)); crowd /= cn; if (SquadManager.Mates.Count(m => m && !m.IsDown) == 0) crowd = player.position;
         JetPasses++;
+        // where to stand among the men: the place whose view up to the pass is clearest of the battle's smoke (a
+        // plume standing between the lens and the jets hid them whole)
+        Vector3 jetMid = Vector3.Lerp(a0, a1, 0.5f), jetLate = Vector3.Lerp(a0, a1, 0.62f);
+        var eyeOff = new[] { -ahead * 5f + side * 3.5f, -ahead * 5f - side * 3.5f, -ahead * 9f + side * 1.5f, ahead * 3f + side * 5f, ahead * 3f - side * 5f, -ahead * 2f + side * 8f, -ahead * 2f - side * 8f };
+        Vector3 saluteEye = crowd + eyeOff[0] + Vector3.up; float clearest = float.MaxValue;
+        foreach (var off in eyeOff)
+        {
+            var e = crowd + off + Vector3.up;
+            if (Physics.CheckSphere(e, 0.5f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) continue;
+            float sm = CombatFx.SmokeAcross(e, jetMid) + CombatFx.SmokeAcross(e, jetLate);
+            if (sm < clearest - 0.01f) { clearest = sm; saluteEye = e; }
+        }
+        Note($"salute camera: smoke across its view {clearest:F2}");
         yield return Cinematic(T(6.0f, 4.5f), Loc.T("تحية من الأرض للجو — نسور سلاح الجو الليبي فوق المغاوير", "A salute from the ground to the sky - the Libyan Air Force over the commandos"), u =>
         {
             float k = Mathf.Lerp(0.30f, 0.70f, u);
             jets[0].Fly(Vector3.Lerp(a0, a1, k), ahead); jets[1].Fly(Vector3.Lerp(a0, a1, k - 0.025f) - side * 28f + Vector3.up * 6f, ahead);
-            var eye = crowd - ahead * 5f + side * 3.5f + Vector3.up * 1.0f;
-            var look = Vector3.Lerp(crowd + Vector3.up * 1.6f, jets[0].transform.position, Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.25f, 0.6f, u)));
-            return (eye, look, 55f);
-        }, "support_salute");
+            var eye = saluteEye;
+            float up = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.25f, 0.6f, u));
+            var look = Vector3.Lerp(crowd + Vector3.up * 1.6f, jets[0].transform.position, up);
+            return (eye, look, Mathf.Lerp(55f, 36f, up));          // the lens closes on the jets as the view goes up to them
+        }, "support_salute", new CineOpts { lag = 0.2f, hand = 0.3f });
         foreach (var j in jets) j.gameObject.SetActive(false);
 
         // 2. the dive: the lead comes down through the sound barrier onto the rear
@@ -622,6 +675,7 @@ public class BattleSupport : MonoBehaviour
             var release = aimC - ahead * 380f + Vector3.up * 200f;
             var pullOut = aimC + ahead * 500f + Vector3.up * 420f;
             bool cine = pass == 0;
+            var diveCam = Vector3.Lerp(from, release, 0.8f) - side * 55f - Vector3.up * 16f;
             float dur = T(5.5f, 4.0f); bool boomed = false, dropped = false;
             System.Func<float, (Vector3, Vector3, float)> shot = u =>
             {
@@ -630,20 +684,26 @@ public class BattleSupport : MonoBehaviour
                 jet.Fly(p, dir);
                 // the sound barrier: the cone round it and the double crack at the moment it goes through
                 bool cone = u > 0.40f && u < 0.70f; jet.Vapour(cone);
-                if (!boomed && u > 0.42f) { boomed = true; SupportAudio.Play(SupportAudio.Boom, p, 1f, 1f, 2000f, 1f); CombatFx.Shake(1.6f, 1.2f); Booms++; }
+                if (!boomed && u > 0.42f) { boomed = true; SupportAudio.Play(SupportAudio.Boom, p, 1f, 1f, 2000f, 1f); CombatFx.Shake(1.6f, 1.2f); AirCine.Jolt(0.6f); Booms++; }
                 if (!dropped && u > 0.72f) { dropped = true; jet.Drop(mine.Select(x => x.p).ToList()); BombsDropped += mine.Count; }
-                // the camera: low behind it on its dive, then hard on the targets
-                Vector3 eye = u < 0.72f ? p + side * 30f - dir * 12f + Vector3.up * 4f : aimC - ahead * 160f + Vector3.up * 40f + side * 60f;      // abeam: the cone seen side on
-                Vector3 look = u < 0.72f ? p + dir * 6f : aimC + Vector3.up * 6f;
-                return (eye, look, u < 0.72f ? 48f : 40f);
+                // the camera: an operator on a fixed point beside the dive line, a little under it, on a long lens -
+                // the jet far up against the sky, coming down at him, the lens opening as it nears, the pass (the
+                // speed is in how fast the view has to swing), then it going away onto the town; then hard on the
+                // targets. (Behind it from above, as it was, the ground below was the flat edge of the map.)
+                Vector3 eye = u < 0.72f ? diveCam : aimC - ahead * 160f + Vector3.up * 40f + side * 60f;      // abeam: the cone seen side on
+                Vector3 look = u < 0.72f ? p + dir * 4f : aimC + Vector3.up * 6f;
+                float d = Vector3.Distance(eye, p);
+                return (eye, look, u < 0.72f ? Mathf.Clamp(2f * Mathf.Atan(34f / d) * Mathf.Rad2Deg, 9f, 55f) : 40f);
             };
-            if (cine) yield return Cinematic(dur, Loc.T("الطائرة تخترق حاجز الصوت وتنقضّ على إمدادات العدو وغرف عملياته", "The jet goes through the sound barrier and dives on the enemy's supplies and operations rooms"), u => shot(u), "support_dive");
+            if (cine) yield return Cinematic(dur, Loc.T("الطائرة تخترق حاجز الصوت وتنقضّ على إمدادات العدو وغرف عملياته", "The jet goes through the sound barrier and dives on the enemy's supplies and operations rooms"), u => shot(u), "support_dive", new CineOpts { lag = 0.12f, hand = 0.18f });
             else { float t = 0; while (t < dur) { t += Time.deltaTime; shot(t / dur); yield return null; } }
             if (cine) yield return Cinematic(T(4.0f, 3.0f), Loc.T("انفجارات هائلة في مؤخرة العدو — مخازن الذخيرة تنفجر", "Huge blasts in the enemy's rear - the ammunition goes up"), u =>
             {
                 jet.Fly(Vector3.Lerp(pullOut, pullOut + ahead * 1400f + Vector3.up * 500f, u), ahead);
-                return (aimC - ahead * 150f + Vector3.up * 38f + side * 55f, aimC + Vector3.up * (6f + u * 10f), 42f);
-            }, "support_strike");
+                // a slow push in on the fires from the high ground, the view rising with the smoke; the blasts jolt it
+                float push = Mathf.SmoothStep(0, 1, u);
+                return (aimC - ahead * Mathf.Lerp(165f, 140f, push) + Vector3.up * Mathf.Lerp(40f, 34f, push) + side * Mathf.Lerp(58f, 50f, push), aimC + Vector3.up * (6f + u * 10f), 42f);
+            }, "support_strike", new CineOpts { lag = 0.25f, hand = 0.3f });
             jet.gameObject.SetActive(false);
             if (pass == 0)
                 TacticalHud.PostRadio(lead, Loc.T("أصبنا مخازن الذخيرة وغرفة العمليات… الأهداف دُمّرت. صقر اثنان، الدور عليك.", "Ammunition dumps and the operations room hit... targets destroyed. Falcon Two, your turn."), 0.9f);
@@ -716,6 +776,7 @@ public class BattleSupport : MonoBehaviour
         StrikeKills += Mathf.Max(0, before - EnemyAI.All.Count(e => e && !e.IsDead));
         float d = player ? Vector3.Distance(player.position, p) : 999f;
         CombatFx.Shake(Mathf.Lerp(5.5f, 1.8f, Mathf.InverseLerp(40f, 220f, d)), 1.6f);
+        var cm = Camera.main; if (cm) AirCine.Jolt(Mathf.Lerp(0.7f, 0.15f, Mathf.InverseLerp(60f, 320f, Vector3.Distance(cm.transform.position, p))));   // a shot running: its operator feels it
         GameObject dump = null; foreach (var g in depots) if (g && Vector3.Distance(g.transform.position, p) < 20f) { dump = g; break; }
         if (dump) { TargetsHit++; StartCoroutine(Secondaries(dump)); }
         else if (Vector3.Distance(p, player.position) > 30f) TargetsHit++;
@@ -735,7 +796,8 @@ public class BattleSupport : MonoBehaviour
 
     // ============================================================ the cinematics ============================================================
     public static bool Cine { get; private set; }
-    IEnumerator Cinematic(float secs, string line, System.Func<float, (Vector3 pos, Vector3 look, float fov)> at, string shot)
+    // o: the air shots' operator and look (AirCine); none: the camera put exactly where 'at' says, as before
+    IEnumerator Cinematic(float secs, string line, System.Func<float, (Vector3 pos, Vector3 look, float fov)> at, string shot, CineOpts o = null)
     {
         var cam = Camera.main; if (!cam) { float t0 = 0; while (t0 < secs) { t0 += Time.deltaTime; at(t0 / secs); yield return null; } yield break; }
         while (MissionDirector.CineCam || MountedGun.Cine || DiverIntro.Running) yield return null;
@@ -746,15 +808,22 @@ public class BattleSupport : MonoBehaviour
         var eyePos = cam.transform.position; var eyeRot = cam.transform.rotation; float fov0 = cam.fieldOfView;
         var vm = wc ? wc.View : null; bool vmShown = vm && vm.visible; if (vm) vm.visible = false;
         float t = 0; bool snapped = false;
+        if (o != null) o.name = shot;
+        var op = o != null ? AirCine.Begin(cam, o) : null;
         while (t < secs)
         {
             var k = UnityEngine.InputSystem.Keyboard.current; if (k != null && (k.spaceKey.wasPressedThisFrame || k.enterKey.wasPressedThisFrame)) { while (t < secs) { t += 0.05f; at(Mathf.Min(1f, t / secs)); } break; }
             t += Time.deltaTime; var a = at(Mathf.Min(1f, t / secs));
-            var dir = a.look - a.pos; if (dir.sqrMagnitude < 1e-4f) dir = Vector3.forward;
-            cam.transform.SetPositionAndRotation(a.pos, Quaternion.LookRotation(dir)); cam.fieldOfView = a.fov;
+            if (op) op.Step(a.pos, a.look, a.fov, Time.deltaTime);
+            else
+            {
+                var dir = a.look - a.pos; if (dir.sqrMagnitude < 1e-4f) dir = Vector3.forward;
+                cam.transform.SetPositionAndRotation(a.pos, Quaternion.LookRotation(dir)); cam.fieldOfView = a.fov;
+            }
             if (!snapped && t > secs * 0.55f) { snapped = true; ShotTaken?.Invoke(shot); }
             yield return null;
         }
+        if (op) op.End();
         cam.transform.SetPositionAndRotation(eyePos, eyeRot); cam.fieldOfView = fov0;
         if (vm) vm.visible = vmShown;
         if (ph) ph.invulnerable = inv0; if (pc) pc.frozen = pf; if (wc) wc.frozen = wf;
@@ -777,7 +846,7 @@ public class BtrUnit : MonoBehaviour
     public Vector3 StopPoint => stop;
     bool entered;
     BattleSupport boss; NavMeshAgent agent; Vector3 stop; Quaternion stopRot; bool drive;
-    AudioSource engine; float yaw, pitch, wheelA, nextBurst, nextCoax; int burstLeft; float burstGap; Vector3 aimAt; bool atFacade; EnemyAI target;
+    AudioSource engine; float yaw, pitch, nextBurst, nextCoax; int burstLeft; float burstGap; Vector3 aimAt; bool atFacade; EnemyAI target;
     float arriveBy;
 
     public void Init(BattleSupport b, Vector3 stopAt, Quaternion stopRotation, bool driveIn)
@@ -800,6 +869,7 @@ public class BtrUnit : MonoBehaviour
         }
         else { transform.SetPositionAndRotation(stop, stopRot); Arrive(); }
         NoClip.ForVehicle(gameObject, Built.turret);
+        VehicleWheels.Attach(gameObject, Built.root, Built.wheels, 0.18f, 26f);          // its eight wheels: the roll, the front two axles' steer, on the ground
         // silent until its entry: the shot of it rolling up is when it opens fire
         nextBurst = nextCoax = Time.time + 999f;
         if (!drive) { entered = true; boss.StartCoroutine(boss.BtrEntry(this)); }
@@ -827,8 +897,6 @@ public class BtrUnit : MonoBehaviour
             if (there || Time.time > arriveBy) Arrive();
         }
         if (engine) { engine.pitch = Mathf.Lerp(engine.pitch, 0.78f + Mathf.Clamp01(speed / 7f) * 0.45f, dt * 2f); engine.volume = Mathf.Lerp(engine.volume, 0.65f + Mathf.Clamp01(speed / 7f) * 0.35f, dt * 2f); }
-        wheelA += speed * dt / GunFactory.BtrWheelR * Mathf.Rad2Deg;
-        foreach (var w in Built.wheels) { bool left = w.parent.name.EndsWith("L"); w.localRotation = Quaternion.Euler(0, left ? -90f : 90f, 0) * Quaternion.Euler(0, 0, left ? wheelA : -wheelA); }
         if (Stopped && Built.body) Built.body.localRotation = Quaternion.Slerp(Built.body.localRotation, Quaternion.identity, dt * 3f);
         Fight(dt);
     }
@@ -1009,6 +1077,31 @@ public class HeliUnit : MonoBehaviour
         Built.rotor.localRotation = Quaternion.Euler(0, rotorA, 0); Built.tailRotor.localRotation = Quaternion.Euler(tailA, 0, 0);
         vel = Vector3.Lerp(vel, (transform.position - lastPos) / dt, dt * 4f); lastPos = transform.position;
         if (rotorSnd) rotorSnd.pitch = 1f + Mathf.Clamp(vel.magnitude / 120f, 0f, 0.12f);
+        Downwash(dt);
+    }
+
+    public bool Firing => gunSnd && gunSnd.isPlaying;
+
+    // The rotor's wash where it is low (under ~2 rotor diameters): dust rolling out along the ground, spray off the
+    // sea - a few soft puffs, thicker the lower it is, never a wall: it is there for the height, not to hide anything.
+    float dustT;
+    void Downwash(float dt)
+    {
+        dustT -= dt; if (dustT > 0) return; dustT = 0.1f;
+        const float reach = 40f;
+        var from = transform.position - Vector3.up * 0.5f;
+        Vector3 g; bool sea;
+        if (Physics.Raycast(from, Vector3.down, out var h, reach, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) { g = h.point; sea = g.y < CombatSurface.WaterLevel + 0.2f; }
+        else if (from.y - CombatSurface.WaterLevel < reach) { g = new Vector3(from.x, CombatSurface.WaterLevel, from.z); sea = true; }
+        else return;
+        float k = 1f - Mathf.Clamp01((from.y - g.y) / reach);
+        int n = Mathf.RoundToInt(k * k * 8f);
+        var col = sea ? new Color32(232, 240, 246, 95) : new Color32(204, 186, 150, 110);
+        for (int i = 0; i < n; i++)
+        {
+            float a = Random.value * 6.2832f; var d = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a));
+            CombatFx.Dust(g + d * Random.Range(2f, 7f) + Vector3.up * 0.3f, d * Random.Range(7f, 13f) * (0.4f + k) + Vector3.up * Random.Range(0.3f, 1.2f), Random.Range(2.5f, 5f), Random.Range(1.4f, 2.4f), col);
+        }
     }
 
     public float Bank { get; private set; }

@@ -1,0 +1,44 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c999b284c945fb84e83dbead89107da5, type: 3}
+  m_Name: fal
+  m_EditorClassIdentifier: Assembly-CSharp::WeaponDef
+  id: fal
+  category: 1
+  nameAr: "\u0628\u0646\u062F\u0642\u064A\u0629 FN FAL"
+  nameEn: FN FAL BATTLE RIFLE
+  binding: 2
+  bindingKey: 2
+  camo: 1
+  fullCoat: 1
+  optics: 1
+  muzzle: 1
+  side: 1
+  weightKg: 11.05
+  modelResource: 
+  explodeCuts: {x: 0.28, y: 0.6, z: 0.93}
+  variants:
+  - key: rifle
+    previewEntry: 15
+    nameAr: 
+    nameEn: 
+    subAr: "\u0628\u0646\u062F\u0642\u064A\u0629 \u0645\u0639\u0631\u0643\u0629  \xB7  7.62\xD751  \xB7  20 \u0637\u0644\u0642\u0629"
+    subEn: "Battle rifle  \xB7  7.62\xD751  \xB7  20 rounds"
+    line1Ar: "\u0637\u0644\u0642\u0629 \u0643\u0627\u0645\u0644\u0629 \u0627\u0644\u0642\u0648\u0629: \u062A\u062E\u062A\u0631\u0642 \u0627\u0644\u063A\u0637\u0627\u0621 \u0627\u0644\u062E\u0641\u064A\u0641 \u0648\u062A\u0635\u064A\u0628 \u0628\u0639\u064A\u062F\u0627\u064B."
+    line1En: 'A full-power round: it goes through light cover and hits far.'
+    line2Ar: "\u0627\u0631\u062A\u062F\u0627\u062F \u0642\u0648\u064A \u0648\u0645\u062E\u0632\u0646 \u0623\u0635\u063A\u0631: \u0627\u0636\u0631\u0628 \u0637\u0644\u0642\u0629 \u0637\u0644\u0642\u0629 \u0623\u0648 \u0628\u0631\u0634\u0642\u0627\u062A \u0642\u0635\u064A\u0631\u0629."
+    line2En: 'Hard recoil and a smaller magazine: single shots or short bursts.'
+    sightAr: "\u0641\u062A\u062D\u0629 \u062E\u0644\u0641\u064A\u0629 \u0648\u0634\u0639\u064A\u0631\u0629"
+    sightEn: Aperture and post
+    stats: {x: 0.66, y: 0.7, z: 0.62}
+    mag: 20 / 160
+    reload: 3.4

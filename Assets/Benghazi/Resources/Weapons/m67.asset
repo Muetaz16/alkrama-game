@@ -1,0 +1,43 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c999b284c945fb84e83dbead89107da5, type: 3}
+  m_Name: m67
+  m_EditorClassIdentifier: Assembly-CSharp::WeaponDef
+  id: m67
+  category: 6
+  nameAr: "\u0642\u0646\u0628\u0644\u0629 \u064A\u062F\u0648\u064A\u0629 \u0642\u062A\u0627\u0644\u064A\u0629  \xB7  M67"
+  nameEn: "Fragmentation grenade  \xB7  M67"
+  binding: 5
+  bindingKey: 0
+  camo: 0
+  fullCoat: 0
+  optics: 0
+  muzzle: 0
+  weightKg: 1.8
+  modelResource: 
+  explodeCuts: {x: 0, y: 0, z: 0}
+  variants:
+  - key: frag
+    previewEntry: 9
+    nameAr: 
+    nameEn: 
+    subAr: "\u062C\u0633\u0645 \u0641\u0648\u0644\u0627\u0630\u064A \u0643\u0631\u0648\u064A  \xB7  \u0635\u0627\u0639\u0642 4 \u2013 5 \u062B\u0648\u0627\u0646\u064D  \xB7  \xD7 4"
+    subEn: "Round steel body  \xB7  4 \u2013 5 s fuze  \xB7  \xD7 4"
+    line1Ar: "\u062A\u064F\u0631\u0645\u0649 \u0645\u0646 \u0648\u0631\u0627\u0621 \u0633\u0627\u062A\u0631 \u0625\u0644\u0649 \u063A\u0631\u0641\u0629 \u0623\u0648 \u062E\u0646\u062F\u0642: \u0634\u0638\u0627\u064A\u0627\u0647\u0627 \u0642\u0627\u062A\u0644\u0629 \u062D\u062A\u0649 5 \u0623\u0645\u062A\u0627\u0631 \u0648\u062E\u0637\u0631\u0629 \u062D\u062A\u0649 15."
+    line1En: 'Thrown from cover into a room or a trench: lethal to 5 m, dangerous to 15.'
+    line2Ar: "\u0627\u0633\u062D\u0628 \u0627\u0644\u062D\u0644\u0642\u0629 \u0648\u0627\u062A\u0631\u0643 \u0627\u0644\u0630\u0631\u0627\u0639 \u062B\u0645 \u0627\u0646\u0628\u0637\u062D: \u0644\u0627 \u062A\u064F\u0631\u0645\u0649 \u0641\u064A \u0645\u0643\u0627\u0646 \u0645\u0643\u0634\u0648\u0641 \u0623\u0645\u0627\u0645\u0643."
+    line2En: 'Pull the ring, let the spoon fly, get down: never into open ground in front of you.'
+    sightAr: 
+    sightEn: 
+    stats: {x: 0.95, y: 0.3, z: 0.1}
+    mag: 4
+    reload: 3.5

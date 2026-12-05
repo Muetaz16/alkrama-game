@@ -51,23 +51,29 @@ public static partial class GunFactory
         cAsh = TechPbr("CabAsh", Tile(new Color(0.16f, 0.15f, 0.14f), 0.55f, 0.05f, 0f, 926, 256, 3f), 0.9f);
     }
 
-    // what fire leaves of paint and steel: black soot, grey-white ash where it burnt hottest, rust blooming through
+    // what fire leaves of paint and steel: a dull black-brown char over all of it, a fine grey-white ash where it burnt
+    // hottest, flaking at the edges of its patches, and rust only as a fine bloom through the char - small, dull, never
+    // the big saturated blotches that read as camouflage; all of it rough and dead (bare steel keeps a little metal)
     internal static TexData Burnt(int seed, bool metal, int n = 512)
     {
         var rnd = new System.Random(seed);
-        var a = Fbm(n, n, 6, 6, 4, 0.55f, 2.0f, rnd); var b = Fbm(n, n, 22, 22, 3, 0.55f, 2.2f, rnd); var g = Fbm(n, n, 90, 90, 2, 0.5f, 1.3f, rnd);
-        var pit = new float[n * n]; Dots(pit, n, n, 500, 1.6f, rnd);
+        var a = Fbm(n, n, 9, 9, 4, 0.55f, 2.0f, rnd); var b = Fbm(n, n, 30, 30, 3, 0.55f, 2.2f, rnd); var m = Fbm(n, n, 64, 64, 3, 0.5f, 2.0f, rnd);
+        var g = Fbm(n, n, 140, 140, 2, 0.5f, 1.3f, rnd);
+        var pit = new float[n * n]; Dots(pit, n, n, 900, 1.3f, rnd);
         var d = new TexData { w = n, h = n, albedo = new Color32[n * n], ms = new Color32[n * n] }; var hgt = new float[n * n];
         for (int i = 0; i < n * n; i++)
         {
-            float rust = SS(0.48f, 0.72f, b[i] * 0.7f + a[i] * 0.4f), ash = SS(0.62f, 0.8f, a[i]) * (1 - rust);
-            var soot = new Color(0.045f, 0.04f, 0.037f) * (0.8f + 0.5f * g[i]);
-            var c = Color.Lerp(soot, Color.Lerp(new Color(0.36f, 0.17f, 0.07f), new Color(0.22f, 0.10f, 0.05f), g[i]), rust * (metal ? 0.95f : 0.6f));
-            c = Color.Lerp(c, new Color(0.44f, 0.42f, 0.39f) * (0.85f + 0.3f * g[i]), ash * 0.75f);
+            float heat = a[i] * 0.65f + b[i] * 0.35f;
+            float ash = SS(0.48f, 0.86f, heat) * (0.6f + 0.4f * m[i]);                                               // broad and soft, broken up fine - no blotches
+            float rust = SS(0.60f, 0.78f, m[i] * 0.6f + b[i] * 0.4f) * (1f - ash * 0.8f) * (metal ? 0.6f : 0.3f);
+            var soot = Color.Lerp(new Color(0.040f, 0.036f, 0.033f), new Color(0.10f, 0.085f, 0.072f), SS(0.3f, 0.7f, heat)) * (0.82f + 0.36f * g[i]);
+            var rc = Color.Lerp(new Color(0.26f, 0.15f, 0.09f), new Color(0.17f, 0.10f, 0.065f), g[i]);
+            var c = Color.Lerp(soot, rc, rust);
+            c = Color.Lerp(c, new Color(0.30f, 0.29f, 0.28f) * (0.8f + 0.4f * g[i]), ash * 0.45f);
             d.albedo[i] = new Color32(B8(c.r * 255f), B8(c.g * 255f), B8(c.b * 255f), 255);
-            float sm = 0.08f + 0.1f * g[i] * (1 - ash) + (metal ? 0.06f : 0f);
-            d.ms[i] = new Color32(B8((metal ? 0.55f * (1 - rust) : 0.1f) * 255f), 0, 0, B8(sm * 255f));
-            hgt[i] = rust * 0.5f + g[i] * 0.3f - SS(0.5f, 0.85f, pit[i]) * 0.35f + ash * 0.1f;
+            float sm = 0.06f + 0.08f * g[i] * (1 - ash) + (metal ? 0.05f : 0f) * (1 - rust);
+            d.ms[i] = new Color32(B8((metal ? 0.35f * (1 - rust) * (1 - ash) : 0.05f) * 255f), 0, 0, B8(sm * 255f));
+            hgt[i] = rust * 0.45f + g[i] * 0.3f + m[i] * 0.15f - SS(0.5f, 0.85f, pit[i]) * 0.35f + ash * 0.15f;
         }
         d.normal = NormalMap(hgt, n, n, 3.2f);
         return d;

@@ -218,7 +218,8 @@ public static partial class GunFactory
 
     // laminated birch furniture: plies with dark glue lines, long wavy grain along u, pores, a red-brown stain
     // under a semi-gloss lacquer that is worn pale and matt in patches
-    internal static TexData WoodData(int w, int h, int seed)
+    // plies 0: solid wood, no glue lines (the PKM's); curlAmt: how far the grain wanders; gloss: the finish (1 lacquer, less an oil)
+    internal static TexData WoodData(int w, int h, int seed, int plies = 20, float curlAmt = 0.08f, float gloss = 1f)
     {
         var rnd = new System.Random(seed);
         var bands = Fbm(w, h, 2, 18, 3, 0.5f, 2.0f, rnd);
@@ -226,22 +227,22 @@ public static partial class GunFactory
         var curl = Fbm(w, h, 3, 3, 2, 0.5f, 1.8f, rnd);
         var lacq = Fbm(w, h, 5, 7, 5, 0.62f, 1.8f, rnd);
         var pore = new float[w * h]; Scratches(pore, w, h, w * h / 110, 4, 22, 1f, 0.06f, rnd);
-        const int plies = 20; var tone = new float[plies]; for (int k = 0; k < plies; k++) tone[k] = 0.86f + 0.26f * (float)rnd.NextDouble();
+        int np = Mathf.Max(1, plies); var tone = new float[np]; for (int k = 0; k < np; k++) tone[k] = plies > 0 ? 0.86f + 0.26f * (float)rnd.NextDouble() : 1f;
         var d = new TexData { w = w, h = h, albedo = new Color32[w * h], ms = new Color32[w * h] }; var hgt = new float[w * h];
         for (int y = 0, i = 0; y < h; y++) for (int x = 0; x < w; x++, i++)
         {
-            float yy = y + (curl[i] - 0.5f) * 0.08f * h; int j = Mathf.FloorToInt(yy); float f = yy - j;
+            float yy = y + (curl[i] - 0.5f) * curlAmt * h; int j = Mathf.FloorToInt(yy); float f = yy - j;
             int j0 = ((j % h) + h) % h * w + x, j1 = ((j + 1) % h + h) % h * w + x;
             float bnd = bands[j0] + (bands[j1] - bands[j0]) * f, fib = fiber[j0] + (fiber[j1] - fiber[j0]) * f;
-            float pl = yy / h * plies, pfl = Mathf.Floor(pl), pf = pl - pfl; int pk = (((int)pfl % plies) + plies) % plies;
-            float glue = 1 - SS(0.0f, 0.09f, pf < 0.5f ? pf : 1 - pf);
+            float pl = yy / h * np, pfl = Mathf.Floor(pl), pf = pl - pfl; int pk = (((int)pfl % np) + np) % np;
+            float glue = plies > 0 ? 1 - SS(0.0f, 0.09f, pf < 0.5f ? pf : 1 - pf) : 0f;
             float t = bnd * 0.7f + fib * 0.3f, lw = SS(0.52f, 0.86f, lacq[i] + (fib - 0.5f) * 0.25f), po = pore[i];
             float k = tone[pk] * (1 - 0.32f * glue) * (1 - 0.5f * po);
             float r = (70f + 60f * t) * k, g = (40f + 40f * t) * k, b = (29f + 27f * t) * k;
             float wk = lw * 0.42f, pale = 0.72f + 0.4f * t;                                     // worn through the lacquer: paler, greyer
             r += (150f * pale * (1 - 0.3f * po) - r) * wk; g += (116f * pale * (1 - 0.3f * po) - g) * wk; b += (88f * pale * (1 - 0.3f * po) - b) * wk;
             d.albedo[i] = new Color32(B8(r), B8(g), B8(b), 255);
-            float sm = 0.62f + (0.24f - 0.62f) * lw - po * 0.25f - glue * 0.04f + (bnd - 0.5f) * 0.06f;
+            float sm = (0.62f + (0.24f - 0.62f) * lw - po * 0.25f - glue * 0.04f + (bnd - 0.5f) * 0.06f) * gloss;
             d.ms[i] = new Color32(0, 255, 0, B8(sm * 255f));
             hgt[i] = ((fib - 0.5f) * 0.9f - po * 0.9f - glue * 0.3f) * (0.4f + 0.6f * lw);
         }
@@ -268,6 +269,18 @@ public static partial class GunFactory
         d.normal = NormalMap(hgt, n, n, 1.8f);
         return d;
     }
+
+    // (GunCamo.cs paints with these) Desert camouflage for the rifles' polymer furniture, in the colours of the Libyan Saiqa's desert kit: a sand ground,
+    // pale dust over it, coyote-earth blotches, a few olive drab ones (the grey-green of the stocks in the owner's photo,
+    // kept as a minor note) and small dark umber spots. Mid-tones, not bleached and not saturated: every tone sits
+    // between 46 and 205 in sRGB, chroma low. One tile is 1024 px over 0.36 m of gun (the material scales the polymer's
+    // 0.09 m tile by 1/4): blotches 3-6 cm across, the size of the paint on a real rifle. The bump and the gloss are the
+    // polymer's own, laid 4 x 4 over the tile, so the moulded grain and the shape of every edge still read through
+    // the paint - it is a coat on the polymer, not a flat sticker.
+    // (first tried 178/205/126 for sand/dust/earth: golden under the armory's warm lamps and chalky in the midday sun -
+    //  a step darker and greyer holds both)
+    internal static readonly Color32 CamoSand = new(158, 141, 111, 255), CamoDust = new(184, 171, 141, 255), CamoEarth = new(110, 89, 66, 255),
+        CamoOlive = new(98, 96, 76, 255), CamoUmber = new(60, 52, 44, 255);
 
     // the strip laid along sharp steel edges: bare metal, cut away (alpha) in runs so the wear is patchy.
     // u runs along the edge, v = 0 on the edge and 1 at the inner side of the strip
@@ -340,6 +353,7 @@ public static partial class GunFactory
         mWood = Pbr("GunWood", tWood, Color.white, 1f, 1f);                                           // laminated stock and handguards
         mGrip = Pbr("GunGrip", tWood, new Color(0.74f, 0.66f, 0.64f), 0.85f, 1f);                     // pistol grip: same laminate, darker with hand oil
         mPoly = Pbr("GunPolymer", tPoly, Color.white, 1f, 1f);
+        // (the camouflages over it are made when one is chosen: GunCamo.cs)
         mEdge = null;
         var et = new Texture2D(256, 32, TextureFormat.RGBA32, true) { name = "GunEdgeWear", wrapModeU = TextureWrapMode.Repeat, wrapModeV = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear, anisoLevel = 4 };
         et.SetPixels32(EdgeData(256, 32)); et.Apply(true, true);
@@ -822,9 +836,64 @@ public static partial class GunFactory
         return inst.transform;
     }
 
-    public static Transform AK(Transform parent, bool redDot = true)
+    // The rifles of the first slot other than the AK-47: the AK-74, the FAL and the G36 (BlenderKit, Royalty Free: in the game,
+    // never in the repository - Assets/ThirdParty is not tracked). Made by WeaponImportBk into prefabs with the same
+    // nodes as the AK-47 below, placed so the hands meet them (bore, trigger, handguard where the hands are set up for);
+    // dressed here in the game's own steel and polymer. One not installed is not offered, and a save asking for it
+    // gets the AK-47.
+    public const int RifleAk47 = 0, RifleAk74 = 1, RifleFal = 2, RifleG36 = 3;
+    static readonly string[] rifleRes = { null, "Guns/ak74", "Guns/fal", "Guns/g36" }, rifleName = { "AK-47", "AK-74", "FAL", "G36" };
+    static readonly int[] rifleState = { 1, -1, -1, -1 };
+    public static bool RifleInstalled(int k)
+    {
+        if (k <= 0 || k >= rifleRes.Length) return k == 0;
+        if (rifleState[k] < 0) rifleState[k] = Resources.Load<GameObject>(rifleRes[k]) ? 1 : 0;
+        return rifleState[k] == 1;
+    }
+    /// <summary>The player's rifle: the one chosen in the armory if its model is installed, else the AK-47.</summary>
+    public static int Rifle => RifleInstalled(HeroRoster.Rifle) ? HeroRoster.Rifle : RifleAk47;
+    public static bool Ak74 => Rifle == RifleAk74;
+    public static bool Fal => Rifle == RifleFal;
+    public static bool G36 => Rifle == RifleG36;
+    public const int RifleCount = 4;
+    public static bool Ak74Installed => RifleInstalled(RifleAk74);
+
+    // redDot: the player's own rifle (first person, his body, the armory) - the enemies and the squad pass false and
+    // always get the AK-47
+    // rifle: -1 = as chosen in the armory (the player's own), else that one (the armory's pictures)
+    // The fire selector (the AK-74's long lever on the right, on its own axle "Selector" - see WeaponImportBk): up on safe,
+    // where it is modelled; turned 20 deg down, front end 35 mm lower at the middle of the receiver, on fire (automatic).
+    // The one place its position is set, from the state of the rifle: the game has no safety catch of its own - a
+    // rifle in the hands, and the one shown in the armory, is ready to fire - so every rifle built is put on fire.
+    // (No animation clip, rig bone or IK target touches it: the reload moves only the magazine, bolt and handle.)
+    public const float SelectorFireDeg = 20f;
+    public static void SetSelector(Transform rifle, bool safe)
+    {
+        var s = rifle ? Find(rifle, "Selector") : null;
+        if (s) s.localRotation = Quaternion.Euler(safe ? 0f : SelectorFireDeg, 0, 0);
+    }
+    public static float SelectorDeg(Transform rifle) { var s = rifle ? Find(rifle, "Selector") : null; return s ? Mathf.DeltaAngle(0, s.localEulerAngles.x) : float.NaN; }
+
+    // The camouflage (GunCamo.cs): an option on the AK-74, the FAL and the G36 (not on the AK-47, whose real model
+    // wears its own photographed wood and steel), on their polymer only.
+    public static bool Camo => RifleSkin > 0;
+
+    public static Transform AK(Transform parent, bool redDot = true, int rifle = -1)
     {
         Init();
+        int rk = rifle < 0 ? Rifle : rifle;
+        if (redDot && rk > 0 && RifleInstalled(rk))
+        {
+            var other = Real(parent, rifleRes[rk], rifleName[rk], true, true);
+            if (other)
+            {
+                RealAK = true; SteinAK = true; if (rk == RifleG36) G36Sights(other); SetSelector(other, false);
+                RifleOptics(other, rk);                                                   // (GunRifleOptics: the mount and the three sights, off)
+                RifleKit(other, rk);                                                      // (GunRifleKit: the suppressor, the laser and the light, off)
+                if (rifle < 0) { RifleSetOptic(other, RifleOpt); RifleSetKit(other, RifleQuiet, RifleSideOn); SetSkin(other, RifleSkin, RifleCamoFull); }      // the player's: as he chose it
+                return other;
+            }
+        }
         // The rifle of the Stein Games pack (CC0), made ready by WeaponImport: its own photographed-quality textures,
         // parts under the same names and in the same places as the rifle below, which it replaces when it is there.
         var stein = Resources.Load<GameObject>("Guns/ak_stein");
@@ -833,6 +902,7 @@ public static partial class GunFactory
             var si = Object.Instantiate(stein, parent, false); si.name = "AK-47";
             si.transform.localPosition = Vector3.zero; si.transform.localRotation = Quaternion.identity; si.transform.localScale = Vector3.one;
             RealAK = true; SteinAK = true;
+            if (redDot) { RifleOptics(si.transform, RifleAk47); RifleKit(si.transform, RifleAk47); if (rifle < 0) { RifleSetOptic(si.transform, RifleOpt); RifleSetKit(si.transform, RifleQuiet, RifleSideOn); } }     // (not the enemies' rifles)
             return si.transform;
         }
         var real = Real(parent, "Guns/gun_ak", "AK-47", true, redDot);       // the enemies ask for no red dot: they get the cheaper rifle

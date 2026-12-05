@@ -1,0 +1,43 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c999b284c945fb84e83dbead89107da5, type: 3}
+  m_Name: rpg7
+  m_EditorClassIdentifier: Assembly-CSharp::WeaponDef
+  id: rpg7
+  category: 5
+  nameAr: "\u0642\u0627\u0630\u0641 RPG-7"
+  nameEn: RPG-7 LAUNCHER
+  binding: 4
+  bindingKey: 0
+  camo: 0
+  fullCoat: 0
+  optics: 0
+  muzzle: 0
+  weightKg: 16.7
+  modelResource: 
+  explodeCuts: {x: 0, y: 0, z: 0}
+  variants:
+  - key: rpg
+    previewEntry: 8
+    nameAr: 
+    nameEn: 
+    subAr: "\u0642\u0627\u0630\u0641 \u0645\u0636\u0627\u062F \u0644\u0644\u0622\u0644\u064A\u0627\u062A  \xB7  4 \u0642\u0630\u0627\u0626\u0641: \u0648\u0627\u062D\u062F\u0629 \u0645\u0644\u0642\u0651\u0645\u0629 + 3 \u0639\u0644\u0649 \u0627\u0644\u0638\u0647\u0631"
+    subEn: "Anti-vehicle launcher  \xB7  4 rounds: 1 loaded + 3 on the back"
+    line1Ar: "\u0627\u0644\u0633\u0644\u0627\u062D \u0627\u0644\u0630\u064A \u064A\u062F\u0645\u0651\u0631 \u0627\u0644\u0622\u0644\u064A\u0627\u062A \u0627\u0644\u0645\u0633\u0644\u062D\u0629 \u0648\u0627\u0644\u0633\u064A\u0627\u0631\u0627\u062A \u0627\u0644\u0645\u0641\u062E\u062E\u0629 \u0642\u0628\u0644 \u0648\u0635\u0648\u0644\u0647\u0627."
+    line1En: The weapon that destroys technicals and car bombs before they reach you.
+    line2Ar: "\u062A\u0644\u0642\u064A\u0645\u0647 \u0628\u0637\u064A\u0621 \u0648\u062E\u0644\u0641\u0647 \u0644\u0647\u0628: \u062A\u0623\u0643\u062F \u0623\u0646 \u0644\u0627 \u0623\u062D\u062F \u0648\u0644\u0627 \u062C\u062F\u0627\u0631 \u0648\u0631\u0627\u0621\u0643."
+    line2En: 'Slow to load, and it throws flame behind: nobody and no wall at your back.'
+    sightAr: "\u0645\u0647\u062F\u0627\u0641 \u0627\u0644\u0642\u0627\u0630\u0641"
+    sightEn: Launcher sight
+    stats: {x: 1, y: 0.58, z: 0.07}
+    mag: 1 / 3
+    reload: 4.8

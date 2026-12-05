@@ -26,7 +26,7 @@ public static partial class GunFactory
 {
     static Material mPkBarrel, holoGlass, dotGlass, mPkSteel, mPkCover, mPkOlive, mPkGrip, mPkWood, mPkBrass, mPkCopper;
     static Material mSawSteel, mSawPouch, mSawPoly;
-    static MeshPlan pkSaw, pkPoly, pkPouch, pkStock, pkPad;
+    static MeshPlan pkSaw, pkPoly, pkPouch, pkStock, pkPad, pkGripWood;
     static MeshPlan pkBarrel, pkSteel, pkCover, pkBare, pkOlive, pkGrip, pkWood, pkBrass, pkCopper, pkLink, pkOptic, pkBlack;
 
     static void InitPkm()
@@ -41,20 +41,24 @@ public static partial class GunFactory
         // through where it is handled - darker than plain steel, so the wear never reads as white flakes - and the
         // barrel group a darker brown-black, heat-coloured and dry
         var tPk = Upload(SteelData(512, 0.10f, 41, new Color32(33, 34, 37, 255), 0.66f, 0.40f, 0.45f, 84f), "PkmSteel");
-        var tBarrel = Upload(SteelData(512, 0.16f, 45, new Color32(40, 33, 29, 255), 0.55f, 0.30f, 0.35f, 72f), "PkmBarrel");
-        mPkBarrel = Pbr("PkmBarrel", tBarrel, Color.white, 0.9f, 0.4f);
+        // the barrel: the receiver's own black oxide (the same texture, its colour between the receiver's and the
+        // cover's), only a little drier where the heat has dulled it - a texture of its own read as a second metal
+        mPkBarrel = Pbr("PkmBarrel", tPk, new Color(0.95f, 0.95f, 0.97f), 0.92f, 0.32f);
         // the ammunition box: olive paint on stamped steel (the paint is not a metal; the steel under it is)
         var tOlive = Upload(SteelData(512, 0.03f, 42, new Color32(60, 66, 44, 255), 0.04f, 0.26f, 0.5f), "PkmOlive");
         mPkSteel = Pbr("PkmSteel", tPk, Color.white, 1f, 0.35f);
         mPkCover = Pbr("PkmCover", tPk, new Color(0.9f, 0.91f, 0.95f), 1f, 0.3f);
         mPkOlive = Pbr("PkmOlive", tOlive, Color.white, 0.9f, 0.6f);
         mPkGrip = new Material(mPoly) { name = "PkmGrip" }; mPkGrip.SetColor("_BaseColor", new Color(1f, 0.76f, 0.6f));     // dark brown plastic
-        mPkWood = new Material(mWood) { name = "PkmWood" }; mPkWood.SetColor("_BaseColor", new Color(0.52f, 0.30f, 0.19f));              // a red-brown laminate, a shade lighter and drier (the worn gun of the photograph)
+        // the stock and grip: solid red-brown wood under an oil finish - the grain wandering along it, open pores, a
+        // low sheen (it was the lacquered laminate of the AK, its glue lines reading as painted stripes)
+        var tPkWood = Upload(WoodData(512, 512, 61, 0, 0.17f, 0.72f), "PkmWood");
+        mPkWood = Pbr("PkmWood", tPkWood, new Color(0.60f, 0.34f, 0.23f), 0.8f, 1.5f);      // a dark red walnut (lighter read as orange plastic)
         mPkBrass = Rp.Lit("PkmBrass", new Color(0.80f, 0.62f, 0.31f), 1f, 0.74f);
         mPkCopper = Rp.Lit("PkmCopper", new Color(0.72f, 0.42f, 0.26f), 1f, 0.62f);
         MeshPlan Plan(Material mat, float su, float sv, bool metal) { var p = One(su, sv, 2, metal); p.mats[0] = mat; return p; }
         pkSteel = Plan(mPkSteel, 0.16f, 0.16f, true); pkBarrel = Plan(mPkBarrel, 0.16f, 0.16f, true); pkCover = Plan(mPkCover, 0.16f, 0.16f, true); pkBare = Plan(mBare, 0.10f, 0.10f, false);
-        pkOlive = Plan(mPkOlive, 0.20f, 0.20f, false); pkGrip = Plan(mPkGrip, 0.09f, 0.09f, false); pkWood = Plan(mPkWood, 0.30f, 0.11f, false);
+        pkOlive = Plan(mPkOlive, 0.20f, 0.20f, false); pkGrip = Plan(mPkGrip, 0.09f, 0.09f, false); pkWood = Plan(mPkWood, 0.30f, 0.11f, false); pkGripWood = One(0.16f, 0.08f, 1, false); pkGripWood.mats[0] = mPkWood;     // the grip: its grain runs down it
         pkBrass = Plan(mPkBrass, 0.1f, 0.1f, false); pkCopper = Plan(mPkCopper, 0.1f, 0.1f, false); pkLink = Plan(mMag, 0.08f, 0.08f, false);
         pkOptic = Plan(mScope, 0.16f, 0.16f, true); pkBlack = Plan(mBore, 0.1f, 0.1f, false);
         // M249: black manganese phosphate - dead flat, a little darker and less glossy than before (it read blue-grey in
@@ -178,7 +182,7 @@ public static partial class GunFactory
         Node(g, "Muzzle", new Vector3(0, by, 0.785f));
 
         // ---- bipod: folded back under the gas tube; swung down and spread when he lies behind the gun ----
-        var bipod = Node(g, "Bipod", new Vector3(0, 0.002f, 0.5f));
+        var bipod = Node(g, "Bipod", new Vector3(0, 0.002f, 0.48f));          // (at the gas block, as on the real gun)
         Emit(bipod, "pkm bipod yoke", pkSteel, s =>
         {
             s.Box(V3(0, -0.001f, -0.008f), V3(0.042f, 0.012f, 0.03f), 0.0025f);
@@ -186,16 +190,19 @@ public static partial class GunFactory
         });
         foreach (int sx in S)
         {
-            var leg = Node(bipod, sx < 0 ? "LegL" : "LegR", new Vector3(sx * 0.014f, -0.008f, 0));
+            // folded back along both sides of the gas tube, below the barrel - where they are seen, and where the
+            // support hand takes them (they lay inside the tube's outline, hidden from every side)
+            var leg = Node(bipod, sx < 0 ? "LegL" : "LegR", new Vector3(sx * 0.0195f, -0.011f, 0));
             Emit(leg, "pkm bipod leg", pkSteel, s =>
             {
                 s.Cyl(V3(-0.007f, 0, 0), V3(0.007f, 0, 0), 0.0062f, 0.0008f);
                 // a pressed steel channel: the web and its two flanges
-                s.Box(V3(0, 0.0018f, -0.152f), V3(0.0105f, 0.0022f, 0.296f), 0.0008f);
-                foreach (int fx in S) s.Box(V3(fx * 0.0045f, -0.0008f, -0.150f), V3(0.0016f, 0.0068f, 0.290f), 0.0006f);
+                // (25 cm to the foot, as on the real gun: they were 31 cm, longer than the barrel ahead of the box)
+                s.Box(V3(0, 0.0018f, -0.124f), V3(0.0105f, 0.0022f, 0.240f), 0.0008f);
+                foreach (int fx in S) s.Box(V3(fx * 0.0045f, -0.0008f, -0.122f), V3(0.0016f, 0.0068f, 0.234f), 0.0006f);
                 // the spade foot: a broad plate, a keel under it to bite the ground
-                s.BoxAt(V3(0, -0.004f, -0.302f), V3(20f, 0, 0), V3(0.024f, 0.0035f, 0.030f), 0.001f);
-                s.BoxAt(V3(0, -0.009f, -0.300f), V3(20f, 0, 0), V3(0.0025f, 0.009f, 0.024f), 0.0006f);
+                s.BoxAt(V3(0, -0.004f, -0.244f), V3(20f, 0, 0), V3(0.022f, 0.0035f, 0.026f), 0.001f);
+                s.BoxAt(V3(0, -0.009f, -0.242f), V3(20f, 0, 0), V3(0.0025f, 0.008f, 0.021f), 0.0006f);
             });
         }
         Node(g, "GripL", new Vector3(0, 0.0f, 0.31f));            // the support hand: under the gas tube, in front of the box
@@ -203,18 +210,26 @@ public static partial class GunFactory
         // ---- pistol grip ----
         // the laminated grip of the photographs, the same wood as the stock: swelling for the palm, the grooves cut across
         // its front and back for the fingers and the heel of the hand, the screw through it
-        Emit(g, "pkm grip", pkWood, s => s.Slab(Fillet(P(-0.046f, -0.006f, -0.055f, -0.048f, -0.070f, -0.103f, -0.120f, -0.110f, -0.125f, -0.096f, -0.112f, -0.045f, -0.108f, -0.006f), 0.009f), 0.032f, 0.0065f, 3));
-        Emit(g, "pkm grip grooves", pkBlack, s =>
+        // (15 mm longer than it was, down its slant: room for the little finger of a gloved hand, as on the real grip)
+        // (the grooves are cut INTO the wood: a core a little thinner than the grip, and on each side a raised panel of the
+        //  same wood with the grooves cut through it - their floors are the core, so they are wood all the way down,
+        //  rounded over at their lips, not black strips laid on it; a smooth band left round the screw)
+        Emit(g, "pkm grip", pkGripWood, s =>
         {
-            for (int k = 0; k < 6; k++)
+            s.Slab(Fillet(P(-0.046f, -0.006f, -0.055f, -0.048f, -0.074f, -0.1175f, -0.124f, -0.1245f, -0.129f, -0.1105f, -0.112f, -0.045f, -0.108f, -0.006f), 0.009f), 0.027f, 0.0065f, 3);
+            var panel = Fillet(P(-0.0505f, -0.012f, -0.0585f, -0.048f, -0.0770f, -0.1110f, -0.1215f, -0.1175f, -0.1250f, -0.1080f, -0.1085f, -0.045f, -0.1045f, -0.012f), 0.006f);
+            var cuts = new System.Collections.Generic.List<Vector2[]>();
+            foreach (float f in new[] { 0.08f, 0.19f, 0.30f, 0.50f, 0.61f, 0.72f, 0.83f })        // down the grip, following its slant
             {
-                float f = 0.12f + k * 0.14f;                                     // down the grip, following its slant
-                var front = Vector2.Lerp(new Vector2(-0.050f, -0.020f), new Vector2(-0.069f, -0.099f), f);
-                var back = Vector2.Lerp(new Vector2(-0.110f, -0.020f), new Vector2(-0.122f, -0.095f), f);
-                foreach (int sx in S) s.BoxAt(V3(sx * 0.0162f, (front.y + back.y) * 0.5f, (front.x + back.x) * 0.5f), V3(0, 0, 0), V3(0.0008f, 0.0018f, Mathf.Abs(back.x - front.x) * 0.78f), 0.0003f);
+                var front = Vector2.Lerp(new Vector2(-0.050f, -0.020f), new Vector2(-0.073f, -0.113f), f);
+                var back = Vector2.Lerp(new Vector2(-0.110f, -0.020f), new Vector2(-0.126f, -0.109f), f);
+                Vector2 A = Vector2.Lerp(front, back, 0.15f), B = Vector2.Lerp(front, back, 0.85f), d = (B - A).normalized, n = new Vector2(-d.y, d.x) * 0.001f;
+                cuts.Add(Fillet(new[] { A - n, B - n, B + n, A + n }, 0.0009f, 2));
             }
-            foreach (int sx in S) s.Dome(V3(sx * 0.0166f, -0.056f, -0.090f), V3(sx, 0, 0), 0.0042f, 0.0012f);
+            foreach (int sx in S) s.At(V3(sx * 0.01375f, 0, 0)).Slab(panel, 0.0045f, 0.0015f, 2, cuts.ToArray());
+            s.Home();
         });
+        Emit(g, "pkm grip screw", pkSteel, s => { foreach (int sx in S) s.Dome(V3(sx * 0.0158f, -0.056f, -0.090f), V3(sx, 0, 0), 0.0040f, 0.0010f); });
 
         // ---- the laminated skeleton stock of the photographs: the comb runs straight back from the top of the
         //      receiver, falling a little to the heel; the lower bar leaves the receiver just behind the pistol grip
@@ -225,22 +240,30 @@ public static partial class GunFactory
         //      deeper than the lower bar; the opening long and low, its front a full round, its back square with a
         //      small radius, leaving a solid butt of about 5 cm; the wood a dark red-brown laminate)
         Emit(g, "pkm stock wood", pkWood, s => s.Slab(
-            Fillet(P(-0.150f, 0.064f, -0.150f, -0.012f, -0.168f, -0.031f, -0.388f, -0.107f, -0.400f, -0.104f, -0.400f, 0.044f,
-                     -0.391f, 0.051f, -0.290f, 0.056f, -0.200f, 0.062f), 0.008f),
+            // (measured off the owner's photographs: the comb straight back at the height of the middle of the receiver,
+            //  parallel to the bore; the bottom sweeping down from just behind the grip in a long concave curve to a butt
+            //  11 cm deep - it was a 16 cm wedge with the comb at the top of the receiver)
+            Fillet(P(-0.150f, 0.044f, -0.150f, -0.006f, -0.159f, -0.009f, -0.189f, -0.020f, -0.226f, -0.038f, -0.262f, -0.054f, -0.291f, -0.059f,
+                     -0.347f, -0.065f, -0.394f, -0.069f, -0.400f, -0.064f, -0.400f, 0.036f, -0.394f, 0.042f, -0.300f, 0.043f, -0.220f, 0.044f), 0.008f),
             0.038f, 0.0060f, 3,
-            Fillet(P(-0.206f, 0.029f, -0.198f, 0.012f, -0.201f, -0.008f, -0.217f, -0.0225f, -0.346f, -0.0675f, -0.353f, -0.0610f,
-                     -0.353f, 0.018f, -0.346f, 0.025f, -0.270f, 0.027f), 0.012f)));
-        Emit(g, "stock ferrule", pkSteel, s => s.Box(V3(0, 0.023f, -0.158f), V3(0.0395f, 0.088f, 0.02f), 0.0018f));
+            // the opening of the real stock: long and high - the comb bar over it 22-24 mm deep and parallel to the comb,
+            // the lower bar 24 mm parallel to the lower edge, its front a full round just behind the ferrule, its back
+            // square 5 cm before the butt (it was shorter and lower, the comb bar 3 cm deep: a block with a hole in it)
+            // (the opening of the photographs: a long slot rounded at both ends, set back toward the butt, the bars over
+            //  and under it about 2 and 4 cm deep)
+            Fillet(P(-0.2446f, 0.002f, -0.2500f, 0.016f, -0.2585f, 0.023f, -0.3526f, 0.025f, -0.3620f, 0.018f, -0.3664f, 0.003f, -0.3620f, -0.012f,
+                     -0.3527f, -0.0205f, -0.2640f, -0.019f, -0.2500f, -0.012f), 0.010f)));
+        Emit(g, "stock ferrule", pkSteel, s => s.Box(V3(0, 0.020f, -0.158f), V3(0.0395f, 0.056f, 0.02f), 0.0018f));
         Emit(g, "pkm butt plate", pkSteel, s =>
         {
-            s.Slab(Fillet(RectZY(-0.411f, -0.400f, -0.108f, 0.048f), 0.004f, 2), 0.0395f, 0.0018f, 2);
+            s.Slab(Fillet(RectZY(-0.411f, -0.400f, -0.072f, 0.046f), 0.004f, 2), 0.0395f, 0.0018f, 2);
             // the shoulder rest: a curved steel flap hinged at the top of the plate, folded down flat against it
-            s.Cyl(V3(-0.015f, 0.051f, -0.4065f), V3(0.015f, 0.051f, -0.4065f), 0.0034f, 0.0008f, 14);
-            s.BoxAt(V3(0, 0.030f, -0.4135f), V3(-4f, 0, 0), V3(0.030f, 0.040f, 0.0032f), 0.0012f);
-            foreach (float y in new[] { -0.090f, -0.004f }) s.Dome(V3(0, y, -0.4115f), V3(0, 0, -1), 0.0032f, 0.0011f);   // the two screws
+            s.Cyl(V3(-0.015f, 0.049f, -0.4065f), V3(0.015f, 0.049f, -0.4065f), 0.0034f, 0.0008f, 14);
+            s.BoxAt(V3(0, 0.028f, -0.4135f), V3(-4f, 0, 0), V3(0.030f, 0.038f, 0.0032f), 0.0012f);
+            foreach (float y in new[] { -0.057f, -0.002f }) s.Dome(V3(0, y, -0.4115f), V3(0, 0, -1), 0.0032f, 0.0011f);   // the two screws
             // the sling loop on the left of the butt
-            s.Box(V3(-0.0205f, -0.080f, -0.380f), V3(0.004f, 0.010f, 0.016f), 0.0012f);
-            s.Cyl(V3(-0.0235f, -0.080f, -0.390f), V3(-0.0235f, -0.080f, -0.370f), 0.0028f, 0.0006f, 12);
+            s.Box(V3(-0.0205f, -0.050f, -0.380f), V3(0.004f, 0.010f, 0.016f), 0.0012f);
+            s.Cyl(V3(-0.0235f, -0.050f, -0.390f), V3(-0.0235f, -0.050f, -0.370f), 0.0028f, 0.0006f, 12);
         });
 
         // ---- the box of 100 rounds under the receiver, and the belt coming up out of it into the right side of the gun ----
@@ -287,7 +310,7 @@ public static partial class GunFactory
     }
 
     /// <summary>The machine gun of the loadout: 0 the PKM, 1 the M249 SAW. Both carry the same named parts in the same places.</summary>
-    public static Transform MG(Transform parent, int kind) => kind == 1 ? M249(parent) : PKM(parent);
+    public static Transform MG(Transform parent, int kind) { var t = kind == 1 ? M249(parent) : PKM(parent); SetSkin(t, MgSkin, MgCamoFull); return t; }      // the player's (and the armoury's): in his finish
 
     // ---- the two optical sights, on a rail on the top cover (the M249's cover has the rail built in) ----
     static void MgOptics(Transform cover, bool withRail)
@@ -396,15 +419,19 @@ public static partial class GunFactory
             s.Box(V3(0, 0.0673f, 0.06f), V3(0.018f, 0.002f, 0.08f), 0);                          // feed way
             s.Rev(0, by, 0.684f, 0.0050f, 0.6845f, 0.0050f);                                     // down the bore
             // the holes of the heat shield: a row of large ones along the top, smaller ones lower on each side
-            for (int k = 0; k < 8; k++)
+            // (as in the photographs: long oval slots along the top, a row of round holes lower down each side)
+            for (int k = 0; k < 7; k++)
             {
-                var n = V3(0, 1, 0); var p = V3(0, by, 0.262f + k * 0.0285f) + n * 0.0246f;
-                s.Cyl(p - n * 0.0004f, p + n * 0.0004f, 0.0036f, 0, 14);
+                var n = V3(0, 1, 0); float z0 = 0.286f + k * 0.0325f, z1 = z0 + 0.0150f;
+                var a0 = V3(0, by, z0) + n * 0.0246f; var a1 = V3(0, by, z1) + n * 0.0246f;
+                s.Cyl(a0 - n * 0.0004f, a0 + n * 0.0004f, 0.0040f, 0, 14);
+                s.Cyl(a1 - n * 0.0004f, a1 + n * 0.0004f, 0.0040f, 0, 14);
+                s.Box((a0 + a1) * 0.5f, V3(0.0080f, 0.0008f, 0.0150f), 0);
             }
-            foreach (float a in new[] { 42f, 138f }) for (int k = 0; k < 7; k++)
+            foreach (float a in new[] { 35f, 145f }) for (int k = 0; k < 8; k++)
             {
-                var n = V3(Mathf.Cos(a * Mathf.Deg2Rad), Mathf.Sin(a * Mathf.Deg2Rad), 0); var p = V3(0, by, 0.276f + k * 0.0285f) + n * 0.0246f;
-                s.Cyl(p - n * 0.0004f, p + n * 0.0004f, 0.0028f, 0, 12);
+                var n = V3(Mathf.Cos(a * Mathf.Deg2Rad), Mathf.Sin(a * Mathf.Deg2Rad), 0); var p = V3(0, by, 0.288f + k * 0.0290f) + n * 0.0246f;
+                s.Cyl(p - n * 0.0004f, p + n * 0.0004f, 0.0030f, 0, 12);
             }
             // the slots of the muzzle device
             for (int k = 0; k < 4; k++) s.At(V3(0, by, 0), V3(0, 0, 45f + k * 90f)).Box(V3(0, 0.0120f, 0.632f), V3(0.0034f, 0.0006f, 0.058f), 0);
@@ -435,6 +462,15 @@ public static partial class GunFactory
             for (int i = 0; i < 25; i++) s.Box(V3(0, 0.0338f, -0.264f + i * 0.0100f), V3(0.0212f, 0.0052f, 0.0053f), 0.0010f);
             s.Cyl(V3(-0.028f, 0.004f, 0.008f), V3(0.028f, 0.004f, 0.008f), 0.0062f, 0.0008f);                           // hinge
             foreach (int sx in S) s.Box(V3(sx * 0.0272f, 0.006f, -0.31f), V3(0.004f, 0.012f, 0.03f), 0.0012f);          // the two latches
+            foreach (int sx in S)
+            {
+                // the skirt that laps down over the receiver along each side, and the stamped stiffening rib above it
+                s.Box(V3(sx * 0.0277f, -0.0025f, -0.150f), V3(0.0020f, 0.0090f, 0.300f), 0.0007f);
+                s.Box(V3(sx * 0.0276f, 0.0120f, -0.125f), V3(0.0016f, 0.0034f, 0.215f), 0.0007f);
+                // the hinge ears at the front and the latch tabs at the back
+                s.Box(V3(sx * 0.0255f, 0.000f, 0.002f), V3(0.0040f, 0.0120f, 0.016f), 0.0012f);
+                s.Box(V3(sx * 0.0285f, 0.002f, -0.326f), V3(0.0030f, 0.0070f, 0.010f), 0.0010f);
+            }
             // rear sight: the base, its two guards, the aperture on its stem, the range and windage knobs
             s.Box(V3(0, 0.0205f, -0.300f), V3(0.032f, 0.006f, 0.066f), 0.001f);
             foreach (int sx in S) s.At(V3(sx * 0.0142f, 0, 0)).Slab(P(-0.330f, 0.019f, -0.276f, 0.019f, -0.284f, 0.039f, -0.322f, 0.039f), 0.0036f, 0.0008f, 1);
@@ -460,18 +496,14 @@ public static partial class GunFactory
             foreach (int sx in S)
                 s.SlabZ(0.536f, Band(P(sx * 0.0065f, 0.082f, sx * 0.0115f, 0.089f, sx * 0.013f, 0.097f, sx * 0.0115f, 0.105f, sx * 0.008f, 0.110f), sx * 0.0028f), 0.012f, 0.0006f);
             s.Box(V3(0, 0.093f, 0.536f), V3(0.0024f, 0.016f, 0.0024f), 0.0003f);
-            // the heat shield: half a tube of pressed steel over the barrel, from the receiver nearly to the gas block
+            // the heat shield: half a tube of pressed steel over the barrel, from the handle's collar to the gas block
+            // (it stopped 7 cm short of the gas block, leaving a long bare barrel the real gun does not show)
             var arc = new List<Vector2>();
             for (int a = 0; a <= 180; a += 12) arc.Add(new Vector2(Mathf.Cos(a * Mathf.Deg2Rad) * 0.0245f, by + Mathf.Sin(a * Mathf.Deg2Rad) * 0.0245f));
             for (int a = 180; a >= 0; a -= 12) arc.Add(new Vector2(Mathf.Cos(a * Mathf.Deg2Rad) * 0.0228f, by + Mathf.Sin(a * Mathf.Deg2Rad) * 0.0228f));
-            s.SlabZ(0.351f, arc.ToArray(), 0.238f, 0.0006f);
+            s.SlabZ(0.3925f, arc.ToArray(), 0.245f, 0.0006f);
             // the muzzle device: a slotted cylinder, 10 cm, its end crowned
             s.Rev(0, by, 0.586f, 0.0112f, 0.590f, 0.0118f, 0.676f, 0.0118f, 0.684f, 0.0108f, 0.684f, 0.0050f);
-            // the folding carrying handle, folded down along the left of the heat shield: its hinge on the barrel
-            // socket, the arm, and the grip (11.7 cm, 22 mm thick) - the grip itself is polymer (below)
-            s.Cyl(V3(-0.020f, 0.075f, 0.236f), V3(-0.020f, 0.075f, 0.254f), 0.0055f, 0.0008f, 14);
-            s.BoxAt(V3(-0.036f, 0.070f, 0.247f), V3(0, 0, -14f), V3(0.034f, 0.006f, 0.014f), 0.0012f);
-            s.Box(V3(-0.051f, 0.064f, 0.247f), V3(0.010f, 0.016f, 0.012f), 0.0018f);
         });
         Emit(g, "saw furniture", pkPoly, s =>
         {
@@ -484,11 +516,34 @@ public static partial class GunFactory
                 float y = -0.032f - k * 0.0135f, zc = -0.023f + (y + 0.008f) * 0.24f;
                 s.Box(V3(sx * 0.0134f, y, zc), V3(0.0014f, 0.0022f, 0.036f - k * 0.0012f), 0.0006f);      // (flush with the sides: the fingers lie on them)
             }
-            // the grip of the carrying handle, folded along the left
-            s.seg = 16; s.Rev(-0.051f, 0.064f, 0.253f, 0.0068f, 0.259f, 0.0108f, 0.362f, 0.0108f, 0.370f, 0.0068f);
         });
+        // ---- the carrying handle, RAISED as in the photographs: a collar clamped round the barrel just ahead of the
+        //      receiver, the arm rising from it, the ribbed grip (11.7 cm) running back over the front of the feed cover.
+        //      It is turned 40 degrees to the left about the bore, as the real one swings: the line of the iron sights
+        //      and the optics on the cover stays clear, and the cover still lifts past it ----
+        var carry = Node(g, "CarryHandle", new Vector3(0, by, 0), new Vector3(0, 0, 40f));
+        Emit(carry, "saw carry handle", pkSaw, s =>
+        {
+            s.seg = 24;
+            s.Ring(0, 0, 0.243f, 0.0195f, 0.263f, 0.0195f, 0.263f, 0.0126f, 0.243f, 0.0126f);                            // the collar
+            s.Box(V3(0, 0.0225f, 0.253f), V3(0.014f, 0.010f, 0.020f), 0.0015f);                                         // its hinge lug
+            s.Cyl(V3(-0.009f, 0.0225f, 0.253f), V3(0.009f, 0.0225f, 0.253f), 0.0040f, 0.0006f, 12);                     // the hinge pin
+            s.BoxAt(V3(0, 0.0510f, 0.2575f), V3(9.5f, 0, 0), V3(0.0095f, 0.056f, 0.0110f), 0.0018f);                    // the arm
+            s.Box(V3(0, 0.0805f, 0.2620f), V3(0.0120f, 0.0130f, 0.0160f), 0.0025f);                                     // the elbow
+            s.At(V3(0, 0.0840f, 0.2620f), V3(6f, 0, 0)).Rev(0, 0, -0.118f, 0.0040f, -0.004f, 0.0040f);                 // the rod through the grip
+            s.Home();
+        });
+        Emit(carry, "saw carry grip", pkPoly, s =>
+        {
+            s.seg = 16;
+            s.At(V3(0, 0.0840f, 0.2620f), V3(6f, 0, 0)).Rev(0, 0, -0.116f, 0.0060f, -0.110f, 0.0104f, -0.096f, 0.0104f, -0.092f, 0.0097f, -0.086f, 0.0104f,
+                -0.072f, 0.0104f, -0.068f, 0.0097f, -0.062f, 0.0104f, -0.048f, 0.0104f, -0.044f, 0.0097f, -0.038f, 0.0104f, -0.016f, 0.0104f, -0.010f, 0.0060f);
+            s.Home();
+        });
+
         // ---- the rail handguard round the gas cylinder: Picatinny rails under it and on both sides ----
-        Emit(g, "saw rail handguard", pkSaw, s =>
+        Emit(g, "saw rail handguard", pkOptic, s =>          // (hard-anodised aluminium, not the phosphated steel of the receiver)
+
         {
             s.Slab(Fillet(P(0.236f, -0.008f, 0.436f, -0.008f, 0.436f, 0.031f, 0.236f, 0.031f), 0.004f), 0.048f, 0.003f, 2);
             foreach (float z in new[] { 0.240f, 0.432f }) s.Box(V3(0, 0.0110f, z), V3(0.054f, 0.042f, 0.008f), 0.002f);        // the end rings
@@ -511,9 +566,14 @@ public static partial class GunFactory
             Emit(leg, "saw bipod leg", pkSaw, s =>
             {
                 s.Cyl(V3(-0.006f, 0, 0), V3(0.006f, 0, 0), 0.006f, 0.0008f);
-                s.Cyl(V3(0, 0, 0), V3(0, 0, -0.262f), 0.0046f, 0.0008f, 12);
-                s.Cyl(V3(0, 0, -0.10f), V3(0, 0, -0.118f), 0.0056f, 0.0006f, 12);                 // the collar of the telescoping part
-                s.BoxAt(V3(0, -0.003f, -0.266f), V3(18f, 0, 0), V3(0.016f, 0.004f, 0.022f), 0.0012f);
+                // the outer tube, the collar and its spring catch, the thinner inner leg with its notches, the foot
+                s.Cyl(V3(0, 0, 0), V3(0, 0, -0.140f), 0.0048f, 0.0008f, 12);
+                s.Cyl(V3(0, 0, -0.128f), V3(0, 0, -0.146f), 0.0060f, 0.0006f, 12);
+                s.Box(V3(0, 0.0058f, -0.137f), V3(0.0040f, 0.0030f, 0.012f), 0.0008f);
+                s.Cyl(V3(0, 0, -0.140f), V3(0, 0, -0.250f), 0.0037f, 0.0006f, 10);
+                for (int k = 0; k < 6; k++) s.Cyl(V3(0, 0, -0.156f - k * 0.015f), V3(0, 0, -0.159f - k * 0.015f), 0.0040f, 0.0003f, 10);
+                s.Cyl(V3(0, 0, -0.248f), V3(0, 0, -0.256f), 0.0050f, 0.0008f, 12);
+                s.BoxAt(V3(0, -0.003f, -0.262f), V3(18f, 0, 0), V3(0.016f, 0.0045f, 0.020f), 0.0018f);
             });
         }
         Node(g, "GripL", new Vector3(0, -0.024f, 0.31f));         // the support hand: under the handguard's bottom rail
@@ -534,10 +594,14 @@ public static partial class GunFactory
         });
         Emit(g, "saw stock polymer", pkStock, s =>
         {
-            s.Slab(Fillet(StockOutline(), 0.007f), 0.048f, 0.0060f, 3, Fillet(StockHole(), 0.008f));
-            // the two ribs across the open frame (an X), each side's face flush with the body
-            s.Slab(Band(P(-0.257f, -0.012f, -0.257f, -0.080f), 0.006f), 0.040f, 0.0010f);
-            s.Slab(Band(P(-0.214f, -0.040f, -0.304f, -0.056f), 0.006f), 0.040f, 0.0010f);
+            // (the photographs show no hole through it: the lower part is a panel moulded with an X, its four pockets
+            //  sunk 6 mm into the sides. A core a little thinner, and on each side a skin with the pockets cut through it)
+            s.Slab(Fillet(StockOutline(), 0.007f), 0.040f, 0.0060f, 3);
+            var hole = StockHole(); var c = V2Cross(hole[0], hole[2], hole[1], hole[3]);
+            var pockets = new Vector2[4][];
+            for (int i = 0; i < 4; i++) pockets[i] = Fillet(Shrink(new[] { hole[i], hole[(i + 1) % 4], c }, 0.0035f), 0.0025f, 2);
+            foreach (int sx in S) s.At(V3(sx * 0.0205f, 0, 0)).Slab(Fillet(Shrink(StockOutline(), 0.0012f), 0.006f), 0.007f, 0.0020f, 2, pockets);
+            s.Home();
             // the cheek line along the top and the adjustment lever under the front
             s.Box(V3(0, 0.0605f, -0.250f), V3(0.044f, 0.0030f, 0.120f), 0.0012f);
             s.Box(V3(0, -0.018f, -0.200f), V3(0.012f, 0.008f, 0.026f), 0.0022f);
@@ -564,6 +628,8 @@ public static partial class GunFactory
             foreach (int sz in S) s.Box(V3(0, -0.106f, sz * 0.0405f), V3(0.096f, 0.082f, 0.003f), 0.0016f);               // the stitched panel on each broad face
             foreach (int sx in S) s.Box(V3(sx * 0.0605f, -0.102f, 0), V3(0.003f, 0.086f, 0.056f), 0.0014f);               // and on the narrow sides
         });
+        Emit(pouch, "saw pouch zip", pkBlack, s => { foreach (int sx in S) s.Box(V3(sx * 0.0622f, -0.098f, 0), V3(0.0012f, 0.090f, 0.0055f), 0.0004f); });
+        Emit(pouch, "saw pouch zip pull", pkBare, s => { foreach (int sx in S) s.Box(V3(sx * 0.0630f, -0.050f, 0), V3(0.0015f, 0.012f, 0.0050f), 0.0005f); });
         Emit(pouch, "saw pouch top tall", pkPoly, s => { s.Box(V3(0, -0.006f, 0.0f), V3(0.024f, 0.012f, 0.060f), 0.003f); s.Box(V3(0, -0.050f, 0.0425f), V3(0.028f, 0.012f, 0.004f), 0.0015f); });
         var belt = Node(g, "Belt", new Vector3(0, 0, f + 0.007f));
         var run = new List<Vector2>(); var tray = new List<Vector2>();
@@ -589,8 +655,29 @@ public static partial class GunFactory
     // tube, the lower line sloping down to a deep toe, the heel square to the pad
     static Vector2[] StockOutline() => P(-0.178f, 0.058f, -0.178f, -0.004f, -0.192f, -0.030f, -0.204f, -0.060f, -0.318f, -0.128f,
                                          -0.318f, 0.056f, -0.312f, 0.060f, -0.190f, 0.060f);
-    // the open frame in its lower part (a triangle under the tube, its corners well inside the outline)
+    // the moulded panel in its lower part (its corners well inside the outline): the X runs corner to corner
     static Vector2[] StockHole() => P(-0.214f, -0.026f, -0.300f, -0.010f, -0.300f, -0.100f, -0.222f, -0.052f);
+
+    /// <summary>Where the line a0-a1 crosses the line b0-b1.</summary>
+    static Vector2 V2Cross(Vector2 a0, Vector2 a1, Vector2 b0, Vector2 b1)
+    {
+        Vector2 da = a1 - a0, db = b1 - b0; float den = da.x * db.y - da.y * db.x;
+        if (Mathf.Abs(den) < 1e-9f) return (a0 + b0) * 0.5f;
+        float t = ((b0.x - a0.x) * db.y - (b0.y - a0.y) * db.x) / den; return a0 + da * t;
+    }
+    /// <summary>A simple polygon with every edge moved in by d (each corner where its two moved edges cross).</summary>
+    static Vector2[] Shrink(Vector2[] p, float d)
+    {
+        int n = p.Length; float area = 0; for (int i = 0; i < n; i++) { var a = p[i]; var b = p[(i + 1) % n]; area += a.x * b.y - b.x * a.y; }
+        float sg = area > 0 ? 1 : -1; var r = new Vector2[n];
+        for (int i = 0; i < n; i++)
+        {
+            Vector2 a = p[(i + n - 1) % n], b = p[i], c = p[(i + 1) % n];
+            Vector2 e0 = (b - a).normalized, e1 = (c - b).normalized, n0 = new Vector2(-e0.y, e0.x) * sg * d, n1 = new Vector2(-e1.y, e1.x) * sg * d;
+            r[i] = V2Cross(a + n0, b + n0, b + n1, c + n1);
+        }
+        return r;
+    }
 
     // ---- the 4x combat sight (a generic prismatic 4x32 - no maker's name or mark): a short body that flares to its
     //      objective, the eyepiece behind, the elevation and windage caps, the fibre-optic strip along the top, on a
@@ -616,6 +703,46 @@ public static partial class GunFactory
         Part(o3, cyl, dotGlass, new Vector3(0, ay, -0.0915f), new Vector3(0.033f, 0.0002f, 0.033f), new Vector3(90, 0, 0), "4x lens");
         Part(o3, cyl, dotGlass, new Vector3(0, ay, -0.2345f), new Vector3(0.020f, 0.0002f, 0.020f), new Vector3(90, 0, 0), "4x eyepiece");
         Node(o3, "Sight3", new Vector3(0, ay, -0.262f));
+    }
+
+    /// <summary>The G36's open sights on the top of its carrying handle (flat at y 0.152 from z -0.02 to 0.30), all on the
+    /// eye line of its prefab's "Sight" (y 0.171): at the back the round rear sight - a thin ring, a ghost ring the eye
+    /// looks through, not a peep that closes the picture; on a short rail an open reflex sight, a thin frame and no tube,
+    /// its dot drawn by the weapon at infinity; at the front the G36's post inside its round hood, its tip on the dot.
+    /// Nothing in front of the eye thicker than 2 mm.</summary>
+    static void G36Sights(Transform rifle)
+    {
+        InitPkm();
+        const float ey = 0.171f, top = 0.152f;
+        int[] S = { -1, 1 };
+        Vector2[] Circle(float cx, float cy, float r, int n = 28) { var p = new Vector2[n]; for (int i = 0; i < n; i++) { float a = i * Mathf.PI * 2 / n; p[i] = new Vector2(cx + Mathf.Cos(a) * r, cy + Mathf.Sin(a) * r); } return p; }
+        var g = Node(rifle, "g36 sights", Vector3.zero);
+        // (the rear sight on its own: the view puts it aside while aiming - see ViewModel)
+        Emit(g, "g36 rear sight", pkSaw, s =>
+        {
+            // the rear sight: its base on the handle, a stem, the ring (inside 17 mm across, the rim 1.3 mm)
+            s.Box(V3(0, top + 0.0025f, 0.004f), V3(0.016f, 0.005f, 0.012f), 0.0012f);
+            s.Box(V3(0, top + 0.0060f, 0.004f), V3(0.0060f, 0.0080f, 0.0030f), 0.0008f);
+            s.SlabZ(0.004f, Circle(0, ey, 0.0098f), 0.0030f, 0.0006f, 2, Circle(0, ey, 0.0085f));
+        });
+        Emit(g, "g36 front sight", pkSaw, s =>
+        {
+            // the front sight: its base, the post (its tip on the eye line), the hood round it on two legs
+            s.Box(V3(0, top + 0.0025f, 0.270f), V3(0.014f, 0.005f, 0.010f), 0.0012f);
+            s.Box(V3(0, (top + ey - 0.0002f) * 0.5f, 0.270f), V3(0.0018f, ey - 0.0002f - top, 0.0020f), 0.0004f);
+            s.SlabZ(0.270f, Circle(0, ey - 0.001f, 0.0090f), 0.0030f, 0.0005f, 2, Circle(0, ey - 0.001f, 0.0078f));
+            foreach (int sx in S) s.Box(V3(sx * 0.0058f, top + 0.0055f, 0.270f), V3(0.0022f, 0.0060f, 0.0030f), 0.0005f);
+        });
+        Emit(g, "g36 reflex sight", pkOptic, s =>
+        {
+            // a short rail on the handle, the low clamp, the emitter at the back, the open window at the front
+            s.Box(V3(0, top + 0.0015f, 0.095f), V3(0.0156f, 0.0030f, 0.050f), 0.0006f);
+            for (int k = 0; k < 5; k++) s.Box(V3(0, top + 0.0035f, 0.075f + k * 0.010f), V3(0.0212f, 0.0030f, 0.0053f), 0.0008f);
+            s.Box(V3(0, top + 0.0075f, 0.095f), V3(0.026f, 0.005f, 0.044f), 0.0015f);
+            s.Box(V3(0, top + 0.0120f, 0.080f), V3(0.008f, 0.005f, 0.012f), 0.0015f);
+            s.SlabZ(0.112f, Fillet(RectZY(-0.0138f, 0.0138f, top + 0.0085f, ey + 0.0103f), 0.004f), 0.0035f, 0.0008f, 2,
+                    Fillet(RectZY(-0.0120f, 0.0120f, ey - 0.0085f, ey + 0.0085f), 0.0028f));
+        });
     }
 
     /// <summary>A stock's outline drawn at one length, brought to another: every point behind the receiver (z -0.150)

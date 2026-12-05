@@ -24,7 +24,7 @@ public static partial class GunFactory
     static Material salBurntPaint;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetSaloon() { salParts = null; salTried = false; salVariant.Clear(); salMat.Clear(); salPaint.Clear(); salBurntPaint = null; salGeo = null; sealCache.Clear(); sealMat = null; SealsMade = SealLoops = 0; }
+    static void ResetSaloon() { salParts = null; salTried = false; salVariant.Clear(); salMat.Clear(); salPaint.Clear(); salBurntPaint = null; salGeo = null; sealCache.Clear(); sealMat = null; SealsMade = SealLoops = 0; BadgeTris = 0; }
 
     public enum SaloonState { Clean, Shot, Burnt, Overturned, Crashed }
     public static bool SaloonReady { get { LoadSaloon(); return salParts != null && salParts.Count > 0; } }
@@ -60,12 +60,51 @@ public static partial class GunFactory
                 for (int k = 0; k < ns; k++) { names[k] = Str(); int ni = br.ReadInt32(); tris[k] = new int[ni]; for (int i = 0; i < ni; i++) tris[k][i] = br.ReadInt32(); }
                 // a part's own pivot: its vertices are about it; the body's world offset is its "at"
                 var origin = p.parent == "" ? p.at : Vector3.zero;
+                if (p.name == "body") DropBadge(ref pos, ref nrm, names, tris);
                 (p.mesh, p.mats) = BoxMapped(p.name, pos, nrm, names, tris, origin);
                 salParts.Add(p);
             }
         }
         Debug.Log($"[saloon] read {salParts.Count} parts, {CountTris()} triangles");
     }
+    // no maker's face on a car of the town (the owner: never a logo or a brand): the model's twin upright grilles in the
+    // middle of the nose - their chrome surrounds and their slats - are taken out, and a plain grille goes into the body in
+    // their place (a dark backing, five level slats flush with the grilles either side, a plain top bar), so it crumples,
+    // burns and turns over with the rest of the nose
+    public static int BadgeTris;
+    static bool InBadge(Vector3 c) => Mathf.Abs(c.x) < 0.225f && c.z > 2.0f && c.y > 0.49f && c.y < 0.72f;
+    static void DropBadge(ref Vector3[] pos, ref Vector3[] nrm, string[] names, int[][] tris)
+    {
+        int plastic = -1;
+        for (int k = 0; k < names.Length; k++)
+        {
+            if (names[k] == "plastic") plastic = k;
+            if (names[k] != "chrome" && names[k] != "plastic") continue;
+            var keep = new List<int>(tris[k].Length);
+            for (int i = 0; i + 2 < tris[k].Length; i += 3)
+            {
+                var c = (pos[tris[k][i]] + pos[tris[k][i + 1]] + pos[tris[k][i + 2]]) / 3f;
+                if (InBadge(c)) { BadgeTris++; continue; }
+                keep.Add(tris[k][i]); keep.Add(tris[k][i + 1]); keep.Add(tris[k][i + 2]);
+            }
+            tris[k] = keep.ToArray();
+        }
+        if (plastic < 0 || BadgeTris == 0) return;
+        var s = new Sculpt();
+        s.Box(new Vector3(0, 0.605f, 2.03f), new Vector3(0.46f, 0.21f, 0.012f), 0.002f);
+        for (int i = 0; i < 5; i++) s.Box(new Vector3(0, 0.52f + i * 0.042f, 2.065f), new Vector3(0.45f, 0.012f, 0.05f), 0.003f);
+        s.Box(new Vector3(0, 0.712f, 2.07f), new Vector3(0.46f, 0.014f, 0.04f), 0.004f);
+        int b0 = pos.Length, add = s.v.Count;
+        System.Array.Resize(ref pos, b0 + add); System.Array.Resize(ref nrm, b0 + add);
+        var t = new List<int>(tris[plastic]);
+        for (int i = 0; i + 2 < add; i += 3)
+        {
+            var n = Vector3.Cross(s.v[i + 1] - s.v[i], s.v[i + 2] - s.v[i]).normalized;
+            for (int j = 0; j < 3; j++) { pos[b0 + i + j] = s.v[i + j]; nrm[b0 + i + j] = n; t.Add(b0 + i + j); }
+        }
+        tris[plastic] = t.ToArray();
+    }
+
     static int CountTris() { int t = 0; foreach (var p in salParts) for (int k = 0; k < p.mesh.subMeshCount; k++) t += (int)p.mesh.GetIndexCount(k) / 3; return t; }
 
     // a vertex for every (corner, facing) - up, along x, along z - each with its texture coordinates laid out by that
@@ -138,9 +177,11 @@ public static partial class GunFactory
             if (w.y > 0.2f) v[i] += n[i] * dent;
             if (crush)
             {
-                float k = SS(0.92f, 1.36f, w.y);
-                v[i].y -= 0.19f * k + 0.04f * k * Mathf.PerlinNoise(w.z * 1.3f + ox, w.x * 1.1f);
-                v[i].x *= 1f - 0.05f * k;                         // the pillars bow outward a little and the roof sags between them
+                // driven well down (the car lies on its shoulders, a hand's breadth off the road, not on stilts), spread over
+                // the whole height of the glass so the pillars fold and no skin passes through another
+                float k = SS(0.86f, 1.40f, w.y);
+                v[i].y -= 0.27f * k + 0.04f * k * Mathf.PerlinNoise(w.z * 1.3f + ox, w.x * 1.1f);
+                v[i].x *= 1f - 0.07f * k;                         // the pillars bow outward a little and the roof sags between them
                 v[i].z += 0.06f * k * Mathf.Sign(w.x);
             }
         }

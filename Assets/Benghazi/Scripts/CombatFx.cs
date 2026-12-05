@@ -317,6 +317,29 @@ public static class CombatFx
         }
     }
 
+    /// <summary>How much thick smoke stands across the line a-b (a camera's view of something): the dense puffs, big
+    /// enough to hide a jet, whose middle is within half their size of the line, weighted by how solid they are.</summary>
+    static ParticleSystem.Particle[] smokeBuf;
+    public static float SmokeAcross(Vector3 a, Vector3 b)
+    {
+        if (!Ready() || !soft) return 0;
+        int n = soft.particleCount; if (n == 0) return 0;
+        if (smokeBuf == null || smokeBuf.Length < n) smokeBuf = new ParticleSystem.Particle[Mathf.NextPowerOfTwo(n)];
+        n = soft.GetParticles(smokeBuf, n);
+        var ab = b - a; float len2 = Mathf.Max(ab.sqrMagnitude, 1e-4f), sum = 0;
+        for (int i = 0; i < n; i++)
+        {
+            var q = smokeBuf[i]; var c = q.GetCurrentColor(soft); float sz = q.GetCurrentSize(soft);
+            if (sz < 1.5f || c.a < 90) continue;
+            var p = q.position; float t = Mathf.Clamp01(Vector3.Dot(p - a, ab) / len2);
+            if ((a + ab * t - p).magnitude < sz * 0.5f) sum += c.a / 255f * (1f - (c.r + c.g + c.b) / 765f * 0.5f);
+        }
+        return sum;
+    }
+
+    /// <summary>One soft puff of dust / spray (a helicopter's downwash): where, how it moves, how big, how long.</summary>
+    public static void Dust(Vector3 p, Vector3 v, float size, float life, Color32 c) { if (Ready()) Emit(soft, p, v, size, life, c); }
+
     /// <summary>The player takes a round: the view jolts and he hears it land.</summary>
     public static void PlayerHit(Vector3 from)
     {

@@ -30,16 +30,19 @@ public static partial class GunFactory
         // the black oxide of the Izhmash rifles: deep, even, a dull sheen (no worn-bare patches: below zero)
         var tSvd = Upload(SteelData(512, -0.4f, 61, new Color32(30, 31, 34, 255), 0.64f, 0.44f, 0.14f), "SvdSteel");
         mSvdSteel = Pbr("SvdSteel", tSvd, Color.white, 1f, 0.35f);
-        mSvdWood = new Material(mWood) { name = "SvdWood" }; mSvdWood.SetColor("_BaseColor", new Color(0.70f, 0.40f, 0.25f));    // the red-brown laminate of the photographs
+        // the stock and handguard: their own laminate - fewer, thicker plies than the AK's, a longer wavier grain, a
+        // satin lacquer - stained the deep red-brown of the photographs (the AK's wood tinted orange read as paint)
+        var tSvdWood = Upload(WoodData(1024, 512, 73, 9, 0.12f, 0.85f), "SvdWood");
+        mSvdWood = Pbr("SvdWood", tSvdWood, new Color(0.88f, 0.56f, 0.40f), 1f, 1f);      // deeper: under the armory's warm lamps 1/0.7/0.52 read orange
         mSvdCheek = new Material(mPoly) { name = "SvdCheek" }; mSvdCheek.SetColor("_BaseColor", new Color(0.95f, 0.72f, 0.62f));   // dark brown leatherette
         mSvdCan = Pbr("SvdCan", tSvd, new Color(0.78f, 0.78f, 0.80f), 0.7f, 0.25f);                                                // the suppressor: flat black
         MeshPlan Plan(Material mat, float su, float sv, bool metal) { var p = One(su, sv, 2, metal); p.mats[0] = mat; return p; }
-        svSteel = Plan(mSvdSteel, 0.16f, 0.16f, true); svWood = Plan(mSvdWood, 0.30f, 0.11f, false); svCheek = Plan(mSvdCheek, 0.09f, 0.09f, false);
+        svSteel = Plan(mSvdSteel, 0.16f, 0.16f, true); svWood = Plan(mSvdWood, 0.40f, 0.10f, false); svCheek = Plan(mSvdCheek, 0.09f, 0.09f, false);
         svCan = Plan(mSvdCan, 0.16f, 0.16f, true); svRubber = Plan(rubber, 0.08f, 0.08f, false);
     }
 
     /// <summary>The sniper rifle: the SVD, with or without its suppressor (by default the one the player chose).</summary>
-    public static Transform Sniper(Transform parent) => Svd(parent, HeroRoster.SvdSuppressed);
+    public static Transform Sniper(Transform parent) { var t = Svd(parent, HeroRoster.SvdSuppressed); SetSkin(t, SvdSkin, SvdCamoFull); return t; }      // the player's: in the finish he chose
 
     public static Transform Svd(Transform parent, bool suppressed)
     {
@@ -141,23 +144,30 @@ public static partial class GunFactory
         });
         Node(g, "GripL", new Vector3(0, 0.012f, 0.27f));             // the support hand under the handguard
 
-        // ---- the skeleton stock: pistol grip, the big opening, the straight lower bar, the slot by the butt ----
+        // ---- the skeleton stock ----
+        // Traced off the owner's side photograph column by column (the wood's edges, 1 px = 0.7 mm there) and the
+        // close photograph of the stock: a short pistol grip raked back, 50 mm front to back, flaring to a heel at
+        // the bottom; the main opening only from the grip to under the front of the cheek rest (130 mm, not the
+        // whole stock); the lower bar rising gently from the toe to the grip, 13 mm deep at the front and 19 at the
+        // back; the solid rear part with its rounded square hole for the hand and the sling; the comb dropping
+        // under the cheek rest. Receiver to butt plate 270 mm (1225 mm over all with the 620 mm barrel).
         Emit(g, "svd stock", svWood, s => s.Slab(
-            Fillet(P(-0.125f, 0.060f, -0.125f, 0.004f, -0.066f, 0.000f, -0.072f, -0.020f, -0.096f, -0.098f, -0.106f, -0.112f, -0.130f, -0.116f,
-                     -0.160f, -0.110f, -0.440f, -0.104f, -0.452f, -0.098f, -0.452f, 0.034f, -0.440f, 0.040f, -0.210f, 0.046f, -0.160f, 0.052f), 0.007f),
+            Fillet(P(-0.125f, 0.060f, -0.125f, 0.004f, -0.066f, 0.000f, -0.072f, -0.022f, -0.081f, -0.040f, -0.089f, -0.058f, -0.095f, -0.072f, -0.100f, -0.080f,
+                     -0.130f, -0.081f, -0.144f, -0.0735f, -0.158f, -0.064f, -0.170f, -0.0555f, -0.206f, -0.057f, -0.251f, -0.066f, -0.309f, -0.072f, -0.386f, -0.078f,
+                     -0.386f, 0.033f, -0.330f, 0.033f, -0.318f, 0.026f, -0.190f, 0.026f, -0.178f, 0.035f, -0.140f, 0.036f, -0.128f, 0.052f), 0.007f),
             0.036f, 0.0055f, 3,
-            Fillet(P(-0.150f, 0.018f, -0.153f, -0.004f, -0.168f, -0.070f, -0.180f, -0.079f, -0.372f, -0.077f, -0.380f, -0.069f, -0.380f, 0.008f, -0.372f, 0.016f), 0.012f),
-            Fillet(RectZY(-0.415f, -0.402f, -0.066f, -0.012f), 0.0062f, 2)));
+            Fillet(P(-0.137f, 0.012f, -0.140f, -0.020f, -0.146f, -0.034f, -0.156f, -0.040f, -0.250f, -0.047f, -0.258f, -0.041f, -0.258f, 0.008f, -0.250f, 0.013f), 0.008f),
+            Fillet(RectZY(-0.362f, -0.330f, -0.039f, 0.012f), 0.0125f, 3)));
+        // the cheek rest: a pad of leatherette over the comb, from over the opening's back to near the butt
         Emit(g, "svd cheek rest", svCheek, s =>
         {
-            s.Slab(Fillet(P(-0.214f, 0.043f, -0.362f, 0.039f, -0.368f, 0.050f, -0.358f, 0.067f, -0.226f, 0.071f, -0.212f, 0.058f), 0.006f), 0.040f, 0.0055f, 3);
+            s.Slab(Fillet(P(-0.188f, 0.026f, -0.318f, 0.026f, -0.322f, 0.036f, -0.312f, 0.050f, -0.200f, 0.057f, -0.188f, 0.046f), 0.006f), 0.040f, 0.0055f, 3);
         });
         Emit(g, "svd stock steel", svSteel, s =>
         {
-            s.Slab(Fillet(RectZY(-0.461f, -0.451f, -0.100f, 0.037f), 0.004f, 2), 0.037f, 0.0016f, 2);           // butt plate
-            foreach (float y in new[] { -0.080f, 0.018f }) s.Dome(V3(0, y, -0.4612f), V3(0, 0, -1), 0.0030f, 0.0010f);
-            foreach (int sx in S) s.Box(V3(sx * 0.0212f, 0.047f, -0.290f), V3(0.0028f, 0.020f, 0.022f), 0.0009f);  // the cheek rest's clamp
-            s.Box(V3(0, 0.026f, -0.290f), V3(0.044f, 0.004f, 0.022f), 0.0009f);
+            s.Slab(Fillet(RectZY(-0.395f, -0.385f, -0.079f, 0.034f), 0.004f, 2), 0.037f, 0.0016f, 2);           // butt plate
+            foreach (float y in new[] { -0.062f, 0.016f }) s.Dome(V3(0, y, -0.3952f), V3(0, 0, -1), 0.0030f, 0.0010f);
+            foreach (int sx in S) s.Box(V3(sx * 0.0212f, 0.032f, -0.250f), V3(0.0028f, 0.022f, 0.020f), 0.0009f);  // the cheek rest's clamp, at the opening's back
         });
 
         // ---- the 10-round magazine ----

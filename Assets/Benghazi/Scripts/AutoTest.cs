@@ -166,14 +166,72 @@ public class AutoTest : MonoBehaviour
         yield return Inspect($"grip_{tag}_right_below.png", pg + new Vector3(0.02f, -0.16f, 0.05f), pg);
     }
 
+    // a rifle of the first slot (1 AK-74, 2 FAL) fired, reloaded with rounds left and from empty: its magazine out and
+    // in, its handle racked, shots of each
+    IEnumerator RifleDrill(WeaponController gun, int kind, string tag)
+    {
+        HeroRoster.Rifle = kind; gun.ApplyLoadout(); yield return null;
+        gun.switchTo = 0; yield return new WaitForSeconds(1.6f);
+        gun.aimHeld = true; yield return new WaitForSeconds(0.7f);
+        yield return Shot(tag + "_aim.png");
+        int m0 = gun.W.mag; gun.fireHeld = true; yield return new WaitForSeconds(0.5f); gun.fireHeld = false;
+        if (kind == GunFactory.RifleAk74)
+        {
+            // the fire selector: on fire (turned down) in the hands, and still there after the burst and the reloads below
+            float sd = gun.View.SelectorDeg();
+            log.WriteLine($"{tag} selector in the hands: {sd:F0} deg (fire = {GunFactory.SelectorFireDeg:F0}, safe = 0) - {(Mathf.Abs(sd - GunFactory.SelectorFireDeg) < 0.5f ? "PASS: on fire" : "FAIL")}");
+        }
+        log.WriteLine($"{tag}: {gun.W.name}, burst {m0} -> {gun.W.mag} rounds, rpm {gun.W.rpm}, damage {gun.W.damage}, magazine {gun.W.magSize} + {gun.W.reserve}");
+        gun.aimHeld = false; yield return new WaitForSeconds(0.8f);
+        IEnumerator Press() { float w0 = Time.time; while (!gun.Reloading && Time.time - w0 < 2f) { gun.reloadPressed = true; yield return null; } }
+        int b = gun.W.mag; yield return Press(); float t0 = Time.time, len = gun.ReloadLen(true);
+        log.WriteLine($"{tag} tactical reload started: {gun.Reloading}");
+        while (Time.time - t0 < len * 0.34f) yield return null; yield return Shot(tag + "_reload_magout.png");
+        while (Time.time - t0 < len * 0.49f) yield return null; yield return Shot(tag + "_reload_magin.png");
+        while (Time.time - t0 < len * 1.1f) yield return null;
+        log.WriteLine($"{tag} tactical reload: mag {b} -> {gun.W.mag}, reserve {gun.W.reserve}, {len:F1} s");
+        gun.W.mag = 0; yield return Press(); t0 = Time.time; len = gun.ReloadLen(false);
+        while (Time.time - t0 < len * ViewModel.ReloadStripAt) yield return null; yield return Shot(tag + "_reload_drop.png");
+        while (Time.time - t0 < len * ViewModel.ReloadRackAt) yield return null; yield return Shot(tag + "_reload_rack.png");
+        log.WriteLine($"{tag} empty reload: handle drawn {gun.View.BoltBack(0) * 1000:F0} mm at the rack");
+        if (kind == GunFactory.RifleG36)
+        {
+            // the G36's lever swung out at the rack: close-ups of the working hand on it, from its side and from above
+            log.WriteLine($"{tag} rack: {gun.View.LeverDebug()}");
+            var hp = gun.View.LeverCam();
+            yield return Inspect(tag + "_rack_side.png", hp + new Vector3(0.26f, 0.06f, 0.02f), hp);
+            yield return Inspect(tag + "_rack_top.png", hp + new Vector3(0.05f, 0.27f, -0.04f), hp);
+        }
+        while (Time.time - t0 < len * 1.1f) yield return null;
+        log.WriteLine($"{tag} empty reload: mag 0 -> {gun.W.mag}, reserve {gun.W.reserve}, {len:F1} s");
+        if (kind == GunFactory.RifleAk74) log.WriteLine($"{tag} selector after the reloads: {gun.View.SelectorDeg():F0} deg - {(Mathf.Abs(gun.View.SelectorDeg() - GunFactory.SelectorFireDeg) < 0.5f ? "PASS" : "FAIL")}");
+        // the desert camouflage on it: swapped in, seen in the hands and from its side, the rifle still working, swapped out
+        HeroRoster.RifleCamo = 1; gun.ApplyLoadout(); gun.switchTo = 0; yield return new WaitForSeconds(1.2f);   // (the Saiqa desert: its polymer material is still named GunCamoDesert)
+        int camoR = 0, plainR = 0;
+        foreach (var r in gun.View.GetComponentsInChildren<MeshRenderer>(false))
+            foreach (var m in r.sharedMaterials) { if (m && m.name == "GunCamoDesert") camoR++; else if (m && m.name == "GunPolymer") plainR++; }
+        log.WriteLine($"{tag} desert camo: {camoR} painted parts, {plainR} left black (the magazine) - {(camoR > 0 ? "PASS" : "FAIL")}");
+        yield return Shot(tag + "_camo_ready.png");
+        var cs = gun.View.HandCam(true);
+        yield return Inspect(tag + "_camo_side.png", cs + new Vector3(0.55f, 0.06f, -0.12f), cs + new Vector3(0, 0, -0.2f));
+        gun.aimHeld = true; yield return new WaitForSeconds(0.7f); yield return Shot(tag + "_camo_aim.png");
+        int c0 = gun.W.mag; gun.fireHeld = true; yield return new WaitForSeconds(0.4f); gun.fireHeld = false; gun.aimHeld = false;
+        log.WriteLine($"{tag} desert camo fires: {c0} -> {gun.W.mag} rounds - {(gun.W.mag < c0 ? "PASS" : "FAIL")}");
+        HeroRoster.RifleCamo = 0; gun.ApplyLoadout(); yield return new WaitForSeconds(0.3f);
+        HeroRoster.Rifle = 0; gun.ApplyLoadout(); yield return null;
+        log.WriteLine($"{tag} back to the AK-47: {gun.Get(0).name}, rpm {gun.Get(0).rpm}, magazine {gun.Get(0).magSize} + {gun.Get(0).reserve}");
+    }
+
     // every weapon in his hands, ready and aiming: each joint of each finger against the gun's real surface (none inside
     // it, none hanging off it), and close-ups of both hands from outside and from the far side
     IEnumerator AllGrips(WeaponController gun)
     {
-        var list = new (int slot, int mg, string name)[] { (0, -1, "ak"), (3, 0, "pkm"), (3, 1, "m249"), (1, -1, "svd"), (4, -1, "rpg") };
+        var list = new (int slot, int mg, string name)[] { (0, -1, "ak"), (0, -2, "ak74"), (0, -3, "fal"), (0, -4, "g36"), (3, 0, "pkm"), (3, 1, "m249"), (1, -1, "svd"), (4, -1, "rpg") };      // mg -2 / -3: the AK-74 / the FAL (when installed)
         int bad = 0;
         foreach (var (slot, mg, nm) in list)
         {
+            int rifle = mg == -2 ? 1 : mg == -3 ? 2 : mg == -4 ? 3 : 0;
+            if (rifle > 0 && !GunFactory.RifleInstalled(rifle)) { log.WriteLine($"hands on the {nm}: not installed - skipped"); continue; } if (HeroRoster.Rifle != rifle) { HeroRoster.Rifle = rifle; gun.ApplyLoadout(); yield return null; }
             if (mg >= 0) { HeroRoster.MachineGun = mg; gun.ApplyLoadout(); yield return null; }
             gun.switchTo = slot; yield return new WaitForSeconds(1.6f);
             for (int a = 0; a < 2; a++)
@@ -192,6 +250,7 @@ public class AutoTest : MonoBehaviour
             }
             gun.aimHeld = false;
         }
+        if (HeroRoster.Rifle != 0) { HeroRoster.Rifle = 0; gun.ApplyLoadout(); }
         log.WriteLine($"hands on all weapons: {bad} poses with a finger inside or off the gun - {(bad == 0 ? "PASS" : "FAIL")}");
     }
 
@@ -295,7 +354,285 @@ public class AutoTest : MonoBehaviour
             log.WriteLine(gun.View.GripGeometry());
             log.WriteLine("contact: " + gun.View.GripContact());
             yield return AllGrips(gun);
-            gun.aimHeld = false; yield break;
+            gun.aimHeld = false;
+            if (GunFactory.RifleInstalled(1)) yield return RifleDrill(gun, 1, "ak74");
+            if (GunFactory.RifleInstalled(2)) yield return RifleDrill(gun, 2, "fal");
+            if (GunFactory.RifleInstalled(3)) yield return RifleDrill(gun, 3, "g36");
+            yield break;
+        }
+        if (System.Environment.CommandLine.Contains("-camoonly"))
+        {
+            // every finish on every gun that has one, in the hands: what was painted (and that the magazine was not),
+            // that the gun still fires, the frame time while the paint is made and after it; a picture from its side
+            var farK = targets[targets.Length - 1];
+            var guns = new System.Collections.Generic.List<(int slot, int second, int rifle, int mg, string nm)> { (3, 0, 0, 0, "pkm"), (3, 0, 0, 1, "m249"), (1, 2, 0, 0, "svd") };
+            if (GunFactory.RifleInstalled(1)) guns.Add((0, 0, 1, 0, "ak74"));
+            if (GunFactory.RifleInstalled(3)) guns.Add((0, 0, 3, 0, "g36"));
+            int bad = 0;
+            foreach (var (slot, second, rk, mg, nm) in guns)
+                for (int p = 0; p < GunFactory.CamoCount; p++)
+                {
+                    HeroRoster.SecondWeapon = second; HeroRoster.PrimaryWeapon = second == 0 ? 0 : 3; HeroRoster.Rifle = rk; HeroRoster.MachineGun = mg;
+                    HeroRoster.RifleCamo = slot == 0 ? p : 0; HeroRoster.SvdCamo = slot == 1 ? p : 0; HeroRoster.MgCamo = slot == 3 ? p : 0;
+                    float made0 = GunFactory.SkinMs; float worst = 0; float k0 = Time.realtimeSinceStartup;
+                    gun.ApplyLoadout(); gun.switchTo = slot;
+                    while (Time.realtimeSinceStartup - k0 < 1.4f) { worst = Mathf.Max(worst, Time.unscaledDeltaTime * 1000f); yield return null; }
+                    if (gun.current != slot) { log.WriteLine($"camo {nm} {p}: NOT switched to it (slot {gun.current})"); bad++; continue; }
+                    int frames = 0; float sum = 0; k0 = Time.realtimeSinceStartup;
+                    while (Time.realtimeSinceStartup - k0 < 1f) { sum += Time.unscaledDeltaTime * 1000f; frames++; yield return null; }
+                    int painted = 0, magPainted = 0, parts = 0; Transform magT = null;
+                    foreach (var r in gun.View.GetComponentsInChildren<MeshRenderer>(false))
+                    {
+                        if (!r.enabled) continue; parts++;
+                        bool sk = false; foreach (var m in r.sharedMaterials) if (GunFactory.IsSkin(m)) sk = true;
+                        if (!sk) continue; painted++;
+                        for (var tt = r.transform; tt; tt = tt.parent) if (tt.name == "Magazine") { magPainted++; magT = tt; break; }
+                    }
+                    bool ok = (p == 0 ? painted == 0 : painted > 0) && magPainted == 0;
+                    LookAt(farK.transform.position + Vector3.up * 0.55f); yield return new WaitForSeconds(0.2f);
+                    int c0 = gun.W.mag; gun.fireHeld = true; yield return new WaitForSeconds(0.35f); gun.fireHeld = false;
+                    bool fired = gun.W.mag < c0; ok &= fired; if (!ok) bad++;
+                    log.WriteLine($"camo {nm} {GunFactory.SkinName(p),-12}: painted {painted} of {parts} parts, magazine painted {magPainted}; fires {c0} -> {gun.W.mag}; " +
+                                  $"paint made in {GunFactory.SkinMs - made0:F0} ms, worst frame {worst:F0} ms, then {sum / Mathf.Max(1, frames):F1} ms a frame - {(ok ? "PASS" : "FAIL")}");
+                    Vector3 hr = gun.View.HandCam(false), hl = gun.View.HandCam(true), mid = (hr + hl) * 0.5f;
+                    yield return Inspect($"camo_{nm}_{p}_side.png", mid + new Vector3(0.70f, 0.08f, 0.05f), mid + new Vector3(0, 0, 0.05f));
+                    if (p >= 2) yield return Inspect($"camo_{nm}_{p}_close.png", hl + new Vector3(0.24f, 0.05f, 0.04f), hl);
+                }
+            log.WriteLine($"camo: {GunFactory.SkinTexturesMade} textures made in {GunFactory.SkinMs:F0} ms in all; failures {bad} - {(bad == 0 ? "PASS" : "FAIL")}");
+            log.WriteLine("done"); log.Flush();
+            Application.Quit(); yield break;
+        }
+        if (System.Environment.CommandLine.Contains("-kitonly"))
+        {
+            // the rifles' accessories (GunRifleKit): each rifle bare, with the suppressor and the laser, with the
+            // suppressor and the light. What is on the gun in the hands; the "Muzzle" point at the can's front (the
+            // flame and the tracer come out there); the clamp clear of the support hand; the shot quiet with the can;
+            // the laser's dot on what the bore points at; the light lit and dark on its switch; the frame time.
+            var farK = targets[targets.Length - 1]; int bad = 0;
+            var rifles = new System.Collections.Generic.List<(int rk, string nm)> { (0, "ak47") };
+            if (GunFactory.RifleInstalled(1)) rifles.Add((1, "ak74"));
+            if (GunFactory.RifleInstalled(2)) rifles.Add((2, "fal"));
+            if (GunFactory.RifleInstalled(3)) rifles.Add((3, "g36"));
+            Transform Active(string name) { foreach (var t in gun.View.GetComponentsInChildren<Transform>(false)) if (t.name == name) return t; return null; }
+            var fx = gun.GetComponent<RifleKitFx>();
+            foreach (var (rk, nm) in rifles)
+                foreach (var (sup, side) in new[] { (false, 0), (true, 1), (true, 2) })
+                {
+                    HeroRoster.SecondWeapon = 0; HeroRoster.PrimaryWeapon = 0; HeroRoster.Rifle = rk; HeroRoster.RifleOptic = side == 1 ? 2 : 0;
+                    HeroRoster.RifleSuppressed = sup; HeroRoster.RifleSide = side; HeroRoster.RifleCamo = rk != 0 && side == 2 ? 2 : 0; HeroRoster.RifleCamoFull = rk != 0 && side == 2;
+                    RifleKitFx.LightOn = false;
+                    gun.ApplyLoadout(); gun.switchTo = 0; yield return new WaitForSeconds(1.4f);
+                    if (gun.current != 0) { log.WriteLine($"kit {nm} {sup}/{side}: NOT switched to it (slot {gun.current})"); bad++; continue; }
+                    var can = Active("rifle suppressor"); var laser = Active("rifle laser"); var lamp = Active("rifle light"); var clamp = Active("rifle side clamp");
+                    var muzzle = Active("Muzzle"); var home = Active("Muzzle home");
+                    float ahead = muzzle && home && muzzle.parent ? muzzle.parent.InverseTransformPoint(muzzle.position).z - muzzle.parent.InverseTransformPoint(home.position).z : float.NaN;
+                    bool ok = (can != null) == sup && (laser != null) == (side == 1) && (lamp != null) == (side == 2) && (clamp != null) == (side > 0);
+                    ok &= sup ? ahead > 0.10f && ahead < 0.20f : Mathf.Abs(ahead) < 0.002f;
+                    // the clamp against the support hand: its nearest point from where the hand holds
+                    var c = Camera.main; float clear = float.NaN;
+                    if (clamp && c)
+                    {
+                        var hand = c.transform.TransformPoint(gun.View.HandCam(true)); clear = 9f;
+                        foreach (var r in clamp.GetComponentsInChildren<MeshRenderer>(false)) clear = Mathf.Min(clear, Vector3.Distance(r.bounds.ClosestPoint(hand), hand));
+                        ok &= clear > 0.08f;
+                    }
+                    // the coat on the kit: painted with the full coat, the lenses never
+                    string coat = "";
+                    if (side == 2 && rk != 0)
+                    {
+                        int kp = 0, lensP = 0;
+                        foreach (var r in (clamp ? clamp : gun.View.transform).GetComponentsInChildren<MeshRenderer>(false))
+                        { bool sk = false; foreach (var m in r.sharedMaterials) if (GunFactory.IsSkin(m)) sk = true; if (sk) kp++; if (sk && r.name.Contains("lens")) lensP++; }
+                        if (can) foreach (var r in can.GetComponentsInChildren<MeshRenderer>(false)) foreach (var m in r.sharedMaterials) if (GunFactory.IsSkin(m)) { kp++; break; }
+                        ok &= kp >= 2 && lensP == 0; coat = $"; full coat on the kit: {kp} parts painted, lenses painted {lensP}";
+                    }
+                    LookAt(farK.transform.position + Vector3.up * 0.55f); yield return new WaitForSeconds(0.4f);
+                    // the laser's dot from the hip
+                    string dot = "";
+                    if (side == 1)
+                    {
+                        yield return new WaitForSeconds(0.2f);
+                        bool shown = fx && fx.DotShown; float off = shown && c ? Vector3.Angle(c.transform.forward, fx.DotAt - c.transform.position) : float.NaN;
+                        ok &= shown && off < 8f; dot = $"; laser dot {(shown ? $"on, {off:F1} deg from the middle of the view" : "NOT shown")}";
+                        gun.aimHeld = true; yield return new WaitForSeconds(1.2f);
+                        bool hidden = fx && !fx.DotShown; ok &= hidden; dot += hidden ? ", gone on the sights" : ", STILL there on the sights";
+                        gun.aimHeld = false; yield return new WaitForSeconds(0.6f);
+                    }
+                    yield return Shot($"kit_{nm}_{(sup ? "can" : "bare")}_{side}_hip.png");
+                    // the light: lit and dark, and the frames it costs
+                    string lt = "";
+                    if (side == 2)
+                    {
+                        // settled first (a rifle just built learns its hold and makes its paint over the first
+                        // seconds), then dark, lit, dark again - 2 s each - and the paint made inside the window
+                        yield return new WaitForSeconds(3f);
+                        float skin0 = GunFactory.SkinMs;
+                        IEnumerator Window(System.Action<float> put) { float k0 = Time.realtimeSinceStartup; int kf = Time.frameCount; yield return new WaitForSeconds(2f); put((Time.realtimeSinceStartup - k0) * 1000f / Mathf.Max(1, Time.frameCount - kf)); }
+                        float dark = 0, lit = 0, dark2 = 0;
+                        yield return Window(v => dark = v);
+                        RifleKitFx.LightOn = true; yield return new WaitForSeconds(0.3f);
+                        yield return Window(v => lit = v);
+                        bool on = fx && fx.LampLit; yield return Shot($"kit_{nm}_light_on.png");
+                        RifleKitFx.LightOn = false; yield return new WaitForSeconds(0.3f);
+                        yield return Window(v => dark2 = v);
+                        bool off = fx && !fx.LampLit; ok &= on && off;
+                        lt = $"; light {(on ? "lit" : "NOT lit")} then {(off ? "dark" : "STILL lit")}; ms a frame: dark {dark:F1}, lit {lit:F1}, dark again {dark2:F1} (paint made in the window {GunFactory.SkinMs - skin0:F0} ms)";
+                    }
+                    Vector3 hr = gun.View.HandCam(false), hl = gun.View.HandCam(true), mid = (hr + hl) * 0.5f;
+                    yield return Inspect($"kit_{nm}_{(sup ? "can" : "bare")}_{side}_side.png", mid + new Vector3(0.75f, 0.06f, 0.16f), mid + new Vector3(0, 0.02f, 0.16f));
+                    if (clamp && c) { var cc = c.transform.InverseTransformPoint(clamp.position); yield return Inspect($"kit_{nm}_{side}_clamp.png", cc + new Vector3(0.30f, 0.06f, -0.04f), cc + new Vector3(0, 0, 0.03f)); }
+                    // fired: quiet with the can (heard 14 m off, not 45)
+                    int c0 = gun.W.mag; gun.fireHeld = true; yield return new WaitForSeconds(0.3f); gun.fireHeld = false;
+                    bool fired = gun.W.mag < c0, quietOk = WeaponController.LastShotHeard == (sup ? 14f : 45f); ok &= fired && quietOk;
+                    yield return new WaitForSeconds(0.5f);
+                    if (!ok) bad++;
+                    log.WriteLine($"kit {nm} {(sup ? "suppressed" : "bare")} side {side}: can {(can ? "on" : "off")}, laser {(laser ? "on" : "off")}, light {(lamp ? "on" : "off")}; muzzle point {ahead * 100:F1} cm ahead of its own; clamp {(float.IsNaN(clear) ? "-" : $"{clear * 100:F1} cm")} from the support hand{coat}{dot}{lt}; fires {c0} -> {gun.W.mag}, heard {WeaponController.LastShotHeard:F0} m - {(ok ? "PASS" : "FAIL")}");
+                }
+            HeroRoster.RifleSuppressed = false; HeroRoster.RifleSide = 0; HeroRoster.RifleOptic = 0; HeroRoster.RifleCamo = 0; HeroRoster.RifleCamoFull = false; HeroRoster.Rifle = 0;
+            log.WriteLine($"kit: failures {bad} - {(bad == 0 ? "PASS" : "FAIL")}");
+            log.WriteLine("done"); log.Flush();
+            Application.Quit(); yield break;
+        }
+        if (System.Environment.CommandLine.Contains("-opticonly"))
+        {
+            // every rifle with every optic (GunRifleOptics): on the sights, where the eye point of the sight in use
+            // falls on the screen (it must be the middle) and how far in front of the eye; that it fires; pictures
+            // from the hip, on the sights and from the side. Then the full coat: the optic bodies and the steel
+            // painted, the glass not. Then the machine guns' own optics, untouched.
+            var farO = targets[targets.Length - 1]; int bad = 0;
+            var rifles = new System.Collections.Generic.List<(int rk, string nm)> { (0, "ak47") };
+            if (GunFactory.RifleInstalled(1)) rifles.Add((1, "ak74"));
+            if (GunFactory.RifleInstalled(2)) rifles.Add((2, "fal"));
+            if (GunFactory.RifleInstalled(3)) rifles.Add((3, "g36"));
+            Transform Active(string name) { foreach (var t in gun.View.GetComponentsInChildren<Transform>(false)) if (t.name == name) return t; return null; }
+            foreach (var (rk, nm) in rifles)
+                for (int o = 0; o < GunFactory.RifleOpticCount; o++)
+                {
+                    bool full = o == 1;
+                    HeroRoster.SecondWeapon = 0; HeroRoster.PrimaryWeapon = 0; HeroRoster.Rifle = rk; HeroRoster.RifleOptic = o;
+                    HeroRoster.RifleCamo = full && rk != 0 ? 3 : 0; HeroRoster.RifleCamoFull = full && rk != 0;
+                    gun.ApplyLoadout(); gun.switchTo = 0; yield return new WaitForSeconds(1.4f);
+                    if (gun.current != 0) { log.WriteLine($"optic {nm} {o}: NOT switched to it (slot {gun.current})"); bad++; continue; }
+                    var opt = Active("rifle optics"); int on = 0;
+                    if (opt) for (int i = 1; i < GunFactory.RifleOpticCount; i++) { var oi = GunFactory.Find(opt, "Optic" + i); if (oi && oi.gameObject.activeInHierarchy) on = i; }
+                    bool ok = on == o && (o == 0 || Active("rifle mount"));
+                    LookAt(farO.transform.position + Vector3.up * 0.55f); yield return new WaitForSeconds(0.3f);
+                    yield return Shot($"optic_{nm}_{o}_hip.png");
+                    Vector3 hr = gun.View.HandCam(false), hl = gun.View.HandCam(true), mid = (hr + hl) * 0.5f;
+                    yield return Inspect($"optic_{nm}_{o}_side.png", mid + new Vector3(0.62f, 0.10f, 0.08f), mid + new Vector3(0, 0.06f, 0.08f));
+                    if (o > 0) yield return Inspect($"optic_{nm}_{o}_mount.png", mid + new Vector3(-0.34f, 0.13f, -0.06f), mid + new Vector3(0, 0.07f, -0.14f));
+                    gun.aimHeld = true; yield return new WaitForSeconds(1.3f);
+                    LookAt(farO.transform.position + Vector3.up * 0.55f); yield return new WaitForSeconds(0.4f);
+                    var eye = o == 0 ? Active("Sight") : (opt ? GunFactory.Find(opt, "Sight" + o) : null);
+                    var c = Camera.main; string where = "no eye point";
+                    if (eye && c)
+                    {
+                        var v = c.WorldToViewportPoint(eye.position);
+                        float dx = (v.x - 0.5f) * Screen.width, dy = (v.y - 0.5f) * Screen.height;
+                        // in degrees off the line of sight: pixels mean little at the 4x's 7 degree field
+                        float deg = Vector3.Angle(c.transform.forward, eye.position - c.transform.position);
+                        where = $"eye point at ({dx:+0;-0}, {dy:+0;-0}) px from the middle ({deg:F2} deg), {v.z * 100:F1} cm ahead";
+                        if (deg > 0.5f || v.z < c.nearClipPlane) ok = false;
+                    }
+                    else ok = false;
+                    // nothing of the gun in front of the eye closer than the near plane (it would be cut open)
+                    float nearest = 9f;
+                    foreach (var r in gun.View.GetComponentsInChildren<MeshRenderer>(false))
+                        if (r.enabled && c) { var b = r.bounds; var p0 = c.transform.InverseTransformPoint(b.ClosestPoint(c.transform.position)); if (Mathf.Abs(p0.x) < 0.02f && Mathf.Abs(p0.y) < 0.02f) nearest = Mathf.Min(nearest, p0.z); }
+                    float fovAds = c ? c.fieldOfView : 0;
+                    yield return Shot($"optic_{nm}_{o}_ads.png");
+                    int c0 = gun.W.mag; gun.fireHeld = true; yield return new WaitForSeconds(0.35f); gun.fireHeld = false;
+                    bool fired = gun.W.mag < c0; ok &= fired;
+                    gun.aimHeld = false; yield return new WaitForSeconds(0.6f);
+                    // the full coat: what of the optic, the mount and the rest is painted, and the glass is not
+                    string coat = "";
+                    if (full && rk != 0)
+                    {
+                        int paintedO = 0, glassPainted = 0, painted = 0, magPainted = 0, parts = 0;
+                        foreach (var r in gun.View.GetComponentsInChildren<MeshRenderer>(false))
+                        {
+                            if (!r.enabled) continue; parts++;
+                            bool sk = false, glass = false; foreach (var m in r.sharedMaterials) { if (GunFactory.IsSkin(m)) sk = true; if (m && m.name.Contains("Glass")) glass = true; }
+                            if (glass && sk) glassPainted++;
+                            if (!sk) continue; painted++;
+                            for (var tt = r.transform; tt; tt = tt.parent) { if (tt.name == "Magazine") magPainted++; if (tt.name == "rifle optics" || tt.name == "rifle mount") { paintedO++; break; } }
+                        }
+                        bool cok = paintedO > 0 && glassPainted == 0 && painted > 0; ok &= cok;
+                        coat = $"; full coat: painted {painted} of {parts} parts (optic and mount {paintedO}, magazine {magPainted}), glass painted {glassPainted}";
+                        yield return Inspect($"optic_{nm}_full_side.png", mid + new Vector3(0.70f, 0.08f, 0.05f), mid + new Vector3(0, 0.03f, 0.05f));
+                    }
+                    if (!ok) bad++;
+                    log.WriteLine($"optic {nm} {o}: on {on}; {where}; nearest part in the line of sight {nearest * 100:F1} cm; field of view on the sights {fovAds:F1}; fires {c0} -> {gun.W.mag}{coat} - {(ok ? "PASS" : "FAIL")}");
+                }
+            // the machine guns: their optics as before
+            HeroRoster.Rifle = 0; HeroRoster.RifleOptic = 0; HeroRoster.RifleCamo = 0; HeroRoster.RifleCamoFull = false;
+            foreach (var (mg, po) in new[] { (0, 1), (1, 3) })
+            {
+                HeroRoster.MachineGun = mg; HeroRoster.PkmOptic = po; gun.ApplyLoadout(); gun.switchTo = 3; yield return new WaitForSeconds(1.4f);
+                var oi = Active("Optic" + po); gun.aimHeld = true; yield return new WaitForSeconds(1.3f);
+                LookAt(farO.transform.position + Vector3.up * 0.55f); yield return new WaitForSeconds(0.3f);
+                yield return Shot($"optic_mg{mg}_{po}_ads.png");
+                bool ok = gun.current == 3 && (oi || po == 3);
+                if (!ok) bad++;
+                log.WriteLine($"optic machine gun {mg} optic {po}: slot {gun.current}, optic shown {(oi ? "yes" : "no")}, field of view {Camera.main.fieldOfView:F1} - {(ok ? "PASS" : "FAIL")}");
+                gun.aimHeld = false; yield return new WaitForSeconds(0.5f);
+            }
+            log.WriteLine($"optics: failures {bad} - {(bad == 0 ? "PASS" : "FAIL")}");
+            log.WriteLine("done"); log.Flush();
+            Application.Quit(); yield break;
+        }
+        if (System.Environment.CommandLine.Contains("-cantonly"))
+        {
+            // the cant of each long gun as the eye sees it: standing at the ready, crouched at the ready, crouched on
+            // the sights; looking down at the ground in front, as in the owner's picture; the hands on it
+            var farC = targets[targets.Length - 1];
+            // (the controller's slots: 0 rifle, 1 SVD, 3 machine gun - 4 is the RPG; the machine gun is the PKM or the M249)
+            foreach (var (wi, mg, nm) in new[] { (0, -1, "ak"), (1, -1, "svd"), (3, 0, "pkm"), (3, 1, "m249") })
+            {
+                if (mg >= 0) { HeroRoster.MachineGun = mg; gun.ApplyLoadout(); yield return null; }
+                gun.switchTo = wi; yield return new WaitForSeconds(1.4f);
+                if (gun.current != wi) { log.WriteLine($"cant {nm}: NOT switched to it (still on slot {gun.current})"); continue; }
+                LookAt(farC.transform.position + Vector3.up * 0.55f); cam.pitch = 48f;
+                player.crouch = false; yield return new WaitForSeconds(3.6f);           // calm: the low ready settles
+                float stand = gun.View.CantDeg(); yield return Shot($"cant_{nm}_stand.png");
+                player.crouch = true; yield return new WaitForSeconds(1.2f);
+                float crouch = gun.View.CantDeg(); yield return Shot($"cant_{nm}_crouch.png");
+                string arms = gun.View.ArmsDebug(), trig = gun.View.TriggerDebug();
+                Vector3 hl = gun.View.HandCam(true);
+                yield return Inspect($"cant_{nm}_support.png", hl + new Vector3(-0.30f, 0.04f, 0.04f), hl + new Vector3(0, 0.03f, 0));
+                LookAt(farC.transform.position + Vector3.up * 0.55f);
+                gun.aimHeld = true; yield return new WaitForSeconds(1.2f);
+                float ads = gun.View.CantDeg(); yield return Shot($"cant_{nm}_ads.png");
+                gun.aimHeld = false; player.crouch = false; yield return new WaitForSeconds(0.8f);
+                log.WriteLine($"cant {nm}: standing {stand:+0.0;-0.0} deg, crouched {crouch:+0.0;-0.0} deg, on the sights {ads:+0.0;-0.0} deg (+ = top in, to the left); crouched hands: {arms.Substring(0, Mathf.Min(arms.Length, 160))}; {trig}");
+            }
+            log.WriteLine("done"); log.Flush();
+            Application.Quit(); yield break;
+        }
+        if (System.Environment.CommandLine.Contains("-svdonly"))
+        {
+            // the SVD alone: the rifle side on in the hands, the firing hand on the grip from the right, then the
+            // PSO-1 by day and at night (its lamp lights the reticle red)
+            var farS = targets[targets.Length - 1];
+            gun.switchTo = 1; yield return new WaitForSeconds(1.2f);
+            LookAt(farS.transform.position + Vector3.up * 0.55f); yield return new WaitForSeconds(0.3f);
+            yield return Shot("svd_hip.png");
+            log.WriteLine("svd: " + gun.View.TriggerDebug());
+            Vector3 hr = gun.View.HandCam(false), hl = gun.View.HandCam(true), mid = (hr + hl) * 0.5f;
+            yield return Inspect("svd_side_right.png", mid + new Vector3(0.75f, 0.05f, 0f), mid);
+            yield return Inspect("svd_grip_right.png", hr + new Vector3(0.28f, 0.03f, 0.02f), hr);
+            yield return Inspect("svd_support_left.png", hl + new Vector3(-0.30f, 0.04f, 0.04f), hl + new Vector3(0, 0.03f, 0));
+            yield return Inspect("svd_support_under.png", hl + new Vector3(0.05f, -0.28f, -0.04f), hl + new Vector3(0, 0.03f, 0));
+            yield return Inspect("svd_support_right.png", hl + new Vector3(0.30f, 0.06f, 0.06f), hl + new Vector3(0, 0.03f, 0));
+            gun.aimHeld = true; yield return new WaitForSeconds(1.0f);
+            LookAt(farS.transform.position + Vector3.up * 0.6f); yield return new WaitForSeconds(1.5f);
+            log.WriteLine($"svd scoped: field of view {Camera.main.fieldOfView:F2} deg, aiming {gun.Aiming}, screen {Screen.width}x{Screen.height}, target {Vector3.Distance(farS.transform.position, player.transform.position):F0} m");
+            yield return Shot("svd_scope_day.png");
+            TimeOfDay.Set(4, true); yield return new WaitForSeconds(1.0f);
+            yield return Shot("svd_scope_night.png");
+            TimeOfDay.Set(2, true); gun.aimHeld = false; yield return new WaitForSeconds(0.6f);
+            log.WriteLine("done"); log.Flush();
+            Application.Quit(); yield break;
         }
         if (System.Environment.CommandLine.Contains("-knifeonly")) { yield return Inspect("inspect_trigger_finger.png", new Vector3(-0.05f, -0.02f, 0.5f), new Vector3(0.08f, -0.18f, 0.32f)); yield return KnifeTest(gun, near); yield break; }
         log.WriteLine("ready, " + gun.View.ShoulderDebug());

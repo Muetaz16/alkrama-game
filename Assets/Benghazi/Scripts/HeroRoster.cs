@@ -39,6 +39,14 @@ public static class HeroRoster
     //   machine gun + assault rifle | machine gun + RPG-7 with four rounds | machine gun + sniper rifle
     public static int MachineGun = 0;                             // 0 = PKM, 1 = M249 SAW (PkmOptic is the sight on whichever it is)
     public static int SecondWeapon = 0;                           // 0 = AK-47, 1 = RPG-7 with four rounds, 2 = SVD Dragunov
+    public static int Rifle = 0;                                  // the assault rifle he takes: 0 = AK-47, 1 = AK-74, 2 = FAL (each when its model is installed: GunFactory.RifleInstalled)
+    public static int RifleCamo = 0;                              // the AK-74's, FAL's or G36's finish: 0 black polymer, 1 Saiqa desert, 2 woodland, 3 three-colour desert, 4 desert earth (GunCamo)
+    public static int SvdCamo = 0, MgCamo = 0;                    // the SVD's and the machine gun's: 0 their own finish, then the same four
+    public static bool RifleCamoFull = false;
+    public static bool MgCamoFull = false, SvdCamoFull = false;  // the same over the machine gun's and the SVD's steel                     // the rifle's camouflage over its steel and magazine too (GunCamo)
+    public static int RifleOptic = 0;                             // the rifle's optic: 0 its own sights, 1 holographic, 2 red dot, 3 4x (GunRifleOptics)
+    public static bool RifleSuppressed = false;                   // the rifle's muzzle: false its own device (brake, compensator, flash hider), true a suppressor (GunRifleKit)
+    public static int RifleSide = 0;                              // on the clamp on its barrel: 0 nothing, 1 a visible laser, 2 a weapon light
     public static bool SvdSuppressed = false;                     // the SVD he takes: false with its flash hider, true with a suppressor
     public static int Grenade = 0;                                // 0 = fragmentation, 1 = stun, 2 = smoke: four of the one kind
     public const int GrenadeCount = 4, RpgRounds = 4;
@@ -80,7 +88,7 @@ public static class HeroRoster
     static void ResetStatics()
     {
         All = null; SelectedSquad.Clear();
-        PrimaryWeapon = 0; MachineGun = 0; SecondWeapon = 0; SvdSuppressed = false; Grenade = 0; PkmOptic = 0; TacticalEquipment = 0; StartTimeOfDay = 0; Mode = MissionMode.VerticalSlice;
+        PrimaryWeapon = 0; MachineGun = 0; SecondWeapon = 0; Rifle = 0; RifleCamo = 0; SvdCamo = 0; MgCamo = 0; RifleCamoFull = false; MgCamoFull = false; SvdCamoFull = false; RifleOptic = 0; RifleSuppressed = false; RifleSide = 0; SvdSuppressed = false; Grenade = 0; PkmOptic = 0; TacticalEquipment = 0; StartTimeOfDay = 0; Mode = MissionMode.VerticalSlice;
     }
 
     public static void EnsureLoaded()

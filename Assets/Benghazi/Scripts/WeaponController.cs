@@ -25,7 +25,7 @@ public class WeaponController : MonoBehaviour
     public Weapon[] weapons =
     {
         new Weapon { name = "AK-47", auto = true, rpm = 600, damage = 34, spread = 1.1f, aimSpread = 0.06f, recoil = 0.9f, range = 450, muzzleVelocity = 715, magSize = 30, reserve = 240, reloadTime = 3.2f, aimFov = 50 },
-        new Weapon { name = "SVD DRAGUNOV", auto = false, rpm = 110, damage = 130, spread = 4f, aimSpread = 0.012f, recoil = 3.8f, range = 1300, muzzleVelocity = 830, magSize = 10, reserve = 50, reloadTime = 2.7f, aimFov = 6.6f, scope = true },   // self-loading: a round each pull of the trigger; the PSO-1 is 4x with a 6 degree field
+        new Weapon { name = "SVD DRAGUNOV", auto = false, rpm = 110, damage = 130, spread = 4f, aimSpread = 0.012f, recoil = 3.8f, range = 1300, muzzleVelocity = 830, magSize = 10, reserve = 50, reloadTime = 2.7f, aimFov = 6.4f, scope = true },   // self-loading: a round each pull of the trigger; the PSO-1 is 4x with a 6 degree field
         new Weapon { name = "KNIFE", melee = true, rpm = 140, damage = 100, range = 1.05f },
         new Weapon { name = "PKM LMG", auto = true, rpm = 660, damage = 44, spread = 1.6f, aimSpread = 0.14f, recoil = 1.15f, range = 600, muzzleVelocity = 825, magSize = 100, reserve = 300, reloadTime = 4.2f, aimFov = 52 },
         new Weapon { name = "RPG-7", auto = false, rpm = 20, damage = 260, spread = 0.5f, aimSpread = 0.04f, recoil = 4.5f, range = 350, muzzleVelocity = 95, magSize = 1, reserve = 5, reloadTime = 3.4f, aimFov = 48 },
@@ -45,6 +45,7 @@ public class WeaponController : MonoBehaviour
     public Weapon W => weapons[current];
     public Weapon Get(int i) => weapons[i];
     public ViewModel View => vm;
+    public Transform HandRifle => handGun[0];
 
     PlayerController player; ThirdPersonCamera camRig; Camera cam; Animator anim; ViewModel vm; CharacterController cc;
     Transform rifle, sniper, knife, launcher, chest;
@@ -99,6 +100,10 @@ public class WeaponController : MonoBehaviour
         }
         // RPG-7: one round in the tube and four in the pack; thrown out at 115 m/s, the motor takes it to 295 (the sights
         // are worked out for the average of the two)
+        // SVD: the PSO-1 sees 6 degrees of the world, and the scope's round view is 94% of the screen's height - so
+        // 6.4 degrees top to bottom. (The scene's table still held 11 from an early version: a 10 degree view, the
+        // reticle half its true size against it.)
+        if (weapons.Length > 1) weapons[1].aimFov = 6.4f;
         if (weapons.Length > 4) { var r = weapons[4]; r.reloadTime = 4.8f; r.reserve = HeroRoster.RpgRounds - 1; r.magSize = 1; r.muzzleVelocity = 190f; r.aimFov = 44f; r.rpm = 60; r.range = 500; }
         // PKM: changing the box and laying the belt takes about twice as long as changing a rifle magazine
         if (weapons.Length > 3) weapons[3].reloadTime = 6.6f;
@@ -112,11 +117,11 @@ public class WeaponController : MonoBehaviour
         {
             CalibrateHold(rifle);
             foreach (Transform c in rifle) Destroy(c.gameObject);
-            handGun[0] = GunFactory.AK(rifle);
-            sniper = Sibling("Sniper"); builtSvd = HeroRoster.SvdSuppressed ? 1 : 0; handGun[1] = GunFactory.Sniper(sniper);
+            handGun[0] = GunFactory.AK(rifle); builtRifle = RifleKey;
+            sniper = Sibling("Sniper"); builtSvd = (HeroRoster.SvdSuppressed ? 1 : 0) + 2 * GunFactory.SvdSkinKey; handGun[1] = GunFactory.Sniper(sniper);
             knife = Sibling("Knife"); handGun[2] = GunFactory.Knife(knife); handGun[2].localPosition = new Vector3(0, -0.04f, 0.0f);
             launcher = Sibling("Launcher"); handGun[3] = RpgModel.Build(launcher, false);
-            pkm = Sibling("PKM"); builtMg = Mathf.Clamp(HeroRoster.MachineGun, 0, 1); handGun[4] = GunFactory.MG(pkm, builtMg);
+            pkm = Sibling("PKM"); builtMg = Mathf.Clamp(HeroRoster.MachineGun, 0, 1); builtMgSkin = GunFactory.MgSkinKey; handGun[4] = GunFactory.MG(pkm, builtMg);
             BuildRocketPack();
         }
 
@@ -126,6 +131,7 @@ public class WeaponController : MonoBehaviour
         vm.Init(player, camRig, cam);
         vm.BuildArms(anim);                              // the soldier's own arms hold the gun in first person
         vm.onSound = OnVmSound; vm.onKnifeHit = MeleeHit; vm.onEject = () => Shell(1);
+        gameObject.AddComponent<RifleKitFx>().Init(this);   // the rifle's laser dot and its light (GunRifleKit)
         // what he is not holding, on him (after the arms were copied for first person, so the copy has none of it)
         gear = gameObject.AddComponent<BodyGear>(); gear.Init(this, chest);
 
@@ -136,7 +142,7 @@ public class WeaponController : MonoBehaviour
         ShowWeapon();
     }
 
-    int builtMg = -1, builtSvd = -1; int[] startReserve;
+    int builtMg = -1, builtMgSkin = -1, builtSvd = -1, builtRifle = -1; int[] startReserve;
     /// <summary>
     /// What he chose in the armoury, put on him at the start of the mission: which machine gun (and so its numbers), every
     /// weapon he carries loaded with its full reserve. The strict rule (HeroRoster.Carries): a machine gun, one second
@@ -149,9 +155,9 @@ public class WeaponController : MonoBehaviour
         // M249: 5.56 x 45 - lighter round, faster gun, less kick, a little less reach; PKM: 7.62 x 54R
         if (kind == 1) { m.name = "M249 SAW"; m.rpm = 800; m.damage = 31; m.spread = 1.4f; m.aimSpread = 0.11f; m.recoil = 0.82f; m.range = 500; m.muzzleVelocity = 915; m.reloadTime = 5.8f; }
         else { m.name = "PKM LMG"; m.rpm = 660; m.damage = 44; m.spread = 1.6f; m.aimSpread = 0.14f; m.recoil = 1.15f; m.range = 600; m.muzzleVelocity = 825; m.reloadTime = 6.6f; }
-        if (kind != builtMg)
+        if (kind != builtMg || GunFactory.MgSkinKey != builtMgSkin)          // the other gun, or the same in another finish
         {
-            builtMg = kind;
+            builtMg = kind; builtMgSkin = GunFactory.MgSkinKey;
             if (pkm) { for (int i = pkm.childCount - 1; i >= 0; i--) { var c = pkm.GetChild(i); c.SetParent(null); Destroy(c.gameObject); } handGun[4] = GunFactory.MG(pkm, kind); if (gear) gear.Rebuilt(pkm); }
             if (vm) vm.RebuildMg(kind);
             shownOptic = -1;
@@ -160,7 +166,7 @@ public class WeaponController : MonoBehaviour
             if (camRig && vm) SetView(camRig.firstPerson);
         }
         // the SVD he chose: with its flash hider or with the suppressor - the same rifle, the other muzzle
-        int svd = HeroRoster.SvdSuppressed ? 1 : 0;
+        int svd = (HeroRoster.SvdSuppressed ? 1 : 0) + 2 * GunFactory.SvdSkinKey;
         if (svd != builtSvd)
         {
             builtSvd = svd;
@@ -169,12 +175,37 @@ public class WeaponController : MonoBehaviour
             if (camRig && vm) SetView(camRig.firstPerson);
         }
         weapons[1].name = HeroRoster.SvdSuppressed ? "SVD DRAGUNOV (SUPPRESSED)" : "SVD DRAGUNOV";
+        // the rifle he chose. AK-74, 5.45x39: a faster, lighter round - a little less hit, less kick, a flatter path and
+        // a brake that holds the muzzle down; the same 30 rounds. FAL, 7.62x51: a full-power round - more hit and reach,
+        // a hard kick, 20 rounds and a slower reload. G36, 5.56x45: light, quick (750 rpm) and steady, a red dot on
+        // top - the easiest to hold on target, the least hit of them.
+        int ak = GunFactory.Rifle; var a = weapons[0];
+        if (ak == GunFactory.RifleAk74) { a.name = "AK-74"; a.rpm = 650; a.damage = 30; a.spread = 1.0f; a.aimSpread = 0.055f; a.recoil = 0.72f; a.range = 500; a.muzzleVelocity = 880; a.magSize = 30; a.reloadTime = 3.2f; }
+        else if (ak == GunFactory.RifleFal) { a.name = "FN FAL"; a.rpm = 650; a.damage = 46; a.spread = 1.25f; a.aimSpread = 0.05f; a.recoil = 1.3f; a.range = 700; a.muzzleVelocity = 840; a.magSize = 20; a.reloadTime = 3.4f; }
+        else if (ak == GunFactory.RifleG36) { a.name = "G36"; a.rpm = 750; a.damage = 30; a.spread = 0.95f; a.aimSpread = 0.045f; a.recoil = 0.7f; a.range = 550; a.muzzleVelocity = 920; a.magSize = 30; a.reloadTime = 3.0f; }
+        else { a.name = "AK-47"; a.rpm = 600; a.damage = 34; a.spread = 1.1f; a.aimSpread = 0.06f; a.recoil = 0.9f; a.range = 450; a.muzzleVelocity = 715; a.magSize = 30; a.reloadTime = 3.2f; }
+        // its accessories (GunRifleKit): the suppressor's weight at the muzzle and its gas held back take a little off
+        // the kick; the laser's dot puts the rounds fired from the hip closer to where it lies
+        if (GunFactory.RifleQuiet) a.recoil *= 0.9f;
+        if (GunFactory.RifleSideOn == 1) a.spread *= 0.75f;
+        if (RifleKey != builtRifle)                  // a new rifle, or the same one in its other finish
+        {
+            builtRifle = RifleKey;
+            if (rifle) { for (int i = rifle.childCount - 1; i >= 0; i--) { var c = rifle.GetChild(i); c.SetParent(null); Destroy(c.gameObject); } handGun[0] = GunFactory.AK(rifle); if (gear) gear.Rebuilt(rifle); }
+            if (vm) vm.RebuildRifle();
+            if (camRig && vm) SetView(camRig.firstPerson);
+        }
         for (int i = 0; i < weapons.Length; i++) { weapons[i].mag = weapons[i].magSize; weapons[i].reserve = startReserve[i]; }
+        if (ak == GunFactory.RifleFal) weapons[0].reserve = 160;           // eight 20-round magazines, as eight of the AK's thirty
         reloading = false;
         if (pack) pack.gameObject.SetActive(HeroRoster.Carries(4));
         if (!HeroRoster.Carries(current)) switchTo = HeroRoster.StartWeapon;
     }
     public bool IsM249 => builtMg == 1;
+    // the gun in his hands fires through a suppressor: the SVD with its can, or the rifle with its own
+    bool Quiet => (W.scope && HeroRoster.SvdSuppressed) || (current == 0 && GunFactory.RifleQuiet);
+    // the rifle as built: which one, its finish, the full coat, its optic - any change builds it anew
+    static int RifleKey => GunFactory.Rifle * 1000 + GunFactory.RifleSkin * 100 + (GunFactory.RifleCamoFull ? 10 : 0) + GunFactory.RifleOpt + (GunFactory.RifleQuiet ? 10000 : 0) + GunFactory.RifleSideOn * 100000;
     // for BodyGear: the guns on the body, which one is in his hand, and whether the RPG pack is on his back
     BodyGear gear;
     public BodyGear Gear => gear;
@@ -449,7 +480,11 @@ public class WeaponController : MonoBehaviour
 
     // the PKM's three sights: iron sights give no magnification and the widest view; the holographic window a
     // little closer; the red-dot tube is the one for longer shots
-    float AimFov => current == 3 ? (Acog ? 7f : HeroRoster.PkmOptic == 0 ? 54f : HeroRoster.PkmOptic == 1 ? 50f : 45f) : W.aimFov;     // the 4x sight: a 7 degree field
+    float AimFov => current == 3 ? (Acog ? 7f : HeroRoster.PkmOptic == 0 ? 54f : HeroRoster.PkmOptic == 1 ? 50f : 45f)
+                  : current == 0 && GunFactory.RifleOpt > 0 ? (GunFactory.RifleOpt == 3 ? 7f : GunFactory.RifleOpt == 1 ? 50f : 45f) : W.aimFov;     // the rifle's optics: the same as on the machine gun
+    /// <summary>The sight in use on the gun in the hands: the machine gun's or the rifle's (0 its own sights).</summary>
+    int OpticNow => current == 3 ? HeroRoster.PkmOptic : current == 0 ? GunFactory.RifleOpt : 0;
+    bool RifleAcog => current == 0 && GunFactory.RifleOpt == 3;     // the 4x sight: a 7 degree field
     /// <summary>The M249 with its 4x sight on it.</summary>
     bool Acog => current == 3 && HeroRoster.MachineGun == 1 && HeroRoster.PkmOptic == 3;
     bool tacticalReload;
@@ -550,7 +585,7 @@ public class WeaponController : MonoBehaviour
 
     void Fire()
     {
-        W.mag--; LastShotTime = Time.time; StageStats.Shot(); LastShotHeard = W.scope && HeroRoster.SvdSuppressed ? 14f : 45f;
+        W.mag--; LastShotTime = Time.time; StageStats.Shot(); LastShotHeard = Quiet ? 14f : 45f;
         var origin = cam.transform.position; var ct = cam.transform;
         var aimDir = cam.ViewportPointToRay(new Vector3(0.5f, 0.5f)).direction;
         // the bore is 6.5 cm under the sight line and the rifle is zeroed (AK 100 m, sniper 200 m): close up the
@@ -592,9 +627,9 @@ public class WeaponController : MonoBehaviour
         bool hit = Ballistic(start, dir * v, out var h);
 
         if (!(W.scope && Aiming)) CombatFx.Tracer(muzzle, hit ? h.point : origin + dir * 200, true, heavyRound);
-        bool quiet = W.scope && HeroRoster.SvdSuppressed;                     // the SVD with its suppressor: no flame at the muzzle, a muffled report
+        bool quiet = Quiet;                                                  // the SVD or the rifle with its suppressor: no flame at the muzzle, a muffled report
         if (!quiet) CombatFx.Muzzle(muzzle, dir, heavyRound, true);
-        CombatAudio.Shot(current == 3 ? (builtMg == 1 ? CombatAudio.Saw : CombatAudio.Pkm) : W.scope ? (quiet ? CombatAudio.SvdQuiet : CombatAudio.Svd) : heavyRound ? CombatAudio.Heavy : CombatAudio.Ak, muzzle, true);
+        CombatAudio.Shot(current == 3 ? (builtMg == 1 ? CombatAudio.Saw : CombatAudio.Pkm) : W.scope ? (quiet ? CombatAudio.SvdQuiet : CombatAudio.Svd) : heavyRound ? CombatAudio.Heavy : current == 0 && quiet ? CombatAudio.RifleQuiet : CombatAudio.Ak, muzzle, true);
         Kick();
         vm.Fire(VmSlot(current), Aiming);
         if (current == 0) Shell(0); else if (current == 3) Shell(ViewModel.PKM);
@@ -871,13 +906,6 @@ public class WeaponController : MonoBehaviour
     // (sounds: CombatAudio.cs; dust, tracers, flash: CombatFx.cs)
 
     // scope picture: clear circle, black outside with a soft dark rim
-    // The PSO-1 reticle, m = pixels per thousandth (1/6000 of a turn, 0.06 degree):
-    //   the aiming chevron, its point the point of aim (zeroed with the sight's drum);
-    //   three smaller chevrons under it, the holds for 1100, 1200 and 1300 m;
-    //   the windage scale level with the point, ticks every thousandth to 10 either side, longer at 5 and 10;
-    //   the range-finder at the lower left: under a man of 1.7 m his feet on the line, the top of his head touches
-    //   the curve at his range (2 = 200 m ... 10 = 1000 m).
-    // Black lines; the main chevron turns red over an enemy (the game's aid, as on the other sights).
     // The M249's 4x sight (a generic prismatic 4x32): a lit red chevron at the point of aim (brighter over an enemy);
     // under it a post with the drop marks for 400 to 800 m, each as wide as a man's shoulders at that range; thin
     // black lines out to the edge left, right and above. m: pixels per mil.
@@ -905,11 +933,23 @@ public class WeaponController : MonoBehaviour
         GUI.color = Color.white;
     }
 
+    // The PSO-1 reticle as the owner's reference draws it (thousandths of 1/6000 of a turn, m pixels each; +y down):
+    //   the aiming chevron at the point of aim; two smaller chevrons under it at 2.9 and 5.9 and the post, its
+    //     arrow head at 8.6 and its shaft down to 20 - the holds for 1100, 1200 and 1300 m;
+    //   the windage scale level with the point: open 2.5 either side of it, fine ticks UP every thousandth from
+    //     3 to 9, tall ones at the inner end and at 10, "10" UNDER the line; then the line runs on to 22 with ticks
+    //     DOWN at 16 and at its end;
+    //   the range-finder at the lower left: its base 13 under the line from -17.8 to -5.5; the dashed curve over it at
+    //     1.7 m / range (a man of 1.7 standing on the line: the top of his head touches the curve at his range), 1000 m
+    //     at the left where it is lowest, 200 m at the right where it is highest, with a hook; the figures 10 8 6 4 2
+    //     sitting on the curve, "1.7" by its top.
+    // Black etching by day; at night (the lamp on) red. The main chevron turns red over an enemy (the game's aid).
     static GUIStyle psoNum;
     void Pso1(float cx, float cy, float h, float m)
     {
         float th = Mathf.Max(1.6f, h * 0.0022f);
-        var ink = new Color(0.02f, 0.02f, 0.02f, 0.96f);
+        bool lamp = TimeOfDay.Current == 4;
+        var ink = lamp ? new Color(0.93f, 0.14f, 0.09f, 0.95f) : new Color(0.02f, 0.02f, 0.02f, 0.96f);
         void Line(Vector2 a, Vector2 b, float t)
         {
             var d = b - a; float len = d.magnitude; if (len < 0.5f) return;
@@ -920,39 +960,44 @@ public class WeaponController : MonoBehaviour
         }
         Vector2 P(float x, float y) => new Vector2(cx + x * m, cy + y * m);
         void Chevron(float y, float half, float tall, float t) { Line(P(-half, y + tall), P(0, y), t); Line(P(0, y), P(half, y + tall), t); }
-        // the chevrons
-        GUI.color = reticleTarget == ReticleTarget.Enemy ? new Color(0.95f, 0.12f, 0.08f, 1f) : ink;
-        Chevron(0f, 0.75f, 1.5f, th * 1.25f);
-        GUI.color = ink;
-        foreach (float y in new[] { 3.0f, 5.0f, 7.0f }) Chevron(y, 0.5f, 1.0f, th);
-        // the windage scale, open in the middle round the main chevron
-        Line(P(-10f, 0), P(-1.6f, 0), th); Line(P(1.6f, 0), P(10f, 0), th);
-        for (int k = 2; k <= 10; k++) foreach (int sg in new[] { -1, 1 })
+        void Label(float x, float y, string txt, float size)
         {
-            float len = k == 10 ? 1.4f : k == 5 ? 1.0f : 0.55f;
-            Line(P(sg * k, 0), P(sg * k, len), th * 0.85f);
+            int fs = Mathf.RoundToInt(Mathf.Max(9f, m * size));
+            if (psoNum == null) psoNum = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold, padding = new RectOffset(0, 0, 0, 0) };
+            psoNum.fontSize = fs; psoNum.normal.textColor = ink;
+            GUI.Label(new Rect(cx + x * m - m * 3f, cy + y * m - m * 1.5f, m * 6f, m * 3f), txt, psoNum);
         }
-        if (psoNum == null || psoNum.fontSize != Mathf.RoundToInt(Mathf.Max(10f, m * 1.25f)))
-            psoNum = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(Mathf.Max(10f, m * 1.25f)), alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
-        psoNum.normal.textColor = ink;
-        foreach (int sg in new[] { -1, 1 }) GUI.Label(new Rect(cx + sg * 10f * m - m * 2f, cy - m * 2.6f, m * 4f, m * 2f), "10", psoNum);
-        // the range-finder: base line, the curve 1.7 m / range above it, the figures under it
-        float bx0 = -17f, bx1 = -7f, by = 9f;
-        Line(P(bx0, by), P(bx1, by), th);
-        Vector2 prev = Vector2.zero;
-        for (int i = 0; i <= 32; i++)
+        // the chevrons and the post
+        GUI.color = reticleTarget == ReticleTarget.Enemy ? new Color(0.95f, 0.12f, 0.08f, 1f) : ink;
+        Chevron(0f, 0.7f, 1.4f, th * 1.25f);
+        GUI.color = ink;
+        foreach (float y in new[] { 2.9f, 5.9f }) Chevron(y, 0.6f, 1.2f, th);
+        Chevron(8.6f, 0.6f, 1.2f, th); Line(P(0, 8.6f), P(0, 20f), th);
+        // the windage scale
+        foreach (int sg in new[] { -1, 1 })
         {
-            float range = Mathf.Lerp(200f, 1000f, i / 32f), x = Mathf.Lerp(bx0, bx1, i / 32f), hgt = 1.7f / range * 1000f / 1.0472f;   // thousandths of 1/6000
-            var q = P(x, by - hgt);
-            if (i > 0) Line(prev, q, th * 0.9f);
+            Line(P(sg * 2.5f, 0), P(sg * 22f, 0), th);
+            for (int k = 3; k <= 9; k++) Line(P(sg * k, 0), P(sg * k, -0.55f), th * 0.85f);
+            foreach (float k in new[] { 2.5f, 10f }) Line(P(sg * k, 0), P(sg * k, -1.1f), th * 0.85f);
+            foreach (float k in new[] { 16f, 22f }) Line(P(sg * k, 0), P(sg * k, 0.9f), th * 0.85f);
+            Label(sg * 10f, 3.2f, "10", 1.7f);
+        }
+        // the range-finder
+        const float bx0 = -17.8f, bx1 = -5.5f, by = 13f;
+        Line(P(bx0, by), P(bx1, by), th);
+        float CurveX(float range) => Mathf.Lerp(bx0, bx1, (1000f - range) / 800f);
+        float CurveY(float range) => by - 1.7f / range * 1000f / 1.0472f;                  // 1.7 m in thousandths of 1/6000
+        Vector2 prev = P(CurveX(1000f), CurveY(1000f));
+        for (int i = 1; i <= 40; i++)
+        {
+            float range = Mathf.Lerp(1000f, 200f, i / 40f); var q = P(CurveX(range), CurveY(range));
+            bool nearFigure = false; for (int k = 1; k <= 5; k++) if (Mathf.Abs(range - k * 200f) < 45f) nearFigure = true;
+            if (i % 2 == 1 && !nearFigure) Line(prev, q, th * 0.9f);                              // dashed, open where a figure sits
             prev = q;
         }
-        for (int k = 1; k <= 5; k++)
-        {
-            float x = Mathf.Lerp(bx0, bx1, (k * 200f - 200f) / 800f);
-            Line(P(x, by), P(x, by + 0.5f), th * 0.85f);
-            GUI.Label(new Rect(cx + x * m - m * 2f, cy + (by + 0.6f) * m, m * 4f, m * 2f), (k * 2).ToString(), psoNum);
-        }
+        var top = P(CurveX(200f), CurveY(200f)); Line(top, top + new Vector2(0.7f * m, 0), th * 0.9f); Line(top, top + new Vector2(0, 0.6f * m), th * 0.9f);
+        for (int k = 1; k <= 5; k++) Label(CurveX(k * 200f) - (k == 1 ? 0.9f : 0f), CurveY(k * 200f) - (k == 1 ? -0.4f : 0.2f), (k * 2).ToString(), 1.2f);   // "2" clear of the hook
+        Label(-2.9f, 6.1f, "1.7", 1.15f);
         GUI.color = Color.white;
     }
 
@@ -1018,19 +1063,19 @@ public class WeaponController : MonoBehaviour
         if (GameStart.MenuOpen || DiverIntro.AnyCine) return;
         float w = Screen.width, h = Screen.height, cx = w / 2, cy = h / 2;
         var white = Texture2D.whiteTexture;
-        if (Aiming && (W.scope || Acog && !reloading) && aimT > 0.88f)
+        if (Aiming && (W.scope || (Acog || RifleAcog) && !reloading) && aimT > 0.88f)
         {
             // the PSO-1: a round view, black around it, and its reticle to true scale (1 "thousandth" = 0.06 degree)
             float r = h * 0.47f;
             GUI.color = Color.black;
             GUI.DrawTexture(new Rect(0, 0, cx - r + 1, h), white); GUI.DrawTexture(new Rect(cx + r - 1, 0, w - cx - r + 1, h), white);
             GUI.color = Color.white; GUI.DrawTexture(new Rect(cx - r, cy - r, 2 * r, 2 * r), scopeTex);
-            if (Acog) Sight4x(cx, cy, h, h / Mathf.Max(1f, cam.fieldOfView) * 0.06f); else Pso1(cx, cy, h, h / Mathf.Max(1f, cam.fieldOfView) * 0.06f);
+            if (Acog || RifleAcog) Sight4x(cx, cy, h, h / Mathf.Max(1f, cam.fieldOfView) * 0.06f); else Pso1(cx, cy, h, h / Mathf.Max(1f, cam.fieldOfView) * 0.06f);
             GUI.color = Color.black; GUI.DrawTexture(new Rect(0, 0, w, cy - r + 2), white); GUI.DrawTexture(new Rect(0, cy + r - 2, w, h - cy - r + 2), white);
         }
-        else if (Aiming && current == 3 && camRig.firstPerson && aimT > 0.85f && HeroRoster.PkmOptic != 2)
+        else if (Aiming && (current == 3 || current == 0 && GunFactory.RifleOpt == 1) && camRig.firstPerson && aimT > 0.85f && OpticNow != 2)
         {
-            if (HeroRoster.PkmOptic == 1 && !reloading)
+            if (OpticNow == 1 && !reloading)
             {
                 // the holographic reticle, lying on the target: ring and dot. The ring is 65 minutes of angle across -
                 // a man's height at about 90 m - so it also tells the range
@@ -1040,21 +1085,24 @@ public class WeaponController : MonoBehaviour
                 GUI.DrawTexture(new Rect(cx - sz * 0.5f, cy - sz * 0.5f, sz, sz), holoTex);
                 GUI.color = new Color(1f, 0.2f, 0.14f, 1f); GUI.DrawTexture(new Rect(cx - 1.5f, cy - 1.5f, 3f, 3f), dotTex);
             }
-            else if (HeroRoster.PkmOptic == 0 && reticleTarget == ReticleTarget.Enemy)
+            else if (OpticNow == 0 && reticleTarget == ReticleTarget.Enemy)
             {
                 GUI.color = new Color(1f, 0.16f, 0.14f, 0.85f);
                 GUI.DrawTexture(new Rect(cx - 2f, cy - 2f, 4f, 4f), dotTex);
             }
         }
-        else if (Aiming && !W.melee && camRig.firstPerson && aimT > 0.85f && !(current == 0 && GunFactory.RealAK))
+        else if (Aiming && !W.melee && camRig.firstPerson && aimT > 0.85f && !(current == 0 && GunFactory.RealAK && !GunFactory.G36 && GunFactory.RifleOpt == 0))
         {
             // the red dot, projected at infinity in the middle of the sight (brightens & locks when on an enemy)
+            // (of the imported rifles only the G36 has one: the others aim over iron sights)
             Color dotCol = reticleTarget == ReticleTarget.Enemy ? new Color(1f, 0.12f, 0.10f, 1f)
                          : reticleTarget == ReticleTarget.Friendly ? new Color(0.28f, 0.95f, 0.45f, 1f)
                          : new Color(1f, 0.28f, 0.20f, 1f);
             float halo = reticleTarget == ReticleTarget.Enemy ? 12f : 8f;
             GUI.color = new Color(dotCol.r, dotCol.g, dotCol.b, 0.42f); GUI.DrawTexture(new Rect(cx - halo * 0.5f, cy - halo * 0.5f, halo, halo), dotTex);
             GUI.color = dotCol; GUI.DrawTexture(new Rect(cx - 2.5f, cy - 2.5f, 5, 5), dotTex);
+            // (the G36 drew a dark round frame here, the tube of its closed optic seen from the eye: it shut the picture
+            //  in. Its sights are now open ones on the rifle itself - the thin ring, the reflex window and the post)
         }
         else if (!(Aiming && !W.melee && camRig.firstPerson))
         {
@@ -1086,7 +1134,7 @@ public class WeaponController : MonoBehaviour
                 Bar(cx - (onEnemy ? 1.5f : 1f), cy - (onEnemy ? 1.5f : 1f), onEnemy ? 3f : 2f, onEnemy ? 3f : 2f);
             }
         }
-        else if (Aiming && current == 0 && GunFactory.RealAK && reticleTarget == ReticleTarget.Enemy)
+        else if (Aiming && current == 0 && GunFactory.RealAK && GunFactory.RifleOpt == 0 && reticleTarget == ReticleTarget.Enemy)
         {
             // Subtle Call of Duty red target-lock indicator pip when iron-sighting directly onto an enemy
             GUI.color = new Color(1f, 0.16f, 0.14f, 0.85f);
