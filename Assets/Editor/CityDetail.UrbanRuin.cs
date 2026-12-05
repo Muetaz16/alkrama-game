@@ -10,6 +10,11 @@ public static partial class CityDetail
 {
     const string UrbanRuinPath = Root + "/Models/Hero/urban_ruin.glb";
     const string Corniche = "كورنيش بنغازي";
+    // Where the owner wants it (marked in the game, 3 Dec 2026): in place of the building there, its front on the
+    // pavement of the nearest road and facing it. Null: the old search for a spot along the Corniche.
+    static readonly Vector3? UrbanRuinAt = new Vector3(93.9f, 0f, -15.4f);
+    // and the side the owner looked at it from (his heading 335 deg when he marked it, 49 m off): the window front faces this way
+    static readonly Vector3 UrbanRuinFaces = new Vector3(0.423f, 0f, -0.906f);
 
     static void UrbanRuin()
     {
@@ -33,6 +38,7 @@ public static partial class CityDetail
         (Vector3 front, Vector3 n, float score) best = (default, default, float.MaxValue);
         int rejDist = 0, rejRoad = 0, rejLand = 0, tried = 0; bool bestCorniche = false;
         // the Corniche first (city side); failing that, either side of the other main roads
+        if (UrbanRuinAt == null)
         foreach (var r in roads.Where(x => x.name == Corniche || Main(x)))
             for (int k = 0; k < r.pts.Count - 1; k++)
             {
@@ -61,6 +67,8 @@ public static partial class CityDetail
                     if (score < best.score) { best = (front, n, score); bestCorniche = isCorniche; }
                 }
             }
+        if (UrbanRuinAt is Vector3 want) best = (OwnerSpot(want, len, dep, landmarkBounds, out bestCorniche), default, 0f);
+        if (UrbanRuinAt is Vector3) best.n = ownerN;
         Debug.Log($"[ruin] spots: {tried} fit, rejected {rejDist} (distance), {rejRoad} (on a road), {rejLand} (next to a landmark); landmark boxes " + string.Join(" ", landmarkBounds.Select(b => b.size.ToString("F0"))));
         if (best.score == float.MaxValue) { Debug.LogWarning("[ruin] no clear spot on the Corniche for the building"); return; }
 
@@ -74,6 +82,13 @@ public static partial class CityDetail
             c - along * (len / 2 + 1) - best.n * (dep / 2 + 1), c + along * (len / 2 + 1) - best.n * (dep / 2 + 1),
         };
         int gone = 0;
+        // the building the owner marked goes whole, even where it reaches past the footprint
+        if (UrbanRuinAt is Vector3 mark)
+        {
+            var hit = blds.Where(b => PolyDist(b.poly, mark) < 3f).OrderBy(b => PolyDist(b.poly, mark)).FirstOrDefault();
+            if (hit != null) { cutPolys.Add(hit.poly); blds.Remove(hit); gone++; Debug.Log($"[ruin] the marked building at ({hit.c.x:F1}, {hit.c.z:F1}), {hit.area:F0} m2, {hit.h:F1} m high, taken out"); }
+            else Debug.LogWarning("[ruin] no building within 3 m of the owner's mark");
+        }
         foreach (var b in blds.ToList())
         {
             if (!(Inside(foot, b.c) || b.poly.Any(p => Inside(foot, p)) || foot.Any(p => Inside(b.poly, p)))) continue;
@@ -95,6 +110,51 @@ public static partial class CityDetail
         var across = best.front - best.n * 45f; across.y = 1.7f;
         ReviewViews.Add((across + along * 10f, best.front + Vector3.up * 9f, "urban_ruin_road.png"));
         ReviewViews.Add((best.front - best.n * 14f + along * 20f + Vector3.up * 0f + Vector3.up * 1.7f, best.front + Vector3.up * 6f, "urban_ruin_close.png"));
-        Debug.Log($"[ruin] the owner's building placed (Corniche: {bestCorniche}) at {best.front}, facing {fwd}, {len:F0} x {dep:F0} m; {gone} old buildings removed from its footprint");
+        Debug.Log($"[ruin] the owner's building placed{(UrbanRuinAt != null ? " where he marked it" : "")} (Corniche: {bestCorniche}) at {best.front}, facing {fwd}, {len:F0} x {dep:F0} m; {gone} old buildings removed from its footprint");
+    }
+
+    static Vector3 ownerN;
+
+    // the owner's spot: the nearest road to his mark, the pavement line on the mark's side, slid along the road (up
+    // to 24 m) to the nearest place where the whole footprint is off every road and clear of the landmarks
+    static Vector3 OwnerSpot(Vector3 want, float len, float dep, System.Collections.Generic.List<Bounds> landmarkBounds, out bool onCorniche)
+    {
+        Road road = null; Vector3 q = default, f = default; float bestD = float.MaxValue;
+        foreach (var r in roads)
+            for (int k = 0; k < r.pts.Count - 1; k++)
+            {
+                var a = r.pts[k]; var d = r.pts[k + 1] - a; d.y = 0; float L = d.magnitude; if (L < 1) continue;
+                var dir = d / L; var w = want - a; w.y = 0;
+                var p = a + dir * Mathf.Clamp(Vector3.Dot(w, dir), 0, L); p.y = 0;
+                if (Vector3.Dot(p - new Vector3(want.x, 0, want.z), UrbanRuinFaces) < 2f) continue;     // only a road on the side he saw it from
+                float dist = Vector3.Distance(p, new Vector3(want.x, 0, want.z)) - r.half;
+                if (dist < bestD) { bestD = dist; road = r; q = p; f = dir; }
+            }
+        onCorniche = road != null && road.name == Corniche;
+        if (road == null || bestD > 30f)
+        {
+            // no road on that side near enough: the front stands where he marked, facing the way he looked from
+            ownerN = -UrbanRuinFaces;
+            Debug.Log($"[ruin] owner's spot: no road within 30 m on his side ({(road == null ? "none" : bestD.ToString("F0") + " m")}) - front at the mark");
+            return new Vector3(want.x, 0, want.z);
+        }
+        var n = new Vector3(-f.z, 0, f.x); if (Vector3.Dot(n, want - q) < 0) n = -n;       // towards the mark: inland from that road
+        ownerN = n;
+        Vector3 Front(float s) { var fr = q + f * s + n * (road.half + 3.5f); fr.y = 0; return fr; }
+        bool Clear(Vector3 front)
+        {
+            for (float u = -len / 2; u <= len / 2; u += 4f)
+                for (float v = 0.5f; v <= dep; v += 2.5f)
+                    if (StreetEdge(front + f * u + n * v, null, out _) < 0.5f) return false;
+            for (float u = -len / 2 - 4; u <= len / 2 + 4; u += 2f)
+                for (float v = -4f; v <= dep + 4; v += 2f)
+                { var p = front + f * u + n * v; if (landmarkBounds.Any(lb => lb.Contains(new Vector3(p.x, lb.center.y, p.z)))) return false; }
+            return true;
+        }
+        for (float s = 0; s <= 24f; s += 2f)
+            foreach (var sg in s == 0 ? new[] { 0f } : new[] { s, -s })
+                if (Clear(Front(sg))) { Debug.Log($"[ruin] owner's spot: road '{road.name}' ({road.kind}), {bestD:F1} m from the mark, slid {sg:F0} m along it"); return Front(sg); }
+        Debug.LogWarning($"[ruin] owner's spot: no clear footprint within 24 m of the mark on '{road.name}' - placed at the mark's own front anyway");
+        return Front(0);
     }
 }

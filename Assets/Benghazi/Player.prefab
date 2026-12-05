@@ -532,11 +532,14 @@ MonoBehaviour:
   sprint: 0
   walk: 0
   crouch: 0
+  prone: 0
   jumpPressed: 0
   aiming: 0
+  leanInput: 0
   externalInput: 0
   frozen: 0
   combatUntil: 0
+  throwUntil: 0
 --- !u!1 &5133595873565622045
 GameObject:
   m_ObjectHideFlags: 0
@@ -724,6 +727,30 @@ PrefabInstance:
       propertyPath: m_LocalEulerAnglesHint.z
       value: 0
       objectReference: {fileID: 0}
+    - target: {fileID: -8134667007107732436, guid: ed8840b78929a244b82b2e57d9f29649, type: 3}
+      propertyPath: m_Mesh
+      value: 
+      objectReference: {fileID: 4300000, guid: e0fd9a0951055bf4084696033a5f87d7, type: 2}
+    - target: {fileID: -8134667007107732436, guid: ed8840b78929a244b82b2e57d9f29649, type: 3}
+      propertyPath: m_UpdateWhenOffscreen
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: -8134667007107732436, guid: ed8840b78929a244b82b2e57d9f29649, type: 3}
+      propertyPath: m_Materials.Array.size
+      value: 3
+      objectReference: {fileID: 0}
+    - target: {fileID: -8134667007107732436, guid: ed8840b78929a244b82b2e57d9f29649, type: 3}
+      propertyPath: 'm_Materials.Array.data[0]'
+      value: 
+      objectReference: {fileID: 2100000, guid: c72de141e18ba894998ffe28a9c70cae, type: 2}
+    - target: {fileID: -8134667007107732436, guid: ed8840b78929a244b82b2e57d9f29649, type: 3}
+      propertyPath: 'm_Materials.Array.data[1]'
+      value: 
+      objectReference: {fileID: 527168955542430648, guid: ed8840b78929a244b82b2e57d9f29649, type: 3}
+    - target: {fileID: -8134667007107732436, guid: ed8840b78929a244b82b2e57d9f29649, type: 3}
+      propertyPath: 'm_Materials.Array.data[2]'
+      value: 
+      objectReference: {fileID: -1495815949281941313, guid: ed8840b78929a244b82b2e57d9f29649, type: 3}
     - target: {fileID: -3746190272939815206, guid: ed8840b78929a244b82b2e57d9f29649, type: 3}
       propertyPath: m_LocalRotation.x
       value: -0.03115718

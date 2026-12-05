@@ -37,6 +37,7 @@ public class AutoTest : MonoBehaviour
         FindFeet(anim);
         slipDist = slipTime = strideDist = 0; slipFrom = Time.time + Mathf.Min(0.5f, secs * 0.4f); slipOn = true;      // not while he is still getting up to speed
         travel = new Vector3(move.x, 0, move.y);
+        swayMin = capMin = 1e9f; swayMax = capMax = -1e9f; yawMin = 1e9f; yawMax = -1e9f; swayStart = start; swaySide = player.transform.right;
         for (float t = 0; t < secs; t += Time.deltaTime)
         {
             frames++; worst = Mathf.Max(worst, Time.unscaledDeltaTime);
@@ -46,9 +47,13 @@ public class AutoTest : MonoBehaviour
         slipOn = false;
         var moved = Vector3.Distance(start, player.transform.position);
         var clip = anim.GetCurrentAnimatorClipInfo(0);
-        log.WriteLine($"{name}: {frames / Mathf.Max(0.01f, Time.realtimeSinceStartup - t0):F0} fps (worst frame {worst * 1000:F0} ms), moved {moved:F2} m in {secs}s ({moved / secs:F2} m/s), foot slip {(slipTime > 0 ? slipDist / slipTime : 0):F2} m/s, grounded {player.GetComponent<CharacterController>().isGrounded}, pos {player.transform.position}, clip {(clip.Length > 0 ? clip[0].clip.name : "-")}");
+        log.WriteLine($"{name}: {frames / Mathf.Max(0.01f, Time.realtimeSinceStartup - t0):F0} fps (worst frame {worst * 1000:F0} ms), moved {moved:F2} m in {secs}s ({moved / secs:F2} m/s), foot slip {(slipTime > 0 ? slipDist / slipTime : 0):F2} m/s, grounded {player.GetComponent<CharacterController>().isGrounded}, pos {player.transform.position}, clip {(clip.Length > 0 ? clip[0].clip.name : "-")}"
+            + (swayMax > swayMin ? $", body sways {(swayMax - swayMin) * 100:F0} cm side to side (hips yaw {yawMin:F0}..{yawMax:F0} deg), capsule weaves {(capMax - capMin) * 100:F0} cm" : ""));
         log.Flush();
     }
+    // How far the body swings side to side over the capsule while he runs, and how far the capsule itself
+    // weaves off a straight line (a runner's hips move a few centimetres; anything big looks like a drunk zig-zag).
+    float swayMin, swayMax, capMin, capMax, yawMin, yawMax; Vector3 swayStart, swaySide; Transform hipsT;
 
     // Foot slip: how fast a foot that is on the ground slides over it (0 = planted, as a real foot is).
     // Measured after the animator has posed the body, on the toe joint: the ball of the foot stays where it
@@ -83,6 +88,16 @@ public class AutoTest : MonoBehaviour
                 slipDist += d.magnitude; strideDist += dirL != Vector3.zero ? -Vector3.Dot(dl, dirL) : 0; slipTime += dt;
             }
             Foot(l, prevL, ll, prevLl); Foot(r, prevR, rl, prevRl);
+        }
+        if (slipOn && Time.time >= slipFrom)
+        {
+            if (!hipsT) hipsT = player.GetComponentInChildren<Animator>().GetBoneTransform(HumanBodyBones.Hips);
+            if (hipsT)
+            {
+                float side = pt.InverseTransformPoint(hipsT.position).x; swayMin = Mathf.Min(swayMin, side); swayMax = Mathf.Max(swayMax, side);
+                float yaw = Mathf.DeltaAngle(pt.eulerAngles.y, hipsT.eulerAngles.y); yawMin = Mathf.Min(yawMin, yaw); yawMax = Mathf.Max(yawMax, yaw);
+            }
+            float c = Vector3.Dot(pt.position - swayStart, swaySide); capMin = Mathf.Min(capMin, c); capMax = Mathf.Max(capMax, c);
         }
         prevL = l; prevR = r; prevLl = ll; prevRl = rl; slipPrev = slipOn;
     }
@@ -1386,6 +1401,89 @@ public class AutoTest : MonoBehaviour
         HeroRoster.MachineGun = 0; gun.ApplyLoadout(); yield return new WaitForSeconds(0.5f);
     }
 
+    IEnumerator Moves(WeaponController gun)
+    {
+        var anim = player.GetComponentInChildren<Animator>();
+        Vector3 side = new(2.4f, 0.9f, 1.2f), sideAt = new(0f, 0.35f, 0.4f), front = new(0.6f, 1.2f, 3.2f), frontAt = new(0f, 0.6f, 0f);
+        string State() { var c = anim.GetCurrentAnimatorClipInfo(0); var s = anim.GetCurrentAnimatorStateInfo(0); return (c.Length > 0 ? c[0].clip.name : "-") + (anim.IsInTransition(0) ? " (blending)" : ""); }
+        IEnumerator Pic(string name, Vector3 from, Vector3 at) { yield return InspectBody($"move_{name}.png", from, at); log.WriteLine($"move {name}: {State()}, layer 1 weight {(anim.layerCount > 1 ? anim.GetLayerWeight(1) : 0):F2}, stamina {player.Stamina:F2}, kit {player.GearKg:F1} kg"); log.Flush(); }
+        player.moveInput = Vector2.zero; player.sprint = false; player.crouch = false; player.prone = false;
+        yield return new WaitForSeconds(0.6f);
+        yield return Pic("1_stand", side, frontAt);
+        // the player from the front: whole, and his face
+        yield return InspectBody("move_0_front.png", new Vector3(0.25f, 1.3f, 3.1f), new Vector3(0f, 0.95f, 0f));
+        yield return InspectBody("move_0_face.png", new Vector3(0.12f, 1.62f, 0.95f), new Vector3(0f, 1.52f, 0f));
+        // our uniform beside the enemy's (the enemy put there for the picture and stopped)
+        var spn = FindFirstObjectByType<EnemySpawner>();
+        if (spn && spn.enemyPrefab)
+        {
+            var foe = Instantiate(spn.enemyPrefab, player.transform.TransformPoint(new Vector3(1.6f, 0, 0.4f)), player.transform.rotation);
+            yield return null; yield return null;
+            foreach (var mb in foe.GetComponents<MonoBehaviour>()) mb.enabled = false;
+            var ag = foe.GetComponent<UnityEngine.AI.NavMeshAgent>(); if (ag) ag.enabled = false;
+            yield return new WaitForSeconds(0.3f);
+            yield return InspectBody("move_0_sides.png", new Vector3(0.8f, 1.3f, 4.6f), new Vector3(0.8f, 0.95f, 0f));
+            Destroy(foe); yield return null;
+        }
+        // getting down
+        player.prone = true; yield return new WaitForSeconds(0.45f);
+        yield return Pic("2_going_down", side, sideAt);
+        yield return new WaitForSeconds(1.6f);
+        yield return Pic("3_prone", side, sideAt);
+        yield return Pic("3_prone_front", front, sideAt);
+        // crawling
+        player.moveInput = Vector2.up; yield return new WaitForSeconds(1.4f);
+        yield return Pic("4_crawl", side, sideAt);
+        player.moveInput = Vector2.down; yield return new WaitForSeconds(1.2f);
+        yield return Pic("4_crawl_back", side, sideAt);
+        player.moveInput = Vector2.zero; yield return new WaitForSeconds(0.8f);
+        // firing lying down
+        for (float t = 0; t < 0.5f; t += Time.deltaTime) { WeaponController.LastShotTime = Time.time; yield return null; }
+        yield return Pic("5_prone_fire", side, sideAt);
+        yield return new WaitForSeconds(0.6f);
+        // reloading lying down
+        if (gun) { gun.reloadPressed = true; yield return new WaitForSeconds(1.2f); yield return Pic("6_prone_reload", side, sideAt); yield return new WaitForSeconds(gun.ReloadDuration); }
+        // throwing lying down
+        player.throwUntil = Time.time + 1.2f; yield return new WaitForSeconds(0.3f);
+        yield return Pic("7_prone_throw", side, sideAt);
+        yield return new WaitForSeconds(1.2f);
+        // turning round lying down
+        cam.yaw += 70f; yield return new WaitForSeconds(0.35f);
+        yield return Pic("8_prone_turn", side, sideAt);
+        yield return new WaitForSeconds(1.2f);
+        // getting up
+        player.prone = false; player.crouch = true; yield return new WaitForSeconds(0.6f);
+        yield return Pic("9_getting_up", side, sideAt);
+        yield return new WaitForSeconds(1.2f);
+        player.crouch = false; yield return new WaitForSeconds(0.8f);
+        // turning on the spot standing
+        cam.yaw += 100f; yield return new WaitForSeconds(0.25f);
+        yield return Pic("10_turn", side, frontAt);
+        yield return new WaitForSeconds(1f);
+        // reloading standing
+        if (gun) { gun.reloadPressed = true; yield return new WaitForSeconds(1.0f); yield return Pic("11_reload", front, frontAt); yield return new WaitForSeconds(gun.ReloadDuration); }
+        // running slide
+        player.moveInput = Vector2.up; player.sprint = true; yield return new WaitForSeconds(1.6f);
+        player.crouch = true; yield return new WaitForSeconds(0.3f);
+        yield return Pic("12_slide", side, sideAt);
+        yield return new WaitForSeconds(0.7f);
+        player.sprint = false; player.moveInput = Vector2.zero; yield return new WaitForSeconds(0.5f);
+        yield return Pic("13_after_slide", side, frontAt);
+        player.crouch = false; yield return new WaitForSeconds(0.8f);
+        // vault (the body only; the carry over a wall needs the keyboard)
+        player.BeginVault(); yield return new WaitForSeconds(0.25f);
+        yield return Pic("14_vault", side, frontAt);
+        yield return new WaitForSeconds(1.5f);
+        // stamina: a long sprint
+        player.moveInput = Vector2.up; player.sprint = true;
+        float s0 = player.Stamina, t0 = Time.time; while (!player.Exhausted && Time.time - t0 < 20f) yield return null;
+        log.WriteLine($"stamina: {s0:F2} -> spent after {Time.time - t0:F1} s of sprinting (kit {player.GearKg:F1} kg), sprinting now {player.Sprinting}");
+        yield return Shot("move_15_stamina_hud.png");
+        player.sprint = false; player.moveInput = Vector2.zero; t0 = Time.time;
+        while (player.Exhausted && Time.time - t0 < 20f) yield return null;
+        log.WriteLine($"stamina: can sprint again after {Time.time - t0:F1} s"); log.Flush();
+    }
+
     IEnumerator Swim()
     {
         var hp = player.GetComponent<PlayerHealth>(); var gun = player.GetComponent<WeaponController>(); if (!hp || !gun) yield break;
@@ -1758,6 +1856,17 @@ public class AutoTest : MonoBehaviour
             log.WriteLine("done"); log.Close();
             Application.Quit(); yield break;
         }
+        if (System.Environment.CommandLine.Contains("-moveshots"))
+        {
+            // the second set of moves, photographed from outside in third person (move_*.png)
+            foreach (var en in EnemyAI.All.ToArray()) if (en) Destroy(en.gameObject);
+            var spm = FindFirstObjectByType<EnemySpawner>(); if (spm) spm.enabled = false;
+            var wm = player.GetComponent<WeaponController>(); if (wm) wm.SetView(false);
+            cam.pitch = 8f; yield return new WaitForSeconds(0.8f);
+            yield return Moves(wm);
+            log.WriteLine("done"); log.Close();
+            Application.Quit(); yield break;
+        }
         if (System.Environment.CommandLine.Contains("-gaitonly"))
         {
             // just the legs: third person, the clips' own paces, then each way of moving with the foot-slip measure
@@ -1819,6 +1928,21 @@ public class AutoTest : MonoBehaviour
         yield return new WaitForSeconds(0.5f);
         yield return InspectBody("tp_stance_aiming.png", new Vector3(1.6f, 1.6f, 1.6f), new Vector3(0.05f, 1.35f, 0.2f));
         if (wA) wA.aimHeld = false;
+        // the sprint on open ground, pictured while he is still running (the later sprint shot catches him at the
+        // sea wall), then back to where he was so the steps after this are as before
+        {
+            var back = player.transform.position; player.aiming = false;
+            player.moveInput = Vector2.up; player.sprint = true;
+            yield return new WaitForSeconds(0.9f);
+            for (int k = 0; k < 3; k++) { yield return InspectBody($"tp_run_side_{k}.png", new Vector3(2.4f, 1.7f, 0.6f), new Vector3(0f, 1.0f, 0.3f)); yield return new WaitForSeconds(0.11f); }
+            yield return InspectBody("tp_run_front.png", new Vector3(0.5f, 1.4f, 3.2f), new Vector3(0f, 1.1f, 0f));
+            yield return InspectBody("tp_run_back.png", new Vector3(-0.8f, 1.6f, -2.6f), new Vector3(0f, 1.15f, 0f));
+            log.WriteLine($"third person, open-ground sprint: butt plate {PlayerBodyPose.LastButtGap * 100:F1} cm from where the carry puts it");
+            player.moveInput = Vector2.zero; player.sprint = false;
+            yield return new WaitForSeconds(0.5f);
+            pcc.enabled = false; player.transform.position = back; pcc.enabled = true;
+            yield return new WaitForSeconds(0.3f);
+        }
         yield return Step("run", Vector2.up, 2f);
         yield return Shot("play_run.png");
         yield return Step("sprint", Vector2.up, 2f, sprint: true);

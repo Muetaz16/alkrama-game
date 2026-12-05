@@ -217,13 +217,39 @@ public static class LookPro
         var root = new GameObject("Breakwater");
         var city = GameObject.Find("Benghazi Corniche");
         var rnd = new System.Random(5);
-        int count = 0;
+        int count = 0, floating = 0;
         var size = near.bounds.size;
-        foreach (var r in city.GetComponentsInChildren<MeshRenderer>(true))
+        // Web rocks left up in the air (what held them was removed) get no boulder, or it would float.
+        // A rock is held if it is low (shore), stands on anything that is not a rock, or stands on a held rock.
+        var rocks = city.GetComponentsInChildren<MeshRenderer>(true)
+            .Where(r => r.sharedMaterial && r.sharedMaterial.name == "Rock")             // (already hidden on a re-run)
+            .Where(r => { var bb = r.bounds; return bb.size.x <= 6 && bb.size.z <= 6 && bb.size.y <= 4; }).ToList();
+        var rockCols = new Dictionary<Collider, int>();
+        for (int i = 0; i < rocks.Count; i++) { var c = rocks[i].GetComponent<Collider>(); if (c) { c.enabled = true; rockCols[c] = i; } }
+        Physics.SyncTransforms();
+        var held = new bool[rocks.Count]; var under = new List<int>[rocks.Count];
+        for (int i = 0; i < rocks.Count; i++)
         {
-            if (!r.sharedMaterial || r.sharedMaterial.name != "Rock") continue;          // (already hidden on a re-run)
-            var b = r.bounds; if (b.size.x > 6 || b.size.z > 6 || b.size.y > 4) continue;
+            var bb = rocks[i].bounds; under[i] = new List<int>();
+            if (bb.min.y <= 2.5f) { held[i] = true; continue; }
+            foreach (var h in Physics.RaycastAll(new Vector3(bb.center.x, bb.min.y + 0.05f, bb.center.z), Vector3.down, 1.5f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            {
+                if (rockCols.TryGetValue(h.collider, out var j)) { if (j != i) under[i].Add(j); }
+                else held[i] = true;
+            }
+        }
+        for (bool changed = true; changed;)
+        {
+            changed = false;
+            for (int i = 0; i < rocks.Count; i++) if (!held[i] && under[i].Any(j => held[j])) { held[i] = true; changed = true; }
+        }
+        for (int i = 0; i < rocks.Count; i++)
+        {
+            var r = rocks[i];
+            var b = r.bounds;
             r.enabled = false; var col = r.GetComponent<Collider>(); if (col) col.enabled = false;
+            if (!held[i]) { floating++; Debug.Log($"[pro] breakwater: rock in the air left out at {b.center} (bottom {b.min.y:F1} m)"); continue; }
+            if (OwnerRemovedRock(b, out var why)) { floating++; Debug.Log($"[pro] breakwater: rock at {b.center} left out - {why}"); continue; }
             // a breakwater stone only on the beach: not up in the air, in a building or in a street
             if (b.min.y > 1.8f) continue;
             Physics.SyncTransforms();
@@ -252,6 +278,24 @@ public static class LookPro
             var mc = go.AddComponent<MeshCollider>(); mc.sharedMesh = far ? far : near;
             count++;
         }
-        Debug.Log($"[pro] breakwater: {count} scanned boulders");
+        Debug.Log($"[pro] breakwater: {count} scanned boulders, {floating} left out (nothing under them, or marked by the owner)");
+    }
+
+    // Leftover rocks inland the owner marked with the M key (markers.txt, "unity x,y,z"): a web rock piece whose
+    // footprint comes within `reach` metres of a mark gets no boulder. To bring one back, delete its line.
+    static readonly (Vector2 at, float reach, string why)[] OwnerRemovedRocks =
+    {
+        (new Vector2(38.6f, -149.7f), 2f, "leftover rock by the ruined building (owner, 3 Dec 2026)"),
+        (new Vector2(74.2f, -73.3f), 2f, "leftover rock near the lighthouse fence (owner, 3 Dec 2026)"),
+        (new Vector2(67.1f, -77.7f), 6f, "leftover rock near the lighthouse fence, marked on the ground beside it (owner, 3 Dec 2026)"),
+    };
+    static bool OwnerRemovedRock(Bounds b, out string why)
+    {
+        foreach (var (at, reach, w) in OwnerRemovedRocks)
+        {
+            var p = new Vector2(Mathf.Clamp(at.x, b.min.x, b.max.x), Mathf.Clamp(at.y, b.min.z, b.max.z));
+            if (Vector2.Distance(p, at) <= reach) { why = w; return true; }
+        }
+        why = null; return false;
     }
 }

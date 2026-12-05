@@ -291,6 +291,7 @@ public class SquadManager : MonoBehaviour
             var go = Instantiate(spawner.enemyPrefab, spawnPos, Quaternion.LookRotation(inlandDir));
             go.name = $"Commando_{i + 1}_{profiles[i].nameEn}";
             var oldEnemy = go.GetComponent<EnemyAI>(); if (oldEnemy) DestroyImmediate(oldEnemy);
+            var robe = go.GetComponent<EnemyRobe>(); if (robe) robe.Remove();      // our men wear uniform, not the enemy's jalabiya
             // CRITICAL: destroy cloned CharacterController so teammates NEVER shove or depenetrate the player!
             var oldCC = go.GetComponent<CharacterController>(); if (oldCC) DestroyImmediate(oldCC);
 
@@ -526,6 +527,9 @@ public class SquadMateAI : MonoBehaviour
 
     void AddSwatVisuals()
     {
+        // our side's desert camouflage, like the player's (SoldierUniform); with "-urbancamo" the old cool-grey tint
+        if (SoldierUniform.Desert) SoldierUniform.Dress(gameObject);
+        else
         foreach (var r in GetComponentsInChildren<Renderer>())
             foreach (var m in r.materials)
                 if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", m.GetColor("_BaseColor") * (Trooper ? new Color(0.92f, 0.86f, 0.66f) : new Color(0.72f, 0.78f, 0.84f)));

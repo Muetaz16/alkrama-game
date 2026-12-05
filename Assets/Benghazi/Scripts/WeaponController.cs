@@ -376,7 +376,7 @@ public class WeaponController : MonoBehaviour
         AimSway();
         if (Aiming || fireHeld || Time.time - LastShotTime < 0.2f || reloading || EnemyAI.All.Exists(e => e && e.SeesPlayer)) vm.combatAt = Time.time;
 
-        bool ready = !reloading && !vm.Busy && Time.time >= nextShot && !player.Sprinting && player.SprintLock <= 0;
+        bool ready = !reloading && !vm.Busy && Time.time >= nextShot && !player.Sprinting && player.SprintLock <= 0 && player.StanceBusy <= 0 && !player.Vaulting;      // not while getting down, getting up or vaulting
         if (nadeOut)
         {
             if (current != 2 && switchTo < 0 && !vm.Busy) EndNade();                     // put away by a weapon change
@@ -491,19 +491,22 @@ public class WeaponController : MonoBehaviour
     public bool LastReloadTactical => tacticalReload;
     // timed from the AK video the owner gave: about 3.5 s with the magazine empty (racking included), nearer
     // 4.5 s when the part-used magazine is kept and stowed
+    /// <summary>How long the reload under way takes (the body's reload clip is fitted to it).</summary>
+    public float ReloadDuration { get; private set; } = 3f;
     public float ReloadLen(bool tactical) => W.reloadTime * (tactical ? 1.3f : 0.97f);
     void StartReload()
     {
         tacticalReload = W.mag > 0 && current != 3;                 // rounds left: tactical; empty: emergency (a belt gun's box is simply changed)
         float t = ReloadLen(tacticalReload);
-        reloading = true; reloadEnd = Time.time + t; vm.Reload(VmSlot(current), t, tacticalReload);
+        reloading = true; reloadEnd = Time.time + t; ReloadDuration = t; vm.Reload(VmSlot(current), t, tacticalReload);
     }
 
     // ---------- the shooter's body ----------
     // fatigue builds while sprinting and fades when you stop: a racing heart shakes the sights
     float fatigue, swayT;
     public float FatigueLevel => fatigue;
-    void Fatigue() => fatigue = Mathf.Clamp01(fatigue + (player.Sprinting ? Time.deltaTime / 6f : -Time.deltaTime / 9f));
+    // and it never sits below what the run has taken out of him (PlayerController.Stamina)
+    void Fatigue() => fatigue = Mathf.Max(Mathf.Clamp01(fatigue + (player.Sprinting ? Time.deltaTime / 6f : -Time.deltaTime / 9f)), (1f - player.Stamina) * 0.8f);
 
     // sights drift with breathing and heartbeat when aiming (scope sway is handled separately)
     void AimSway()

@@ -9,7 +9,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering.Universal;
 
-public static class SoldierSetup
+public static partial class SoldierSetup
 {
     const string Dir = "Assets/Benghazi/Characters/Soldier";
     const string Model = Dir + "/Soldier.fbx";
@@ -58,14 +58,20 @@ public static class SoldierSetup
             mi.importAnimation = true;
             mi.materialImportMode = ModelImporterMaterialImportMode.None;
             var clips = mi.defaultClipAnimations;
-            bool loop = !name.StartsWith("death") && name != "jump up" && name != "jump down";
+            bool loop = !name.StartsWith("death") && name != "jump up" && name != "jump down" && !OneShot.Contains(name);
+            // the clips whose travel and turning the code does itself (turn on the spot, slide, vault, going down
+            // and getting up): that part of the clip is taken out, so the body stays on the capsule
+            bool free = FreeRoot.Contains(name);
             foreach (var c in clips)
             {
                 c.name = name;
                 c.loopTime = loop; c.loopPose = loop;
-                c.lockRootRotation = true; c.keepOriginalOrientation = true;
+                c.lockRootRotation = !free; c.keepOriginalOrientation = true;
                 c.lockRootHeightY = true; c.keepOriginalPositionY = true;
-                c.lockRootPositionXZ = true; c.keepOriginalPositionXZ = false;
+                // The travel in the clip is NOT kept in the pose (the code moves him): kept, the Mixamo runs carried
+                // their own wandering with them and the body swung up to a metre side to side over the capsule at a
+                // sprint (zig-zagging while he really ran straight). Only the deaths keep it, they fall away.
+                c.lockRootPositionXZ = !free && name.StartsWith("death"); c.keepOriginalPositionXZ = false;
             }
             mi.clipAnimations = clips;
             mi.SaveAndReimport();
@@ -93,11 +99,25 @@ public static class SoldierSetup
         ac.AddParameter("Crouch", AnimatorControllerParameterType.Bool);
         ac.AddParameter("Jump", AnimatorControllerParameterType.Trigger);
         ac.AddParameter(new AnimatorControllerParameter { name = "AnimSpeed", type = AnimatorControllerParameterType.Float, defaultFloat = 1f });
+        // the second set of moves (SoldierMoves.cs): lying down, turning on the spot, slide, vault, reload, throw
+        ac.AddParameter("Prone", AnimatorControllerParameterType.Bool);
+        ac.AddParameter("Slide", AnimatorControllerParameterType.Bool);
+        ac.AddParameter("Vault", AnimatorControllerParameterType.Trigger);
+        ac.AddParameter("Turn", AnimatorControllerParameterType.Float);       // -1 stepping round to the left .. +1 to the right
+        ac.AddParameter("Fire", AnimatorControllerParameterType.Float);       // 0..1 firing (lying down he takes the recoil)
+        ac.AddParameter("Reloading", AnimatorControllerParameterType.Bool);
+        ac.AddParameter("Throwing", AnimatorControllerParameterType.Bool);
+        ac.AddParameter(new AnimatorControllerParameter { name = "ActSpeed", type = AnimatorControllerParameterType.Float, defaultFloat = 1f });
         ac.parameters.First(p => p.name == "Grounded").defaultBool = true;
         var sm = ac.layers[0].stateMachine;
 
-        // standing: idle -> walk (1.9 m/s) -> run (4.8) -> sprint (7.2)
-        var loco = ac.CreateBlendTreeInController("Locomotion", out var tree, 0);
+        // standing: idle -> walk (1.9 m/s) -> run (4.8) -> sprint (7.2); standing still and squaring up to where he
+        // looks, the feet step round (Turn)
+        var loco = ac.CreateBlendTreeInController("Locomotion", out var lturn, 0);
+        lturn.blendType = BlendTreeType.Simple1D; lturn.blendParameter = "Turn"; lturn.useAutomaticThresholds = false;
+        lturn.AddChild(Clip("turn left"), -1f);
+        var tree = lturn.CreateBlendTreeChild(0f); tree.name = "Move";
+        lturn.AddChild(Clip("turn right"), 1f);
         tree.blendType = BlendTreeType.FreeformDirectional2D;
         tree.blendParameter = "VelX"; tree.blendParameterY = "VelZ";
         tree.AddChild(Clip("idle aiming"), Vector2.zero);
@@ -106,11 +126,43 @@ public static class SoldierSetup
         foreach (var (s, d) in Dirs.Take(3)) tree.AddChild(Clip("sprint " + s), d * PlayerController.SprintSpeed);
         loco.speedParameterActive = true; loco.speedParameter = "AnimSpeed";   // faster than the clip at full/tactical sprint
 
-        var crouch = ac.CreateBlendTreeInController("Crouch", out var ctree, 0);
+        var crouch = ac.CreateBlendTreeInController("Crouch", out var cturn, 0);
+        cturn.blendType = BlendTreeType.Simple1D; cturn.blendParameter = "Turn"; cturn.useAutomaticThresholds = false;
+        cturn.AddChild(Clip("crouching turn left"), -1f);
+        var ctree = cturn.CreateBlendTreeChild(0f); ctree.name = "Move";
+        cturn.AddChild(Clip("crouching turn right"), 1f);
         ctree.blendType = BlendTreeType.FreeformDirectional2D;
         ctree.blendParameter = "VelX"; ctree.blendParameterY = "VelZ";
         ctree.AddChild(Clip("idle crouching"), Vector2.zero);
         foreach (var (s, d) in Dirs) ctree.AddChild(Clip("walk crouching " + s), d * PlayerController.CrouchSpeed);
+        crouch.speedParameterActive = true; crouch.speedParameter = "AnimSpeed";
+
+        // lying prone: crawl back / still / crawl forward by VelZ; lying still he fires with the recoil in his
+        // shoulders (Fire); turning on the spot he shuffles round on his elbows (Turn)
+        var prone = ac.CreateBlendTreeInController("Prone", out var pturn, 0);
+        pturn.blendType = BlendTreeType.Simple1D; pturn.blendParameter = "Turn"; pturn.useAutomaticThresholds = false;
+        pturn.AddChild(Clip("prone turn left"), -1f);
+        var pmove = pturn.CreateBlendTreeChild(0f); pmove.name = "Crawl";
+        pturn.AddChild(Clip("prone turn right"), 1f);
+        pmove.blendType = BlendTreeType.Simple1D; pmove.blendParameter = "VelZ"; pmove.useAutomaticThresholds = false;
+        pmove.AddChild(Clip("prone backward"), -PlayerController.ProneMove);
+        var pstill = pmove.CreateBlendTreeChild(0f); pstill.name = "Still";
+        pmove.AddChild(Clip("prone forward"), PlayerController.ProneMove);
+        pstill.blendType = BlendTreeType.Simple1D; pstill.blendParameter = "Fire"; pstill.useAutomaticThresholds = false;
+        pstill.AddChild(Clip("prone idle"), 0f); pstill.AddChild(Clip("prone firing"), 1f);
+        prone.speedParameterActive = true; prone.speedParameter = "AnimSpeed";
+        // getting down and getting up: about 1.3 s each (the clips are 2 s)
+        var goDown = sm.AddState("Go Prone"); goDown.motion = Clip("kneel to prone"); goDown.speed = 1.5f;
+        var getUp = sm.AddState("Get Up"); getUp.motion = Clip("prone to kneel"); getUp.speed = 1.6f;
+
+        // running slide: from a sprint, down on one hip (the code carries him along and ends it in a crouch)
+        var slide = sm.AddState("Slide"); slide.motion = Clip("running slide"); slide.speed = 1.1f;
+        // vault: the clip's run-up is skipped; from the hands going on to the box to the feet landing takes
+        // VaultTime (TacticalMechanics moves him across), then he runs on
+        var vt = Timing("vault");
+        var vault = sm.AddState("Vault"); vault.motion = Clip("vault");
+        float vFrom = Mathf.Max(0, vt.upFrom - 0.1f), vTo = Mathf.Min(vt.length, vt.upTo + 0.05f);
+        vault.speed = (vTo - vFrom) / TacticalMechanics.VaultTime; vault.cycleOffset = vFrom / vt.length;
 
         var up = sm.AddState("Jump Up"); up.motion = Clip("jump up");
         var air = sm.AddState("In Air"); air.motion = Clip("jump loop");
@@ -120,14 +172,56 @@ public static class SoldierSetup
         sm.AddState("Death Front").motion = Clip("death from the front");
         sm.AddState("Death Back").motion = Clip("death from the back");
 
-        T(loco, crouch, 0.2f).AddCondition(AnimatorConditionMode.If, 0, "Crouch");
+        // lying down goes first: from standing or kneeling he gets down; getting up he comes to a knee
+        T(loco, goDown, 0.25f).AddCondition(AnimatorConditionMode.If, 0, "Prone");
+        T(crouch, goDown, 0.2f).AddCondition(AnimatorConditionMode.If, 0, "Prone");
+        var gd = T(goDown, prone, 0.3f); gd.hasExitTime = true; gd.exitTime = 0.82f;
+        T(goDown, getUp, 0.3f).AddCondition(AnimatorConditionMode.IfNot, 0, "Prone");
+        T(prone, getUp, 0.2f).AddCondition(AnimatorConditionMode.IfNot, 0, "Prone");
+        T(getUp, goDown, 0.3f).AddCondition(AnimatorConditionMode.If, 0, "Prone");
+        var gu = T(getUp, crouch, 0.3f); gu.hasExitTime = true; gu.exitTime = 0.8f;
+        // the slide, out of a run, ends on a knee (or straight up again if he let go of crouch)
+        T(loco, slide, 0.12f).AddCondition(AnimatorConditionMode.If, 0, "Slide");
+        var so = T(slide, crouch, 0.3f); so.AddCondition(AnimatorConditionMode.IfNot, 0, "Slide"); so.AddCondition(AnimatorConditionMode.If, 0, "Crouch");
+        var su = T(slide, loco, 0.35f); su.AddCondition(AnimatorConditionMode.IfNot, 0, "Slide"); su.AddCondition(AnimatorConditionMode.IfNot, 0, "Crouch");
+        var sp = T(slide, goDown, 0.3f); sp.AddCondition(AnimatorConditionMode.If, 0, "Prone");
+        var cv = T(loco, crouch, 0.2f); cv.AddCondition(AnimatorConditionMode.If, 0, "Crouch"); cv.AddCondition(AnimatorConditionMode.IfNot, 0, "Slide");
         T(crouch, loco, 0.2f).AddCondition(AnimatorConditionMode.IfNot, 0, "Crouch");
+        var va = sm.AddAnyStateTransition(vault); va.duration = 0.1f; va.canTransitionToSelf = false; va.AddCondition(AnimatorConditionMode.If, 0, "Vault");
+        var vo = T(vault, loco, 0.25f); vo.hasExitTime = true; vo.exitTime = (vTo - vFrom) / vt.length;
         var j = sm.AddAnyStateTransition(up); j.duration = 0.08f; j.canTransitionToSelf = false; j.AddCondition(AnimatorConditionMode.If, 0, "Jump");
         var u = T(up, air, 0.1f); u.hasExitTime = true; u.exitTime = 0.85f;
         T(air, down, 0.06f).AddCondition(AnimatorConditionMode.If, 0, "Grounded");
         var l = T(down, loco, 0.15f); l.hasExitTime = true; l.exitTime = 0.45f;
         // walking off a ledge
         T(loco, air, 0.2f).AddCondition(AnimatorConditionMode.IfNot, 0, "Grounded");
+
+        // Actions, over the arms and chest only (the legs go on walking, kneeling or lying): the rifle reload,
+        // standing or lying, and the grenade throw lying down. The code fades this layer in for the action
+        // and out again (PlayerController), and ActSpeed fits the clip to the reload time of the gun in his hands.
+        const string MaskPath = Dir + "/UpperBody.mask";
+        AssetDatabase.DeleteAsset(MaskPath);
+        var mask = new AvatarMask();
+        for (var p = AvatarMaskBodyPart.Root; p < AvatarMaskBodyPart.LastBodyPart; p++)
+            mask.SetHumanoidBodyPartActive(p, p is AvatarMaskBodyPart.Body or AvatarMaskBodyPart.Head or AvatarMaskBodyPart.LeftArm or AvatarMaskBodyPart.RightArm
+                or AvatarMaskBodyPart.LeftFingers or AvatarMaskBodyPart.RightFingers or AvatarMaskBodyPart.LeftHandIK or AvatarMaskBodyPart.RightHandIK);
+        AssetDatabase.CreateAsset(mask, MaskPath);
+        ac.AddLayer("Actions");
+        var layers = ac.layers; layers[1].avatarMask = mask; layers[1].defaultWeight = 0f; layers[1].blendingMode = AnimatorLayerBlendingMode.Override; ac.layers = layers;
+        var asm = ac.layers[1].stateMachine;
+        var none = asm.AddState("None"); asm.defaultState = none;
+        var reload = asm.AddState("Reload"); reload.motion = Clip("reload"); reload.speedParameterActive = true; reload.speedParameter = "ActSpeed";
+        var preload = asm.AddState("Prone Reload"); preload.motion = Clip("prone reload"); preload.speedParameterActive = true; preload.speedParameter = "ActSpeed";
+        var pthrow = asm.AddState("Prone Throw"); pthrow.motion = Clip("throw grenade"); pthrow.speedParameterActive = true; pthrow.speedParameter = "ActSpeed";
+        // the wind-up is cut short: the arm comes over and lets go about 0.3 s after the key (at ActSpeed 1.5)
+        var tt = Timing("throw grenade"); pthrow.cycleOffset = Mathf.Max(0, tt.release - 0.45f) / tt.length;
+        void Act(AnimatorState s, string on, bool lying)
+        {
+            var a = none.AddTransition(s); a.hasExitTime = false; a.duration = 0.15f;
+            a.AddCondition(AnimatorConditionMode.If, 0, on); a.AddCondition(lying ? AnimatorConditionMode.If : AnimatorConditionMode.IfNot, 0, "Prone");
+            var b = s.AddTransition(none); b.hasExitTime = false; b.duration = 0.2f; b.AddCondition(AnimatorConditionMode.IfNot, 0, on);
+        }
+        Act(reload, "Reloading", false); Act(preload, "Reloading", true); Act(pthrow, "Throwing", true);
         AssetDatabase.SaveAssets();
         return ac;
     }

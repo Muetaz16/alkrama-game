@@ -23,9 +23,10 @@ public class MapBoundary : MonoBehaviour
         if (shader)
         {
             var mat = new Material(shader) { mainTexture = Puff(128) };
-            // one long emitter per side, puffs spread along the whole border and drifting slowly
+            // one long emitter per land side, puffs spread along the whole border and drifting slowly. The sea is
+            // its own edge: no smoke over the water (it hid the sea from the whole Corniche and cost frames).
             foreach (var side in new[] { Vector3.right, Vector3.left, Vector3.forward, Vector3.back })
-                Side(side, mat);
+                if (!IsSea(side)) Side(side, mat); else seaSides.Add(side);
         }
         red = new Texture2D(1, 1); red.SetPixel(0, 0, Color.white); red.Apply();
         HideBeyond();
@@ -57,11 +58,11 @@ public class MapBoundary : MonoBehaviour
         go.transform.SetPositionAndRotation(side * (half - inset + smokeDepth / 2) + Vector3.up * 6f, Quaternion.LookRotation(along));
         var ps = go.AddComponent<ParticleSystem>();
         ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-        var m = ps.main; m.loop = true; m.playOnAwake = false; m.maxParticles = 700; m.simulationSpace = ParticleSystemSimulationSpace.World;
+        var m = ps.main; m.loop = true; m.playOnAwake = false; m.maxParticles = 420; m.simulationSpace = ParticleSystemSimulationSpace.World;
         m.startLifetime = new ParticleSystem.MinMaxCurve(16f, 26f); m.startSpeed = 0f;
         m.startSize = new ParticleSystem.MinMaxCurve(14f, 26f); m.startRotation = new ParticleSystem.MinMaxCurve(0, Mathf.PI * 2);
         m.startColor = new ParticleSystem.MinMaxGradient(new Color(0.42f, 0.39f, 0.35f, 1f), new Color(0.6f, 0.56f, 0.5f, 1f));
-        var em = ps.emission; em.enabled = true; em.rateOverTime = 26f;
+        var em = ps.emission; em.enabled = true; em.rateOverTime = 17f;                 // fewer, it is drawn see-through on top of itself
         var sh = ps.shape; sh.enabled = true; sh.shapeType = ParticleSystemShapeType.Box;
         sh.scale = new Vector3(smokeDepth, 10f, 2 * (half + smokeDepth));          // x across the band, z along the border
         var vel = ps.velocityOverLifetime; vel.enabled = true; vel.space = ParticleSystemSimulationSpace.World;
@@ -75,14 +76,39 @@ public class MapBoundary : MonoBehaviour
         g.SetKeys(new[] { new GradientColorKey(Color.white, 0), new GradientColorKey(Color.white, 1) },
                   new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.75f, 0.15f), new GradientAlphaKey(0.75f, 0.75f), new GradientAlphaKey(0f, 1f) });
         col.color = g;
-        var r = go.GetComponent<ParticleSystemRenderer>(); r.sharedMaterial = mat; r.maxParticleSize = 6f;
+        var r = go.GetComponent<ParticleSystemRenderer>(); r.sharedMaterial = mat; r.maxParticleSize = 1.5f;
         r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; r.receiveShadows = false;
         ps.Simulate(25f, true, true);                                               // already thick when the game starts
         ps.Play();
     }
 
-    // how far past the start of the danger band the player is (0 = safe)
-    float Depth(Vector3 p) => Mathf.Max(0f, Mathf.Max(Mathf.Abs(p.x), Mathf.Abs(p.z)) - (half - inset));
+    // A side is the sea when most of the ground along it, just inside the edge, is under the water line.
+    readonly System.Collections.Generic.List<Vector3> seaSides = new();
+    bool IsSea(Vector3 side)
+    {
+        var along = Vector3.Cross(Vector3.up, side); int wet = 0, n = 15;
+        for (int i = 0; i < n; i++)
+        {
+            var p = side * (half - inset - 4f) + along * Mathf.Lerp(-half * 0.9f, half * 0.9f, i / (n - 1f));
+            if (!Physics.Raycast(new Vector3(p.x, 80f, p.z), Vector3.down, out var h, 200f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
+                || h.point.y < PlayerController.WaterLevel + 0.05f) wet++;
+        }
+        return wet > n * 0.4f;
+    }
+
+    // how far past the start of the danger band the player is (0 = safe). Out to sea he swims: no smoke there,
+    // and only far out (past the band the land sides have) does it start to hurt.
+    float Depth(Vector3 p)
+    {
+        float d = 0f;
+        foreach (var side in new[] { Vector3.right, Vector3.left, Vector3.forward, Vector3.back })
+        {
+            float e = Vector3.Dot(p, side) - (half - inset);
+            if (seaSides.Contains(side)) e -= smokeDepth;
+            d = Mathf.Max(d, e);
+        }
+        return d;
+    }
 
     void Update()
     {

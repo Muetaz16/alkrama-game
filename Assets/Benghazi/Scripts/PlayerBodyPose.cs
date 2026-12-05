@@ -31,6 +31,7 @@ public class PlayerBodyPose : MonoBehaviour
         player = GetComponent<PlayerController>(); rig = FindFirstObjectByType<ThirdPersonCamera>();
         anim = GetComponentInChildren<Animator>();
         if (!anim) { enabled = false; return; }
+        SoldierUniform.Dress(anim.gameObject);           // desert camouflage (our side)
         armL = anim.GetBoneTransform(HumanBodyBones.LeftUpperArm); foreL = anim.GetBoneTransform(HumanBodyBones.LeftLowerArm); handL = anim.GetBoneTransform(HumanBodyBones.LeftHand);
         neck = anim.GetBoneTransform(HumanBodyBones.Neck); head = anim.GetBoneTransform(HumanBodyBones.Head);
         armR = anim.GetBoneTransform(HumanBodyBones.RightUpperArm); foreR = anim.GetBoneTransform(HumanBodyBones.RightLowerArm);
@@ -84,9 +85,11 @@ public class PlayerBodyPose : MonoBehaviour
         if (spine != null && spine.Length > 0)
         {
             float still = 1 - Mathf.Clamp01(player.Speed / 1.5f);
-            twist = Mathf.Lerp(twist, player.Twist, 1 - Mathf.Exp(-14 * dt));
-            leanF = Mathf.Lerp(leanF, Mathf.Clamp(player.AccelForward * 0.45f, -5f, 6f), 1 - Mathf.Exp(-6 * dt));
-            leanS = Mathf.Lerp(leanS, Mathf.Clamp(player.Strafe * 9f, -5f, 5f), 1 - Mathf.Exp(-6 * dt));
+            // lying down the chest is on the ground: only a little of the turn is taken in the back, and no lean
+            float upright = player.prone ? 0f : 1f;
+            twist = Mathf.Lerp(twist, player.Twist * (player.prone ? 0.4f : 1f), 1 - Mathf.Exp(-14 * dt));
+            leanF = Mathf.Lerp(leanF, Mathf.Clamp(player.AccelForward * 0.45f, -5f, 6f) * upright, 1 - Mathf.Exp(-6 * dt));
+            leanS = Mathf.Lerp(leanS, Mathf.Clamp(player.Strafe * 9f, -5f, 5f) * upright, 1 - Mathf.Exp(-6 * dt));
             breath += dt * (1.5f + 2.5f * Mathf.Clamp01(player.Speed / PlayerController.SprintMove));
             float chestUp = Mathf.Sin(breath) * 0.7f * still;
             float n = spine.Length;
@@ -124,7 +127,9 @@ public class PlayerBodyPose : MonoBehaviour
         Transform gun = null, model = null;
         for (int i = 0; i < guns.Length; i++) if (guns[i] && guns[i].gameObject.activeInHierarchy) { gun = guns[i]; model = models[i]; break; }
         if (!handR) handR = anim.GetBoneTransform(HumanBodyBones.RightHand);
-        bool on = gun && model && handR && !player.frozen && !player.Swimming && gun.parent == handR && ScriptW < 0.5f;
+        bool on = gun && model && handR && !player.frozen && !player.Swimming && gun.parent == handR && ScriptW < 0.5f
+            // the clip has the arms: reloading, throwing, vaulting, getting down or up, crawling
+            && !player.ArmsBusy && !player.Vaulting && player.StanceBusy <= 0 && !(player.prone && player.Speed > 0.15f);
         shoulderW = Mathf.MoveTowards(shoulderW, on ? 1 : 0, dt * 5f);
         if (!on || shoulderW < 0.01f) { LastButtGap = -1; return; }
         if (poseGun != gun)
