@@ -95,6 +95,15 @@ public class SupportProbe : MonoBehaviour
         L($"BTR entry: the 3-second shot {(BattleSupport.BtrEntryShot ? "played" : "NOT played")} - {P(BattleSupport.BtrEntryShot)}");
         t0 = Time.time; while (BattleSupport.TroopsOut < 8 && Time.time - t0 < 15f) yield return null;
         L($"gun before the doors: {BattleSupport.BtrFiredBeforeOut:F0} rounds - {P(BattleSupport.BtrFiredBeforeOut > 0)}; troops out {BattleSupport.TroopsOut} (of 8) - {P(BattleSupport.TroopsOut == 8)}");
+        {
+            // our uniform, not the enemy's: no robe or head cloth left on any of the BTR's men, the desert camouflage on, the friendly band on
+            var men = SquadManager.Troopers.Where(x => x).ToList();
+            int robed = men.Count(x => x.GetComponent<EnemyRobe>() || x.GetComponentsInChildren<SkinnedMeshRenderer>(true).Any(r => r.name.ToLower().Contains("robe") || r.name.ToLower().Contains("wrap")));
+            int camo = men.Count(x => x.GetComponentsInChildren<SkinnedMeshRenderer>(true).Any(r => r.sharedMaterials.Any(m => m && m.HasProperty("_BaseMap") && m.GetTexture("_BaseMap") && m.GetTexture("_BaseMap").name.StartsWith("desert_"))));
+            int band = men.Count(x => x.GetComponentsInChildren<Transform>(true).Any(t => t.name == "SwatBand"));
+            int foesRobed = EnemyAI.All.Count(e => e && e.GetComponent<EnemyRobe>());
+            L($"the BTR's men dressed as ours: in the enemy's robe {robed} of {men.Count} - {P(men.Count > 0 && robed == 0)}; our camouflage {camo} - {P(SoldierUniform.Desert ? camo == men.Count : true)}; friendly band {band} - {P(band == men.Count)}; the enemy still in robes {foesRobed} of {EnemyAI.All.Count(e => e)}");
+        }
         yield return new WaitForSeconds(2.5f);
         if (u) yield return Render("support_btr_dismount.png", u.transform.position - u.transform.forward * 16f + u.transform.right * 7f + Vector3.up * 3.2f, u.transform.position - u.transform.forward * 4f + Vector3.up * 0.8f, 48f);
         t0 = Time.time; while (u && !u.Advancing && !u.Ready && Time.time - t0 < 10f) yield return null;

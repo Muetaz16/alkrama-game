@@ -51,6 +51,29 @@ public class AutoTest : MonoBehaviour
             + (swayMax > swayMin ? $", body sways {(swayMax - swayMin) * 100:F0} cm side to side (hips yaw {yawMin:F0}..{yawMax:F0} deg), capsule weaves {(capMax - capMin) * 100:F0} cm" : ""));
         log.Flush();
     }
+    // Back to the start point, facing so that the way he is about to move is clear of anything for the whole run
+    // (capsule cast) and the ground there is level: the step then measures his legs, not a bench he runs into.
+    IEnumerator Open(Vector2 move, float secs, float speed)
+    {
+        var cc = player.GetComponent<CharacterController>();
+        float dist = speed * secs + 3f, r = cc ? cc.radius : 0.35f, h = cc ? cc.height : 1.8f; float pick = startYaw; bool found = false;
+        for (int k = 0; k < 36 && !found; k++)
+        {
+            float y = startYaw + k * 10f; var d = Quaternion.Euler(0, y, 0) * new Vector3(move.x, 0, move.y).normalized;
+            var p0 = startPos + Vector3.up * (r + 0.25f); var p1 = startPos + Vector3.up * (h - r);
+            if (Physics.CapsuleCast(p0, p1, r + 0.1f, d, dist, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) continue;
+            bool level = true;
+            for (float s = 2f; s <= dist && level; s += 2f)
+                level = Physics.Raycast(startPos + d * s + Vector3.up * 2f, Vector3.down, out var g, 4f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) && Mathf.Abs(g.point.y - startPos.y) < 0.25f;
+            if (level) { pick = y; found = true; }
+        }
+        player.moveInput = Vector2.zero; player.sprint = player.walk = player.crouch = false;
+        if (cc) cc.enabled = false; player.transform.SetPositionAndRotation(startPos, Quaternion.Euler(0, pick, 0)); if (cc) cc.enabled = true;
+        player.yaw = pick; cam.yaw = pick;
+        if (!found) log.WriteLine($"(no clear {dist:F0} m run from the start for {move}: measured anyway)");
+        yield return new WaitForSeconds(1.0f);
+    }
+
     // How far the body swings side to side over the capsule while he runs, and how far the capsule itself
     // weaves off a straight line (a runner's hips move a few centimetres; anything big looks like a drunk zig-zag).
     float swayMin, swayMax, capMin, capMax, yawMin, yawMax; Vector3 swayStart, swaySide; Transform hipsT;
@@ -302,6 +325,7 @@ public class AutoTest : MonoBehaviour
         yield return Shot("fp_knife.png");
         log.WriteLine("knife fist: " + ViewModel.KnifeFistDebug);
         log.WriteLine($"trigger finger: {ViewModel.GloveCutTris} triangles bare of the glove");
+        log.WriteLine($"first-person arms: {ViewModel.TorsoCutTris} triangles of chest and shoulders taken off the copy, {ViewModel.TorsoGearHidden} pieces of chest kit hidden");
         yield return Inspect("inspect_knife_grip.png", KnifeFrom, KnifeAt);
         before = gun.knifeHits; gun.forceKnife = ViewModel.CutAcross; gun.fireHeld = true;
         yield return new WaitForSeconds(0.8f);
@@ -779,6 +803,7 @@ public class AutoTest : MonoBehaviour
         LookAt(far.transform.position + Vector3.up * 0.55f);
         yield return null;
         yield return Shot("fp_sniper_hip.png");
+        log.WriteLine($"svd at the hip: support shoulder forward {ViewModel.SupportReachFwd * 100:F0} cm (at most 15), arm stretched x{ViewModel.SupportStretch:F2} (1.00 = not at all; at most 1.25)");
         gun.aimHeld = true;
         yield return new WaitForSeconds(0.9f);
         LookAt(far.transform.position + Vector3.up * 0.6f);
@@ -1305,6 +1330,7 @@ public class AutoTest : MonoBehaviour
             player.prone = pass == 1; player.crouch = false; cam.pitch = 0f;
             yield return new WaitForSeconds(1.2f);
             gun.aimHeld = true; yield return new WaitForSeconds(0.8f);
+            if (pass == 0) log.WriteLine($"{tag} standing: support shoulder forward {ViewModel.SupportReachFwd * 100:F0} cm, arm stretched x{ViewModel.SupportStretch:F2}");
             if (pass == 1) { yield return Shot(tag + "_prone_bipod_aim.png"); gun.aimHeld = false; yield return new WaitForSeconds(0.5f); yield return Shot(tag + "_prone_bipod.png"); gun.aimHeld = true; yield return new WaitForSeconds(0.6f); }
             int m0 = w.mag; float p0 = cam.pitch, y0 = cam.yaw; gun.fireHeld = true;
             yield return new WaitForSeconds(1.5f);
@@ -1876,14 +1902,16 @@ public class AutoTest : MonoBehaviour
             cam.pitch = 8f; yield return new WaitForSeconds(0.6f);
             yield return Calibrate();
             yield return Step("idle", Vector2.zero, 1f);
-            yield return Step("walk", Vector2.up, 3f, walk: true);
-            yield return Step("run", Vector2.up, 3f);
-            yield return Step("sprint", Vector2.up, 2.5f, sprint: true);
-            yield return Step("back", Vector2.down, 3f);
-            yield return Step("strafe left", Vector2.left, 3f);
-            yield return Step("strafe right", Vector2.right, 3f);
-            yield return Step("walk back", Vector2.down, 3f, walk: true);
-            yield return Step("crouch walk", Vector2.up, 3f, crouch: true);
+            // each way of moving from the start point, turned to where the ground ahead is clear for the whole run (from
+            // the start of the street the sprint met a bench and the sidestep a wall: the feet skated on the shove)
+            yield return Open(Vector2.up, 3f, 2.2f); yield return Step("walk", Vector2.up, 3f, walk: true);
+            yield return Open(Vector2.up, 3f, 5f); yield return Step("run", Vector2.up, 3f);
+            yield return Open(Vector2.up, 2.5f, 7.6f); yield return Step("sprint", Vector2.up, 2.5f, sprint: true);
+            yield return Open(Vector2.down, 3f, 5f); yield return Step("back", Vector2.down, 3f);
+            yield return Open(Vector2.left, 3f, 5f); yield return Step("strafe left", Vector2.left, 3f);
+            yield return Open(Vector2.right, 3f, 5f); yield return Step("strafe right", Vector2.right, 3f);
+            yield return Open(Vector2.down, 3f, 2.2f); yield return Step("walk back", Vector2.down, 3f, walk: true);
+            yield return Open(Vector2.up, 3f, 2.2f); yield return Step("crouch walk", Vector2.up, 3f, crouch: true);
             yield return Step("look aside", Vector2.zero, 0.4f, turn: -80f);
             log.WriteLine("done"); log.Close();
             Application.Quit(); yield break;

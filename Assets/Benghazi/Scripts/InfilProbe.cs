@@ -147,6 +147,7 @@ public class InfilProbe : MonoBehaviour
         while (t < 150f)
         {
             t += Time.deltaTime;
+            if (cineAt < 0 && MissionDirector.CineCam) cineAt = Time.time;      // the landing's cinematic has begun
             var sq = SquadManager.Instance;
             if (sq && sq.AssaultBoat && !seenBoat) { seenBoat = true; L($"the boat is called in {Time.time - fightAt:F0} s after the fight began, once the line broke - PASS"); }
             // the dig-in by the tall building: the player walked there (the probe's player does not walk)
@@ -276,6 +277,10 @@ public class InfilProbe : MonoBehaviour
             var standing = street.man.Where(m => m && !m.IsDead).ToList();
             var near = standing.OrderBy(m => Vector3.Distance(m.transform.position, pc.transform.position)).First().transform.position;
             if (UnityEngine.AI.NavMesh.SamplePosition(near + (pc.transform.position - near).normalized * 22f, out var nh3, 4f, UnityEngine.AI.NavMesh.AllAreas)) Put(nh3.position);
+            // a street that called a moment ago may not call again for a while (the game's own rule): the street is broken
+            // once a call is free, so the test sees the call and not the wait
+            float cw = 0; while (StreetGarrison.CallIn > 0 && cw < 80f) { cw += Time.deltaTime; yield return null; }
+            if (cw > 0.5f) L($"(waited {cw:F0} s for the help calls' pause to end; calls so far {StreetGarrison.Calls})");
             int fb0 = EnemyAI.FellBack, in0 = EnemyAI.WentIn, calls0 = StreetGarrison.Calls, tech0 = EnemyThreats.CalledTechnicals;
             int kill = Mathf.Max(2, Mathf.CeilToInt(street.Men * 0.4f)) - street.Down;
             // the roof and the room men first, then the ground men - never the last two of those (they are the ones to watch)

@@ -311,6 +311,8 @@ public class StreetGarrison : MonoBehaviour
     public static int Calls { get; private set; }
     static int MaxCalls => 2 + Mathf.Clamp((int)Difficulty.Current, 0, 3);
     float nextCall; Vector3 startAt;
+    /// <summary>Seconds until a falling-back street may call for help again (0: it may now; -1: no more calls this game).</summary>
+    public static float CallIn => !Instance ? -1 : Calls >= MaxCalls ? -1 : Mathf.Max(0, Instance.nextCall - Time.time);
     void Losing(Vector3 pp, Vector3 eye)
     {
         foreach (var s in Streets)

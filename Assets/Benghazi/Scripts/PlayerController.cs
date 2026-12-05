@@ -199,9 +199,11 @@ public class PlayerController : MonoBehaviour
     {
         rate = 1f;
         if (crouched) return speed < 0.5f ? speed : Mathf.Lerp(speed, CrouchSpeed, Mathf.InverseLerp(0.5f, 1.1f, speed));     // that state has no playback-speed control
-        // measured paces, by direction of travel (dir is a unit vector in the body's frame: x right, y forward)
+        // measured paces, by direction of travel (dir is a unit vector in the body's frame: x right, y forward).
+        // Measured again on the body from the owner's scan (AutoTest -gaitonly, "clip pace"): its strides are not the
+        // old body's - a run forward 4.45 (was 4.16), sideways 3.89 (4.23), a sprint 6.14 (6.37)
         float f = Mathf.Max(0, dir.y), bk = Mathf.Max(0, -dir.y); f *= f; bk *= bk; float sd = dir.x * dir.x;
-        float walk = 1.82f * f + 1.73f * bk + 1.78f * sd, run = 4.16f * f + 4.28f * bk + 4.23f * sd, sprint = 6.37f;
+        float walk = 1.82f * f + 1.76f * bk + 1.72f * sd, run = 4.45f * f + 4.17f * bk + 3.89f * sd, sprint = 6.14f;
         float g, real;
         if (speed < 0.6f) { g = speed; real = speed; }
         else if (speed < 1.2f) { float k = Mathf.InverseLerp(0.6f, 1.2f, speed); g = Mathf.Lerp(speed, WalkSpeed, k); real = Mathf.Lerp(speed, walk, k); }

@@ -490,14 +490,25 @@ public class MissionDirector : MonoBehaviour
                   : Difficulty.Current == Difficulty.Level.Expert ? 13 : 15;
         var sectors = Wave2Sectors(toLh); wave2At.Clear(); wave2At.AddRange(sectors);
         var before = new HashSet<EnemyAI>(AllMen());
+        var per = new System.Text.StringBuilder();
         for (int i = 0; i < sectors.Count; i++)
         {
             int n = total / sectors.Count + (i < total % sectors.Count ? 1 : 0);
-            spawner.SpawnTacticalWave(sectors[i], n, 30f, true, false, 40);
+            int put = spawner.SpawnTacticalWave(sectors[i], n, 30f, true, false, 40);
+            per.Append($"{put}/{n} at {(pc ? Vector3.Distance(Flat(pc.transform.position), Flat(sectors[i])) : 0):F0} m; ");
         }
-        // a sector with no room left: its men come from the others
-        int got = AllMen().Count(e => e && !before.Contains(e));
-        for (int k = 0; got < total && k < 6; k++) { spawner.SpawnTacticalWave(sectors[k % sectors.Count], total - got, 45f, true, false, 40); got = AllMen().Count(e => e && !before.Contains(e)); }
+        // a sector with no room left: its men come from the others. The spawner puts no man in the player's sight nor
+        // near him, so where a sector lies close by (the first line was near the tall building) the further tries move
+        // it out to 55 m from him, and look wider each round
+        int got = AllMen().Count(e => e && !before.Contains(e)), first = got;
+        for (int k = 0; got < total && k < 8; k++)
+        {
+            var s = sectors[k % sectors.Count];
+            if (pc) { var d = Flat(s - pc.transform.position); if (d.magnitude < 55f) s = pc.transform.position + (d.sqrMagnitude > 1f ? d.normalized : Flat(-seaDirF).normalized) * 55f; }
+            spawner.SpawnTacticalWave(s, total - got, 45f + 15f * (k / sectors.Count), true, false, 40);
+            got = AllMen().Count(e => e && !before.Contains(e));
+        }
+        Debug.Log($"[mission] counter-attack sectors: {per}first pass {first}, after the further tries {got} (men moving {EnemySpawner.Mobile})");
         foreach (var e in AllMen()) if (e && !before.Contains(e)) wave2.Add(e);
         Wave2Total = wave2.Count;
         Debug.Log($"[mission] the counter-attack: {Wave2Total} men (asked {total}) from {sectors.Count} directions");

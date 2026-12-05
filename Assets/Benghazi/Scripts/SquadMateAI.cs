@@ -525,6 +525,23 @@ public class SquadMateAI : MonoBehaviour
         handL = anim.GetBoneTransform(HumanBodyBones.LeftHand);
     }
 
+    // The BTR's men: a green band round the left upper arm, as the commandos wear (no helmet patch - that marks the
+    // commandos), so at a glance every man of ours in the fight carries the same friendly mark and no enemy does.
+    // One material shared by all of them; a cylinder of 20 triangles each.
+    static Material trooperBand;
+    void TrooperBand()
+    {
+        var arm = anim ? anim.GetBoneTransform(HumanBodyBones.LeftUpperArm) : null;
+        if (!arm) return;
+        if (!trooperBand) trooperBand = Rp.Lit("TrooperBand", new Color(0.28f, 0.86f, 0.44f), 0.05f, 0.25f);
+        var band = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+        band.name = "SwatBand"; Destroy(band.GetComponent<Collider>());
+        band.transform.SetParent(arm, false);
+        band.transform.localPosition = new Vector3(0f, 0.06f, 0f);
+        band.transform.localScale = new Vector3(0.118f, 0.032f, 0.118f);
+        var r = band.GetComponent<MeshRenderer>(); r.sharedMaterial = trooperBand; r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+    }
+
     void AddSwatVisuals()
     {
         // our side's desert camouflage, like the player's (SoldierUniform); with "-urbancamo" the old cool-grey tint
@@ -533,7 +550,7 @@ public class SquadMateAI : MonoBehaviour
         foreach (var r in GetComponentsInChildren<Renderer>())
             foreach (var m in r.materials)
                 if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", m.GetColor("_BaseColor") * (Trooper ? new Color(0.92f, 0.86f, 0.66f) : new Color(0.72f, 0.78f, 0.84f)));
-        if (Trooper) return;                    // the army's faded desert pattern; the commandos' IFF patch and band are theirs
+        if (Trooper) { TrooperBand(); return; }   // the army's desert pattern and a friendly band; the commandos' helmet patch is theirs
 
         Color iff = Profile.role == HeroRoster.Role.Commander ? new Color(0.95f, 0.78f, 0.28f) : new Color(0.28f, 0.86f, 0.44f);
         Transform head = anim ? anim.GetBoneTransform(HumanBodyBones.Head) : null;

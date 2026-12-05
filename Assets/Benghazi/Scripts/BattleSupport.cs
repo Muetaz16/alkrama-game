@@ -235,6 +235,10 @@ public class BattleSupport : MonoBehaviour
             var go = Instantiate(sp.enemyPrefab, at, Quaternion.LookRotation(u.transform.forward));
             go.name = $"Trooper_{i + 1}";
             var oldEnemy = go.GetComponent<EnemyAI>(); if (oldEnemy) DestroyImmediate(oldEnemy);
+            // the enemy's jalabiya and head cloth off (the prefab is the enemy's): back to the whole soldier, who then
+            // gets our army's camouflage and the friendly arm band (SquadMateAI) - out of the doors in white robes,
+            // the BTR's men looked like the men they had come to fight
+            var robe = go.GetComponent<EnemyRobe>(); if (robe) robe.Remove();
             var oldCC = go.GetComponent<CharacterController>(); if (oldCC) DestroyImmediate(oldCC);
             var prof = new HeroRoster.HeroProfile { id = 900 + i, nameAr = trooperAr[i], nameEn = trooperEn[i], role = i == 5 ? HeroRoster.Role.Support : HeroRoster.Role.Breacher, weaponIndex = 0, accuracy = 0.72f, resilience = 1f, voicePitch = Random.Range(0.92f, 1.1f) };
             // where he goes once the files break: a fan ahead of the squad, his file's side

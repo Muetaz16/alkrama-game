@@ -1263,6 +1263,8 @@ public class ViewModel : MonoBehaviour
     Transform arms;
     readonly Transform[][] arm = { new Transform[3], new Transform[3] };          // [0 right, 1 left][upper, lower, hand]
     readonly Quaternion[][] armRest = { new Quaternion[3], new Quaternion[3] };
+    readonly Vector3[][] armRestPos = { new Vector3[3], new Vector3[3] };      // where the elbow and the wrist sit on their bones (a reach may stretch them)
+    public static float SupportStretch, SupportReachFwd;                                         // the last stretch of the support arm (1 = none), for the test
     readonly Transform[] midH = new Transform[2], idxH = new Transform[2], litH = new Transform[2];
     readonly Transform[][][] fing = new Transform[2][][];                          // [hand][index, middle, ring, little, thumb][3 joints]
     readonly Quaternion[][][] fingRest = new Quaternion[2][][];
@@ -1418,6 +1420,7 @@ public class ViewModel : MonoBehaviour
         // fold away what the camera must not see
         foreach (var b in new[] { HumanBodyBones.Neck, HumanBodyBones.Head, HumanBodyBones.LeftUpperLeg, HumanBodyBones.RightUpperLeg })
         { var t = B(b); if (t) t.localScale = Vector3.one * 0.001f; }
+        TorsoCutTris = CutTorso(go, arm[0][0], arm[1][0]);
         var fb = new[] {
             new[] { new[] { HumanBodyBones.RightIndexProximal, HumanBodyBones.RightIndexIntermediate, HumanBodyBones.RightIndexDistal },
                     new[] { HumanBodyBones.RightMiddleProximal, HumanBodyBones.RightMiddleIntermediate, HumanBodyBones.RightMiddleDistal },
@@ -1439,7 +1442,7 @@ public class ViewModel : MonoBehaviour
             }
         }
         a.enabled = false;
-        for (int h = 0; h < 2; h++) for (int i = 0; i < 3; i++) armRest[h][i] = arm[h][i].localRotation;
+        for (int h = 0; h < 2; h++) for (int i = 0; i < 3; i++) { armRest[h][i] = arm[h][i].localRotation; armRestPos[h][i] = arm[h][i].localPosition; }
         foreach (var r in go.GetComponentsInChildren<Renderer>(true))
         {
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; r.receiveShadows = true;
@@ -1763,6 +1766,7 @@ public class ViewModel : MonoBehaviour
         for (int h = 0; h < 2; h++)
         {
             for (int i = 0; i < 3; i++) arm[h][i].localRotation = armRest[h][i];
+            arm[h][0].localPosition = armRestPos[h][0]; arm[h][1].localPosition = armRestPos[h][1]; arm[h][2].localPosition = armRestPos[h][2];
             for (int i = 0; i < 5; i++) for (int j = 0; j < 3; j++) if (fing[h][i][j]) fing[h][i][j].localRotation = fingRest[h][i][j];
         }
         // shoulders just under and in front of the eye, turned with the view. The body copy stands bladed the
@@ -1839,7 +1843,36 @@ public class ViewModel : MonoBehaviour
             var want = Support(w, ss, 0).wrist; var sh = arm[sa][0].position;
             float reach = (Vector3.Distance(arm[sa][0].position, arm[sa][1].position) + Vector3.Distance(arm[sa][1].position, arm[sa][2].position)) * 0.95f;
             float over = Vector3.Distance(sh, want) - reach;
-            if (over > 0) arms.position += (want - sh).normalized * Mathf.Min(over, 0.25f);
+            SupportStretch = 1; SupportReachFwd = 0;
+            if (over > 0 && (w == PKM || w == Sniper))
+            {
+                // A machine gun's or the SVD's handguard is further out and higher than a rifle's. Bringing the whole
+                // body up and across to it put the support shoulder right under the eye: the upper arm, 1.34 times life
+                // size, filled the bottom left of the picture as a big lump of sleeve. Here the body comes only
+                // FORWARD (the shoulders square behind the gun, nothing raised into the view), and what reach is still
+                // missing is taken up in the arm itself - elbow and wrist slid a little along their bones, as every
+                // shooter's viewmodel arms do (at most a quarter longer). The hand's place on the gun is unchanged.
+                float fw = Mathf.Max(0, Vector3.Dot((want - sh).normalized, ct.forward));
+                arms.position += ct.forward * (Mathf.Min(over, 0.25f) * fw);
+                sh = arm[sa][0].position;
+                // ... and the support shoulder alone goes on forward (a gunner leans his weight into a heavy gun and
+                // reaches with that shoulder) until the hand is at 85 per cent of the arm's length: the arm bends, and
+                // the elbow drops under the gun, out of the picture. A straight arm ran from the shoulder by the eye to
+                // the hand in one line of sleeve across the bottom left. The firing shoulder stays on the butt plate.
+                {
+                    var v = want - sh; float b = Vector3.Dot(v, ct.forward), bend = reach / 0.95f * 0.85f;
+                    float disc = b * b - (v.sqrMagnitude - bend * bend);
+                    float t = Mathf.Clamp(disc >= 0 ? b - Mathf.Sqrt(disc) : b, 0, 0.15f);
+                    arm[sa][0].position = sh + ct.forward * t; sh = arm[sa][0].position; SupportReachFwd = t;
+                }
+                float d = Vector3.Distance(sh, want);
+                if (d > reach)
+                {
+                    float st = Mathf.Min(d / reach, 1.25f); SupportStretch = st;
+                    arm[sa][1].localPosition = armRestPos[sa][1] * st; arm[sa][2].localPosition = armRestPos[sa][2] * st;
+                }
+            }
+            else if (over > 0) arms.position += (want - sh).normalized * Mathf.Min(over, 0.25f);
         }
         // which hand does what: k = 1 the right hand fires, 0 the left one does (support-side shoulder)
         bool reloading = Playing(reloadAnim) && reloadAnim.weapon == w;
@@ -2004,7 +2037,58 @@ public class ViewModel : MonoBehaviour
     // line - the handle's radius plus half the thickness of a gloved finger - one joint after another, each bone
     // as far round the circle as its own length takes it.
     public static string KnifeFistDebug = "";
-    public static int GloveCutTris;
+    public static int GloveCutTris, TorsoCutTris, TorsoGearHidden;
+
+    // The arms alone. The copy keeps the chest, the back and the tops of the shoulders, and the body is brought up to
+    // the stock: behind a machine gun or the SVD (their butt sits higher and nearer the eye than a rifle's) the chest
+    // and the shoulder of the broad scanned body came up into the bottom of the picture - a big lump of camouflage
+    // over the view. Here, on this copy only (the third-person body is untouched), every triangle whose corners are
+    // all held less than half by the bones of an arm (upper arm down to the finger tips) is taken out. No bone is
+    // moved or removed: the IK, the grip points and the glove's cut are as they were; the sleeve keeps its join at
+    // the shoulder, where the arm bones hold it.
+    static int CutTorso(GameObject go, Transform upperR, Transform upperL)
+    {
+        int cut = 0;
+        foreach (var sk in go.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+        {
+            var mesh = sk.sharedMesh; var bones = sk.bones;
+            if (!mesh || bones == null || bones.Length == 0 || !mesh.isReadable) continue;
+            var isArm = new bool[bones.Length]; bool any = false;
+            for (int i = 0; i < bones.Length; i++) if (bones[i] && (bones[i].IsChildOf(upperR) || bones[i].IsChildOf(upperL))) { isArm[i] = true; any = true; }
+            if (!any) continue;
+            var bw = mesh.boneWeights; if (bw.Length != mesh.vertexCount) continue;
+            var armW = new float[bw.Length];
+            for (int v = 0; v < bw.Length; v++)
+            {
+                var w = bw[v]; float s = 0;
+                if (w.boneIndex0 < isArm.Length && isArm[w.boneIndex0]) s += w.weight0;
+                if (w.boneIndex1 < isArm.Length && isArm[w.boneIndex1]) s += w.weight1;
+                if (w.boneIndex2 < isArm.Length && isArm[w.boneIndex2]) s += w.weight2;
+                if (w.boneIndex3 < isArm.Length && isArm[w.boneIndex3]) s += w.weight3;
+                armW[v] = s;
+            }
+            var copy = Object.Instantiate(mesh); copy.name = mesh.name + " (arms only)"; int took = 0;
+            var keep = new System.Collections.Generic.List<int>();
+            for (int sm = 0; sm < copy.subMeshCount; sm++)
+            {
+                var tri = copy.GetTriangles(sm); keep.Clear();
+                for (int t = 0; t + 2 < tri.Length; t += 3)
+                {
+                    if (armW[tri[t]] < 0.5f && armW[tri[t + 1]] < 0.5f && armW[tri[t + 2]] < 0.5f) { took++; continue; }
+                    keep.Add(tri[t]); keep.Add(tri[t + 1]); keep.Add(tri[t + 2]);
+                }
+                copy.SetTriangles(keep, sm, false);
+            }
+            if (took == 0) { Object.Destroy(copy); continue; }
+            copy.RecalculateBounds(); sk.sharedMesh = copy; cut += took;
+        }
+        // the kit worn on the chest and the belt (pouches, the radio, grenades on the vest) goes the same way; what an
+        // arm or a hand carries stays
+        TorsoGearHidden = 0;
+        foreach (var r in go.GetComponentsInChildren<Renderer>(true))
+            if (!(r is SkinnedMeshRenderer) && !(r is ParticleSystemRenderer) && !r.transform.IsChildOf(upperR) && !r.transform.IsChildOf(upperL)) { r.enabled = false; TorsoGearHidden++; }
+        return cut;
+    }
     const float KnifeHandleR = 0.0155f, FingerHalf = 0.006f, KnifeSeat = 0.006f;          // a hard grip crushes the glove padding: the fingers lie close on the handle
     bool KnifeFist(int h, float handleR, float open, float reverse, out Vector3 axisAt, out Vector3 toIndex, out Vector3 knuckles)
     {

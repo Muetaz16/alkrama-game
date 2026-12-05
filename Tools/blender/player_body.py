@@ -175,6 +175,7 @@ for o in sc.objects: o.select_set(o in (hi, lo))
 bpy.context.view_layer.objects.active = lo
 bpy.ops.object.bake(type='EMIT')
 img.filepath_raw = os.path.join(PREV, "PlayerBody_Albedo.png"); img.file_format = 'PNG'; img.save()
+# then: python Tools/blender/albedo_pale_fix.py <that png> - the white T-shirt still shows on the shoulders and upper arms
 print("[body] baked", img.filepath_raw)
 
 # ---- previews of the light body (front, back, side) and the export
