@@ -132,7 +132,7 @@ public class TacticalHud : MonoBehaviour
             float cw = Mathf.Clamp(w * 0.25f, 250f, 320f), ch = h * 0.044f;
             var cr = new Rect(w - cw - 18f, h * 0.115f, cw, ch);
             UiKit.DrawGlassPanel(cr, new Color(0.05f, 0.14f, 0.09f, 0.88f), UiKit.Emerald, UiKit.Emerald, brackets: true);
-            UiKit.LabelShadow(new Rect(cr.x + 14f, cr.y, cr.width - 28f, cr.height), Disp(Loc.T("تم حفظ نقطة التفتيش ✓", "CHECKPOINT SAVED ✓")), UiKit.StHudCenter, Color.white);
+            UiKit.LabelShadow(new Rect(cr.x + 14f, cr.y, cr.width - 28f, cr.height), Disp(Loc.T("تم الحفظ التلقائي ✓", "AUTOSAVED ✓")), UiKit.StHudCenter, Color.white);
         }
         if (Waypoint.HasValue && Camera.main) DrawWaypoint(Waypoint.Value, w, h);
         if (Time.unscaledTime < currentRadio.until && !string.IsNullOrEmpty(currentRadio.text)) DrawRadio(w, h);

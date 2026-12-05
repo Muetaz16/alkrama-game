@@ -241,14 +241,32 @@ public class MissionDirector : MonoBehaviour
         }
         else
         {
-            // Resuming directly from saved Checkpoint (Phases 2..6): deploy player + 3 commandos cleanly at that sector!
-            Vector3 resumeAnchor = startPhase == 2 ? startGroundPos
-                                 : startPhase == 3 ? startGroundPos + toLh * 52f
-                                 : startPhase == 4 ? breachPos1 - toLh * 20f
-                                 : startPhase == 5 ? zawiyaPos - toLh * 24f
-                                 : lighthousePos - toLh * 42f;
-            if (NavMesh.SamplePosition(resumeAnchor, out var rnh, 18f, NavMesh.AllAreas)) resumeAnchor = rnh.position + Vector3.up * 0.1f;
-            else resumeAnchor = startGroundPos;
+            // Back from the last autosave (stages 2..6). The owner: he must come back somewhere SAFE, not in the middle
+            // of the fight - the old places (20, 24 and 42 m from the sector, which wakes at 60) put him straight back
+            // under fire, to be killed again at once. Now: on ground already taken, well short of the sector (out of
+            // its reach, at least 100 m where the map allows), behind a building from it where there is one; the
+            // streets round that place are empty (he had cleared them before the save), and for the first seconds
+            // nothing hurts him while he gets his bearings.
+            Vector3 sectorAt = startPhase == 3 ? breachPos1 - toLh * 15f
+                             : startPhase == 4 ? breachPos1
+                             : startPhase == 5 ? zawiyaPos
+                             : startPhase >= 6 ? lighthousePos : startGroundPos;
+            if (startPhase == 2) ResumeWhy = "the landing: the Corniche fight starts only once he has dug in";
+            Vector3 resumeAnchor = startPhase == 2 ? startGroundPos : SafeResumePoint(sectorAt, toLh);
+            if (startPhase == 2 && NavMesh.SamplePosition(resumeAnchor, out var rnh, 18f, NavMesh.AllAreas)) resumeAnchor = rnh.position + Vector3.up * 0.1f;
+            // the streets round it are ours: nobody of theirs is posted within 130 m of it - past the 105 m at which
+            // the streets round him are manned, so while he is there none near him is (90 m let men posted just
+            // outside walk in on the squad's firing and reach him); nobody of theirs is posted within reach of it (the Corniche fight clears
+            // this on its own end; further on it stays - that ground was taken before the save)
+            StreetGarrison.HoldAt = resumeAnchor; StreetGarrison.HoldRadius = 130f; StreetGarrison.ClearHold();
+            if (ph) ph.Grace(ResumeGrace);
+            ResumeAt = resumeAnchor; ResumeSector = sectorAt; ResumeCleared = 0;
+            StartCoroutine(SecureResume(resumeAnchor, 130f));
+            ResumeLog = $"stage {startPhase}: back {Vector3.Distance(Flat(resumeAnchor), Flat(sectorAt)):F0} m short of the sector ({ResumeWhy}); the streets clear for {StreetGarrison.HoldRadius:F0} m round it, {ResumeGrace:F0} s untouchable";
+            Debug.Log("[mission] resume: " + ResumeLog);
+            TacticalHud.PostRadio(Loc.T("اللواء ونيس بوخمادة", "Maj. Gen. Wanis Bukhamada"),
+                Loc.T("عدتم من آخر تخزين تلقائي — أنتم في أرض مؤمّنة خلف خط الاشتباك. التقطوا أنفاسكم ثم تقدّموا.",
+                      "Back from the last autosave - you are on secured ground behind the line. Get your bearings, then move up."));
             TeleportPlayer(resumeAnchor, toLh);
             if (pc) { pc.externalInput = false; pc.frozen = false; }
             if (wc) { wc.externalInput = false; wc.frozen = false; wc.switchTo = HeroRoster.StartWeapon; }
@@ -825,6 +843,63 @@ public class MissionDirector : MonoBehaviour
         return overwatchPos;
     }
     public static string HideReport = "";
+    // ---------- back from the last autosave ----------
+    public const float ResumeGrace = 5f;
+    public static int ResumeCleared;
+    /// <summary>The ground he comes back on was taken before the save: whoever of theirs stands within reach of it in
+    /// the first seconds (men the streets or the threats put there as the map comes up) is not there - before they
+    /// can see him. Nobody further out is touched, and nobody once the grace is over.</summary>
+    IEnumerator SecureResume(Vector3 at, float radius)
+    {
+        float r2 = radius * radius, until = Time.time + ResumeGrace;
+        while (Time.time < until)
+        {
+            foreach (var e in EnemyAI.All.ToList())
+                if (e && !e.IsDead && (e.transform.position - at).sqrMagnitude < r2) { EnemyAI.All.Remove(e); Destroy(e.gameObject); ResumeCleared++; }
+            yield return new WaitForSeconds(0.25f);
+        }
+        if (ResumeCleared > 0) Debug.Log($"[mission] resume: {ResumeCleared} of theirs cleared off the taken ground round the return point");
+    }
+    public static Vector3 ResumeAt, ResumeSector; public static string ResumeLog = "", ResumeWhy = "";
+    /// <summary>Where he comes back for a stage: on the walk map on the way to its sector, out of the sector's reach
+    /// (it wakes at 60 m) - 100 m short of it, or as near that as the map allows, never back past the beach - with a
+    /// path on to the sector; of those, one with a building between it and the sector first.</summary>
+    Vector3 SafeResumePoint(Vector3 sectorAt, Vector3 toLh)
+    {
+        Vector3 best = Vector3.zero; float bestScore = float.MaxValue; string why = "";
+        // the sector's own point is not always on the walk map (the lighthouse's is inside its walls): the way on is
+        // looked for to the walkable ground nearest it
+        var goal = sectorAt; if (NavMesh.SamplePosition(sectorAt, out var gh, 30f, NavMesh.AllAreas)) goal = gh.position;
+        // a ring round the sector on our side of it (the landing moves from one start to the next, and the axis can
+        // be short: straight back along it is often sea or past the beach) - 75 to 130 m out, up to 80 deg either
+        // side of straight back; never on its far side
+        float sp = Progress(goal);
+        foreach (float d in new[] { 100f, 90f, 110f, 80f, 120f, 130f, 75f })
+            for (int ai = 0; ai <= 16; ai++)
+            {
+                float ang = (ai % 2 == 0 ? 1 : -1) * ((ai + 1) / 2) * 10f;
+                var dir = Quaternion.AngleAxis(ang, Vector3.up) * -toLh;
+                var p = sectorAt + dir * d;
+                if (!NavMesh.SamplePosition(p, out var h, 10f, NavMesh.AllAreas)) continue;
+                p = h.position;
+                if (Progress(p) > sp - 0.05f) continue;                                    // on our side of it
+                float dist = Vector3.Distance(Flat(p), Flat(sectorAt));
+                if (dist < 72f) continue;                                                   // inside the sector's reach (60) and its edge
+                var path = new NavMeshPath();
+                if (!NavMesh.CalculatePath(p, goal, NavMesh.AllAreas, path) || path.status != NavMeshPathStatus.PathComplete) continue;
+                bool hidden = Physics.Linecast(sectorAt + Vector3.up * 1.6f, p + Vector3.up * 1.6f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+                float score = Mathf.Abs(dist - 100f) + Mathf.Abs(ang) * 0.4f + (hidden ? 0f : 60f);
+                if (score < bestScore) { bestScore = score; best = p; why = $"{(hidden ? "a building between it and the sector" : "open to the sector")}, {Mathf.Abs(ang):F0} deg off straight back"; }
+            }
+        if (bestScore == float.MaxValue)
+        {
+            // the map gives nothing out there: the landing, where the stage began
+            best = startGroundPos; why = "nothing walkable out of the sector's reach on our side: the landing";
+            if (NavMesh.SamplePosition(best, out var bh, 18f, NavMesh.AllAreas)) best = bh.position;
+        }
+        ResumeWhy = why;
+        return best + Vector3.up * 0.1f;
+    }
     void TeleportPlayer(Vector3 pos, Vector3 lookDir)
     {
         if (!pc) return;

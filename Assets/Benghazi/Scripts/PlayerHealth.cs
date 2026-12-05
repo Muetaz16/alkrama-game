@@ -33,6 +33,11 @@ public class PlayerHealth : MonoBehaviour
         vignette = Vignette(256);
     }
 
+    /// <summary>Back from the last autosave: for these few seconds nothing of the enemy's hurts him (the sea still does).</summary>
+    public void Grace(float seconds) { graceUntil = Time.time + seconds; }
+    public bool InGrace => Time.time < graceUntil;
+    float graceUntil = -1;
+
     public void SetCheckpointSpawn(Vector3 pos, Quaternion rot)
     {
         spawnPos = pos;
@@ -78,7 +83,7 @@ public class PlayerHealth : MonoBehaviour
 
     void Hurt(float amount, Vector3 from, string cause, bool always)
     {
-        if (Dead || (invulnerable && !always)) return;
+        if (Dead || ((invulnerable || InGrace) && !always)) return;
         Health -= amount; lastHurt = Time.time; hurtFrom = from; StageStats.Hurt(amount);
         if (cause != "drowned") hurtFlash = Mathf.Min(1, hurtFlash + 0.45f);
         if (Health <= 0) Die(cause);
@@ -184,7 +189,7 @@ public class PlayerHealth : MonoBehaviour
         {
             string deadTitle = LastDeath == "drowned" ? Loc.T("سقطت غرقاً", "YOU DROWNED") : Loc.T("سقطت في الميدان", "KILLED IN ACTION");
             string deadSub = ReturnsToSave
-                ? Loc.T($"أفضل سجل: {Best}   ·   العودة إلى آخر نقطة حفظ خلال {Mathf.Max(0, respawnAt - Time.time):F0} ث", $"BEST RUN: {Best} KILLS   ·   BACK TO THE LAST SAVE POINT IN {Mathf.Max(0, respawnAt - Time.time):F0}s")
+                ? Loc.T($"أفضل سجل: {Best}   ·   العودة إلى آخر تخزين تلقائي خلال {Mathf.Max(0, respawnAt - Time.time):F0} ث", $"BEST RUN: {Best} KILLS   ·   BACK TO THE LAST AUTOSAVE IN {Mathf.Max(0, respawnAt - Time.time):F0}s")
                 : Loc.T($"أفضل سجل: {Best}   ·   العودة للمعركة خلال {Mathf.Max(0, respawnAt - Time.time):F0} ث", $"BEST RUN: {Best} KILLS   ·   REDEPLOYING IN {Mathf.Max(0, respawnAt - Time.time):F0}s");
             // the last moments go to black before the save point is loaded
             float fade = ReturnsToSave ? Mathf.Clamp01(1f - (respawnAt - Time.time) / 1.2f) : 0f;

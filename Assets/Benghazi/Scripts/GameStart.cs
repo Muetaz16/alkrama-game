@@ -503,10 +503,10 @@ public class GameStart : MonoBehaviour
 
         // Option 2: استئناف المهمة الحالية (Resume Current Mission from last saved Checkpoint)
         string cpSub = hasCp
-            ? Tx($"آخر نقطة تخزين: {cp.phaseTitleAr}   ·   القتلى: {cp.killsAtCheckpoint}",
-                 $"Last Checkpoint: {cp.phaseTitleEn}   ·   Kills: {cp.killsAtCheckpoint}")
-            : Tx("لا توجد نقطة حفظ سابقة بعد — ابدأ «بداية الملحمة» ليتم الحفظ التلقائي عند كل محور",
-                 "No saved checkpoint yet — start «Begin the Saga» to auto-save at every combat phase");
+            ? Tx($"آخر تخزين تلقائي: {cp.phaseTitleAr}   ·   القتلى: {cp.killsAtCheckpoint}",
+                 $"Last autosave: {cp.phaseTitleEn}   ·   Kills: {cp.killsAtCheckpoint}")
+            : Tx("لا يوجد تخزين تلقائي بعد — ابدأ «بداية الملحمة» ليُحفظ تلقائياً عند كل محور",
+                 "No autosave yet — start «Begin the Saga» to autosave at every combat phase");
         string cpTag = hasCp ? Tx($"المرحلة {cp.phaseIndex}/6", $"PHASE {cp.phaseIndex}/6") : Tx("لا يوجد حفظ", "NO SAVE");
         if (StoryHubCard(new Rect(px, y + (ch + gap), pw, ch),
             Tx("استئناف المهمة الحالية", "RESUME CURRENT MISSION"),
