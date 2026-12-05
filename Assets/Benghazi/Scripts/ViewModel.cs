@@ -1264,7 +1264,7 @@ public class ViewModel : MonoBehaviour
     readonly Transform[][] arm = { new Transform[3], new Transform[3] };          // [0 right, 1 left][upper, lower, hand]
     readonly Quaternion[][] armRest = { new Quaternion[3], new Quaternion[3] };
     readonly Vector3[][] armRestPos = { new Vector3[3], new Vector3[3] };      // where the elbow and the wrist sit on their bones (a reach may stretch them)
-    public static float SupportStretch, SupportReachFwd;                                         // the last stretch of the support arm (1 = none), for the test
+    public static float SupportStretch, SupportReachFwd, SupportDrop;                                         // the last stretch of the support arm (1 = none), for the test
     readonly Transform[] midH = new Transform[2], idxH = new Transform[2], litH = new Transform[2];
     readonly Transform[][][] fing = new Transform[2][][];                          // [hand][index, middle, ring, little, thumb][3 joints]
     readonly Quaternion[][][] fingRest = new Quaternion[2][][];
@@ -1566,7 +1566,10 @@ public class ViewModel : MonoBehaviour
     Grip Support(int w, float s, int kind)
     {
         var gm = model[w]; var ct = cam.transform; Vector3 f = gm.forward, u = gm.up, rs = gm.right * s;
-        var g = new Grip { pole = -ct.up - ct.right * 0.6f * s - ct.forward * 0.2f, support = true };
+        // the support elbow on a machine gun or the SVD (kind 0, on the handguard) hangs straight down under the gun,
+        // not out to the side: out to the side it was the last piece of sleeve in the bottom left of the picture
+        bool under = (w == PKM || w == Sniper) && kind == 0;
+        var g = new Grip { pole = under ? -ct.up - ct.right * 0.2f * s - ct.forward * 0.2f : -ct.up - ct.right * 0.6f * s - ct.forward * 0.2f, support = true };
         var held = kind == 2 ? spare[w] : kind == 3 ? mag[w] : null;
         if (w == Launcher && kind == 8)
         {
@@ -1843,7 +1846,7 @@ public class ViewModel : MonoBehaviour
             var want = Support(w, ss, 0).wrist; var sh = arm[sa][0].position;
             float reach = (Vector3.Distance(arm[sa][0].position, arm[sa][1].position) + Vector3.Distance(arm[sa][1].position, arm[sa][2].position)) * 0.95f;
             float over = Vector3.Distance(sh, want) - reach;
-            SupportStretch = 1; SupportReachFwd = 0;
+            SupportStretch = 1; SupportReachFwd = 0; SupportDrop = 0;
             if (over > 0 && (w == PKM || w == Sniper))
             {
                 // A machine gun's or the SVD's handguard is further out and higher than a rifle's. Bringing the whole
@@ -1856,14 +1859,26 @@ public class ViewModel : MonoBehaviour
                 arms.position += ct.forward * (Mathf.Min(over, 0.25f) * fw);
                 sh = arm[sa][0].position;
                 // ... and the support shoulder alone goes on forward (a gunner leans his weight into a heavy gun and
-                // reaches with that shoulder) until the hand is at 85 per cent of the arm's length: the arm bends, and
+                // reaches with that shoulder) until the hand is at 74 per cent of the arm's length (85 left the elbow and a piece of sleeve in the bottom left with the PKM): the arm bends, and
                 // the elbow drops under the gun, out of the picture. A straight arm ran from the shoulder by the eye to
                 // the hand in one line of sleeve across the bottom left. The firing shoulder stays on the butt plate.
+                // Forward, but never into the picture: the shoulder is kept under the bottom edge of the view, with
+                // room (30 cm) for the round of the shoulder and the sleeve over it (forward alone, 22 cm, brought the round of the
+                // shoulder itself into the bottom left). Kept under, it is further from the hand; the reach is worked
+                // out again from there (a few rounds, as each move changes the other).
                 {
-                    var v = want - sh; float b = Vector3.Dot(v, ct.forward), bend = reach / 0.95f * 0.85f;
-                    float disc = b * b - (v.sqrMagnitude - bend * bend);
-                    float t = Mathf.Clamp(disc >= 0 ? b - Mathf.Sqrt(disc) : b, 0, 0.15f);
-                    arm[sa][0].position = sh + ct.forward * t; sh = arm[sa][0].position; SupportReachFwd = t;
+                    float tanH = Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad), bend = reach / 0.95f * 0.74f, fwd = 0, down = 0;
+                    var sh0 = sh;
+                    for (int it = 0; it < 3; it++)
+                    {
+                        var v = want - sh; float b = Vector3.Dot(v, ct.forward);
+                        float disc = b * b - (v.sqrMagnitude - bend * bend);
+                        float t = Mathf.Clamp(disc >= 0 ? b - Mathf.Sqrt(disc) : b, 0, 0.22f - fwd);
+                        sh += ct.forward * t; fwd += t;
+                        var lc = ct.InverseTransformPoint(sh); float yMax = -(Mathf.Max(lc.z, 0) * tanH + 0.3f);
+                        if (lc.y > yMax) { float dy = Mathf.Min(lc.y - yMax, 0.45f - down); lc.y -= dy; down += dy; sh = ct.TransformPoint(lc); }
+                    }
+                    arm[sa][0].position = sh; SupportReachFwd = fwd; SupportDrop = down;
                 }
                 float d = Vector3.Distance(sh, want);
                 if (d > reach)
@@ -1922,6 +1937,13 @@ public class ViewModel : MonoBehaviour
     }
 
     float shoulderGap = -1;
+    /// <summary>For the test: the support arm's shoulder and elbow in the camera's viewport (x, y from 0 to 1 on the screen; off it below 0 or above 1).</summary>
+    public (Vector3 shoulder, Vector3 elbow) SupportArmViewport()
+    {
+        if (!arms || !cam) return (Vector3.zero, Vector3.zero);
+        int sa = Mathf.SmoothStep(0, 1, (shoulderT + 1) * 0.5f) >= 0.5f ? 1 : 0;
+        return (cam.WorldToViewportPoint(arm[sa][0].position), cam.WorldToViewportPoint(arm[sa][1].position));
+    }
     public string ShoulderDebug() => $"butt plate to the shoulder pocket {(shoulderGap < 0 ? "-" : (shoulderGap * 100).ToString("F1") + " cm")}";
 
     // how far each wrist ended up from where its grip wants it (0 = the arm reached)
@@ -2074,7 +2096,9 @@ public class ViewModel : MonoBehaviour
                 var tri = copy.GetTriangles(sm); keep.Clear();
                 for (int t = 0; t + 2 < tri.Length; t += 3)
                 {
-                    if (armW[tri[t]] < 0.5f && armW[tri[t + 1]] < 0.5f && armW[tri[t + 2]] < 0.5f) { took++; continue; }
+                    // a triangle stays only if all its corners go with the arm (90 per cent and more): the band where arm and
+                    // collar bone share the skin stretched into pale spikes once the support shoulder reaches forward and down
+                    if (armW[tri[t]] < 0.9f || armW[tri[t + 1]] < 0.9f || armW[tri[t + 2]] < 0.9f) { took++; continue; }
                     keep.Add(tri[t]); keep.Add(tri[t + 1]); keep.Add(tri[t + 2]);
                 }
                 copy.SetTriangles(keep, sm, false);

@@ -803,6 +803,7 @@ public class AutoTest : MonoBehaviour
         LookAt(far.transform.position + Vector3.up * 0.55f);
         yield return null;
         yield return Shot("fp_sniper_hip.png");
+        { var (vs, ve) = gun.View.SupportArmViewport(); log.WriteLine($"svd at the hip: support shoulder at ({vs.x:F2}, {vs.y:F2}), elbow at ({ve.x:F2}, {ve.y:F2}) in the view; down {ViewModel.SupportDrop * 100:F0} cm"); }
         log.WriteLine($"svd at the hip: support shoulder forward {ViewModel.SupportReachFwd * 100:F0} cm (at most 15), arm stretched x{ViewModel.SupportStretch:F2} (1.00 = not at all; at most 1.25)");
         gun.aimHeld = true;
         yield return new WaitForSeconds(0.9f);
@@ -1310,6 +1311,7 @@ public class AutoTest : MonoBehaviour
         {
             HeroRoster.PkmOptic = o; cam.pitch = 0f; yield return new WaitForSeconds(0.6f);
             yield return Shot($"{tag}_{nm[o]}_ready.png");
+            if (o == 0) { var (vs, ve) = gun.View.SupportArmViewport(); log.WriteLine($"{tag} ready: support shoulder at ({vs.x:F2}, {vs.y:F2}), elbow at ({ve.x:F2}, {ve.y:F2}) in the view - elbow {(ve.y < 0 || ve.x < 0 || ve.z < 0 ? "off the screen" : "ON THE SCREEN")}; shoulder forward {ViewModel.SupportReachFwd * 100:F0} cm, down {ViewModel.SupportDrop * 100:F0} cm, arm stretched x{ViewModel.SupportStretch:F2}; shoulder {(vs.y < 0 || vs.x < 0 || vs.z < 0 ? "off the screen" : "ON THE SCREEN")}"); }
             yield return Inspect($"{tag}_{nm[o]}_side.png", new Vector3(0.75f, 0.12f, 0.35f), new Vector3(0.0f, -0.1f, 0.4f));
             gun.aimHeld = true; yield return new WaitForSeconds(0.8f);
             yield return Shot($"{tag}_{nm[o]}_aim.png");
