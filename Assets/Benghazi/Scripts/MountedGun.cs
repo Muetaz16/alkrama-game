@@ -67,24 +67,37 @@ public class MountedGun : MonoBehaviour
     [System.NonSerialized] public bool probeFist;
     bool PressF()
     {
-        if (probeFist) { probeFist = false; return true; }
+        if (probeFist) { probeFist = false; FistFrom = "probe"; return true; }
         if (GameStart.MenuOpen) return false;
         var k = Keyboard.current; var g = Gamepad.current;
-        return (k != null && k.fKey.wasPressedThisFrame) || (g != null && g.dpad.up.wasPressedThisFrame);
+        if (k != null && k.fKey.wasPressedThisFrame) { FistFrom = "key F"; return true; }
+        if (g != null && g.dpad.up.wasPressedThisFrame) { FistFrom = "gamepad"; return true; }
+        return false;
     }
 
     // the fist on the cab roof (F, gamepad d-pad up): the first bang sends the driver to give them the tail, the second,
-    // harder, stops him (Technical.Bang). The hand comes down on the steel just ahead of the gun: the sound of it at the
-    // roof, the sight jolted, the driver's shout on the radio
-    public static string LastFist = ""; float fistUntil; string fistLine = "";
+    // harder, stops him (Technical.Bang). The gunner's left fist is seen coming down on the steel just ahead of the
+    // gun (CabFist): two blows for the order to move, three harder ones to stop him. Each blow's sound at the roof and
+    // the jolt of the sight on the frame it lands; the order goes to the driver with the first, and his shout on the radio
+    public static string LastFist = "", FistFrom = ""; float fistUntil; string fistLine = "";
+    readonly CabFist cabFist = new CabFist();
+    public const float NearOnGun = 0.2f;
     void Fist()
     {
-        if (!tk || Time.time < fistUntil - 0.6f) return;
+        if (!tk || cabFist.Busy || Time.time < fistUntil - 0.6f) return;
         bool hard = tk.Ordered == Technical.Order.Turning;
+        if (cabFist.Build(wc ? wc.View : null)) cabFist.Start(hard, (k, at) => Blow(k, at, hard));
+        else Blow(0, tk.Model.driverSeat ? tk.Model.driverSeat.position + Vector3.up * 0.95f : tk.transform.position + Vector3.up * 1.9f, hard);
+    }
+
+    void Blow(int k, Vector3 at, bool hard)
+    {
+        if (!tk) return;
+        MetalKnock.Play(hard ? MetalKnock.FistHard : MetalKnock.FistKnock, at, (hard ? 1f : 0.8f) * (k == 0 ? 1f : 0.88f), 0.55f, 1f - 0.025f * k);
+        shake = Mathf.Min(1f, shake + (hard ? 0.6f : 0.4f));
+        if (k > 0) return;
+        Debug.Log($"[fist] {FistFrom} at {Time.time:F1}: {(hard ? "hard" : "order")}");
         string r = tk.Bang(cam ? Vector3.ProjectOnPlane(cam.transform.forward, Vector3.up).normalized : tk.transform.forward);
-        var roof = tk.Model.driverSeat ? tk.Model.driverSeat.position + Vector3.up * 0.95f : tk.transform.position + Vector3.up * 1.9f;
-        MetalKnock.Play(hard ? MetalKnock.FistHard : MetalKnock.FistKnock, roof, hard ? 1f : 0.8f, 0.55f);
-        shake = Mathf.Min(1f, shake + (hard ? 0.9f : 0.55f));
         LastFist = r; fistUntil = Time.time + 1.4f;
         string who = mateAi ? mateAi.DisplayName : Loc.T("السائق", "Driver");
         fistLine = r == "tail" ? Loc.T("تحرّك — أعطِهم المؤخرة!", "Move - give them the tail!") : r == "halt" ? Loc.T("قف!", "Stop!") : Loc.T("لا أحد خلف المقود", "Nobody at the wheel");
@@ -151,6 +164,7 @@ public class MountedGun : MonoBehaviour
         if (cc) cc.enabled = false; if (pc) pc.enabled = false;
         if (wc) { wc.frozen = true; wc.fireHeld = wc.aimHeld = false; if (wc.View) wc.View.visible = false; }
         fov0 = cam.fieldOfView; zoom = 0;
+        if (wc) cabFist.Build(wc.View);                                         // the arm for the fist, made now (inactive) - no hitch on the first F
         StartCoroutine(Takeover(t, mateGo));
     }
 
@@ -294,7 +308,7 @@ public class MountedGun : MonoBehaviour
     void GetOff(bool thrown)
     {
         if (!On) return;
-        On = OwnsCamera = false;
+        On = OwnsCamera = false; cabFist.Destroy();
         if (thrown) Ejects++; else Dismounts++;
         Vector3 at = transform.position;
         if (tk)
@@ -380,6 +394,12 @@ public class MountedGun : MonoBehaviour
         var eye = m.eye ? m.eye : m.cradle;
         cam.transform.SetPositionAndRotation(eye.position + Random.insideUnitSphere * shake * 0.006f, eye.rotation * jitter);
         cam.fieldOfView = Mathf.Lerp(fov0 > 1 ? fov0 : 60f, 24f, zoom);
+        // the near plane where the gun needs it, not the 2 cm of the first-person rifle: the eye is in the gunner's
+        // place, inside his seat - with 2 cm the seat's own faces drew across the picture laid ahead over the cab (a dark
+        // band over the top and grey blobs in the sky). At 20 cm all of that is gone and the sight (further off) is whole;
+        // the fist (CabFist) never comes nearer than 30 cm. ThirdPersonCamera sets its own again on getting down.
+        cam.nearClipPlane = NearOnGun;
+        cabFist.Pose(cam, m.body);                                              // the left fist on the roof, after the camera
     }
 
     // ---------------------------------------------------------------------------------------------------------

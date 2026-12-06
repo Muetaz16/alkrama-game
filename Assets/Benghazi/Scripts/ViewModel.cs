@@ -1402,6 +1402,35 @@ public class ViewModel : MonoBehaviour
     // a hand's attitude from two things you can see on it: where the fingers point and the knuckle line (little -> index)
     static Quaternion Basis(Vector3 fingers, Vector3 across) { var f = fingers.normalized; return Quaternion.LookRotation(f, Vector3.Cross(f, across.normalized)); }
 
+    /// <summary>A copy of the first-person arms as built here (the soldier's own sleeves and gloves), for a hand posed
+    /// by someone else - MountedGun's fist on the cab roof. Inactive; the right arm folded away. 'left': upper arm,
+    /// forearm, hand, with their rest rotations; 'fingers': the left hand's [index, middle, ring, little, thumb][3 joints].
+    /// The arms here are not touched.</summary>
+    public GameObject CopyArms(out Transform[] left, out Quaternion[] leftRest, out Transform[][] fingers)
+    {
+        left = null; leftRest = null; fingers = null;
+        if (!arms || !arm[1][0] || !arm[1][2]) return null;
+        var go = Instantiate(arms.gameObject); go.SetActive(false); go.name = "Cab fist arms";
+        go.transform.localScale = arms.lossyScale;
+        Transform Map(Transform t)
+        {
+            if (!t) return null;
+            var path = t.name; for (var p = t.parent; p && p != arms; p = p.parent) path = p.name + "/" + path;
+            return go.transform.Find(path);
+        }
+        left = new[] { Map(arm[1][0]), Map(arm[1][1]), Map(arm[1][2]) };
+        if (!left[0] || !left[1] || !left[2]) { Destroy(go); left = null; return null; }
+        leftRest = (Quaternion[])armRest[1].Clone();
+        fingers = new Transform[5][];
+        for (int i = 0; i < 5; i++)
+        {
+            fingers[i] = fing[1] != null && fing[1][i] != null ? System.Array.ConvertAll(fing[1][i], Map) : new Transform[3];
+            for (int j = 0; j < 3; j++) if (fingers[i][j] && fingRest[1] != null && fingRest[1][i] != null) fingers[i][j].localRotation = fingRest[1][i][j];     // the hand open as modelled, not round the handguard
+        }
+        var ru = Map(arm[0][0]); if (ru) ru.localScale = Vector3.one * 0.001f;
+        return go;
+    }
+
     public void BuildArms(Animator src)
     {
         if (!src || !root) return;

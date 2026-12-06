@@ -18,8 +18,13 @@ public class BodyGear : MonoBehaviour
     /// <summary>The opening scene sets this: the gun in hand hangs on its sling in front of him.</summary>
     public bool hang;
     public static int Stowed { get; private set; }          // for the probes: how many guns are on him and not in hand
+    /// <summary>Where each long gun is this frame, for its sling (Slings): by third-person slot.</summary>
+    public readonly int[] Where = new int[5];
+    public const int NotOn = 0, InHand = 1, Hung = 2, BackFirst = 3, BackSecond = 4;
+    // a gun on his back: the butt this far below his hip joint (his seat) and this far across the middle; the muzzle this far out the other way
+    public const float SeatBelowHips = 0.24f, ButtAcross = 0.12f, MuzzleOut = 0.30f;
 
-    WeaponController wc; TacticalMechanics tm; Transform chest;
+    WeaponController wc; TacticalMechanics tm; Transform chest, hips;
     class Home { public Vector3 lp; public Quaternion lr; public Vector3 centre, size; public bool away; }
     readonly Dictionary<Transform, Home> home = new();
     Transform kit; readonly List<Transform> nades = new(); Transform sheath; int nadeKind = -1;
@@ -32,12 +37,14 @@ public class BodyGear : MonoBehaviour
     public void Init(WeaponController w, Transform chestBone)
     {
         wc = w; chest = chestBone; TryGetComponent(out tm);
+        var anim = GetComponentInChildren<Animator>(); hips = anim && anim.isHuman ? anim.GetBoneTransform(HumanBodyBones.Hips) : null;
         if (!chest) return;
         kit = new GameObject("Vest kit").transform; kit.SetParent(chest, false);
         kit.localScale = Vector3.one / Mathf.Max(0.01f, chest.lossyScale.x);
         // the knife's sheath: dark nylon, on the left of the plate carrier, a little below the collar
         var nylon = Rp.Lit("Vest nylon", new Color(0.13f, 0.14f, 0.12f), 0f, 0.12f);
         sheath = Shapes.Prim(PrimitiveType.Cube, "knife sheath", kit, nylon, Vector3.zero, new Vector3(0.05f, 0.2f, 0.022f));
+        gameObject.AddComponent<Slings>().Init(this, w, chest);
     }
 
     void Nades(int kind)
@@ -69,11 +76,11 @@ public class BodyGear : MonoBehaviour
         float backOut = wc.PackShown ? 0.12f : 0f;        // over the RPG pack, when he has it on
         foreach (int s in new[] { 4, 0, 1, 3 })           // the machine gun first, then the second weapon
         {
-            var g = wc.GunFor(s); if (!g) continue;
+            var g = wc.GunFor(s); Where[s] = NotOn; if (!g) continue;
             bool inHand = s == held;
             if (inHand && wc.RifleSlung) continue;          // swimming: on his back on the sling (WeaponController.Sling)
             bool away = inHand ? hang : OnHim(s);
-            if (!away) { Back(g); if (!inHand && g.gameObject.activeSelf) g.gameObject.SetActive(false); continue; }
+            if (!away) { Back(g); if (!inHand && g.gameObject.activeSelf) g.gameObject.SetActive(false); if (inHand) Where[s] = InHand; continue; }
             if (!g.gameObject.activeSelf) g.gameObject.SetActive(true);
             var k = Keep(g);
             float thick = Mathf.Clamp(k.size.x, 0.03f, 0.14f) * 0.5f;
@@ -82,11 +89,24 @@ public class BodyGear : MonoBehaviour
                 // hanging on the two-point sling across his chest, muzzle down to his left
                 var along = (-U * 0.78f - R * 0.5f + F * 0.18f).normalized;
                 Lay(g, k, chest.position + F * (0.17f + thick) - U * 0.2f + R * 0.02f, along);
+                Where[s] = Hung;
             }
             else
             {
-                var along = (n == 0 ? U * 0.88f + R * 0.47f : U * 0.88f - R * 0.47f).normalized;
-                Lay(g, k, chest.position - F * (0.16f + backOut + thick + n * 0.075f) - U * 0.12f, along);
+                // Placed from the bottom up (owner, Dec 2026: the machine gun's stock hung down to the back of his knee):
+                // its butt on his seat, a hand's width across from the middle, and its muzzle up over the shoulder,
+                // 28 cm out from the middle, beside his head and clear of it. The lean is what the gun's length needs
+                // between those two (the 1.2 m machine gun stands steeper and its muzzle a little above his head, as a
+                // PKM's does on a man's back; the shorter rifle leans more and ends at his shoulder), the grip and the
+                // stock lie on the seat, the belt box on the small of his back.
+                float side = n == 0 ? 1f : -1f, len = Mathf.Max(0.2f, k.size.z);
+                float sin = Mathf.Clamp((ButtAcross + MuzzleOut) / len, 0.2f, 0.6f);
+                var along = U * Mathf.Sqrt(1 - sin * sin) + R * (side * sin);
+                Vector3 back = chest.position - F * (0.16f + backOut + thick + n * 0.075f);
+                float seat = hips ? Vector3.Dot(chest.position - hips.position, U) + SeatBelowHips : 0.12f + len * 0.5f * along.y;
+                Vector3 butt = back - U * seat - R * (side * ButtAcross);
+                Lay(g, k, butt + along * (len * 0.5f), along);
+                Where[s] = n == 0 ? BackFirst : BackSecond;
                 n++;
             }
             Stowed++;
@@ -141,6 +161,16 @@ public class BodyGear : MonoBehaviour
             return $"{name} active {t.gameObject.activeInHierarchy} renderers {rs.Length} enabled {en} drawn {vis} layer {t.gameObject.layer} at chest+({d.x:F2},{d.y:F2},{d.z:F2}); ";
         }
         for (int s = 0; s < 5; s++) sb.Append(One("slot" + s, wc.GunFor(s)));
+        // on his back: the butt and the muzzle, height off his feet and across from his middle (+ right), and the hip joint and the top of his head
+        var head = GetComponentInChildren<Animator>() ? GetComponentInChildren<Animator>().GetBoneTransform(HumanBodyBones.Head) : null;
+        for (int s = 0; s < 5; s++)
+        {
+            var g = wc.GunFor(s); if (!g || (Where[s] != BackFirst && Where[s] != BackSecond) || !home.TryGetValue(g, out var k)) continue;
+            float half = k.size.z * 0.5f; var c = g.TransformPoint(k.centre);
+            Vector3 lo = transform.InverseTransformPoint(c - g.forward * half), hi = transform.InverseTransformPoint(c + g.forward * half);
+            sb.Append($"slot{s} on the back: butt at {lo.y:F2} m ({lo.x:+0.00;-0.00} across), muzzle at {hi.y:F2} m ({hi.x:+0.00;-0.00}), {g.forward.y:F2} up; ");
+        }
+        if (hips) sb.Append($"hip joint at {transform.InverseTransformPoint(hips.position).y:F2} m, head bone at {(head ? transform.InverseTransformPoint(head.position).y : 0):F2} m; ");
         sb.Append(One("sheath", sheath)); if (nades.Count > 0) sb.Append(One("nade0", nades[0]));
         sb.Append($"nades shown {nades.FindAll(n => n && n.gameObject.activeSelf).Count}, carried {(tm ? tm.CarriedLeft : -1)}");
         return sb.ToString();
@@ -161,6 +191,9 @@ public class BodyGear : MonoBehaviour
 
     /// <summary>The model under the gun was rebuilt (another machine gun, the other SVD muzzle): measure it again.</summary>
     public void Rebuilt(Transform g) { if (g && home.TryGetValue(g, out var k) && k.away) Measure(g, k); }
+
+    /// <summary>The gun's middle (its own frame) and its size (metres), from its meshes.</summary>
+    public static void MeasureLocal(Transform g, out Vector3 centre, out Vector3 size) { var k = new Home(); Measure(g, k); centre = k.centre; size = k.size; }
 
     // its middle and its size in its own frame, from the meshes
     static void Measure(Transform g, Home k)

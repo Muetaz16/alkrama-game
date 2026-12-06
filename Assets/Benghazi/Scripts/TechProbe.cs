@@ -39,6 +39,98 @@ public class TechProbe : MonoBehaviour
     static string Chain(Transform t) { var s = ""; for (var p = t.parent; p; p = p.parent) s += $"{p.name}(s{p.localScale.x:F2},{(p.gameObject.activeSelf ? "on" : "OFF")}) "; return s; }
     IEnumerator Shot(string file) { yield return new WaitForEndOfFrame(); ScreenCapture.CaptureScreenshot(Path.Combine(dir, file)); yield return null; }
 
+    // the view behind the gun as it comes round from the tailgate and over the cab, raised: a picture at each pose, then
+    // what draws over the upper part of the frame - the share of it each layer covers (each rendered alone on black),
+    // the renderers within 3 m of the eye, the particle systems in view, and rows of the frame that are dark right
+    // across (a band)
+    IEnumerator GunView(MountedGun mg)
+    {
+        TopBands = 0;
+        var poses = new (float y, float p)[] { (180, 0), (110, 5), (45, 10), (0, 0), (0, 20), (0, 40), (-30, 30), (30, 30), (0, 60) };
+        int i = 0;
+        foreach (var (y, p) in poses)
+        {
+            mg.ProbeAim(y, p);
+            for (float t0 = 0; t0 < 1.4f; t0 += Time.deltaTime) yield return null;
+            i++;
+            yield return new WaitForEndOfFrame();
+            var shot = ScreenCapture.CaptureScreenshotAsTexture();
+            File.WriteAllBytes(Path.Combine(dir, $"tech_gv_{i}_y{y:F0}_p{p:F0}.png"), shot.EncodeToPNG());
+            L($"gun view {i}: laid yaw {y:F0} pitch {p:F0}, shown yaw {mg.ShownYaw:F0} up {mg.ShownUp:F0}; camera at {cam.transform.position:F2} near {cam.nearClipPlane:F2} far {cam.farClipPlane:F0} fov {cam.fieldOfView:F0}; {Bands(shot)}");
+            Destroy(shot);
+            {   // the same frame with the near plane at 0.2 m instead of 0.02 (depth precision)
+                var g2 = new GameObject("near test"); var c2 = g2.AddComponent<Camera>(); c2.CopyFrom(cam); c2.enabled = false; c2.nearClipPlane = 0.2f;
+                var rt2 = new RenderTexture(1600, 900, 24); c2.targetTexture = rt2; c2.Render(); RenderTexture.active = rt2;
+                var t2 = new Texture2D(1600, 900, TextureFormat.RGB24, false); t2.ReadPixels(new Rect(0, 0, 1600, 900), 0, 0); t2.Apply(); RenderTexture.active = null;
+                File.WriteAllBytes(Path.Combine(dir, $"tech_gv_{i}_near02.png"), t2.EncodeToPNG());
+                L($"   (a picture with the near plane at 0.2 m for comparison: {Bands(t2)})");
+                c2.targetTexture = null; Destroy(rt2); Destroy(t2); Destroy(g2);
+            }
+            int tb = TopBands; Layers(i); TopBands = tb;
+        }
+        L($"the view behind the gun from the tailgate round over the cab, laid 0..60 deg: dark bands across the upper half of the picture {TopBands} - {P(TopBands == 0)}");
+    }
+
+    static int TopBands;
+    static string Bands(Texture2D t)
+    {
+        int w = t.width, h = t.height; var px = t.GetPixels32(); var sb = new System.Text.StringBuilder("dark rows (>85% of the width dark) at ");
+        int start = -1, n = 0;
+        for (int y = h - 1; y >= -1; y--)
+        {
+            bool dark = false;
+            if (y >= 0) { int d = 0; for (int x = 0; x < w; x += 4) { var c = px[y * w + x]; if (c.r * 0.3f + c.g * 0.59f + c.b * 0.11f < 70f) d++; } dark = d > 0.85f * (w / 4); }
+            if (dark && start < 0) start = y;
+            if (!dark && start >= 0) { if ((h - 1 - start) * 100 / h < 50 && start - y >= h / 50) TopBands++; sb.Append($"{(h - 1 - start) * 100 / h}-{(h - 1 - (y + 1)) * 100 / h}% "); start = -1; n++; }
+        }
+        return n == 0 ? "no dark band" : sb.ToString() + "(from the top)";
+    }
+
+    void Layers(int shotNo)
+    {
+        var planes = GeometryUtility.CalculateFrustumPlanes(cam);
+        var all = FindObjectsByType<Renderer>(FindObjectsSortMode.None).Where(r => r.enabled && r.gameObject.activeInHierarchy && r.isVisible && GeometryUtility.TestPlanesAABB(planes, r.bounds)).ToList();
+        var go = new GameObject("layer camera"); var c = go.AddComponent<Camera>(); c.CopyFrom(cam); c.enabled = false;
+        c.clearFlags = CameraClearFlags.SolidColor; c.backgroundColor = Color.black;
+        var rt = new RenderTexture(480, 270, 24); var tex = new Texture2D(480, 270, TextureFormat.RGB24, false); c.targetTexture = rt;
+        var sb = new System.Text.StringBuilder($"   layers over the upper 45% (share of the area): ");
+        foreach (var layer in all.Select(r => r.gameObject.layer).Distinct().OrderBy(l => l))
+        {
+            c.cullingMask = 1 << layer; c.Render();
+            RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, 480, 270), 0, 0); tex.Apply(); RenderTexture.active = null;
+            var px = tex.GetPixels32(); int hit = 0, tot = 0;
+            for (int y = (int)(270 * 0.55f); y < 270; y++) for (int x = 0; x < 480; x++) { tot++; var q = px[y * 480 + x]; if (q.r + q.g + q.b > 12) hit++; }
+            sb.Append($"{LayerMask.LayerToName(layer)}({layer}) {hit * 100f / tot:F0}%, ");
+        }
+        L(sb.ToString());
+        // each candidate alone (on an unused layer for the moment): every particle system in view, anything over 40 m
+        // across, and whatever the ray up the middle of the view meets
+        var up = cam.ViewportPointToRay(new Vector3(0.5f, 0.85f));
+        var cands = all.Where(r => r is ParticleSystemRenderer || r.bounds.size.magnitude > 40f || r.bounds.IntersectRay(up)).Take(400).ToList();
+        var cover = new System.Collections.Generic.List<(Renderer r, float share)>();
+        c.cullingMask = 1 << 31;
+        foreach (var r in cands)
+        {
+            int keep = r.gameObject.layer; r.gameObject.layer = 31; c.Render(); r.gameObject.layer = keep;
+            RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, 480, 270), 0, 0); tex.Apply(); RenderTexture.active = null;
+            var px = tex.GetPixels32(); int hit = 0, tot = 0;
+            for (int y = (int)(270 * 0.55f); y < 270; y++) for (int x = 0; x < 480; x++) { tot++; var q = px[y * 480 + x]; if (q.r + q.g + q.b > 12) hit++; }
+            if (hit > 0) cover.Add((r, hit * 100f / tot));
+        }
+        foreach (var (r, sh) in cover.OrderByDescending(x => x.share).Take(6))
+            L($"   alone over the upper 45%: {sh:F0}% {Path3(r.transform)} [{r.GetType().Name}, {Vector3.Distance(cam.transform.position, r.bounds.center):F0} m, size {r.bounds.size:F0}, mat {(r.sharedMaterial ? r.sharedMaterial.name + " / " + r.sharedMaterial.shader.name : "-")}{(r is ParticleSystemRenderer pr ? $", align {pr.alignment}, mode {pr.renderMode}, max size {pr.maxParticleSize:F1}" : "")}]");
+        c.targetTexture = null; Destroy(rt); Destroy(tex); Destroy(go);
+        var eye = cam.transform.position;
+        foreach (var r in all.Where(r => !(r is ParticleSystemRenderer) && r.bounds.SqrDistance(eye) < 9f).OrderBy(r => r.bounds.SqrDistance(eye)).Take(14))
+            L($"   near the eye: {Path3(r.transform)} [{r.GetType().Name}, layer {r.gameObject.layer}, {Mathf.Sqrt(r.bounds.SqrDistance(eye)):F2} m, mat {(r.sharedMaterial ? r.sharedMaterial.name : "-")}, shadows {r.shadowCastingMode}]");
+        foreach (var r in all.OfType<ParticleSystemRenderer>().OrderBy(r => r.bounds.SqrDistance(eye)).Take(10))
+        {
+            var ps = r.GetComponent<ParticleSystem>(); var vp = cam.WorldToViewportPoint(r.bounds.center);
+            L($"   particles in view: {Path3(r.transform)} {(ps ? ps.particleCount : 0)} alive, {Vector3.Distance(eye, r.bounds.center):F0} m, size {r.bounds.size.magnitude:F0} m, on screen at ({vp.x:F2},{vp.y:F2}), max size {r.maxParticleSize:F2}, mat {(r.sharedMaterial ? r.sharedMaterial.name : "-")}");
+        }
+    }
+    static string Path3(Transform t) { var s = t.name; for (int k = 0; k < 3 && t.parent; k++) { t = t.parent; s = t.name + "/" + s; } return s; }
+
     void Put(Vector3 at) { var c2 = pc.GetComponent<CharacterController>(); if (c2) c2.enabled = false; pc.transform.position = at + Vector3.up * 0.05f; if (c2) c2.enabled = true; }
 
     Technical Spawn(bool aa, Vector3 near, Vector3 face)
@@ -80,8 +172,9 @@ public class TechProbe : MonoBehaviour
 
         // ---- the trucks, held still for their portraits ----
         var fwd = Vector3.ProjectOnPlane(pc.transform.forward, Vector3.up).normalized;
-        var zu = Spawn(true, pc.transform.position + fwd * 16f, Quaternion.Euler(0, 90, 0) * fwd);
-        var kpv = Spawn(false, pc.transform.position + fwd * 16f - Quaternion.Euler(0, 90, 0) * fwd * 14f, Quaternion.Euler(0, 90, 0) * fwd);
+        bool kpvMain = System.Environment.CommandLine.Contains("-kpvgun");             // the KPV one is the truck taken (the gun view over its cab)
+        var zu = Spawn(!kpvMain, pc.transform.position + fwd * 16f, Quaternion.Euler(0, 90, 0) * fwd);
+        var kpv = Spawn(kpvMain, pc.transform.position + fwd * 16f - Quaternion.Euler(0, 90, 0) * fwd * 14f, Quaternion.Euler(0, 90, 0) * fwd);
         L($"spawned: ZU {(zu ? zu.transform.position.ToString("F1") : "NONE")}, KPV {(kpv ? kpv.transform.position.ToString("F1") : "NONE")}; seated crew {SeatedCrew.Seated}");
         if (!zu) { L("no technical - FAIL"); log.Close(); Application.Quit(1); yield break; }
         zu.ProbeHold(true); if (kpv) kpv.ProbeHold(true);
@@ -187,6 +280,7 @@ public class TechProbe : MonoBehaviour
         if (foe && mg) mg.LayOn(foe.transform.position + Vector3.up * 1.0f);
         yield return new WaitForSeconds(0.5f);
         yield return Shot("tech_12_on_the_gun.png");
+        if (mg) yield return GunView(mg);
         int k0 = MountedGun.Kills, h0 = MountedGun.HitsOnMen, rnd0 = MountedGun.Rounds;
         if (mg) mg.probeFire = true;
         float rock = 0;
@@ -215,8 +309,18 @@ public class TechProbe : MonoBehaviour
         // ---- the fist on the cab roof: once, the driver gives them the tail; again, he stops ----
         if (mg && zu.Mate)
         {
-            var fp0 = T.position; mg.probeFist = true; yield return null; yield return null;
-            L($"fist on the roof: the driver's answer \"{MountedGun.LastFist}\", order {zu.Ordered} - {P(MountedGun.LastFist == "tail" || MountedGun.LastFist == "halt")}");
+            mg.ProbeAim(0f, 6f); yield return new WaitForSeconds(1.2f);                                             // laid ahead over the cab: the roof in the picture
+            var fp0 = T.position; int nc0 = CabFist.NearCuts, b0 = CabFist.Blows, pf0 = CabFist.PosedFrames, sf0 = CabFist.SeenFrames; string ans0 = MountedGun.LastFist; float ft = Time.time;
+            mg.probeFist = true; yield return null;
+            bool s1 = false, s2 = false; float firstBlow = -1f;
+            while (Time.time - ft < 1.3f)
+            {
+                if (firstBlow < 0 && CabFist.Blows > b0) firstBlow = Time.time - ft;
+                if (!s1 && Time.time - ft > 0.14f) { s1 = true; yield return Shot("tech_18_fist_raised.png"); }
+                if (!s2 && CabFist.Blows > b0) { s2 = true; yield return Shot("tech_19_fist_on_the_roof.png"); }
+                yield return null;
+            }
+            L($"fist on the roof: {CabFist.Blows - b0} blows (first at {firstBlow:F2} s), the fist in the picture {CabFist.SeenFrames - sf0} of {CabFist.PosedFrames - pf0} frames, the sleeve cut open by the near plane in the picture {CabFist.NearCuts - nc0} frames; the hand closed {CabFist.FistClosed:F2} (tip to wrist over knuckle to wrist: under 1.3 a fist); the driver's answer \"{MountedGun.LastFist}\", order {zu.Ordered} - {P((MountedGun.LastFist == "tail" || MountedGun.LastFist == "halt") && CabFist.Blows - b0 == 2 && CabFist.SeenFrames - sf0 >= (CabFist.PosedFrames - pf0) * 0.8f && CabFist.NearCuts - nc0 == 0 && CabFist.FistClosed > 0f && CabFist.FistClosed < 1.3f)}");
             float f0 = Time.time; bool shotTurn = false;
             while (Time.time - f0 < 14f && zu.Ordered == Technical.Order.Turning && !zu.DriveState.StartsWith("in position"))
             { if (!shotTurn && Time.time - f0 > 2f) { shotTurn = true; yield return Frame(T.position - T.forward * 9f + T.right * 6f + Vector3.up * 3f, T.position + Vector3.up * 1.0f, "tech_16_fist_turning.png", 50f); } yield return null; }
@@ -224,15 +328,16 @@ public class TechProbe : MonoBehaviour
             L($"   {Time.time - f0:F1} s later: {zu.DriveState}, moved {Vector3.Distance(fp0, T.position):F1} m, the tail {tail:F0} deg off the threat - {P(MountedGun.LastFist == "halt" || (zu.DriveState.StartsWith("in position") && tail < 60f))}");
             yield return Frame(T.position - T.forward * 10f + T.right * 5f + Vector3.up * 3f, T.position + Vector3.up * 1.0f, "tech_17_fist_tail_on.png", 50f);
             // a second order to move, then the hard bang while he is at it
-            if (zu.Ordered == Technical.Order.Turning) { mg.probeFist = true; yield return new WaitForSeconds(1.0f); }      // (in position: this one stops him)
+            if (zu.Ordered == Technical.Order.Turning) { mg.probeFist = true; yield return new WaitForSeconds(1.4f); }      // (in position: this one stops him)
             mg.probeFist = true; yield return new WaitForSeconds(1.8f);                                                 // a new order: on the move again
             var agent0 = zu.GetComponent<UnityEngine.AI.NavMeshAgent>(); float movingAt = agent0 ? agent0.velocity.magnitude : 0;
-            mg.probeFist = true;                                                                                       // the hard one, while he drives
+            int hb0 = CabFist.Blows; mg.probeFist = true;                                                              // the hard one, while he drives
             L($"   moving at {movingAt:F1} m/s ({zu.DriveState}) when the hard bang came");
-            yield return new WaitForSeconds(1.5f);
+            yield return new WaitForSeconds(0.45f); yield return Shot("tech_20_fist_hard.png");
+            yield return new WaitForSeconds(1.05f);
             var hp = T.position; yield return new WaitForSeconds(1.0f);
             var agent = zu.GetComponent<UnityEngine.AI.NavMeshAgent>();
-            L($"second bang (hard): order {zu.Ordered}, {zu.DriveState}; moved {Vector3.Distance(hp, T.position):F2} m in the second after, speed {(agent ? agent.velocity.magnitude : 0):F2} m/s; bangs {Technical.Bangs}, tail turns {Technical.TailTurns}, halts {Technical.OrderHalts} - {P(zu.Ordered == Technical.Order.Halted && Vector3.Distance(hp, T.position) < 0.3f)}");
+            L($"second bang (hard): order {zu.Ordered}, {zu.DriveState}; moved {Vector3.Distance(hp, T.position):F2} m in the second after, speed {(agent ? agent.velocity.magnitude : 0):F2} m/s; hard blows {CabFist.Blows - hb0} - {P(CabFist.Blows - hb0 == 3)}; bangs {Technical.Bangs}, tail turns {Technical.TailTurns}, halts {Technical.OrderHalts} - {P(zu.Ordered == Technical.Order.Halted && Vector3.Distance(hp, T.position) < 0.3f)}");
         }
         yield return Frame(T.position + T.forward * 7f + T.right * 4f + Vector3.up * 2.2f, T.position + Vector3.up * 1.2f, "tech_14_captured.png", 50f);
         ThirdPersonCamera.Hold = false;

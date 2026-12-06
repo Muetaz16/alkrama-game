@@ -129,6 +129,7 @@ public class EnemyAI : Damageable
                     m.SetColor("_BaseColor", new Color(Mathf.Min(1.9f, c.r * 1.95f + 0.14f), Mathf.Min(1.65f, c.g * 1.62f + 0.11f), Mathf.Min(1.25f, c.b * 1.18f + 0.06f), 1f));
                 }
                 if (m.HasProperty("_EmissiveColor")) m.SetColor("_EmissiveColor", new Color(0.032f, 0.027f, 0.02f));
+                SoldierUniform.Matte(m);
             }
         // his jalabiya, a plain colour of his own (EnemyRobe; the tint above is for the rest of his kit)
         var robe = GetComponent<EnemyRobe>(); if (robe) robe.Colour();

@@ -371,7 +371,7 @@ public static class PlayerBody
         // The scan joins the insides of his legs with a thin sheet (he stood with them close): with each leg now
         // following its own bones it stretched into a flap between them. Triangles in the gap between the legs, or
         // spanning from one leg to the other below the crotch, are taken out.
-        var tri = src.triangles; var keepTris = new List<int>(tri.Length); int webbed = 0;
+        var tri = src.triangles; var keepTris = new List<int>(tri.Length); var neckBand = new List<int>(); int webbed = 0;
         int handsOff = 0, feetOff = 0;
         for (int t = 0; t < tri.Length; t += 3)
         {
@@ -432,12 +432,90 @@ public static class PlayerBody
             var collarC = Mid(sv.Where(q => q.y > 1.53f && q.y < 1.56f && Mathf.Abs(q.x) < 0.12f));
             var neckC = Mid(v.Where(q => q.y > 1.57f && q.y < 1.60f && Mathf.Abs(q.x) < 0.12f));
             var shift = new Vector3(collarC.x - neckC.x, 0, collarC.y - neckC.y);
-            bool HeadV(int i) => v[i].y > NeckCut && ((v[i].y > 1.565f && Mathf.Abs(v[i].x - neckC.x) < (v[i].y < 1.60f ? 0.08f : 0.10f)) || new Vector2(v[i].x - neckC.x, v[i].z - neckC.y).magnitude < 0.075f);     // the neck, and all of the head above his shoulders (chin and jaw too)
+            // the neck, and all of the head above his shoulders (chin and jaw too). Above 1.59 m nothing of him is shoulder, so
+            // the whole width of the head is kept (it was cut at 10 cm from the middle: his ears and, at the step from 8 to
+            // 10 cm, the nape had holes that showed the inside of his face as pale triangles in the hair)
+            bool HeadV(int i) => v[i].y > NeckCut && ((v[i].y > 1.59f && Mathf.Abs(v[i].x - neckC.x) < 0.14f) || (v[i].y > 1.565f && Mathf.Abs(v[i].x - neckC.x) < 0.08f) || new Vector2(v[i].x - neckC.x, v[i].z - neckC.y).magnitude < 0.075f);
             var head = new List<int>();
             for (int t = 0; t < keepTris.Count; t += 3) if (HeadV(keepTris[t]) && HeadV(keepTris[t + 1]) && HeadV(keepTris[t + 2])) { head.Add(keepTris[t]); head.Add(keepTris[t + 1]); head.Add(keepTris[t + 2]); }
             keepTris.Clear(); keepTris.AddRange(head);
             for (int i = 0; i < allV.Count; i++) allV[i] += shift;
             Debug.Log($"[player body] his head: {head.Count / 3} triangles, moved {shift.x * 100:F1} cm across and {shift.z * 100:F1} cm forward on to the collar");
+            // The neck's open edge, where the scan was cut. The head is kept whole above 1.59 m, the neck only within
+            // 7.5 cm of its middle, so the edge runs round the bottom of his neck at the back and climbs under his chin
+            // and along the underside of his jaw at the front and sides. Those points were once pulled straight down into
+            // the collar: that dragged his chin and jaw down with them and hung one flat slab from his lips to the collar -
+            // a long square face with no chin and no jaw line (owner, Dec 2026). Now his chin and jaw stay where the scan
+            // has them, and a short neck is stitched on under them: every point of the open edge gets a twin inside the
+            // collar, no further out than his neck, and the band between closes the gap. Under the chin and the jaw the
+            // band slopes back and in to the throat, as a man's does; at the nape it is a centimetre or two of neck.
+            // (the scan's points are split along the seams of its texture, so its surface is read with the points at one
+            // place taken as one: otherwise every seam is an open edge too)
+            var atPlace = new Dictionary<Vector3Int, int>(); var same = new Dictionary<int, int>();
+            int Same(int i) { if (same.TryGetValue(i, out var w)) return w; var q = allV[i] * 20000f; var key = new Vector3Int(Mathf.RoundToInt(q.x), Mathf.RoundToInt(q.y), Mathf.RoundToInt(q.z)); if (!atPlace.TryGetValue(key, out w)) atPlace[key] = w = i; same[i] = w; return w; }
+            var edgeUse = new Dictionary<(int, int), int>(); var dirEdge = new List<(int, int)>(); var upFrom = new Dictionary<(int, int), int>();
+            for (int t = 0; t < head.Count; t += 3)
+                for (int e = 0; e < 3; e++)
+                {
+                    int a0 = head[t + e], b0 = head[t + (e + 1) % 3], wa = Same(a0), wb = Same(b0); var k = wa < wb ? (wa, wb) : (wb, wa);
+                    edgeUse[k] = edgeUse.TryGetValue(k, out var c0) ? c0 + 1 : 1; dirEdge.Add((a0, b0)); upFrom[(a0, b0)] = head[t + (e + 2) % 3];
+                }
+            var open = dirEdge.Where(d => { int wa = Same(d.Item1), wb = Same(d.Item2); return wa != wb && edgeUse[wa < wb ? (wa, wb) : (wb, wa)] == 1; }).ToList();
+            // the open edges as loops: only the loop that reaches down to the cut is his neck (the others are the scan's
+            // own holes - his eyes - and stay as they are)
+            var root = new Dictionary<int, int>();
+            int LoopOf(int x) { while (root.TryGetValue(x, out var p) && p != x) x = p; return x; }
+            foreach (var (a1, b1) in open) { int a0 = Same(a1), b0 = Same(b1); if (!root.ContainsKey(a0)) root[a0] = a0; if (!root.ContainsKey(b0)) root[b0] = b0; int ra = LoopOf(a0), rb = LoopOf(b0); if (ra != rb) root[ra] = rb; }
+            var loopLow = new Dictionary<int, float>();
+            foreach (var i in root.Keys) { int r0 = LoopOf(i); loopLow[r0] = Mathf.Min(loopLow.TryGetValue(r0, out var y0) ? y0 : float.MaxValue, allV[i].y); }
+            var neckLoops = new HashSet<int>(loopLow.Where(kv => kv.Value < NeckCut + 0.012f).Select(kv => kv.Key));
+            var rimEdges = open.Where(d => neckLoops.Contains(LoopOf(Same(d.Item1))) && allV[d.Item1].y < 1.62f && allV[d.Item2].y < 1.62f).ToList();   // (higher up the loop runs on into the scan's holes)
+            var low = new List<float>();
+            foreach (int t in head) { var q = allV[t]; if (q.y > NeckCut && q.y < NeckCut + 0.02f) low.Add(new Vector2(q.x - collarC.x, q.z - collarC.y).magnitude); }
+            low.Sort(); float neckR = low.Count > 0 ? low[low.Count / 2] : 0.06f;
+            const float Tuck = 1.50f;           // inside the collar (its top is at 1.53-1.555 m)
+            var twin = new Dictionary<int, int>(); float rimLow = float.MaxValue, rimHigh = float.MinValue; int drawnIn = 0;
+            int Twin(int i, int above)
+            {
+                if (twin.TryGetValue(i, out var n0)) return n0;
+                var p = allV[i]; var r = new Vector2(p.x - collarC.x, p.z - collarC.y); float mr = r.magnitude;
+                var dir = mr > 1e-5f ? r / mr : Vector2.up;
+                float want = Mathf.Min(mr * 0.92f, neckR); if (mr * 0.92f > neckR) drawnIn++;
+                rimLow = Mathf.Min(rimLow, p.y); rimHigh = Mathf.Max(rimHigh, p.y);
+                n0 = allV.Count; twin[i] = n0;
+                allV.Add(new Vector3(collarC.x + dir.x * want, Mathf.Min(p.y - 0.01f, Tuck), collarC.y + dir.y * want));
+                allN.Add(new Vector3(dir.x, 0, dir.y)); allUv.Add(allUv[above]); allW.Add(allW[i]);   // (its colour from the skin a step up his neck: the edge's own texels are the scan's pale cut)
+                return n0;
+            }
+            // each open edge a -> b of a head triangle: the band's quad b, a, a', b' (wound the same way as his skin)
+            foreach (var (a0, b0) in rimEdges)
+            {
+                int up = upFrom[(a0, b0)], ta = Twin(a0, up), tb = Twin(b0, up);
+                neckBand.Add(b0); neckBand.Add(a0); neckBand.Add(ta);
+                neckBand.Add(b0); neckBand.Add(ta); neckBand.Add(tb);
+                // and its back face as well: the scan's own winding is not the same all the way round the cut, so a band
+                // wound one way showed the inside of his neck through a gap at the nape (a hundred triangles)
+                neckBand.Add(a0); neckBand.Add(b0); neckBand.Add(ta);
+                neckBand.Add(ta); neckBand.Add(b0); neckBand.Add(tb);
+            }
+            // the scan's own small holes low on his neck and nape (it lost the points there; the old pull into the collar
+            // used to drag them shut): each is closed with a fan from its middle, both faces, in its own skin's colour
+            var holeEdges = open.Where(d => !neckLoops.Contains(LoopOf(Same(d.Item1)))).GroupBy(d => LoopOf(Same(d.Item1)));
+            int capped = 0;
+            foreach (var hole in holeEdges)
+            {
+                var pts = hole.SelectMany(d => new[] { d.Item1, d.Item2 }).Distinct().ToList();
+                if (pts.Max(i => allV[i].y) > 1.60f || pts.Count > 40) continue;          // (his eyes, higher up, stay open: the iris shows through them)
+                var mid = Vector3.zero; foreach (int i in pts) mid += allV[i]; mid /= pts.Count;
+                var outw = new Vector3(mid.x - collarC.x, 0, mid.z - collarC.y).normalized;
+                int c = allV.Count; allV.Add(mid); allN.Add(outw); allUv.Add(allUv[pts[0]]); allW.Add(allW[pts[0]]);
+                foreach (var (a0, b0) in hole) { neckBand.Add(b0); neckBand.Add(a0); neckBand.Add(c); neckBand.Add(a0); neckBand.Add(b0); neckBand.Add(c); }
+                capped++;
+            }
+            Debug.Log($"[player body] the scan's small holes in his neck closed: {capped}");
+            Debug.Log($"[player body] his neck {neckR * 100:F1} cm round; the open edge under his chin, jaw and nape: {twin.Count} points " +
+                      $"({rimLow:F3}..{rimHigh:F3} m, {rimEdges.Count} edges in {neckLoops.Count} loop(s); {open.Count - rimEdges.Count} edges of the scan's other holes left) " +
+                      $"left where they are, a neck stitched on under them down to {Tuck} m inside the collar ({drawnIn} drawn in to his neck's width)");
         }
         // A long-sleeved combat shirt (owner, Dec 2026: his scan wears a T-shirt, so the arm went shirt - bare skin - the
         // soldier's camouflage - glove, and looked cut off). From partway down his short sleeve to the glove, his arm
@@ -514,7 +592,7 @@ public static class PlayerBody
 
         var m = new Mesh { name = "PlayerBody", indexFormat = allV.Count > 65000 ? UnityEngine.Rendering.IndexFormat.UInt32 : UnityEngine.Rendering.IndexFormat.UInt16 };
         m.SetVertices(allV); m.SetNormals(allN); m.SetUVs(0, allUv);
-        m.subMeshCount = 2 + sm.subMeshCount; m.SetTriangles(keepTris, 0);
+        m.subMeshCount = 2 + sm.subMeshCount; keepTris.AddRange(neckBand); m.SetTriangles(keepTris, 0);   // (the neck's band last: its points are not the scan's, so the sleeve pass above never sees it)
         for (int s = 0; s < sm.subMeshCount; s++) m.SetTriangles(handSubs[s], 1 + s);
         m.SetTriangles(sleeveSub, 1 + sm.subMeshCount);           // the sleeves, last (PlayerSleeve.mat)
         m.boneWeights = allW.ToArray(); m.bindposes = sm.bindposes;
@@ -636,7 +714,10 @@ public static class PlayerBody
         var keep = new List<int>(); int cut = 0; var where = new Bounds(); bool any = false;
         for (int t = 0; t < tri.Length; t += 3)
         {
-            if (worst[t / 3] > 3.0f)
+            // his head and neck are never taken out here: a hole in them shows the inside of his face (the head is closed
+            // whatever a pose does to a triangle of it)
+            bool headTri = HeadOnSoldier || (rest[tri[t]].y > 1.56f && rest[tri[t + 1]].y > 1.56f && rest[tri[t + 2]].y > 1.56f);   // on the soldier, this part of the mesh is only his head and neck
+            if (worst[t / 3] > 3.0f && !headTri)
             {
                 cut++; var c = (rest[tri[t]] + rest[tri[t + 1]] + rest[tri[t + 2]]) / 3f;
                 if (!any) { where = new Bounds(c, Vector3.zero); any = true; } else where.Encapsulate(c);

@@ -1039,7 +1039,7 @@ public class Technical : MonoBehaviour
             mate = SeatedCrew.Mate(mateGo, m.driverSeat, m.driverHandL, m.driverHandR, m.driverFootL, m.driverFootR);
             var eng = GetComponent<VehicleEngine>(); if (eng) eng.Revive();
         }
-        if (agent) { agent.enabled = true; agent.speed = 3.5f; agent.acceleration = 2.6f; agent.angularSpeed = 70f; agent.stoppingDistance = 4f; agent.autoBraking = true; agent.obstacleAvoidanceType = ObstacleAvoidanceType.MedQualityObstacleAvoidance; }      // moving off gently: the pace comes up as the road opens (Commandeered)
+        if (agent) { agent.enabled = true; agent.speed = 3.5f; agent.acceleration = 2.6f; agent.angularSpeed = 70f; agent.stoppingDistance = 4f; agent.autoBraking = true; agent.obstacleAvoidanceType = ObstacleAvoidanceType.MedQualityObstacleAvoidance; agent.avoidancePriority = 1; }      // the men give way to it, never shove it (halted on the gunner's word it stays put); moving off gently: the pace comes up as the road opens (Commandeered)
         hp.health = Mathf.Max(hp.health, 160f);
         if (owner) owner.Commandeered(mate != null);
     }
@@ -1064,7 +1064,7 @@ public class Technical : MonoBehaviour
     public enum Order { Auto, Turning, Halted }
     public Order Ordered { get; private set; }
     public Vector3 OrderThreat { get; private set; }
-    Vector3 orderGoal; float orderAt, quietSince = -1;
+    Vector3 orderGoal; float orderAt, quietSince = -1, slowSince = -1;
     public static int Bangs, TailTurns, OrderHalts; public static float LastTailAngle = -1;
 
     /// <summary>The fist on the roof: what the driver does with it ("tail", "halt", "none" with no driver).</summary>
@@ -1072,6 +1072,7 @@ public class Technical : MonoBehaviour
     {
         if (!Captured || !mate || done) return "none";
         Bangs++; orderAt = Time.time;
+        slowSince = -1f;
         if (Ordered == Order.Turning) { Ordered = Order.Halted; OrderHalts++; quietSince = -1; return "halt"; }
         // the threat: the nearest of them that are alive (up to three, within 160 m); none, where the gun is looking
         var near = EnemyAI.All.Where(e => e && !e.IsDead && Vector3.Distance(e.transform.position, transform.position) < 160f)
@@ -1125,7 +1126,11 @@ public class Technical : MonoBehaviour
             if (VehicleDrive.ManAhead(transform, 2.6f, 1.0f, 4.5f, false, mate ? mate.transform : null)) { agent.isStopped = true; DriveState = "a man ahead: braking"; ManBrakes++; return; }
             agent.isStopped = false; agent.updateRotation = true;
             agent.speed = Mathf.MoveTowards(agent.speed, Mathf.Clamp(agent.remainingDistance * 0.5f, 2f, 5f), 3f * Time.deltaTime);
-            if (!agent.pathPending && agent.remainingDistance < 2.2f)
+            // there: at the mark, or near it with the tail already on them, or stopped short of it (a kerb, a wreck) for a
+            // second and a half - he does not creep at it for ever
+            float rem = agent.pathPending ? 99f : agent.remainingDistance;
+            if (agent.velocity.magnitude > 0.4f || rem > 6f) slowSince = -1f; else if (slowSince < 0f) slowSince = now;
+            if (!agent.pathPending && (rem < 2.2f || (rem < 5f && TailAngle() < 30f) || (slowSince > 0f && now - slowSince > 1.5f)))
             {
                 agent.isStopped = true; agent.velocity = Vector3.MoveTowards(agent.velocity, Vector3.zero, 6f * Time.deltaTime);
                 LastTailAngle = TailAngle();
