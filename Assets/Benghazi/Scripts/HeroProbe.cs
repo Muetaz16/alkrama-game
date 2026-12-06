@@ -119,17 +119,29 @@ public class HeroProbe : MonoBehaviour
         pc.externalInput = true; wc.SetView(false);
         foreach (var st in new[] { "ready", "preads", "ads", "sprint" })
         {
+            // the gun decides whether he is on the sights (WeaponController.Aiming from aimHeld): setting the player's flag alone, he never was
+            wc.externalInput = true; wc.aimHeld = st == "preads" || st == "ads";
             pc.aiming = st == "preads" || st == "ads"; pc.sprint = st == "sprint"; pc.moveInput = st == "sprint" ? Vector2.up : Vector2.zero;
             yield return new WaitForSeconds(st == "preads" ? 0.09f : st == "sprint" ? 1.4f : 0.9f);
             var Fw = pc.transform.forward; var Rt = pc.transform.right; var hand = handLb ? handLb.position : pc.transform.position + Vector3.up * 1.3f;
             yield return new WaitForEndOfFrame();
             L($"grip {st}: sprinting {pc.Sprinting}, palm to handguard {(PlayerBodyPose.SupportGap < 0 ? "free" : (PlayerBodyPose.SupportGap * 100f).ToString("F1") + " cm")}, butt to shoulder {(PlayerBodyPose.LastButtGap < 0 ? "-" : (PlayerBodyPose.LastButtGap * 100f).ToString("F1") + " cm")}; {slings.Clearance()} - {P((st == "sprint" ? PlayerBodyPose.SupportGap < 0 : PlayerBodyPose.SupportGap >= 0 && PlayerBodyPose.SupportGap < 0.015f) && Slings.Inside == 0)} ({Slings.Inside} of {Slings.Samples} sling points inside him)");
             L($"   support hand: {PlayerBodyPose.SupportInfo}");
+            if (st != "sprint")
+            {
+                // on the sights the eye on the line of the sights; the butt in the pocket (not above the shoulder joint by more than a hand); elbows tucked; wrists not broken
+                // at the ready he looks over the sights: the eye 3-10 cm above their line (across, the stock stays in the pocket)
+                bool okEye = st != "ready" ? PlayerBodyPose.EyeOffLine < 0.03f : PlayerBodyPose.EyeUp > 0.03f && PlayerBodyPose.EyeUp < 0.10f;
+                bool okBody = PlayerBodyPose.ButtOverShoulder < 0.10f && PlayerBodyPose.ButtOverShoulder > -0.06f && PlayerBodyPose.ElbowOutR < 55f && PlayerBodyPose.WristL < 30f && PlayerBodyPose.WristR < 30f;
+                L($"   stance {st}: {PlayerBodyPose.StanceInfo} - {P(okEye && okBody)}");
+                if (head) yield return Render($"hero_grip_{st}_cheek.png", head.position + Rt * 0.75f + Fw * 0.25f - Vector3.up * 0.05f, head.position - Vector3.up * 0.1f + Fw * 0.1f, 30f);
+            }
             yield return Render($"hero_grip_{st}_left.png", hand - Rt * 0.75f + Fw * 0.35f + Vector3.up * 0.1f, hand, 30f);
             hand = handLb ? handLb.position : hand;
             yield return Render($"hero_grip_{st}_low.png", hand + Fw * 0.9f - Rt * 0.25f - Vector3.up * 0.35f, hand, 34f);
             yield return Render($"hero_grip_{st}_whole.png", pc.transform.position + Vector3.up * 1.0f - Rt * 3.0f + Fw * 1.2f, pc.transform.position + Vector3.up * 1.0f, 34f);
         }
+        wc.aimHeld = false; wc.externalInput = false;
         pc.aiming = false; pc.sprint = false; pc.moveInput = Vector2.zero; yield return new WaitForSeconds(0.8f);
 
         // ---- the cost ----
