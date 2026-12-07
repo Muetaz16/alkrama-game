@@ -344,6 +344,25 @@ public static class HeroHead
             if (nImp.textureType != TextureImporterType.NormalMap || nImp.maxTextureSize != Size) { nImp.textureType = TextureImporterType.NormalMap; nImp.maxTextureSize = Size; nImp.mipmapEnabled = true; nImp.anisoLevel = 4; nImp.SaveAndReimport(); }
             mat.SetTexture("_BumpMap", AssetDatabase.LoadAssetAtPath<Texture2D>(nPath)); mat.SetFloat("_BumpScale", 1f); mat.EnableKeyword("_NORMALMAP");
         }
+        // the skin's own fine relief, close up: a small picture repeated over his face (Tools/hero_skin_detail.py), through
+        // the mask Tools/hero_head.py writes (skin only). One tile is 14 mm of skin: the head's texture is Size texels of
+        // 0.42 mm, so it repeats 61 times across it.
+        const string dn = Dir + "/PlayerHead_DetailNormal.png", da = Dir + "/PlayerHead_DetailAlbedo.png", dk = Dir + "/PlayerHead_DetailMask.png";
+        if (File.Exists(dn) && File.Exists(da) && File.Exists(dk))
+        {
+            foreach (var (path, normal, srgb) in new[] { (dn, true, false), (da, false, false), (dk, false, false) })
+            {
+                var di = (TextureImporter)AssetImporter.GetAtPath(path); if (!di) continue;
+                var want = normal ? TextureImporterType.NormalMap : TextureImporterType.Default;
+                if (di.textureType != want || di.sRGBTexture != srgb || !di.mipmapEnabled || di.wrapMode != (path == dk ? TextureWrapMode.Clamp : TextureWrapMode.Repeat) || di.anisoLevel != 4)
+                { di.textureType = want; di.sRGBTexture = srgb; di.mipmapEnabled = true; di.anisoLevel = 4; di.wrapMode = path == dk ? TextureWrapMode.Clamp : TextureWrapMode.Repeat; di.alphaSource = TextureImporterAlphaSource.FromInput; di.SaveAndReimport(); }
+            }
+            float tiles = Size * 0.00042f / 0.014f;
+            mat.SetTexture("_DetailNormalMap", AssetDatabase.LoadAssetAtPath<Texture2D>(dn)); mat.SetTexture("_DetailAlbedoMap", AssetDatabase.LoadAssetAtPath<Texture2D>(da)); mat.SetTexture("_DetailMask", AssetDatabase.LoadAssetAtPath<Texture2D>(dk));
+            mat.SetTextureScale("_DetailAlbedoMap", new Vector2(tiles, tiles)); mat.SetFloat("_DetailNormalMapScale", 0.7f); mat.SetFloat("_DetailAlbedoMapScale", 1f);
+            mat.EnableKeyword("_DETAIL_MULX2"); mat.DisableKeyword("_DETAIL_SCALED");
+            Debug.Log($"[hero head] skin detail: {tiles:F0} tiles across the head's texture, relief x0.7");
+        }
         // his skin skips the scene's screen-space occlusion (it halved his face and speckled it); every other property is URP Lit's
         mat.SetColor("_BaseColor", new Color(0.86f, 0.86f, 0.86f));   // the occlusion used to take this much and more off him
         var skin = Shader.Find("Benghazi/HeroSkin"); if (skin && mat.shader != skin) { int q = mat.renderQueue; mat.shader = skin; mat.renderQueue = q; }

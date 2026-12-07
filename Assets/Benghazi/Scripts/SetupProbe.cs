@@ -78,6 +78,15 @@ public class SetupProbe : MonoBehaviour
                 CharacterPreview.Save(Path.Combine(dir, $"setup_close_{who + 1}_{tag}.png"));
             }
         }
+        // his face in each of its shapes, close and held (HeroFace)
+        CharacterRoster.Select(0); yield return new WaitForSecondsRealtime(0.5f);
+        foreach (var (tag, shapes) in new[] { ("rest", new string[0]), ("aim", new[] { "BrowFurrow", "Squint", "JawSet" }), ("raise", new[] { "BrowRaise" }), ("smile", new[] { "Smile" }) })
+        {
+            var hold = new System.Collections.Generic.Dictionary<string, float>(); foreach (var sn in shapes) hold[sn] = 100f; HeroFace.Hold = hold;
+            CharacterPreview.HoldYaw = 12f; CharacterPreview.Aim(1.555f, 0.15f); yield return null; yield return null; yield return null;
+            CharacterPreview.Save(Path.Combine(dir, $"setup_face_{tag}.png"));
+        }
+        HeroFace.Hold = null;
         CharacterPreview.HoldYaw = float.NaN; CharacterPreview.Aim(0, 0);
         L("the man on show: " + CharacterPreview.Info);
         C("the man on show left the player's rig as it was", MissionLoadout.RigPrint(an.gameObject) == rig0);

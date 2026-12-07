@@ -117,7 +117,7 @@ Shader "Benghazi/HeroSkin"
             // -------------------------------------
             // Shader Stages
             #pragma vertex LitPassVertex
-            #pragma fragment LitPassFragment
+            #pragma fragment HeroSkinFragment
 
             // -------------------------------------
             // Material Keywords
@@ -187,6 +187,51 @@ Shader "Benghazi/HeroSkin"
 
             #include "Packages/com.unity.render-pipelines.universal/Shaders/LitInput.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/Shaders/LitForwardPass.hlsl"
+
+            // HIS SKIN LETS LIGHT IN (owner, Dec 2026: "a skin shader in the game, not plastic or wax"). URP Lit shades skin
+            // as it does stone: the light stops dead at the line where the surface turns from it. In skin it goes a little
+            // way in and comes out redder, so that line is soft and warm. Added here to what Lit has drawn: for each light,
+            // the band just past the turning line gets the skin's own colour, reddened - never the hair (dark in the
+            // picture), and nothing in a cast shadow.
+            half3 HeroSkinScatter(Light l, half3 n)
+            {
+                half ndl = dot(n, l.direction);
+                half band = saturate((ndl + 0.42) / 1.42) - saturate(ndl);
+                return l.color * (band * l.distanceAttenuation * l.shadowAttenuation);
+            }
+            void HeroSkinFragment(
+                Varyings input
+                , out half4 outColor : SV_Target0
+            #ifdef _WRITE_RENDERING_LAYERS
+                , out uint outRenderingLayers : SV_Target1
+            #endif
+            )
+            {
+                LitPassFragment(input, outColor
+            #ifdef _WRITE_RENDERING_LAYERS
+                    , outRenderingLayers
+            #endif
+                );
+                half4 tex = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, input.uv);
+                half skin = saturate((dot(tex.rgb, half3(0.3, 0.5, 0.2)) - 0.035) * 14.0);
+                float2 suv = GetNormalizedScreenSpaceUV(input.positionCS);
+            #if UNITY_REVERSED_Z
+                float depth = input.positionCS.z;
+            #else
+                float depth = lerp(UNITY_NEAR_CLIP_VALUE, 1, input.positionCS.z);
+            #endif
+                float3 pws = ComputeWorldSpacePosition(suv, depth, UNITY_MATRIX_I_VP);
+                half3 n = normalize(input.normalWS);
+                half3 lit = HeroSkinScatter(GetMainLight(TransformWorldToShadowCoord(pws)), n);
+            #if defined(_ADDITIONAL_LIGHTS)
+                InputData inputData = (InputData)0; inputData.positionWS = pws; inputData.normalizedScreenSpaceUV = suv;
+                uint pixelLightCount = GetAdditionalLightsCount();
+                LIGHT_LOOP_BEGIN(pixelLightCount)
+                    lit += HeroSkinScatter(GetAdditionalLight(lightIndex, pws, half4(1, 1, 1, 1)), n);
+                LIGHT_LOOP_END
+            #endif
+                outColor.rgb += tex.rgb * _BaseColor.rgb * lit * (skin * 0.5) * half3(0.90, 0.30, 0.17);
+            }
             ENDHLSL
         }
 

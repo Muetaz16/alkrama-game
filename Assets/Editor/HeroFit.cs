@@ -84,4 +84,47 @@ public static class HeroFit
         AssetDatabase.SaveAssets(); System.IO.File.WriteAllText(Mark, $"arms drawn in by {Slim:F2} of their cross-section\n"); AssetDatabase.Refresh();
         Debug.Log("[hero fit] arms made lean by " + Slim + ":" + said);
     }
+
+    /// <summary>His face can move (owner, Dec 2026: "blendshapes"): five shapes on the head's own points - BrowRaise,
+    /// BrowFurrow, Squint, Smile, JawSet - each a move of a few millimetres with a soft edge, laid out from the middle of
+    /// his eyes (across, up, forward). Deltas only: no point, triangle, weight, UV or normal of the mesh itself changes,
+    /// and at weight 0 he is exactly as he was. His eyes are painted on the scan (no lids, no mouth inside), so there is
+    /// no blink and no open jaw: those need a head built for them. Run again: the shapes are replaced, not added twice.</summary>
+    public static readonly string[] ShapeNames = { "BrowRaise", "BrowFurrow", "Squint", "Smile", "JawSet" };
+    public static void Shapes()
+    {
+        Vector3 eyeA = new Vector3(0.0032f, 1.6860f, 0.1035f), eyeB = new Vector3(-0.0507f, 1.6863f, 0.0750f);          // (as in HeroHead: the middles of his eyes)
+        var E0 = (eyeA + eyeB) / 2f; var L = (eyeA - eyeB).normalized; var U = (Vector3.up - L * Vector3.Dot(Vector3.up, L)).normalized; var F = Vector3.Cross(L, U); if (F.z < 0) F = -F;
+        float G(float x, float w) => Mathf.Exp(-(x / w) * (x / w));
+        string said = "";
+        foreach (var path in new[] { Body, Coarse })
+        {
+            var m = AssetDatabase.LoadAssetAtPath<Mesh>(path); if (!m) continue; var v = m.vertices; var onHead = new bool[v.Length]; foreach (int i in m.GetTriangles(0)) onHead[i] = true;
+            var d = new Vector3[ShapeNames.Length][]; for (int k = 0; k < d.Length; k++) d[k] = new Vector3[v.Length];
+            var most = new float[ShapeNames.Length]; var n = new int[ShapeNames.Length];
+            for (int i = 0; i < v.Length; i++)
+            {
+                if (!onHead[i]) continue; var q = v[i] - E0; float a = Vector3.Dot(q, L), h = Vector3.Dot(q, U), f = Vector3.Dot(q, F), aa = Mathf.Abs(a), sg = Mathf.Sign(a);
+                if (h < -0.13f || h > 0.07f || aa > 0.09f) continue;
+                float front = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(-0.045f, -0.015f, f));
+                // the brows up, the forehead with them
+                d[0][i] = U * (0.0034f * G(h - 0.022f, 0.015f) * Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.066f, 0.045f, aa)) * front);
+                // the brows down and together
+                float w1 = G(h - 0.018f, 0.010f) * G(aa - 0.013f, 0.017f) * front; d[1][i] = -U * (0.0022f * w1) - L * (sg * 0.0019f * w1);
+                // the eyes narrowed: the cheek and lower lid up, the upper lid a little down
+                d[2][i] = U * (0.0017f * G(h + 0.012f, 0.007f) * G(aa - 0.030f, 0.022f) * front) - U * (0.0007f * G(h - 0.007f, 0.004f) * G(aa - 0.030f, 0.016f) * front);
+                // the corners of his mouth out and up, the cheeks lifted
+                float w3 = G(h + 0.064f, 0.012f) * G(aa - 0.026f, 0.012f) * front, w3b = G(h + 0.040f, 0.014f) * G(aa - 0.038f, 0.016f) * front;
+                d[3][i] = L * (sg * 0.0021f * w3) + U * (0.0021f * w3 + 0.0011f * w3b) + F * (0.0008f * w3b - 0.0008f * w3);
+                // the jaw set: the muscle at its corner out
+                d[4][i] = L * (sg * 0.0015f * G(h + 0.070f, 0.020f) * G(aa - 0.058f, 0.014f) * Mathf.SmoothStep(0, 1, Mathf.InverseLerp(-0.075f, -0.045f, f)) * Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.02f, -0.01f, f)));
+                for (int k = 0; k < d.Length; k++) { float mag = d[k][i].magnitude; if (mag < 2e-5f) d[k][i] = Vector3.zero; else { n[k]++; most[k] = Mathf.Max(most[k], mag); } }
+            }
+            m.ClearBlendShapes(); for (int k = 0; k < d.Length; k++) m.AddBlendShapeFrame(ShapeNames[k], 100f, d[k], null, null);
+            EditorUtility.SetDirty(m);
+            said += $" {System.IO.Path.GetFileNameWithoutExtension(path)}: " + string.Join(", ", ShapeNames.Select((s, k) => $"{s} {n[k]} points to {most[k] * 1000:F1} mm")) + ";";
+        }
+        AssetDatabase.SaveAssets();
+        Debug.Log("[hero fit] face shapes:" + said);
+    }
 }

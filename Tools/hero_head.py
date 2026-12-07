@@ -424,6 +424,27 @@ Image.fromarray((np.dstack([out, smo])[::-1] * 255).astype(np.uint8), "RGBA").sa
 # and its relief, as a normal map: the strands of his hair, each hair of his brows and stubble, pores (metres of height,
 # differenced along the texture - the pieces of UV are all one size, and each keeps its own shape)
 hgt = 0.00035 * hw * (strand + 0.6 * fine) + 0.00020 * bden + 0.00012 * dots + 0.000007 * (pore - 0.5) * (1 - hw) * (1 - eyes_w)        # (pores are finer than a texel: at 0.02 mm they tilted the skin 3 deg, and where the light grazes it that read as sandpaper) - 0.0004 * line + sculpt
+# THE FINE SCULPT, BAKED (owner, Dec 2026: "high-density sculpt and bake"). The mesh carries the sculpt down to its own
+# points (under a millimetre); what is finer than that - the crisp edge of a lid, of the nostril's wing, of the lips and
+# the groove over them - goes into the relief here, with the lines a face of his age has and the scan had rubbed away:
+# three short ones from the outer corner of each eye, two faint ones across the forehead. Heights in metres, tenths of
+# a millimetre at most: nothing of his features moves.
+micro = np.zeros((N, N), np.float32)
+for ec in (e1, e2):
+    q = P - ec; a_ = q @ L; h_ = q @ U; s_ = 1.0 if (ec - E0) @ L > 0 else -1.0
+    ao_ = a_ * s_ - 0.0165; hh_ = h_ - 0.0012; r_ = np.hypot(ao_, hh_); an_ = np.arctan2(hh_, ao_)
+    for dg, dp in ((-0.50, 0.8), (0.0, 1.0), (0.46, 0.75)):
+        micro -= 0.000045 * dp * G(np.sin(an_ - dg) * r_, 0.00040) * (np.cos(an_ - dg) > 0) * sstep(0.0015, 0.0035, r_) * sstep(0.0125, 0.0070, r_) * (np.abs(q @ F) < 0.03) * ok
+frontf = sstep(0.0, 0.03, D) * sstep(0.052, 0.034, np.abs(A - ma))
+for h0, dp in ((0.031, 1.0), (0.041, 0.7)):
+    micro -= 0.000035 * dp * G(Hh - (h0 + 0.0014 * np.sin(A * 75.0 + h0 * 900)), 0.00045) * frontf * (0.55 + 0.45 * fbm(np.stack([A * 180, Hh * 40, D * 0], -1), 2)) * ok
+crisp = sculpt - blur(sculpt, 0.0012 / pxm)
+hgt = hgt + (0.6 * crisp + micro) * (1 - hw) * (1 - eyes_w)
+print(f"[hero head] fine sculpt baked into the relief: crisp edges {crisp[ok].min() * 1000:.3f} to {crisp[ok].max() * 1000:.3f} mm, lines to {micro.min() * 1000:.3f} mm")
+# where the skin's pores are drawn (the material's detail map: hero_skin_detail.py): skin only - not hair, brows, eyes; less on the lips
+dm = np.clip((1 - hw) * (1 - eyes_w) * (1 - 0.7 * lipm) * (1 - np.clip(bw, 0, 1)), 0, 1) * ok
+dm = dm[fi[0], fi[1]] * ndimage.binary_dilation(ok, iterations=6)
+Image.fromarray((np.dstack([dm, dm, dm, dm])[::-1] * 255).astype(np.uint8), "RGBA").resize((1024, 1024), Image.LANCZOS).save(OUT.replace("_Albedo", "_DetailMask"))
 hgt = hgt[fi[0], fi[1]]
 # and the sculpt itself, for the mesh: HeroHead.Sculpt (Unity) splits each triangle of his head in sixteen and moves the
 # new points along their normals by this (metres, row 0 = v 0). GEO is how much deeper than the painted relief the real
