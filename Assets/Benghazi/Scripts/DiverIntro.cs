@@ -180,12 +180,14 @@ public class DiverIntro : MonoBehaviour
         float y0 = Mathf.MoveTowardsAngle(pc.yaw, lineYaw, 360f);
         var looks = new (float yaw, float pitch, float move, float hold)[]
         {
-            (y0, 2f, 0.9f, 0.2f),            // to the Corniche
-            (y0 + 48f, -3f, 1.0f, 0.5f),     // right, along the beach
-            (y0 - 45f, -3f, 1.4f, 0.5f),     // left
-            (y0 - 10f, -22f, 0.9f, 0.5f),    // up: the seawall, the roofs
-            (y0 + 5f, 15f, 0.8f, 0.3f),      // down: the ground in front of him
-            (y0, 1f, 0.7f, 0.05f),           // and on the line
+            // (Dec 2026, the defects log: 7.8 s in all read slow for a man on a hostile beach - now 5.3 s: quick, sure turns of the
+            // head with short holds, the same sectors in the same order)
+            (y0, 2f, 0.6f, 0.12f),           // to the Corniche
+            (y0 + 48f, -3f, 0.7f, 0.35f),    // right, along the beach
+            (y0 - 45f, -3f, 0.95f, 0.35f),   // left
+            (y0 - 10f, -22f, 0.65f, 0.35f),  // up: the seawall, the roofs
+            (y0 + 5f, 15f, 0.55f, 0.2f),     // down: the ground in front of him
+            (y0, 1f, 0.5f, 0.05f),           // and on the line
         };
         float fy = rig ? rig.yaw : pc.yaw, fp = rig ? rig.pitch : 0;
         foreach (var l in looks)

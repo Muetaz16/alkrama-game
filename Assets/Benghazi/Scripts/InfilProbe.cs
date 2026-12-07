@@ -170,6 +170,34 @@ public class InfilProbe : MonoBehaviour
         L($"the first line was {MissionDirector.OpeningMen} men and the truck's 2: {MissionDirector.OpeningMen + 2} - {(MissionDirector.OpeningMen + 2 == 6 ? "PASS" : "FAIL")}");
         L($"stage {md.Current}; objective \"{(TacticalHud.Instance ? TacticalHud.Instance.ObjectiveText : "")}\"");
         yield return Shot("infil_wave2.png");
+        // the dig-in itself (Dec 2026, the defects log: the 16 s below were watched while the squad was still running the
+        // 100 m up from the boat, so "in cover 0" said nothing): wait for them at the building, then each man's arc
+        {
+            var sqm = SquadManager.Instance; float tw = 0;
+            System.Func<int> arrived = () => SquadManager.Mates.Count(m => m && !m.IsDown && sqm && Vector3.Distance(m.transform.position, sqm.OrderPoint) < 16f);
+            var phA = pc.GetComponent<PlayerHealth>();
+            while (sqm && tw < 45f && arrived() < SquadManager.Mates.Count(m => m && !m.IsDown)) { if (phA && phA.Health < 60f) phA.Heal(100f); tw += Time.deltaTime; yield return null; }
+            if (sqm)
+            {
+                var arcs = new System.Text.StringBuilder(); var yaws = new System.Collections.Generic.List<float>();
+                foreach (var m in SquadManager.Mates.Where(m => m && !m.IsDown).OrderBy(m => m.SlotIndex))
+                {
+                    float y = Vector3.SignedAngle(sqm.HoldFacing, Vector3.ProjectOnPlane(m.transform.forward, Vector3.up), Vector3.up); yaws.Add(y);
+                    arcs.Append($"{m.SlotIndex}: {Vector3.Distance(m.transform.position, sqm.OrderPoint):F0} m off, looking {y:F0} deg{(m.AtCover ? ", in cover" : "")}; ");
+                }
+                float spread = yaws.Count > 1 ? yaws.Max() - yaws.Min() : 0f;
+                L($"the dig-in after {tw:F0} s: order {sqm.CurrentOrder}, wall behind {sqm.HoldWallBehind}; {arcs}spread of their arcs {spread:F0} deg (each turns to his man in a fight) - {(arrived() >= 2 ? "PASS" : "FAIL")}");
+                // from above and behind the line, a camera of its own (the player's is in first person, the arms on it)
+                var cm = Camera.main;
+                if (cm)
+                {
+                    var og = new GameObject("probe overhead"); var oc = og.AddComponent<Camera>(); oc.CopyFrom(cm); oc.depth = cm.depth + 10;
+                    var eyeAt = sqm.OrderPoint + sqm.HoldFacing * 14f + Vector3.up * 13f;          // from the street side, the wall behind them
+                    og.transform.SetPositionAndRotation(eyeAt, Quaternion.LookRotation(sqm.OrderPoint - eyeAt));
+                    yield return null; yield return Shot("infil_dug_in_above.png"); Destroy(og);
+                }
+            }
+        }
         // the squad's fire discipline in the counter-attack: 16 s of their fight watched (the player held safe)
         {
             var ph0 = pc.GetComponent<PlayerHealth>(); int cs0 = SquadMateAI.CoverShots, cq0 = SquadMateAI.CqbShots, hc0 = SquadMateAI.HastyCovers;
@@ -270,6 +298,13 @@ public class InfilProbe : MonoBehaviour
         else L("ammunition store: none was set - FAIL");
 
         // ---- a street that loses its men falls back and calls for help ----
+        // a street that called a moment ago may not call again for a while (the game's own rule): the street is broken
+        // once a call is free, so the test sees the call and not the wait - and it is chosen after the wait (Dec 2026: the
+        // one chosen before had broken on its own under the squad's fire while the test waited)
+        {
+            float cw = 0; while (StreetGarrison.CallIn > 0 && cw < 80f) { cw += Time.deltaTime; yield return null; }
+            if (cw > 0.5f) L($"(waited {cw:F0} s for the help calls' pause to end; calls so far {StreetGarrison.Calls})");
+        }
         var street = StreetGarrison.Streets.Where(st => !st.fellBack && Enumerable.Range(0, st.Men).Count(i => st.man[i] && !st.man[i].IsDead && st.role[i] == 0) >= 2
                                                        && st.man.Count(m => m && !m.IsDead) > Mathf.Max(2, Mathf.CeilToInt(st.Men * 0.4f)) - st.Down + 1).OrderBy(st => st.man.Where(m => m).Min(m => Vector3.Distance(m.transform.position, pc.transform.position))).FirstOrDefault();
         if (street != null)
@@ -277,10 +312,6 @@ public class InfilProbe : MonoBehaviour
             var standing = street.man.Where(m => m && !m.IsDead).ToList();
             var near = standing.OrderBy(m => Vector3.Distance(m.transform.position, pc.transform.position)).First().transform.position;
             if (UnityEngine.AI.NavMesh.SamplePosition(near + (pc.transform.position - near).normalized * 22f, out var nh3, 4f, UnityEngine.AI.NavMesh.AllAreas)) Put(nh3.position);
-            // a street that called a moment ago may not call again for a while (the game's own rule): the street is broken
-            // once a call is free, so the test sees the call and not the wait
-            float cw = 0; while (StreetGarrison.CallIn > 0 && cw < 80f) { cw += Time.deltaTime; yield return null; }
-            if (cw > 0.5f) L($"(waited {cw:F0} s for the help calls' pause to end; calls so far {StreetGarrison.Calls})");
             int fb0 = EnemyAI.FellBack, in0 = EnemyAI.WentIn, calls0 = StreetGarrison.Calls, tech0 = EnemyThreats.CalledTechnicals;
             int kill = Mathf.Max(2, Mathf.CeilToInt(street.Men * 0.4f)) - street.Down;
             // the roof and the room men first, then the ground men - never the last two of those (they are the ones to watch)

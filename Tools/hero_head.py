@@ -214,8 +214,11 @@ cheek = sstep(0.022, 0.040, np.abs(A - ma)) * sstep(-0.075, -0.045, Hh) * (1 - s
 beard *= 1 - 0.28 * cheek
 beard *= (1 - lipm) * (1 - np.clip(line, 0, 1)) * ok * (hair < 0.5)
 STUBBLE = float(os.environ.get("HERO_STUBBLE", "0"))        # (owner, 7 Dec 2026, after seeing the stubble of his photographs on him: "remove the beard completely - the soldier is clean shaven")
+#        # (owner, 8 Dec 2026: back to clean-shaven, as his spec has it - the light shadow below is kept for HERO_STUBBLE=0.55)
+#        # (owner, later in Dec 2026: "add a light shadow of a beard on the chin" - 0.55 (0.30 could not be seen in the game): a shadow, not a beard; full on the chin, under half that over his lip, jaw and cheek so it reads as a day's growth, not a goatee)
 #        # (owner, Dec 2026: "match his real face" - in both his photographs a short even stubble; 0 = clean shaven as before)
-beard = beard * STUBBLE
+chinw = sstep(mh - 0.008, mh - 0.022, Hh) * sstep(0.034, 0.018, np.abs(A - ma)) * (1 - side)
+beard = beard * STUBBLE * (0.42 + 0.58 * blur(chinw.astype(np.float32), 6))
 #      # CLEAN SHAVEN (owner, Dec 2026): no beard, no stubble, no shadow of one - on the colour, the smoothness or the relief
 shaveZone = sstep(top + 0.014, top - 0.006, Hh) * sstep(-0.175, -0.130, Hh) * sstep(-0.13, -0.10, D) * ok
 grain = fbm(HS * 2600, 2); patch = fbm(HS * 90, 3)
@@ -399,7 +402,8 @@ def _ray(x0, y0, ang, ln, wd):
     dx, dy = np.cos(ang), np.sin(ang); px, py = aam - x0, Hh - y0; t = np.clip(px * dx + py * dy, 0, ln)
     return G(np.hypot(px - t * dx, py - t * dy), wd) * (1 - t / ln) * sstep(0.0, 0.0015, px * dx + py * dy)
 fhead = sum(G(Hh - h - 0.0010 * np.sin(aam * 70 + h * 400), 0.00065) * (1 - 0.3 * k) for k, h in enumerate((0.034, 0.041, 0.048)))
-fhead = fhead * sstep(0.047, 0.030, aam) * sstep(0.004, 0.010, aam) * sstep(hlF0 - 0.003, hlF0 - 0.009, Hh)
+fhead = fhead * sstep(0.30, 0.62, fbm(np.stack([am * 160, Hh * 40, D * 0], -1), 2) + 0.15 * np.sin(aam * 90)) * sstep(0.047, 0.030, aam)        # (broken along their length: whole and parallel they read as drawn on)
+fhead = fhead * sstep(0.004, 0.010, aam) * sstep(hlF0 - 0.003, hlF0 - 0.009, Hh)
 crow = _ray(0.046, 0.0015, 0.40, 0.009, 0.00050) + _ray(0.047, -0.001, 0.0, 0.010, 0.00050) + _ray(0.046, -0.0035, -0.42, 0.009, 0.00050)
 under = G(Hh - (-0.0100 - 0.0035 * ((aam - 0.030) / 0.014) ** 2), 0.00075) * sstep(0.015, 0.021, aam) * sstep(0.045, 0.037, aam)
 glab = G(aam - 0.0042, 0.00055) * sstep(0.009, 0.012, Hh) * sstep(0.025, 0.021, Hh)
@@ -573,7 +577,8 @@ if os.environ.get("HERO_FINE", "1") != "0":
     col = col * lidmul[..., None]                                              # the lids' lines and the lashes, hair by hair
     lumf = col.mean(-1); reff = np.maximum(local.mean(-1), 1e-3)
     bzone = sstep(0.003, 0.008, Hh) * sstep(0.028, 0.021, Hh) * sstep(0.064, 0.054, aa_) * sstep(0.003, 0.009, aa_) * (D > 0) * (NF > 0.05) * (1 - np.clip(eyes_w * 3, 0, 1)) * (1 - np.clip(hw_full * 2, 0, 1))
-    bph = sstep(0.95, 0.70, lumf / reff) * bzone                               # his brows where the photograph has them
+    bph = blur((sstep(0.95, 0.70, lumf / reff) * bzone).astype(np.float32), 1.6 * K)        # (edges softened: thick and hard-edged they read as two blocks laid on)
+    bph = bph                               # his brows where the photograph has them
     #     # (owner, Dec 2026, "the eyes, the brows and the age - fix them": beside his photograph his brows read thin and pale - taken a little wider of the photograph's dark, the hairs denser and darker)
     bh2 = fbm(np.stack([(A - ma) * 420 + Hh * 260 * np.sign(A - ma), Hh * 5200 - np.abs(A - ma) * 1500, D * 0], -1), 2)        # (finer and longer than the first drawing's, lying outward and up: those read as stubble)
     bhair = sstep(0.40, 0.50, bh2)
@@ -596,8 +601,8 @@ if os.environ.get("HERO_FINE", "1") != "0":
             + 0.060 * _fold(0.011, -0.011, 0.034, -0.021, 0.0035) + 0.070 * _fold(0.019, mh + 0.027, 0.034, mh - 0.006, 0.0032)
             + 0.060 * G(Hh + 0.052, 0.014) * G(aa_ - 0.046, 0.012) + 0.050 * G(Hh - (mh - 0.0125), 0.0035) * G(aa_, 0.012))
     deep = blur((deep * 3.1).astype(np.float32), 3 * K)          # (at 7 % it could not be seen in the game at all: the lamps there are brighter than the shade was deep)
-    col = col * (1 - MAT * fz * np.clip(deep, 0, 0.28))[..., None]
-    col = col * (1 - 0.09 * AGE * agel * (1 - bph))[..., None]                 # (the lines of his age, in the tone: the photograph laid on had covered them)
+    col = col * (1 - min(MAT, 1.3) * (fz * np.clip(deep, 0, 0.28))[..., None] * np.array([0.80, 1.0, 1.08], np.float32))        # (Dec 2026, the owner's look-dev review: at 2.0 the shade beside his nose and under his cheekbone read as grey smudges - in the flat-lit texture too, so not the mesh. Held at 1.3 in the tone (the folds' forms stay at 2.0), and warm: shade in skin deepens its colour, it does not grey it)
+    col = col * (1 - 0.045 * AGE * agel * (1 - bph))[..., None]                 # (the lines of his age, in the tone: the photograph laid on had covered them)
     flush = np.clip(G(Hh + 0.026, 0.016) * G(aa_ - 0.036, 0.018) + 0.8 * G(Hh + 0.028, 0.008) * G(aa_, 0.011), 0, 1) * fz * MAT
     col = col * (1 + flush[..., None] * np.array([0.015, -0.010, -0.012], np.float32))        # (halved, Dec 2026: the end of his nose read pink beside his photograph)
     print(f"[hero head] depth of tone: shade to {float((fz * np.clip(deep, 0, 0.28)).max()) * 100:.1f} %, over {float((fz * deep > 0.02).mean()) * 100:.2f} % of the sheet")

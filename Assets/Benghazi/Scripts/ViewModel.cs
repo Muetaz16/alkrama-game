@@ -10,6 +10,56 @@ using UnityEngine;
 //   gun pulled back when you stand against a wall.
 public class ViewModel : MonoBehaviour
 {
+    static readonly RaycastHit[] wallBuf = new RaycastHit[16], sunBuf = new RaycastHit[16];
+    // the arms in his hands take no shadow of his own body (owner, Dec 2026: drawn only into the shadow map in first
+    // person, the hidden body laid its shadow over the arms and the bare hands read as grey gloves); real shade - a
+    // wall, a roof between him and the sun - is looked for toward the sun a few times a second and darkens them instead
+    Material[] armM; Color[] armBase;
+    float armShade = 1f, armShadeWant = 1f, armShadeSet = -1f, nextShadeCheck;
+    Light armFill; public const float ArmFillShare = 1.6f;
+    int armRenderers;
+    public string ArmLightInfo => $"arms shade {armShade:F2}, fill {(armFill ? armFill.intensity : -1f):F2}, arm renderers {armRenderers} ({(armM != null ? armM.Length : 0)} materials) on layer {HeroLight.Layer}";
+    public float ArmShade => armShade;
+    static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+    void UpdateArmShade(float dt)
+    {
+        if (armM == null || !cam) return;
+        if (Time.unscaledTime >= nextShadeCheck)
+        {
+            nextShadeCheck = Time.unscaledTime + 0.25f;
+            var sun = RenderSettings.sun; bool shaded = false;
+            if (sun && sun.isActiveAndEnabled && sun.intensity > 0.01f)
+            {
+                var ct = cam.transform; var o = ct.position - ct.up * 0.25f + ct.forward * 0.3f;
+                int n = Physics.RaycastNonAlloc(o, -sun.transform.forward, sunBuf, 300f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+                for (int i = 0; i < n && !shaded; i++) if (!player || !sunBuf[i].collider.transform.IsChildOf(player.transform)) shaded = true;
+            }
+            armShadeWant = shaded ? 0.75f : 1f;          // (0.55 left them grey: the fill is most of their light at dawn)
+        }
+        armShade = Mathf.MoveTowards(armShade, armShadeWant, dt * 2f);
+        // the fill the hero has in third person (HeroLight, off in first person) for the arms in his hands: from above the
+        // lens and a little to the support side, on their layer alone (the guns, the world and the squad are not lit by
+        // it), following the sun up to the dawn's strength as HeroLight does, and dimmed with the arms in real shade
+        if (armFill)
+        {
+            var sun = RenderSettings.sun; var ct = cam.transform;
+            float power = Mathf.Min(sun ? sun.intensity : 1f, 0.20f); if (TimeOfDay.Name == "MIDNIGHT") power *= 0.75f;
+            // a fixed 0.45 m from the middle of his two hands, from the eye's side and a little above: the same light on them in
+            // every pose (a lamp fixed to the lens burnt the hands white when they came up near it, behind the menu, and left
+            // them grey when it was set back behind them)
+            Vector3 hm = arm[0][2] && arm[1][2] ? (arm[0][2].position + arm[1][2].position) * 0.5f : ct.position + ct.forward * 0.4f;
+            Vector3 toEye = ct.position + ct.up * 0.15f - ct.right * 0.10f - hm;
+            armFill.transform.position = hm + (toEye.sqrMagnitude > 1e-4f ? toEye.normalized : -ct.forward) * 0.45f;
+            armFill.intensity = ArmFillShare * power * armShade;
+            armFill.color = sun ? Color.Lerp(sun.color, new Color(1f, 0.93f, 0.84f), 0.7f) : Color.white;
+        }
+        if (Mathf.Abs(armShade - armShadeSet) < 0.005f) return;
+        armShadeSet = armShade;
+        // (the arms' own material copies, made when they were dressed: a colour on the material keeps them batched,
+        //  where a property block on each of the 116 renderers did not)
+        for (int m = 0; m < armM.Length; m++)
+            if (armM[m]) { var c = armBase[m]; armM[m].SetColor(BaseColorId, new Color(c.r * armShade, c.g * armShade, c.b * armShade, c.a)); }
+    }
     public const int AK = 0, Sniper = 1, Knife = 2, Launcher = 3, PKM = 4; const int Slots = 5;
 
     PlayerController player; ThirdPersonCamera rig; Camera cam;
@@ -1462,8 +1512,13 @@ public class ViewModel : MonoBehaviour
         // compressed ready (stock high in the shoulder, muzzle still level on the threat); only right against
         // the wall does the muzzle come up to high port
         float reach = w == Sniper ? 1.05f : w == PKM ? 1f : w == AK ? 0.9f : w == Launcher ? 0.8f : 0.45f, d = reach;
-        foreach (var h in Physics.SphereCastAll(cam.transform.position, 0.07f, cam.transform.forward, reach, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+        int nWall = Physics.SphereCastNonAlloc(cam.transform.position, 0.07f, cam.transform.forward, wallBuf, reach, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);      // (every frame: no new array each time - Dec 2026, the defects log)
+        for (int i = 0; i < nWall; i++)
+        {
+            var h = wallBuf[i];
             if (!h.collider.transform.IsChildOf(player.transform) && h.distance < d) d = h.distance;
+        }
+        UpdateArmShade(dt);
         float near = 0;
         foreach (var e in EnemyAI.All)
         {
@@ -1543,7 +1598,7 @@ public class ViewModel : MonoBehaviour
     readonly Transform[][][] fing = new Transform[2][][];                          // [hand][index, middle, ring, little, thumb][3 joints]
     readonly Quaternion[][][] fingRest = new Quaternion[2][][];
     readonly Vector3[] gripR = new Vector3[Slots], gripL = new Vector3[Slots];
-    const float ArmScale = 1.34f, HandScale = 0.88f;       // viewmodel arms are a little long, as in every shooter; the gloves are not
+    const float ArmScale = 1.26f, HandScale = 0.93f;       // viewmodel arms a little long, as in every shooter; the bare hands kept to the forearm (Dec 2026, the defects log: 1.34 and 0.88 gave heavy forearms and small fists)
     [HideInInspector] public bool leftShoulder;            // rifle on the support-side shoulder (set by the weapon: left lean / X)
     float shoulderT = 1, trigT, lastFireT = -9;            // +1 strong side .. -1 support side
     public float ShoulderSide => shoulderT;
@@ -1753,10 +1808,21 @@ public class ViewModel : MonoBehaviour
         }
         a.enabled = false;
         for (int h = 0; h < 2; h++) for (int i = 0; i < 3; i++) { armRest[h][i] = arm[h][i].localRotation; armRestPos[h][i] = arm[h][i].localPosition; }
+        var ml = new System.Collections.Generic.List<Material>(); var bl = new System.Collections.Generic.List<Color>(); int nr = 0;
         foreach (var r in go.GetComponentsInChildren<Renderer>(true))
         {
-            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; r.receiveShadows = true;
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; r.receiveShadows = false;
             if (r is SkinnedMeshRenderer sk) sk.updateWhenOffscreen = true;
+            r.gameObject.layer = HeroLight.Layer; nr++;      // (his body's layer: its own lights are off in first person)
+            foreach (var m in r.materials)                    // (the copy's own: the body's are not touched)
+                if (m && m.HasProperty(BaseColorId) && !ml.Contains(m)) { ml.Add(m); bl.Add(m.GetColor(BaseColorId)); }
+        }
+        armM = ml.ToArray(); armBase = bl.ToArray(); armShadeSet = -1f; armRenderers = nr;
+        if (!armFill && !System.Environment.CommandLine.Contains("-noarmfill"))      // (the switch: to time a frame without it)
+        {
+            var lg = new GameObject("FP arms fill"); lg.transform.SetParent(root, false);
+            armFill = lg.AddComponent<Light>(); armFill.type = LightType.Point; armFill.range = 1.6f; armFill.shadows = LightShadows.None;
+            armFill.cullingMask = 1 << HeroLight.Layer; armFill.renderMode = LightRenderMode.ForcePixel; armFill.intensity = 0f;
         }
         go.transform.localScale *= ArmScale;
         arm[0][2].localScale = arm[1][2].localScale = Vector3.one * HandScale;

@@ -20,6 +20,10 @@ public class SquadManager : MonoBehaviour
 
     public Order CurrentOrder { get; private set; } = Order.TacticalAuto;
     public Vector3 OrderPoint { get; private set; }
+    /// <summary>A held position faces one way from the moment it is ordered (Dec 2026: the line and every man's arc had
+    /// turned with wherever the player looked); WallBehind: dug in against a building, nobody watches the wall.</summary>
+    public Vector3 HoldFacing { get; private set; } = Vector3.forward;
+    public bool HoldWallBehind { get; private set; }
     public bool HasCommanderAura { get; private set; }
     public bool HasMedicAura { get; private set; }
     public bool BoatLanded { get; private set; }
@@ -35,7 +39,7 @@ public class SquadManager : MonoBehaviour
     // Amphibious RHIB insertion state
     Vector3 boatStartPos, boatBeachPos, seaOutwardDir, beachExitNavPos;
     float boatTimer, boatDuration = 3.2f;
-    bool boatMoving, holdAtRocks;
+    bool boatMoving, holdAtRocks; float nextHoldCheck;
     ParticleSystem boatWake;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -315,10 +319,18 @@ public class SquadManager : MonoBehaviour
         spawned = false; boatMoving = false; BoatLanded = false;
     }
 
-    public void IssueOrder(Order order, Vector3 point)
+    public void IssueOrder(Order order, Vector3 point) => IssueOrder(order, point, Vector3.zero, false);
+    public void IssueOrder(Order order, Vector3 point, Vector3 facing, bool wallBehind)
     {
         CurrentOrder = order;
         OrderPoint = point;
+        if (order == Order.Hold)
+        {
+            facing.y = 0f;
+            if (facing.sqrMagnitude < 0.01f && player) { facing = player.forward; facing.y = 0f; }
+            HoldFacing = facing.sqrMagnitude > 0.01f ? facing.normalized : Vector3.forward;
+            HoldWallBehind = wallBehind;
+        }
         if (holdAtRocks) ReleaseFromBeachCover();
         string msg = order switch
         {
@@ -380,6 +392,16 @@ public class SquadManager : MonoBehaviour
             }
         }
 
+        // (owner, Dec 2026: "commandos do not wait for a signal"): if their leader moves on from the breakwater while they
+        // hold there, they come with him - no order needed. Checked twice a second, not every frame.
+        if (holdAtRocks && BoatLanded && Time.time >= nextHoldCheck)
+        {
+            nextHoldCheck = Time.time + 0.5f;
+            foreach (var m in Mates)
+                if (m && m.Insertion == SquadMateAI.InsertPhase.ConcealedAtRocks && (m.transform.position - player.position).sqrMagnitude > 14f * 14f)
+                { ReleaseFromBeachCover(); break; }
+        }
+
         var k = Keyboard.current;
         if (k != null)
         {
@@ -427,6 +449,8 @@ public class SquadMateAI : MonoBehaviour
     public Transform EscortOf; public Vector3 EscortLocal;
     public void ReleaseEscort() { if (!EscortOf) return; EscortOf = null; if (agent) { agent.speed = 5.2f; agent.obstacleAvoidanceType = ObstacleAvoidanceType.HighQualityObstacleAvoidance; } }
     public InsertPhase Insertion { get; private set; } = InsertPhase.ActiveCombat;
+    Vector3 climbTarget; bool climbTargetSet;
+    static readonly RaycastHit[] rayBuf = new RaycastHit[24];      // (one buffer for every line-of-sight test: RaycastAll made a new array for each)
 
     public string DisplayName => Loc.IsArabic ? Profile.nameAr : Profile.nameEn;
     public string StatusText => IsDown ? Loc.T("تحت الإسعاف", "STABILIZING")
@@ -623,7 +647,7 @@ public class SquadMateAI : MonoBehaviour
     {
         if (Insertion != InsertPhase.OnBoat) return;
         Insertion = holdBehindRocks ? InsertPhase.MovingToRocks : InsertPhase.ClimbingToRoad;
-        climbStart = transform.position;
+        climbStart = transform.position; climbTargetSet = false;
         climbT = 0f;
     }
 
@@ -632,7 +656,7 @@ public class SquadMateAI : MonoBehaviour
         shoreExitPos = exitRoad;
         if (Insertion == InsertPhase.ActiveCombat) return;
         Insertion = InsertPhase.ClimbingToRoad;
-        climbStart = transform.position;
+        climbStart = transform.position; climbTargetSet = false;
         climbT = 0f;
     }
 
@@ -784,13 +808,18 @@ public class SquadMateAI : MonoBehaviour
 
         if (Insertion == InsertPhase.ConcealedAtRocks)
         {
-            // Crouched silently behind coastal breakwater boulders watching inland until recon clears the beach!
+            // Crouched behind the breakwater boulders, each man on his own sector (owner, Dec 2026: "secure the angles"): all
+            // three had stared at the one exit, flanks and the sea at their backs unwatched. Front-left, front-right, and the
+            // third on rear security towards the water; each sweeps his sector slowly, never in step with the others.
             Vector3 watchInland = (shoreExitPos - transform.position); watchInland.y = 0f;
-            if (watchInland.sqrMagnitude > 0.1f)
-                transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(watchInland), dt * 5f);
+            if (watchInland.sqrMagnitude < 0.1f) watchInland = transform.forward;
+            float sector = SlotIndex == 0 ? -42f : SlotIndex == 1 ? 42f : 180f;
+            float sweep = Mathf.Sin(Time.time * 0.35f + SlotIndex * 2.1f) * (SlotIndex == 2 ? 35f : 24f);
+            Vector3 watch = Quaternion.AngleAxis(sector + sweep, Vector3.up) * watchInland.normalized;
+            transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(watch), dt * 3f);
             wantCrouchNow = true;
             hasAim = true;
-            aimPoint = shoreExitPos + Vector3.up * 1.5f;
+            aimPoint = transform.position + watch * 25f + Vector3.up * 1.2f;
             UpdateAnim(Vector3.zero, true, false);
             return;
         }
@@ -798,9 +827,14 @@ public class SquadMateAI : MonoBehaviour
         if (Insertion == InsertPhase.ClimbingToRoad)
         {
             // Smooth athletic climb from beach/rocks up onto the Corniche promenade NavMesh (staggered slightly per operator!)
-            Vector3 sideOff = Vector3.Cross(Vector3.up, (shoreExitPos - climbStart).normalized) * ((SlotIndex - 1) * 2.1f);
-            Vector3 target = shoreExitPos + sideOff;
-            if (NavMesh.SamplePosition(target, out var nh, 5f, NavMesh.AllAreas)) target = nh.position;
+            if (!climbTargetSet)       // (once, not every frame: Dec 2026, the defects log)
+            {
+                Vector3 sideOff = Vector3.Cross(Vector3.up, (shoreExitPos - climbStart).normalized) * ((SlotIndex - 1) * 2.1f);
+                climbTarget = shoreExitPos + sideOff;
+                if (NavMesh.SamplePosition(climbTarget, out var nh, 5f, NavMesh.AllAreas)) climbTarget = nh.position;
+                climbTargetSet = true;
+            }
+            Vector3 target = climbTarget;
 
             float dist = Mathf.Max(1f, Vector3.Distance(climbStart, target));
             climbT += (dt * (5.2f - SlotIndex * 0.25f)) / dist;
@@ -843,8 +877,10 @@ public class SquadMateAI : MonoBehaviour
                 for (int pass = 0; pass < 3; pass++)
                 {
                     RaycastHit best = default; float bd = float.MaxValue; bool any = false;
-                    foreach (var h in Physics.RaycastAll(o, dn, rem, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                    int nh = Physics.RaycastNonAlloc(o, dn, rayBuf, rem, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+                    for (int hi = 0; hi < nh; hi++)
                     {
+                        var h = rayBuf[hi];
                         if (h.collider == skipGlass || h.collider.transform.IsChildOf(transform)) continue;
                         if (player && h.collider.transform.IsChildOf(player)) continue;
                         if (h.collider.GetComponentInParent<SquadMateAI>()) continue;
@@ -907,7 +943,7 @@ public class SquadMateAI : MonoBehaviour
         // 2. SPECIAL FORCES BOUNDING OVERWATCH & DISPERSED COVER MOVEMENT
         if (!agent || !agent.enabled || !agent.isOnNavMesh) return;
         Vector3 anchor = mgr.CurrentOrder == SquadManager.Order.Assault || mgr.CurrentOrder == SquadManager.Order.Hold ? mgr.OrderPoint : player.position;
-        Vector3 fwd = new Vector3(player.forward.x, 0, player.forward.z).normalized;
+        Vector3 fwd = mgr.CurrentOrder == SquadManager.Order.Hold ? mgr.HoldFacing : new Vector3(player.forward.x, 0, player.forward.z).normalized;
         if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward;
         Vector3 right = Vector3.Cross(Vector3.up, fwd);
 
@@ -916,7 +952,9 @@ public class SquadMateAI : MonoBehaviour
         float distAnchor = Vector3.Distance(transform.position, anchor);
         if (mgr.CurrentOrder == SquadManager.Order.Hold || (currentTarget && !myTurnToBound && distAnchor < 24f && mgr.CurrentOrder != SquadManager.Order.Breach))
         {
-            if (Vector3.Distance(transform.position, AssignedGoal) < 2.0f)
+            // (only a goal of this order: under a new Hold the last goal - the beach - had them stop where they stood,
+            //  84 m short of the building they were to dig in at; Dec 2026, the defects log)
+            if (Vector3.Distance(transform.position, AssignedGoal) < 2.0f && Vector3.Distance(AssignedGoal, anchor) < 20f)
             {
                 agent.ResetPath();
                 return;
@@ -938,6 +976,10 @@ public class SquadMateAI : MonoBehaviour
         {
             float scale = mgr.CurrentOrder == SquadManager.Order.Breach ? 0.65f : 1f;
             desired = anchor + right * (SlotOffset.x * scale) + fwd * (SlotOffset.y * scale);
+            // dug in against a building: spread along its wall, a step or two out from it - not 6 m out in the open past
+            // the low wall round it (Dec 2026, seen from above in the probe: two of the three stood out on the sand)
+            if (mgr.CurrentOrder == SquadManager.Order.Hold && mgr.HoldWallBehind)
+                desired = anchor + right * (SlotIndex == 0 ? -4.5f : SlotIndex == 1 ? 4.5f : 0f) + fwd * (SlotIndex == 2 ? 2.5f : 1.5f);
             if (mgr.CurrentOrder == SquadManager.Order.Assault) desired += fwd * 9f;
             Vector3 threatDir = currentTarget ? (currentTarget.transform.position - desired) : fwd;
             inCover = mgr.TryFindCover(desired, threatDir, 12f, this, out Vector3 cov, out float cTop);
@@ -952,6 +994,10 @@ public class SquadMateAI : MonoBehaviour
                 }
             }
             if (inCover) { desired = cov; coverTop = cTop; }
+            // dug in at the building's foot (the wall at his back, the low wall or the corner in front): his place in
+            // the line is his firing position, kneeling - not "the open" where fire discipline held him silent through
+            // the whole counter-attack (Dec 2026, the infiltration probe: 0 shots from cover in 3262 holds)
+            else if (mgr.CurrentOrder == SquadManager.Order.Hold && mgr.HoldWallBehind) { inCover = true; coverTop = 1.2f; }
             else coverTop = 1.0f;
         }
         coverGoal = desired;
@@ -997,9 +1043,10 @@ public class SquadMateAI : MonoBehaviour
     static bool SolidBetween(Vector3 a, Vector3 b, float within, Transform self, Transform target)
     {
         var d = b - a; float len = d.magnitude; if (len < 0.1f) return false;
-        foreach (var h in Physics.RaycastAll(a, d / len, Mathf.Min(within, len), Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+        int nh = Physics.RaycastNonAlloc(a, d / len, rayBuf, Mathf.Min(within, len), Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        for (int hi = 0; hi < nh; hi++)
         {
-            var t = h.collider.transform;
+            var h = rayBuf[hi]; var t = h.collider.transform;
             if (t.IsChildOf(self) || (target && t.IsChildOf(target)) || NoClip.IsMan(h.collider) || h.collider.name.StartsWith("Pane ")) continue;
             return true;
         }
@@ -1060,6 +1107,14 @@ public class SquadMateAI : MonoBehaviour
         {
             // Sector security watch: each of the 3 commandos watches his own outer security arc with rifle raised at chest height
             Vector3 watchDir = player ? Quaternion.Euler(0f, SlotIndex == 0 ? -24f : SlotIndex == 1 ? 26f : 155f, 0f) * player.forward : transform.forward;
+            if (mgr && mgr.CurrentOrder == SquadManager.Order.Hold)
+            {
+                // holding: each man his own arc off the line's facing, swept slowly and out of step with the others -
+                // left and right along the street, the third behind (or, the wall at their backs, straight ahead)
+                float side = mgr.HoldWallBehind ? 65f : 55f, sector = SlotIndex == 0 ? -side : SlotIndex == 1 ? side : mgr.HoldWallBehind ? 0f : 180f;
+                float sweep = Mathf.Sin(Time.time * 0.35f + SlotIndex * 2.1f) * (SlotIndex == 2 && !mgr.HoldWallBehind ? 35f : 22f);
+                watchDir = Quaternion.AngleAxis(sector + sweep, Vector3.up) * mgr.HoldFacing;
+            }
             if (moving && agent.desiredVelocity.sqrMagnitude > 0.1f) watchDir = agent.desiredVelocity;
             watchDir.y = 0f;
             if (watchDir.sqrMagnitude > 0.01f)

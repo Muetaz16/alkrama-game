@@ -140,6 +140,7 @@ public class SetupProbe : MonoBehaviour
         C($"the opening scene handed him over after {waited:F0} s", !DiverIntro.AnyCine);
         bool ext0 = pc.externalInput; pc.externalInput = true;          // (the keyboard would take the run and the kneel back each frame)
         pc.crouch = false; pc.sprint = true; pc.moveInput = Vector2.up; yield return new WaitForSecondsRealtime(1.5f);          // a few strides clear of the rock
+        int hands0 = wc ? wc.current : 0;          // (the gun he came in with - in this loadout it may be the machine gun, slot 3)
         foreach (var st in new[] { "stand", "run", "kneel", "knife" })          // (running first: the stage opens with him in the sea, where he cannot kneel)
         {
             pc.crouch = st == "kneel"; pc.sprint = st == "run"; pc.moveInput = st == "run" ? Vector2.up : Vector2.zero; if (wc) wc.SelectSlot(st == "knife" ? 2 : 0);
@@ -161,6 +162,21 @@ public class SetupProbe : MonoBehaviour
             yield return Shot($"setup_6_stage_{st}.png");
         }
         pc.externalInput = ext0; pc.crouch = false; pc.sprint = false; pc.moveInput = Vector2.zero; if (wc) wc.SelectSlot(0); yield return new WaitForSecondsRealtime(0.6f);
+        // his hands on the rifle in his own eyes, at the ready and on the sights (Dec 2026: the shot above is taken while the
+        // opening scene still has him in the sea - these come after it has handed him over)
+        if (wc)
+        {
+            bool wExt = wc.externalInput; wc.externalInput = true; wc.SetView(true); wc.aimHeld = false; wc.switchTo = hands0;
+            for (float w = 0f; w < 4f && wc.current != hands0; w += Time.unscaledDeltaTime) { if (wc.switchTo < 0 && wc.current != hands0) wc.switchTo = hands0; yield return null; }          // (the knife is put away and the rifle brought up: SelectSlot alone was undone by the switch in progress)
+            C($"first person: his gun in his hands (slot {wc.current}, came in with {hands0})", wc.current == hands0 && hands0 != 2);
+            yield return new WaitForSecondsRealtime(3.2f);          // (past the calm low-ready's 2.5 s)
+            yield return Shot("setup_7_fp_ready.png");
+            C($"first person: the arms' light ({(wc.View ? wc.View.ArmLightInfo : "no view")})", wc.View && wc.View.ArmLightInfo.Contains("fill"));
+            wc.aimHeld = true; yield return new WaitForSecondsRealtime(1.0f);
+            C($"first person on the sights: aiming {wc.Aiming}", wc.Aiming);
+            yield return Shot("setup_7_fp_aim.png");
+            wc.aimHeld = false; wc.SetView(false); wc.externalInput = wExt; yield return new WaitForSecondsRealtime(0.4f);
+        }
         // a uniform put on a man is kept for him
         CharacterRoster.Select(4); CharacterRoster.Wear(SoldierUniform.Woodland, 1); CharacterRoster.Select(0); CharacterRoster.Select(4);
         C($"a uniform put on a character is kept for him (uniform {HeroRoster.Uniform}, sleeves {HeroRoster.Sleeves})", HeroRoster.Uniform == SoldierUniform.Woodland && HeroRoster.Sleeves == 1);

@@ -564,7 +564,10 @@ public class MissionDirector : MonoBehaviour
         FortifyLog = $"dig in at {spot:F0} ({what}), {Vector3.Distance(from, spot):F0} m from the player";
         Debug.Log("[mission] " + FortifyLog);
         CheckpointSystem.SavePhase(2, "فجر المنارة — التحصّن بجانب بناية عالية", "DAWN OF THE LIGHTHOUSE — DIG IN BY A TALL BUILDING", ph ? ph.Kills : 0);
-        var sq = SquadManager.Instance; if (sq) sq.IssueOrder(SquadManager.Order.Hold, spot);
+        // the line faces away from the building, out over the streets the counter-attack comes from (the wall behind)
+        var face = Flat(spot - look); if (face.sqrMagnitude < 1f) face = inl; face = -face;
+        if (inl.sqrMagnitude > 0.1f && Vector3.Dot(face, inl) > 0f) face = Vector3.Reflect(face, inl);
+        var sq = SquadManager.Instance; if (sq) sq.IssueOrder(SquadManager.Order.Hold, spot, face, true);
         float t0 = Time.time;
         while (pc && Vector3.Distance(Flat(pc.transform.position), Flat(spot)) > 6f && Time.time - t0 < 75f)
         {
@@ -579,7 +582,7 @@ public class MissionDirector : MonoBehaviour
         }
         FortifyLog += $"; reached in {Time.time - t0:F0} s ({(pc && Vector3.Distance(Flat(pc.transform.position), Flat(spot)) <= 6f ? "the player there" : "timed out")})";
         if (ph && pc) ph.SetCheckpointSpawn(pc.transform.position, pc.transform.rotation);
-        if (sq) sq.IssueOrder(SquadManager.Order.Hold, spot);
+        if (sq) sq.IssueOrder(SquadManager.Order.Hold, spot, face, true);
         TacticalHud.PostRadio(Loc.T("سالم عفاريت", "Salem Afarit"), Loc.T("متحصّنون! الجدار خلفنا والشارع أمامنا — ها هم قادمون!", "Dug in! The wall at our backs, the street in front - here they come!"));
         float hold = Time.time + 3f; while (Time.time < hold) yield return null;
         FortifyAt = null;
@@ -689,19 +692,20 @@ public class MissionDirector : MonoBehaviour
         IEnumerator Shot(float secs, string line, System.Func<float, (Vector3 pos, Vector3 look, float fov)> at)
         {
             cineLine = line; float t = 0;
-            while (t < secs) { if (Skip()) { t = secs; break; } t += Time.deltaTime; var a = at(t / secs); cam.transform.SetPositionAndRotation(a.pos, Quaternion.LookRotation(a.look - a.pos)); cam.fieldOfView = a.fov; yield return null; }
+            while (t < secs) { if (Skip()) { t = secs; break; } t += Time.deltaTime; var a = at(Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t / secs))); cam.transform.SetPositionAndRotation(a.pos, Quaternion.LookRotation(a.look - a.pos)); cam.fieldOfView = a.fov; yield return null; }      // (eased in and out: linear it moved like a machine - Dec 2026, the defects log)
         }
         // 1. the boat on the sand
-        if (!heavy) yield return Shot(1.7f, Loc.T("الزورق يرتطم بالرمل — الرفاق يقفزون إلى الشاطئ", "The boat runs up on the sand - the squad goes over the side"),
+        if (!heavy) yield return Shot(1.4f, Loc.T("الزورق يرتطم بالرمل — الرفاق يقفزون إلى الشاطئ", "The boat runs up on the sand - the squad goes over the side"),
             u => (boatAt + inland * 9f + toLh * (5f - u * 2f) + Vector3.up * 1.3f, boatAt + Vector3.up * 0.9f, 40f));
         // 2. the field: from where the player stands, across the streets the counter-attack is coming out of
         if (heavy) SpawnWave2(toLh);
         if (heavy) yield return Shot(1.8f, Loc.T("دراسة محيط المعركة: الهجوم المعاكس يخرج من الشوارع", "Reading the ground: the counter-attack is coming out of the streets"),
             u => (eyePos + Vector3.up * 0.35f, Vector3.Lerp(Vector3.Lerp(sectors[1], sectors[2], u), sectors[3], u * u) + Vector3.up * 2f, 50f));
         // 3. the squad coming up the beach
-        var mates = SquadManager.Mates.Where(m => m).Select(m => m.transform.position).ToList();
-        var mc = mates.Count > 0 ? mates.Aggregate(Vector3.zero, (a, b) => a + b) / mates.Count : boatAt;
-        if (!heavy) yield return Shot(1.4f, Loc.T("الفصيل يصعد من الشاطئ إلى الكورنيش", "The squad comes up off the beach"),
+        Vector3 msum = Vector3.zero; int mn = 0;
+        foreach (var m in SquadManager.Mates) if (m) { msum += m.transform.position; mn++; }
+        var mc = mn > 0 ? msum / mn : boatAt;
+        if (!heavy) yield return Shot(1.15f, Loc.T("الفصيل يصعد من الشاطئ إلى الكورنيش", "The squad comes up off the beach"),
             u => (mc - inland * 6f + toLh * 4f + Vector3.up * (1.0f + u * 0.4f), mc + Vector3.up * 1.2f, 45f));
         // 4. the long lens on the first of them
         var first = wave2.Where(e => e).Select(e => e.transform.position).DefaultIfEmpty(sectors[0]).First();
