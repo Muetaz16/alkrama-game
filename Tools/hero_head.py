@@ -141,7 +141,7 @@ lo = np.where(skinm & (gf(w, 28) > 0.05), lo, mean_skin.mean())
 dm = float(np.median((lum0 / np.maximum(lo, 1e-3))[w > 0]))             # how the skin's texels sit against their own surroundings, typically
 lum_s = lum0 + (lo * dm - lum0) * nearhair         # (skin at the hairline: never darker than the skin beside it - the old picture's hair shadow is not skin)
 flat = (lo / mean_skin.mean()) ** -(0.66 + 0.30 * np.clip(np.exp(-((np.abs(A) - half) / 0.020) ** 2 - ((Hh - 0.006) / 0.016) ** 2) * (D > 0), 0, 1))
-SKIN = np.array([0.870, 0.722, 0.648], np.float32)        # (owner, 7 Dec 2026: "one fair skin, the very colour of his two photographs" - measured on them: forehead 246 210 191, cheeks 237 187 169; was 0.635 0.503 0.435, an olive tan)
+SKIN = np.array([0.858, 0.678, 0.624], np.float32)        # (owner, 7 Dec 2026, later: his new front photograph, forehead 205 162 149 - warmer and fuller in colour than the 0.870 0.722 0.648 taken from the first two (246 210 191); its hue at about the old brightness, a little darker; the 0.635 0.503 0.435 olive tan before those was too dark)
 #                 # his skin in the photos: light olive, warm, not red
 tint = base / np.maximum(lum0, 1e-3)[..., None]; tint_mean = mean_skin / mean_skin.mean()
 tint = mix(tint, np.broadcast_to(tint_mean, tint.shape), nearhair)        # (the halo's pale pink is not his colour)
@@ -672,10 +672,28 @@ forms4 = (-0.0010 * nlf + 0.0005 * fold(0.027, mh + 0.027, 0.042, mh - 0.004, 0.
           + 0.0006 * G(Hh - (mh - 0.018), 0.010) * G(aa - 0.058, 0.008) * sstep(-0.06, -0.01, D)) * fw * float(os.environ.get("HERO_MATURE", "1.0"))
 print(f"[hero head] a face of his age: fold beside the mouth to {forms4.min() * 1000:.2f} mm, cheek and jaw to +{forms4.max() * 1000:.2f} mm")
 forms2 = forms2 + forms4
+# his face against his two new photographs (owner, Dec 2026: "match them"): what differed, front and profile, as
+# forms of a few millimetres - nothing of the scan's proportions is redrawn:
+#   - the inner brow lower and heavier, the brow straight across rather than raised over the nose (a calm look, not a worried one)
+#   - the upper lid fuller under the brow: a heavier lid, the eye less wide open
+#   - the nose longer: its tip a little further out and lower
+#   - the chin fuller and a little lower (the face longer), the jaw line under it kept
+ntip = (ok & (np.abs(A) < 0.006) & (Hh < -0.015) & (Hh > -0.07)); ntH = float(Hh[ntip][np.argmax(D[ntip])]) if ntip.any() else -0.045
+forms5 = (0.0011 * G(Hh - 0.013, 0.0045) * G(aa - 0.020, 0.012)                          # inner brow forward and down over the eye
+          - 0.0005 * G(Hh - 0.021, 0.004) * G(aa - 0.016, 0.010)                         # (its raised inner end let down)
+          + 0.0009 * G(Hh - 0.0075, 0.0030) * G(aa - 0.032, 0.013)                       # the lid's fold filled: a heavier upper lid
+          + 0.0016 * G(Hh - (ntH - 0.003), 0.006) * G(A, 0.0075) * sstep(0.2, 0.6, NF)   # the tip of the nose further out, a little lower
+          + 0.0014 * G(Hh + 0.092, 0.011) * G(A, 0.016) * sstep(0.1, 0.5, NF)            # the ball of the chin forward
+          + 0.0018 * G(Hh + 0.104, 0.008) * G(A, 0.020) * sstep(-0.2, -0.6, NU)) * fw     # and its underside lower: the face a little longer
+print(f"[hero head] his face to his new photographs: nose tip at {ntH * 1000:.0f} mm under his eyes; brow, lid, nose and chin out by up to {forms5.max() * 1000:.2f} mm")
+geo = geo + forms5 * float(os.environ.get("HERO_MATCH", "1.0"))
 geo = geo + (forms * 1.85 + forms2 + 0.5 * forms4) * float(os.environ.get("HERO_FORMS", "1.0"))          # (the bone under his face a quarter stronger, the folds of his age half again: at 1.5 he still read as a boy in the game)
 # his hair lies closer to his head (owner's pictures: a short cut, 1-2 cm on top; the scan's hair stood up as a tall block
 # with a quiff over his forehead): the top taken in, from nothing at the hairline, most at the front
-geo = geo - float(os.environ.get("HERO_HAIRDROP", "0.003")) * sstep(hlF0 + 0.002, hlF0 + 0.030, Hh) * (0.65 + 0.35 * sstep(-0.09, 0.0, D)) * ok
+# (owner, Dec 2026, his two new photographs: the top is fuller than that - dense, standing a little, the sides faded
+# short. Taken in by nothing now, and the top raised a little instead, most over the crown's front.)
+geo = geo + float(os.environ.get("HERO_HAIRLIFT", "0.0035")) * sstep(hlF0 + 0.004, hlF0 + 0.030, Hh) * sstep(-0.10, -0.02, D) * hw * ok
+geo = geo - float(os.environ.get("HERO_HAIRDROP", "0.0")) * sstep(hlF0 + 0.002, hlF0 + 0.030, Hh) * (0.65 + 0.35 * sstep(-0.09, 0.0, D)) * ok
 # The lump on the back of his neck (owner, Dec 2026; measured: between 95 and 130 mm under his eyes the scan stands 6-8
 # mm further back than the line from his skull to the collar - the scan's own collar, under which the neck was sewn
 # on). Round the back half of the neck the surface is brought in to the straight run between the ring above the lump

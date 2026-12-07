@@ -5,8 +5,11 @@ using UnityEngine;
 //   - the long gun not in his hands (the machine gun, or the rifle / SVD / RPG-7 he took as his second weapon) on his
 //     back on its sling, diagonally, muzzle up over the right shoulder; a second one, when both are put away (knife or
 //     grenade in his hand), crosses it over the left shoulder;
-//   - the knife is not on him when it is not in his hand (owner, Dec 2026: the sheath and its thigh straps are gone; a
-//     vest with its own places for the pistol and the knife, off the thigh, comes later);
+//   - on the front of the carrier, as in the owner's picture of the uniform (Dec 2026: "the knife and the pistol on the
+//     chest"): the pistol in its holster high on his left breast, lying across, its grip up toward his left shoulder
+//     and its muzzle down toward the middle; the knife upright in its sheath on his right breast, handle up, beside
+//     three rifle magazines in their pouches across the front. (Not on the thigh: that sheath and
+//     its straps are gone.) The pistol is the holster's own, a sidearm he wears, not one of the guns he can draw;
 //   - the grenades of the kind he chose in their pouches on the front of the carrier, one fewer
 //     for each one thrown;
 //   - while his hands are busy (the opening scene: taking off the mask and the rebreather) the gun in hand hangs on its
@@ -30,11 +33,12 @@ public class BodyGear : MonoBehaviour
     Quaternion hipsRest = Quaternion.identity; float scale = 1f;
     class Home { public Vector3 lp; public Quaternion lr; public Vector3 centre, size; public bool away; }
     readonly Dictionary<Transform, Home> home = new();
-    Transform kit; readonly List<Transform> nades = new(); int nadeKind = -1;
+    Transform kit; readonly List<Transform> nades = new(); int nadeKind = -1; Transform holster, sheath, mags;
 
     /// <summary>Slot of the third-person guns (0 rifle, 1 SVD, 2 knife, 3 launcher, 4 machine gun) to the weapon number.</summary>
     public static int WeaponOf(int slot) => slot == 3 ? 4 : slot == 4 ? 3 : slot;
     /// <summary>He carries it (the armoury's strict rule): it is on him, in his hands or put away.</summary>
+    public const float ChestOut = 0.16f;          // the front of the carrier, out from the chest bone
     public static bool OnHim(int slot) => !HeroRoster.Unrestricted && HeroRoster.Carries(WeaponOf(slot));
 
     public void Init(WeaponController w, Transform chestBone)
@@ -44,6 +48,28 @@ public class BodyGear : MonoBehaviour
         if (!chest) return;
         kit = new GameObject("Vest kit").transform; kit.SetParent(chest, false);
         kit.localScale = Vector3.one / Mathf.Max(0.01f, chest.lossyScale.x);
+        // the pistol's holster: an open-topped shell of dark nylon with the pistol in it, its grip and the back of its
+        // slide standing out (local: +z out of the carrier, +y along the pistol from muzzle to grip)
+        var nylon = Rp.Lit("Vest nylon", new Color(0.13f, 0.14f, 0.12f), 0f, 0.12f);
+        var polymer = Rp.Lit("Pistol polymer", new Color(0.055f, 0.055f, 0.055f), 0f, 0.35f);
+        var steel = Rp.Lit("Pistol slide", new Color(0.07f, 0.07f, 0.075f), 0.6f, 0.45f);
+        holster = new GameObject("chest holster").transform; holster.SetParent(kit, false);
+        Shapes.Prim(PrimitiveType.Cube, "holster", holster, nylon, new Vector3(0, -0.02f, 0.016f), new Vector3(0.05f, 0.15f, 0.034f));
+        Shapes.Prim(PrimitiveType.Cube, "slide back", holster, steel, new Vector3(0, 0.07f, 0.024f), new Vector3(0.026f, 0.04f, 0.026f));
+        Shapes.Prim(PrimitiveType.Cube, "frame", holster, polymer, new Vector3(0, 0.07f, 0.005f), new Vector3(0.024f, 0.04f, 0.014f));
+        var grip = Shapes.Prim(PrimitiveType.Cube, "grip", holster, polymer, new Vector3(0, 0.1f, -0.022f), new Vector3(0.028f, 0.03f, 0.07f));
+        grip.localRotation = Quaternion.Euler(-18f, 0, 0);
+        // the knife's sheath: upright, the knife's handle out of its top
+        sheath = Shapes.Prim(PrimitiveType.Cube, "chest knife sheath", kit, nylon, Vector3.zero, new Vector3(0.045f, 0.17f, 0.026f));
+        // three magazine pouches side by side on the front, open at the top: each magazine's top stands out of it
+        var pouchCloth = Rp.Lit("Mag pouch", new Color(0.56f, 0.50f, 0.40f), 0f, 0.1f);          // (the carrier's print, as one colour)
+        var magMat = Rp.Lit("Pouch magazine", new Color(0.09f, 0.075f, 0.06f), 0.1f, 0.35f);
+        mags = new GameObject("chest mag pouches").transform; mags.SetParent(kit, false);
+        for (int i = -1; i <= 1; i++)
+        {
+            Shapes.Prim(PrimitiveType.Cube, "mag pouch " + (i + 1), mags, pouchCloth, new Vector3(i * 0.068f, 0, 0.018f), new Vector3(0.062f, 0.12f, 0.036f));
+            Shapes.Prim(PrimitiveType.Cube, "pouch magazine " + (i + 1), mags, magMat, new Vector3(i * 0.068f, 0.072f, 0.02f), new Vector3(0.026f, 0.03f, 0.02f), new Vector3(-8f, 0, 0));
+        }
         gameObject.AddComponent<Slings>().Init(this, w, chest);
     }
 
@@ -122,9 +148,30 @@ public class BodyGear : MonoBehaviour
             Stowed++;
         }
 
-        // ---- the knife: in his hand, or not shown ----
+        // ---- the pistol and the knife on the front of the carrier ----
+        // (through his own eyes they would stand in front of the lens when he looks down: there they only cast shadows)
+        bool fpv = wc.FirstPersonBody; var cast = fpv ? UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly : UnityEngine.Rendering.ShadowCastingMode.On;
+        if (holster)
+        {
+            var along = (U * 0.62f - R * 0.78f).normalized;          // from the muzzle (low, toward the middle) up to the grip (toward his left shoulder)
+            holster.SetPositionAndRotation(chest.position + F * ChestOut + U * 0.19f - R * 0.10f, Quaternion.LookRotation(F, along));
+            foreach (var r in holster.GetComponentsInChildren<Renderer>()) r.shadowCastingMode = cast;
+        }
         var knife = wc.GunFor(2);
-        if (knife) { Back(knife); if (held != 2 && knife.gameObject.activeSelf) knife.gameObject.SetActive(false); }
+        bool knifeAway = knife && held != 2;
+        if (mags) { mags.SetPositionAndRotation(chest.position + F * ChestOut + U * 0.045f, Quaternion.LookRotation(F, U)); foreach (var r in mags.GetComponentsInChildren<Renderer>()) r.shadowCastingMode = cast; }
+        Vector3 sheathAt = chest.position + F * ChestOut + R * 0.105f + U * 0.15f;
+        if (sheath) { sheath.SetPositionAndRotation(sheathAt + F * 0.013f, Quaternion.LookRotation(F, U)); var sr = sheath.GetComponent<Renderer>(); if (sr) sr.shadowCastingMode = cast; }
+        if (knife)
+        {
+            if (knifeAway && !fpv)
+            {
+                if (!knife.gameObject.activeSelf) knife.gameObject.SetActive(true);
+                var k = Keep(knife);          // the blade in the sheath, the handle standing out of its top
+                Lay(knife, k, sheathAt + F * 0.014f + U * 0.05f, -U, k.size.x <= k.size.y ? R : F);
+            }
+            else { Back(knife); if (knifeAway && knife.gameObject.activeSelf) knife.gameObject.SetActive(false); }
+        }
 
         // ---- the grenades ----
         if (tm && kit)
@@ -178,7 +225,7 @@ public class BodyGear : MonoBehaviour
             sb.Append($"slot{s} on the back: butt at {lo.y:F2} m ({lo.x:+0.00;-0.00} across), muzzle at {hi.y:F2} m ({hi.x:+0.00;-0.00}), {g.forward.y:F2} up; ");
         }
         if (hips) sb.Append($"hip joint at {transform.InverseTransformPoint(hips.position).y:F2} m, head bone at {(head ? transform.InverseTransformPoint(head.position).y : 0):F2} m; ");
-        if (nades.Count > 0) sb.Append(One("nade0", nades[0]));
+        sb.Append(One("holster", holster)); sb.Append(One("sheath", sheath)); if (nades.Count > 0) sb.Append(One("nade0", nades[0]));
         sb.Append($"nades shown {nades.FindAll(n => n && n.gameObject.activeSelf).Count}, carried {(tm ? tm.CarriedLeft : -1)}");
         return sb.ToString();
     }

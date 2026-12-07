@@ -37,7 +37,6 @@ public static class PlayerBody
         Shots();
         HeroHead.Run();          // the head's UVs on to its own texture again (Tools/hero_head.py then paints it from ../hero_head/map.bin)
         HeroLegs.Trim();         // the plates on the outside of his shins, off again (owner, Dec 2026)
-        HeroKnees.Trim();        // and the knee pads with their straps (owner, Dec 2026)
         Debug.Log("[player body] done");
     }
 

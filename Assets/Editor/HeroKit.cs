@@ -11,7 +11,7 @@ using UnityEngine;
 // the paint are taken out by Tools/hero_uniform.py.
 // And the rails down the outside of his thighs with their end pieces (owner, Dec 2026, later: "the straps standing out on the
 // sides of the thighs").
-// What stays: the plate carrier and its shoulder pads, the gloves and their cuffs, the boots (the knee pads: HeroKnees).
+// What stays: the plate carrier and its shoulder pads, the gloves and their cuffs, the knee pads and their straps, the boots.
 // Which corners are the kit's: Tools/blender/hero_kit_points.py lists them from Soldier.fbx (Assets/Editor/HeroKitPoints.bytes:
 // texture coordinate and bind-pose position; Blender's x across, y front to back, z up). A vertex of the body is the
 // kit's when it has one of those texture coordinates and stands within a few centimetres of that corner (pieces that

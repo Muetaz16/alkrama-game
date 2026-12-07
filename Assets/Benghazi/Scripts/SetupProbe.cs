@@ -150,11 +150,14 @@ public class SetupProbe : MonoBehaviour
                 for (float w = 0f, len = st == "run" ? 2.2f : 1.6f; w < len && !(ran && st == "run"); w += Time.unscaledDeltaTime) { ran |= pc.Sprinting; fastest = Mathf.Max(fastest, pc.Speed); yield return null; }
             }
             if (ran) yield return new WaitForSecondsRealtime(0.5f);          // (he may meet the sea wall before the shot: sprinting at any time in the run counts)
-            // nothing on his thigh (owner, Dec 2026: the sheath and its straps are gone), and the knife shown only in his hand
-            bool onThigh = false; foreach (var t in pc.GetComponentsInChildren<Transform>(true)) onThigh |= t.name == "knife sheath" || t.name.StartsWith("sheath strap");
-            var kn = wc ? wc.GunFor(2) : null; bool knifeShown = kn && kn.gameObject.activeInHierarchy;
+            // nothing on his thigh (owner, Dec 2026: the sheath and its straps are gone); the knife in his hand, or in its
+            // sheath on the front of his carrier, by the pistol's holster (the owner's picture of the uniform)
+            bool onThigh = false; Transform hol = null; foreach (var t in pc.GetComponentsInChildren<Transform>(true)) { onThigh |= t.name == "knife sheath" || t.name.StartsWith("sheath strap"); if (t.name == "chest holster") hol = t; }
+            var kn = wc ? wc.GunFor(2) : null; var chestB = an.GetBoneTransform(HumanBodyBones.UpperChest); if (!chestB) chestB = an.GetBoneTransform(HumanBodyBones.Chest);
+            float kOff = kn && chestB ? Vector3.Distance(kn.position, chestB.position) : -1f, hOff = hol && chestB ? Vector3.Distance(hol.position, chestB.position) : -1f;
+            bool knifeShown = kn && kn.gameObject.activeInHierarchy && (st == "knife" || (kOff > 0.08f && kOff < 0.32f)) && hol && hol.gameObject.activeInHierarchy && hOff > 0.08f && hOff < 0.3f;
             float bend = thigh && knee && shin ? Vector3.Angle(knee.position - thigh.position, shin.position - knee.position) : 0f;
-            C($"in the stage, {st}: nothing on his thigh {!onThigh}, knife shown {knifeShown}, knee bent {bend:F0} deg (slot {(wc ? wc.current : -1)}, crouched {pc.crouch}, sprinting {pc.Sprinting}, sprinted in it {ran}, fastest {fastest:F1} m/s, stamina {pc.Stamina:F2}, swimming {pc.Swimming})", !onThigh && knifeShown == (st == "knife") && (st != "kneel" || (pc.crouch && bend > 45f)) && (st != "stand" || (!pc.crouch && bend < 30f)) && (st != "run" || ran));
+            C($"in the stage, {st}: nothing on his thigh {!onThigh}, knife and pistol on him {knifeShown} (knife {kOff * 100:F0} cm, holster {hOff * 100:F0} cm from the chest bone), knee bent {bend:F0} deg (slot {(wc ? wc.current : -1)}, crouched {pc.crouch}, sprinting {pc.Sprinting}, sprinted in it {ran}, fastest {fastest:F1} m/s, stamina {pc.Stamina:F2}, swimming {pc.Swimming})", !onThigh && knifeShown && (st != "kneel" || (pc.crouch && bend > 45f)) && (st != "stand" || (!pc.crouch && bend < 30f)) && (st != "run" || ran));
             yield return Shot($"setup_6_stage_{st}.png");
         }
         pc.externalInput = ext0; pc.crouch = false; pc.sprint = false; pc.moveInput = Vector2.zero; if (wc) wc.SelectSlot(0); yield return new WaitForSecondsRealtime(0.6f);

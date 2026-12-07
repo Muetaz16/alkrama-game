@@ -37,7 +37,7 @@ PAD_D, PAD, PAD_L = (hexc("#3B3A2B"), hexc("#7C7658"), hexc("#A39C7C")) if CAMO 
 SOLE = hexc("#2A251E"); SOLE_Z = 0.022
 HEM = 0.985          # the shirt's lower edge (bind pose, metres)
 NECK_Y = -0.02; V_HALF = 50.0; V_LOW = 1.468; V_TOP = 1.553      # the neck's middle (bind pose), and the collar's opening: its half angle, the top button, the top of the stand
-SKIN = np.array([0.875, 0.722, 0.648], np.float32)      # his face's own colour (Tools/hero_head.py: fair since 7 Dec 2026, when it was matched to his photographs - the forearm had stayed at the old 0.635 0.503 0.435 and read a quarter darker than his neck; owner: "make it one with his face"). It was 0.81 of it ("a shade more sun"): beside the coyote carrier the forearm then read a third darker than his cheek in the game (measured in the set-up screen, Dec 2026)
+SKIN = np.array([0.858, 0.678, 0.624], np.float32)      # his face's own colour (warmed with it to his new front photograph, Dec 2026) (Tools/hero_head.py: fair since 7 Dec 2026, when it was matched to his photographs - the forearm had stayed at the old 0.635 0.503 0.435 and read a quarter darker than his neck; owner: "make it one with his face"). It was 0.81 of it ("a shade more sun"): beside the coyote carrier the forearm then read a third darker than his cheek in the game (measured in the set-up screen, Dec 2026)
 
 # 3-D value noise (a hashed lattice, smoothstep between), and its octaves
 rng = np.random.default_rng(1977); PERM = rng.permutation(256); PERM = np.concatenate([PERM, PERM]); VAL = rng.random(256).astype(np.float32)
@@ -114,6 +114,23 @@ for mat, name in ((0, "1001"), (1, "1002")):
         shade = np.where(ghost[cl], 1.0, shade); shade = shade + (1 - shade) * hips[cl]          # (the harness's print between his legs was wider than its dark middle)
         shade = shade * (1 - 0.30 * (np.clip((zc[cl] - (HEM - 0.05)) / 0.05, 0, 1) * trousers[cl]))
         col[cl] = c * shade[:, None]
+        # CARGO POCKETS (owner, Dec 2026: his picture of the uniform - a bellows pocket with a flap on the outside of each
+        # thigh). Drawn on the trousers' own cloth: the pocket's seams, the flap over its top with the shadow it throws, and
+        # (below, in the normal map) the cloth standing a little proud where the pocket and the flap lie on it. On the
+        # outside of each thigh (bind pose: the thigh's middle 0.118 m out, the pocket where it is more than 0.168 out),
+        # 11 cm across, from 56 to 71 cm up, the flap the top 5 cm.
+        ax0 = np.abs(pos[..., 0]); yy0 = pos[..., 1]
+        def box(lo, hi, v, soft=0.004): return np.clip((v - lo) / soft, 0, 1) * np.clip((hi - v) / soft, 0, 1)
+        side = np.clip((ax0 - 0.168) / 0.006, 0, 1) * trousers
+        pocket = side * box(-0.060, 0.050, yy0) * box(0.560, 0.710, zc)
+        flap = side * box(-0.064, 0.054, yy0) * box(0.655, 0.718, zc)
+        def edge(m, w=0.0035):
+            g = ndimage.gaussian_filter(m.astype(np.float32), 1.0); return np.clip(g * (1 - g) * 4, 0, 1)
+        seam = np.maximum(edge(pocket > 0.5), edge(flap > 0.5))
+        under_flap = side * box(-0.060, 0.050, yy0) * np.clip((0.655 - zc) / 0.012, 0, 1) * np.clip((zc - 0.630) / 0.004, 0, 1)
+        col = col * (1 - 0.30 * seam[..., None]) * (1 - 0.22 * under_flap[..., None])
+        POCKETH = (0.0012 * pocket + 0.0010 * flap).astype(np.float32)
+        print(f"[hero uniform] {name}: cargo pockets {int((pocket > 0.5).sum())} texels, flaps {int((flap > 0.5).sum())}")
         if ROLLED:
             ax = np.abs(pos[..., 0])                              # the arms run out along x in the bind pose: elbow pad about 0.43, glove from 0.63
             skinw = np.clip((ax - 0.395) / 0.006, 0, 1) * cl; cuff = np.clip((ax - 0.362) / 0.004, 0, 1) * np.clip((0.398 - ax) / 0.004, 0, 1) * cl      # (rolled above the elbow, as in his pictures: the pad sits on the bare arm; under it the roll was hidden)
@@ -148,8 +165,14 @@ for mat, name in ((0, "1001"), (1, "1002")):
         return np.where(v < 0.5, lo + (mid - lo) * (v / 0.5), mid + (hi - mid) * ((v - 0.5) / 0.5))
     ge = lab == GEAR
     if ge.any():
-        v = lum[ge]; q0, q1 = np.percentile(v, 3), np.percentile(v, 97)
-        col[ge] = ramp((v - q0) / max(q1 - q0, 1e-3), COYOTE_D, COYOTE, COYOTE_L)
+        v = lum[ge]; q0, q1 = np.percentile(v, 3), np.percentile(v, 97); t = np.clip((v - q0) / max(q1 - q0, 1e-3), 0, 1)
+        col[ge] = ramp(t, COYOTE_D, COYOTE, COYOTE_L)
+        # THE CARRIER IN THE UNIFORM'S PRINT (owner, Dec 2026: his picture of the uniform - the plate carrier and its
+        # pouches cut from the same three-colour desert cloth as the shirt). The print at each texel's place on the body,
+        # cut from another part of the bolt, a little darker than the shirt (a heavier, coated cloth), with the carrier's
+        # own light and dark: its webbing, seams and edges. (The woodland outfit keeps its coyote carrier.)
+        if CAMO == "desert" and Q:
+            c, _, _ = camo(pos[ge].astype(np.float64) + np.array([1.3, -2.2, 0.9])); col[ge] = c * (0.58 + 0.50 * t)[:, None]
     # KNEE PADS BUILT INTO THE TROUSERS (owner's sheets, Dec 2026: rubber pads moulded into the trouser knee - no pad
     # strapped on over it). The pad is the model's own shell (the raster step names it, and the straps and buckles
     # that hold it); only their paint changes: the pad in the trousers' rubber (khaki on the desert cloth, olive drab
@@ -219,13 +242,13 @@ for mat, name in ((0, "1001"), (1, "1002")):
         r = np.hypot(pp[:, 0], (pp[:, 2] - 0.84) * 1.6); fan = np.arctan2(np.abs(pp[:, 0]), pp[:, 2] - 0.80)
         # (shallow, and fading out where the lines meet between his legs: at 3 mm they drew a black star there)
         hgt = 0.0003 * np.clip((r - 0.09) / 0.12, 0, 1) * (1 - np.abs(2 * fbm(np.stack([fan * 5.0, r * 6.0, pp[:, 1] * 3.0], 1) + 9.0, 2) - 1)) ** 2 + 0.0009 * (1 - np.abs(2 * fbm(pp * np.array([7.0, 7.0, 30.0]) + 31.0, 2) - 1)) ** 2
-        hgt = (hgt.reshape(lab.shape) * hips * (zc < HEM + 0.01)).astype(np.float32)
+        hgt = (hgt.reshape(lab.shape) * hips * (zc < HEM + 0.01)).astype(np.float32) + POCKETH
         if ROLLED: hgt = hgt + SKINH
         near = ndimage.distance_transform_edt(lab == 0, return_distances=False, return_indices=True); hgt = hgt[near[0], near[1]]
         gv, gu = np.gradient(ndimage.gaussian_filter(hgt, 1.2)); texel = 0.00085          # metres a texel on the trousers
         nrm = np.stack([-gu / texel, -gv / texel, np.ones_like(gu)], -1); nrm /= np.linalg.norm(nrm, axis=-1, keepdims=True)
         tgt = (nrm * 0.5 + 0.5)[::-1]
-        mk = flat[::-1]
+        mk = np.maximum(flat, 0.75 * ndimage.gaussian_filter((POCKETH > 0).astype(np.float32), 2))[::-1]          # (the pocket's own relief over the cloth's there)
         if ROLLED: mk = np.maximum(mk, np.clip(ROLLMASK[::-1], 0, 1))
         mk = np.asarray(Image.fromarray((np.clip(mk, 0, 1) * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(2))).astype(np.float32)[..., None] / 255
         Image.fromarray((np.clip(nm * (1 - mk) + tgt * mk, 0, 1) * 255).astype(np.uint8)).save(f"{OUT}/" + ("rolled_1001_normal.png" if ROLLED else "clean_1001_normal.png"))
