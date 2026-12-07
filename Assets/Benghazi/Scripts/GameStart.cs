@@ -89,7 +89,7 @@ public class GameStart : MonoBehaviour
         HeroRoster.EnsureDefaultSquad();
         if (!Difficulty.Chosen) Difficulty.Set((Difficulty.Level)Mathf.Clamp(diffSel, 0, Difficulty.Profiles.Length - 1), "reload");
         TimeOfDay.Set(HeroRoster.StartTimeOfDay, true);
-        if (wc) { wc.ApplyLoadout(); wc.switchTo = HeroRoster.StartWeapon; }
+        if (wc) { wc.ApplyLoadout(); wc.switchTo = HeroRoster.StartWeapon; } SoldierUniform.DressPlayer();      // (the uniform chosen on the set-up screen: his body and the arms seen in first person)
         var tm = pc ? pc.GetComponent<TacticalMechanics>() : null;
         if (tm) tm.ApplyLoadoutGear();
         MenuOpen = false; returnToPause = false; MenuClosedUnscaledAt = Time.unscaledTime;
@@ -132,7 +132,7 @@ public class GameStart : MonoBehaviour
         HeroRoster.EnsureDefaultSquad();
         Difficulty.Set((Difficulty.Level)Mathf.Clamp(diffSel, 0, Difficulty.Profiles.Length - 1), "main menu");
         TimeOfDay.Set(HeroRoster.StartTimeOfDay, true);
-        if (wc) { wc.ApplyLoadout(); wc.switchTo = HeroRoster.StartWeapon; }
+        if (wc) { wc.ApplyLoadout(); wc.switchTo = HeroRoster.StartWeapon; } SoldierUniform.DressPlayer();      // (the uniform chosen on the set-up screen: his body and the arms seen in first person)
         var tm = pc ? pc.GetComponent<TacticalMechanics>() : null;
         if (tm) tm.ApplyLoadoutGear();
         MenuOpen = false; returnToPause = false; MenuClosedUnscaledAt = Time.unscaledTime; Time.timeScale = keepScale; AudioListener.pause = false;
@@ -283,7 +283,8 @@ public class GameStart : MonoBehaviour
                 ("menu_3p3_armory_fal_woodland_en", () => { Loc.Set(Loc.Lang.English); HeroRoster.Rifle = 2; HeroRoster.RifleCamo = 2; HeroRoster.RifleOptic = 0; HeroRoster.RifleCamoFull = false; }),
                 ("menu_3p4_armory_ak47_ar", () => { Loc.Set(Loc.Lang.Arabic); HeroRoster.Rifle = 0; HeroRoster.RifleCamo = 0; }),
                 ("menu_3j_story_setup_m249_ar", () => { Loc.Set(Loc.Lang.Arabic); armFocus = 0; HeroRoster.Grenade = 0; screen = ScreenState.StorySetup; }),
-                ("menu_4_squad_picker_ar", () => screen = ScreenState.SquadPicker),
+                ("menu_3j2_story_setup_olive_en", () => { Loc.Set(Loc.Lang.English); HeroRoster.Uniform = SoldierUniform.Olive; }),
+                ("menu_4_squad_picker_ar", () => { Loc.Set(Loc.Lang.Arabic); HeroRoster.Uniform = 0; screen = ScreenState.SquadPicker; }),
                 ("menu_5_mission_select_ar", () => screen = ScreenState.MissionSelect),
                 ("menu_6_multiplayer_ar", () => screen = ScreenState.Multiplayer),
                 ("menu_7_options_ar", () => { returnToPause = false; optTab = 0; screen = ScreenState.Options; }),
@@ -644,7 +645,7 @@ public class GameStart : MonoBehaviour
         float cy = by + bh + h * 0.020f, gapC = pw * 0.024f, colW = (pw - gapC) * 0.5f, headH = h * 0.040f;
         float col1 = Loc.IsArabic ? px + pw - colW : px;
         float col2 = Loc.IsArabic ? px : px + pw - colW;
-        float bodyY = cy + headH + h * 0.006f, bodyH = h * 0.385f;
+        float bodyY = cy + headH + h * 0.006f, bodyH = h * 0.310f;      // (0.385 before the uniform strip came in under it)
 
         // the weapon he sets out with: its picture, what it is, and the way into the armoury
         UiKit.Section(new Rect(col1, cy, colW, headH), Tx("عتادك: رشاش + سلاح ثانٍ + قنابل + سكين", "YOUR LOAD: MACHINE GUN + SECOND WEAPON + GRENADES + KNIFE"));
@@ -686,12 +687,33 @@ public class GameStart : MonoBehaviour
         if (SimpleBtn(pickBtn, Tx("تغيير الرفاق الثلاثة  ·  قائمة الـ 100 بطل", "CHANGE THE THREE  ·  100-HERO ROSTER"), false, UiKit.Emerald))
             screen = ScreenState.SquadPicker;
 
-        DrawDifficultyStrip(px, bodyY + bodyH + h * 0.024f, pw, h);
+        // his uniform: what he wears in the mission, and what his sleeves and gloves are in first person
+        {
+            float uy = bodyY + bodyH + h * 0.016f;
+            UiKit.Section(new Rect(px, uy, pw, h * 0.036f), Tx("بدلتك (الكمّ والقفاز في منظور الشخص الأول يتبعانها)", "YOUR UNIFORM (SLEEVES AND GLOVES IN FIRST PERSON FOLLOW IT)"));
+            Color[] uc = { new Color(0.78f, 0.71f, 0.58f), new Color(0.47f, 0.53f, 0.33f), new Color(0.56f, 0.60f, 0.64f), new Color(0.30f, 0.40f, 0.24f) };
+            float gp = h * 0.012f, bw3 = (pw - gp * 4f) / 5f;         // four uniforms and, last, the sleeves
+            for (int i = 0; i < SoldierUniform.Kinds; i++)
+            {
+                float rx = Loc.IsArabic ? px + (4 - i) * (bw3 + gp) : px + i * (bw3 + gp);
+                if (SimpleBtn(new Rect(rx, uy + h * 0.042f, bw3, h * 0.050f), UniformName(i), HeroRoster.Uniform == i, uc[i])) HeroRoster.Uniform = i;
+                if (i == SoldierUniform.Kinds - 1)
+                {
+                    // the sleeves: down, or rolled above the elbow (the desert and the woodland: the other two have no rolled cut)
+                    float sx = Loc.IsArabic ? px : px + 4 * (bw3 + gp); bool can = SoldierUniform.CanRoll(HeroRoster.Uniform);
+                    if (!can) HeroRoster.Sleeves = 0;
+                    if (SimpleBtn(new Rect(sx, uy + h * 0.042f, bw3, h * 0.050f), HeroRoster.Sleeves == 1 ? Tx("أكمام مطويّة", "SLEEVES ROLLED") : Tx("أكمام طويلة", "SLEEVES DOWN"), HeroRoster.Sleeves == 1, new Color(0.62f, 0.50f, 0.42f)) && can) HeroRoster.Sleeves = 1 - HeroRoster.Sleeves;
+                }
+            }
+        }
+        DrawDifficultyStrip(px, bodyY + bodyH + h * 0.118f, pw, h);
 
         float lh = h * 0.058f, ly = h * 0.900f, lw = Mathf.Min(pw * 0.34f, w * 0.32f);
         if (CtaBtn(new Rect((w - lw) * 0.5f, ly, lw, lh), Tx("ابدأ المهمة  —  فجر المنارة", "LAUNCH MISSION"), UiKit.Crimson, UiKit.CrimsonHover))
             Deploy(HeroRoster.MissionMode.VerticalSlice, 1);
     }
+
+    static string UniformName(int k) => k == SoldierUniform.Woodland ? Tx("غابة رباعية · عتاد أخضر", "WOODLAND · GREEN KIT") : k == SoldierUniform.Olive ? Tx("زيتية · بدلة الجيش", "OLIVE · ARMY FIELD") : k == SoldierUniform.Urban ? Tx("رمادية حضرية · قفاز أسود", "URBAN GREY · BLACK GLOVES") : Tx("صحراوية ثلاثية · قفاز رملي", "THREE-COLOUR DESERT · TAN GLOVES");
 
     // ---- SCREEN 2b: THE ARMOURY ----
     // One page for the weapon alone. Down the leading side, everything he can set out with - the PKM in its three

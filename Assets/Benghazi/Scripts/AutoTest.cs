@@ -262,6 +262,63 @@ public class AutoTest : MonoBehaviour
 
     // every weapon in his hands, ready and aiming: each joint of each finger against the gun's real surface (none inside
     // it, none hanging off it), and close-ups of both hands from outside and from the far side
+    // every weapon reloaded from empty, the old way and the new: the working hand's fingers against what it holds (the
+    // magazine, the belt box, the rocket) on every frame - none inside it, none standing off it, none out straight
+    IEnumerator ReloadHands(WeaponController gun)
+    {
+        var list = new (int slot, int mg, string name)[] { (0, -1, "ak"), (0, -2, "ak74"), (0, -3, "fal"), (0, -4, "g36"), (3, 0, "pkm"), (3, 1, "m249"), (1, -1, "svd"), (4, -1, "rpg") };
+        int bad = 0;
+        foreach (var (slot, mg, nm) in list)
+        {
+            int rifle = mg == -2 ? 1 : mg == -3 ? 2 : mg == -4 ? 3 : 0;
+            if (rifle > 0 && !GunFactory.RifleInstalled(rifle)) continue; if (slot == 0 && HeroRoster.Rifle != rifle) { HeroRoster.Rifle = rifle; gun.ApplyLoadout(); yield return null; }
+            if (mg >= 0) { HeroRoster.MachineGun = mg; gun.ApplyLoadout(); yield return null; }
+            gun.aimHeld = false; gun.switchTo = slot; yield return new WaitForSeconds(1.8f);
+            int[] rm = nm == "rpg" ? new[] { 0, 3, 7 } : new[] { 0, 7 };
+            for (int mi = 0; mi < rm.Length; mi++)
+            {
+                int mode = mi == 0 ? 0 : mi == rm.Length - 1 || nm != "rpg" ? 1 : 2; ViewModel.RocketMode = rm[mi]; ViewModel.RocketBrought = 0;
+                ViewModel.ReloadFingers = mode != 0;
+                gun.W.mag = 0; gun.W.reserve = Mathf.Max(gun.W.reserve, 4); float w0 = Time.time; while (!gun.Reloading && Time.time - w0 < 2f) { gun.reloadPressed = true; yield return null; }
+                if (!gun.Reloading) { log.WriteLine($"reload hand on the {nm}: the reload did not start - skipped"); break; }
+                int frames = 0, heldF = 0, insideF = 0, looseF = 0, stiffF = 0, insideMax = 0, looseMax = 0, stiffMax = 0, shots = 0; float deep = 0, wrist = 0, heldAt = -1; string worst = "", wristAt = "";
+                float t0 = Time.time, len = gun.ReloadDuration;
+                while (gun.Reloading && Time.time - t0 < len + 2f)
+                {
+                    var c = gun.View.CheckReload(); frames++; if (nm == "rpg" && rm[mi] == 7 && frames % 8 == 0) log.WriteLine("      " + gun.View.RocketDebug()); if (c.wrist > wrist) { wrist = c.wrist; wristAt = $"at {c.u:F2}, hold {c.kindA}>{c.kindB}"; }
+                    if (c.held > 0.95f)
+                    {
+                        heldF++; if (heldAt < 0) heldAt = Time.time;
+                        if (c.inside > 0) insideF++; if (c.loose > 0) looseF++; if (c.stiff > 0) stiffF++;
+                        if (c.inside * 100 + c.loose * 10 + c.stiff > insideMax * 100 + looseMax * 10 + stiffMax || worst.Length == 0 && c.detail.Length > 0) worst = $"at {c.u:F2}: {c.detail}";
+                        insideMax = Mathf.Max(insideMax, c.inside); looseMax = Mathf.Max(looseMax, c.loose); stiffMax = Mathf.Max(stiffMax, c.stiff); deep = Mathf.Max(deep, c.deep);
+                        if (shots == 0 && Time.time - heldAt > len * 0.12f)
+                        {
+                            shots = 1; string tg = mode == 1 ? "new" : mode == 2 ? "m" + rm[mi] : "old";
+                            yield return Shot($"reload_{nm}_{tg}.png");
+                            var hc = gun.View.WorkHandCam();
+                            yield return Inspect($"reload_{nm}_{tg}_side.png", hc + new Vector3(-0.26f, 0.03f, 0.0f), hc + new Vector3(0, 0, 0.03f));
+                            yield return Inspect($"reload_{nm}_{tg}_front.png", hc + new Vector3(0.05f, -0.04f, 0.3f), hc + new Vector3(0, 0, 0.03f));
+                        }
+                    }
+                    if (mode == 1 && shots < 2 && c.kindA == 4 && c.kindB == 4 && c.u > ViewModel.ReloadRackAt - 0.04f)
+                    {
+                        shots = 2; yield return Shot($"reload_{nm}_handle.png"); var hc = gun.View.WorkHandCam();
+                        yield return Inspect($"reload_{nm}_handle_side.png", hc + new Vector3(0.24f, 0.06f, -0.02f), hc); yield return Inspect($"reload_{nm}_handle_rear.png", hc + new Vector3(0.05f, 0.08f, -0.24f), hc);
+                    }
+                    yield return null;
+                }
+                bool ok = insideMax == 0 && looseMax == 0 && stiffMax == 0; if (mode == 1 && !ok) bad++;
+                if (mode == 1) log.WriteLine($"   held on the {nm}: {gun.View.HeldDebug()}; the round brought to the hand by up to {ViewModel.RocketBrought * 100:F0} cm");
+                log.WriteLine($"reload hand on the {nm} ({(mode == 1 ? "new" : mode == 2 ? "rocket mode " + rm[mi] : "old")}): {frames} frames, holding {heldF}; frames with a joint inside {insideF} (most {insideMax}, deepest {deep * 1000:F0} mm), with a tip off {looseF} (most {looseMax}), with a finger straight {stiffF} (most {stiffMax}); working wrist up to {wrist:F0} deg ({wristAt}){(mode == 1 ? (ok ? " - PASS" : " - FAIL") : "")}; worst {worst}");
+                yield return new WaitForSeconds(0.6f);
+            }
+            ViewModel.ReloadFingers = true; ViewModel.RocketMode = 7;
+        }
+        if (HeroRoster.Rifle != 0) { HeroRoster.Rifle = 0; gun.ApplyLoadout(); }
+        log.WriteLine($"reload hands on all weapons: {bad} with a finger inside, off or straight - {(bad == 0 ? "PASS" : "FAIL")}");
+    }
+
     IEnumerator AllGrips(WeaponController gun)
     {
         var list = new (int slot, int mg, string name)[] { (0, -1, "ak"), (0, -2, "ak74"), (0, -3, "fal"), (0, -4, "g36"), (3, 0, "pkm"), (3, 1, "m249"), (1, -1, "svd"), (4, -1, "rpg") };      // mg -2 / -3: the AK-74 / the FAL (when installed)
@@ -279,7 +336,7 @@ public class AutoTest : MonoBehaviour
                 var c = gun.View.CheckHands();
                 bool ok = c.inside == 0 && c.loose == 0; if (!ok) bad++;
                 log.WriteLine($"hands on the {nm} ({pose}): {c.joints} joints, inside {c.inside} (deepest {c.worst * 1000:F0} mm), loose {c.loose} - {(ok ? "PASS" : "FAIL")}: {c.detail}");
-                log.WriteLine($"   {gun.View.SettleDebug()}"); log.WriteLine($"   {gun.View.ArmsDebug()}");
+                log.WriteLine($"   {gun.View.SettleDebug()}"); log.WriteLine($"   {gun.View.ArmsDebug()}"); log.WriteLine($"   wrists on the {nm} ({pose}): {gun.View.WristDebug()}"); yield return Shot($"fpv_{nm}_{pose}.png");
                 var fr = gun.View.HandCam(false); var sp = gun.View.HandCam(true);
                 yield return Inspect($"hands_{nm}_{pose}_firing_out.png", fr + new Vector3(0.24f, 0.03f, 0.03f), fr);
                 yield return Inspect($"hands_{nm}_{pose}_firing_in.png", fr + new Vector3(-0.2f, -0.02f, 0.07f), fr);
@@ -432,6 +489,23 @@ public class AutoTest : MonoBehaviour
         yield return new WaitForSeconds(0.3f);
         yield return Shot("fp_rifle_hip.png");
         log.WriteLine("right shoulder: " + gun.View.ArmsDebug());
+        log.WriteLine("first-person wrists at the ready: " + gun.View.WristDebug());
+        log.WriteLine("first-person pose at the ready: " + gun.View.PoseDebug());
+        { var body = player.GetComponentInChildren<Animator>(); string onBody = body ? SoldierUniform.Worn(body.gameObject) : "?";
+          log.WriteLine($"first-person sleeves and gloves: {ViewModel.ArmsWear}; on his body: {onBody}; uniform {SoldierUniform.PlayerKind} - {(ViewModel.ArmsWear == onBody && onBody.Length > 0 ? "PASS" : "FAIL")}"); }
+        if (System.Environment.CommandLine.Contains("-griponly"))
+        {
+            // the choice changed on the set-up screen and put on as the mission starts (GameStart.Deploy -> DressPlayer): each uniform, on body and arms alike, and his own back on
+            int was = HeroRoster.Uniform; var body = player.GetComponentInChildren<Animator>(); bool all = true; string seen = "";
+            for (int k = 0; k <= SoldierUniform.Kinds; k++)
+            {
+                HeroRoster.Uniform = k < SoldierUniform.Kinds ? k : was; SoldierUniform.DressPlayer();
+                string onBody = body ? SoldierUniform.Worn(body.gameObject) : "?"; bool ok = onBody == ViewModel.ArmsWear && onBody.Length > 0 && (k == 0 || !seen.Contains("|" + onBody + "|") || k == SoldierUniform.Kinds);
+                all &= ok; seen += "|" + onBody + "|";
+                if (k < SoldierUniform.Kinds) { yield return new WaitForSeconds(0.2f); yield return Shot($"fp_uniform_{k}.png"); }
+            }
+            log.WriteLine($"uniform changed before the mission: body and arms {seen} - {(all ? "PASS" : "FAIL")}");
+        }
         yield return Inspect("inspect_grip_ready.png", GripFrom, GripAt);
         log.WriteLine("ready, " + gun.View.TriggerDebug());
         if (System.Environment.CommandLine.Contains("-griponly"))
@@ -439,6 +513,7 @@ public class AutoTest : MonoBehaviour
             log.WriteLine(gun.View.GripGeometry());
             log.WriteLine("contact: " + gun.View.GripContact());
             yield return AllGrips(gun);
+            yield return ReloadHands(gun);
             gun.aimHeld = false;
             if (GunFactory.RifleInstalled(1)) yield return RifleDrill(gun, 1, "ak74");
             if (GunFactory.RifleInstalled(2)) yield return RifleDrill(gun, 2, "fal");

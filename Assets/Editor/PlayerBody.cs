@@ -35,6 +35,8 @@ public static class PlayerBody
         Apply(mesh, mat);
         CutStretched();
         Shots();
+        HeroHead.Run();          // the head's UVs on to its own texture again (Tools/hero_head.py then paints it from ../hero_head/map.bin)
+        HeroLegs.Trim();         // the plates on the outside of his shins, off again (owner, Dec 2026)
         Debug.Log("[player body] done");
     }
 
@@ -56,6 +58,26 @@ public static class PlayerBody
         var sb = new Bounds(sv[0], Vector3.zero); foreach (var p in sv) sb.Encapsulate(p);
         Debug.Log($"[player body] soldier body: bounds {sb.min:F3} .. {sb.max:F3}");
         int Bone(string n) => System.Array.FindIndex(soldier.bones, x => x.name.EndsWith(":" + n) || x.name == n);
+        // His wrists (owner, Dec 2026: "weak and thin"). The soldier's are 7.0 x 8.5 cm between a 10 cm sleeve and a 12.6 cm
+        // gloved hand - a pinch. They are filled out by an eighth round the forearm's own line, most a centimetre above
+        // the joint and fading to nothing 6 cm either way: still thinner than the forearm and smaller than the hand.
+        // Only places move; weights, triangles and UVs are the soldier's.
+        {
+            int filled = 0;
+            foreach (var side in new[] { "Left", "Right" })
+            {
+                int bf = Bone(side + "ForeArm"), bh = Bone(side + "Hand"); if (bf < 0 || bh < 0) continue;
+                Vector3 E = sm.bindposes[bf].inverse.GetColumn(3), H = sm.bindposes[bh].inverse.GetColumn(3), dir = (H - E).normalized;
+                for (int j = 0; j < sv.Length; j++)
+                {
+                    float t = Vector3.Dot(sv[j] - H, dir); if (t < -0.08f || t > 0.06f) continue;
+                    var radial = sv[j] - (H + dir * t); if (radial.magnitude > 0.09f) continue;
+                    float g = Mathf.Exp(-(t + 0.01f) * (t + 0.01f) / (2 * 0.026f * 0.026f));
+                    sv[j] += radial * (0.125f * g); filled++;
+                }
+            }
+            Debug.Log($"[player body] wrists filled out: {filled} points");
+        }
 
         // The scan as a whole stands a few cm behind the soldier's skeleton. Moving only his shins and his chest
         // forward put kinks in his lower legs and at the waist: he is moved forward in one piece first (by how far
@@ -424,7 +446,33 @@ public static class PlayerBody
             var dropIsland = lo.Keys.Where(r => SciFi(lo[r], hi[r])).ToHashSet();
             soldierKeep = new bool[sv.Length];
             int dropped = 0;
-            for (int j = 0; j < sv.Length; j++) { soldierKeep[j] = !dropIsland.Contains(Find(j)) && sv[j].y <= Collar; if (dropIsland.Contains(Find(j))) dropped++; }
+            for (int j = 0; j < sv.Length; j++) { soldierKeep[j] = !dropIsland.Contains(Find(j)) && sv[j].y <= Collar && !(sv[j].y > 1.535f && sv[j].z > 0.03f);       // (and what is left of the mask's chin piece under the cut: a black fin standing out in front of his throat)
+                if (dropIsland.Contains(Find(j))) dropped++; }
+            // the collar's rim, cut clean: a triangle that crosses the cut keeps its points below it, and its points above
+            // are slid down their own edge on to the cut (Dec 2026: every such triangle was left out whole, so the collar
+            // ended in a saw edge of notches and spikes round his neck)
+            {
+                bool Below(Vector3 q) => q.y <= Collar && !(q.y > 1.535f && q.z > 0.03f);
+                var slid = new Dictionary<int, Vector3>();
+                for (int s = 0; s < sm.subMeshCount; s++)
+                {
+                    var st = sm.GetTriangles(s);
+                    for (int t = 0; t < st.Length; t += 3)
+                    {
+                        int kept = -1; for (int e = 0; e < 3; e++) if (soldierKeep[st[t + e]]) kept = st[t + e];
+                        if (kept < 0) continue;
+                        for (int e = 0; e < 3; e++)
+                        {
+                            int j = st[t + e]; if (soldierKeep[j] || slid.ContainsKey(j) || dropIsland.Contains(Find(j))) continue;
+                            Vector3 lo2 = sv[kept], hi2 = sv[j];
+                            for (int it = 0; it < 10; it++) { var mid2 = (lo2 + hi2) * 0.5f; if (Below(mid2)) lo2 = mid2; else hi2 = mid2; }
+                            slid[j] = lo2;
+                        }
+                    }
+                }
+                foreach (var kv in slid) { sv[kv.Key] = kv.Value; soldierKeep[kv.Key] = true; }
+                Debug.Log($"[player body] the collar's rim: {slid.Count} points slid on to the cut");
+            }
             Debug.Log($"[player body] head on the soldier: {dropIsland.Count} pieces of sci-fi kit off ({dropped} vertices), the helmet and mask above {Collar} m off");
 
             // his head and neck only, stood in the middle of the soldier's collar
@@ -441,6 +489,100 @@ public static class PlayerBody
             keepTris.Clear(); keepTris.AddRange(head);
             for (int i = 0; i < allV.Count; i++) allV[i] += shift;
             Debug.Log($"[player body] his head: {head.Count / 3} triangles, moved {shift.x * 100:F1} cm across and {shift.z * 100:F1} cm forward on to the collar");
+            // His face against his photos (owner, Dec 2026, front and side close-ups): across the cheekbones it is 2.1-2.2
+            // times the distance between his eyes; the scan's is 2.37 (135 mm for eyes 57 mm apart) - a wide round face that
+            // is not his. Everything further than 30 mm from the middle line of his face (the ridge of his nose; his head
+            // is turned 26 deg in the bind pose) is drawn in by a tenth: cheeks, jaw, temples and ears together, so nothing
+            // tears; his eyes, nose and mouth, inside those 30 mm, stay as they are. It fades out down his neck, so the
+            // collar join is not touched. No point changes its weights, its UV or its triangles.
+            {
+                var faceL = new Vector3(0.899f, 0f, 0.438f); var faceMid = new Vector3(-0.0251f, 0f, 0.0886f); int narrowed = 0;
+                foreach (int i in new HashSet<int>(head))
+                {
+                    var q = allV[i]; float a0 = Vector3.Dot(q - faceMid, faceL), over = Mathf.Abs(a0) - 0.030f; if (over <= 0) continue;
+                    float fade = Mathf.SmoothStep(0, 1, (q.y - 1.585f) / 0.04f); if (fade <= 0) continue;
+                    allV[i] = q - faceL * (Mathf.Sign(a0) * over * 0.10f * fade); narrowed++;
+                }
+                Debug.Log($"[player body] his face narrowed to his photos: {narrowed} points drawn in towards the line of his nose");
+            }
+            // His jaw, nose and hair against the same two photos, measured in the distance between his eyes (61 mm here):
+            //   jaw   his face is 1.87 across at the mouth and 1.6 at the jaw, tapering to a narrow chin 1.77 under his eyes;
+            //         the scan's is 2.17 and 2.1 - a square block - and its chin hangs 2.0 under. The front of the face is
+            //         drawn in towards the middle line, more the lower it is (a tenth at the mouth, a quarter at the chin),
+            //         and everything under the nose is lifted a tenth of its distance below it; both fade out back to the
+            //         ear and down the throat, so the nape, the ears and the collar join stay where they are.
+            //   nose  his nostrils are 0.47 across, the scan's 0.62: the nose alone is drawn in by 22 %, the cheeks beside it
+            //         stretch to fill; his eyes (30 mm out) are outside it.
+            //   hair  swept up and back off his forehead, short at the sides: the top of the scalp stands 4 mm out and the
+            //         front of it, above the hairline 57 mm over his eyes, another 7 mm - the lift of the hair there.
+            // No point changes its weights, its UV or its triangles.
+            {
+                var fL = new Vector3(0.884f, 0f, 0.4674f); var fF = new Vector3(-0.4674f, 0f, 0.884f); var fM = new Vector3(-0.02375f, 1.68615f, 0.08925f);
+                const float Eyes = 0.061f; var skull = fM - fF * 0.085f + Vector3.up * 0.035f; int jawN = 0, noseN = 0, hairN = 0;
+                foreach (int i in new HashSet<int>(head))
+                {
+                    var q = allV[i]; var r = q - fM; float a = Vector3.Dot(r, fL), h = r.y / Eyes, d = Vector3.Dot(r, fF); var move = Vector3.zero;
+                    float front = Mathf.SmoothStep(0, 1, (d + 0.085f) / 0.05f);
+                    float side = 1f;
+                    // The middle of his face: from his eyes to his mouth is 0.92 eye-distances in his photos, 0.99 here (a nose and
+                    // upper lip 4 mm too long - with the raised hairline it read as a long face). Everything under his eyes is
+                    // lifted, from nothing under the lower lid to 4 mm at the mouth and the same below; it fades out back to
+                    // the ear and down the throat like the jaw's own lift.
+                    float mid = h < -0.12f && h > -2.35f ? 0.07f * Mathf.SmoothStep(0, 1, (-0.12f - h) / 0.83f) * (h > -2.0f ? 1f : 1 - Mathf.SmoothStep(0, 1, (-2.0f - h) / 0.35f)) : 0f;
+                    if (mid > 0) move += Vector3.up * (mid * Eyes * front);
+                    if (h < -0.55f && h > -2.35f && front > 0)
+                    {
+                        float k = h > -0.92f ? Mathf.Lerp(1f, 0.90f, Mathf.SmoothStep(0, 1, (-0.55f - h) / 0.37f)) : h > -1.8f ? Mathf.Lerp(0.90f, 0.75f, (-0.92f - h) / 0.88f) : Mathf.Lerp(0.75f, 1f, Mathf.SmoothStep(0, 1, (-1.8f - h) / 0.55f));
+                        side = 1 - (1 - k) * front;
+                        float up = h > -2.0f ? 0.10f * Mathf.Max(0, -0.6f - h) : 0.14f * (1 - Mathf.SmoothStep(0, 1, (-2.0f - h) / 0.35f));
+                        move += Vector3.up * (up * Eyes * front); jawN++;
+                    }
+                    // His neck under the jaw: in his photos 1.7 eye-distances across, the scan's 2.1 - as wide as the jaw, so the
+                    // line of the jaw did not show. All round, front and back, it is drawn in by 14 % between the jaw and the
+                    // collar, fading to nothing under the ears above and at the collar's cut below (the join is not touched).
+                    float neck = h > -1.25f || h < -2.45f ? 1f : h > -1.75f ? Mathf.Lerp(1f, 0.86f, Mathf.SmoothStep(0, 1, (-1.25f - h) / 0.5f)) : h > -2.0f ? 0.86f : Mathf.Lerp(0.86f, 1f, Mathf.SmoothStep(0, 1, (-2.0f - h) / 0.45f));
+                    side = Mathf.Min(side, neck);
+                    if (side < 1) move -= fL * (a * (1 - side));
+                    float nw = Mathf.SmoothStep(0, 1, (-0.05f - h) / 0.30f) * Mathf.SmoothStep(0, 1, (h + 0.80f) / 0.14f) * Mathf.SmoothStep(0, 1, (0.027f - Mathf.Abs(a)) / 0.012f) * (d > 0 ? 1 : 0);
+                    if (nw > 0) { move -= fL * (a * 0.22f * nw); noseN++; }
+                    var rad = (q - skull).normalized; float hm = r.y;
+                    float lift = 0.004f * Mathf.SmoothStep(0, 1, (rad.y - 0.55f) / 0.30f) + 0.004f * Mathf.SmoothStep(0, 1, (hm - 0.057f) / 0.011f) * Mathf.SmoothStep(0, 1, (d + 0.075f) / 0.055f) * Mathf.SmoothStep(0, 1, (0.068f - Mathf.Abs(a)) / 0.020f);
+                    if (lift > 0) { move += rad * lift; hairN++; }
+                    allV[i] = q + move;
+                }
+                Debug.Log($"[player body] his jaw, nose and hair to his photos: {jawN} points of his jaw drawn in and lifted, {noseN} of his nose drawn in, {hairN} of his scalp raised");
+            }
+            // The scan's own collar, low on his nape and the sides of his neck: its last two centimetres above the cut
+            // stand 1.7 cm out from the neck above them - a ledge round the back of his neck. They are drawn in to the
+            // neck's own width just above (taken round the neck in twelve directions), widening a little downward as a neck does.
+            // (round his neck's own middle, from the scan just above the cut: midway between its sides, and half a neck - 5.7 cm - in from the nape)
+            var ringPts = head.Select(i => allV[i]).Where(q => q.y > 1.58f && q.y < 1.60f).ToList();
+            var neckMid = new Vector2((ringPts.Min(q => q.x) + ringPts.Max(q => q.x)) / 2f, ringPts.Min(q => q.z) + 0.057f);
+            Debug.Log($"[player body] his neck's middle {neckMid.x:F4} {neckMid.y:F4} (the collar's {collarC.x:F4} {collarC.y:F4})");
+            {
+                var hs = new HashSet<int>(head); var ring = new List<float>[12]; for (int k = 0; k < 12; k++) ring[k] = new List<float>();
+                float Ang(Vector3 q) => Mathf.Atan2(q.x - neckMid.x, q.z - neckMid.y) * Mathf.Rad2Deg;      // 0 in front, +-180 behind
+                foreach (int i in hs) { var q = allV[i]; if (q.y >= 1.60f && q.y < 1.62f) ring[Mathf.Clamp(Mathf.FloorToInt((Ang(q) + 180f) / 30f), 0, 11)].Add(new Vector2(q.x - neckMid.x, q.z - neckMid.y).magnitude); }
+                var refR = ring.Select(l => { if (l.Count == 0) return 1f; l.Sort(); return l[l.Count / 2]; }).ToArray();
+                int ledge = 0;
+                foreach (int i in hs)
+                {
+                    var q = allV[i]; if (q.y >= 1.60f) continue;
+                    float f = (Ang(q) + 180f) / 30f - 0.5f; int k0 = Mathf.FloorToInt(f); float fr = f - k0;
+                    float lim = Mathf.Lerp(refR[(k0 + 12) % 12], refR[(k0 + 13) % 12], fr); if (lim > 0.078f) continue;          // (the jaw and chin, not the neck)
+                    lim += 0.002f + 0.10f * (1.60f - q.y);
+                    var r = new Vector2(q.x - neckMid.x, q.z - neckMid.y); float mr = r.magnitude;
+                    // behind, the scan's collar is folded on to his neck: a slit under the fold, its points inside the neck's
+                    // line and their normals turned down (a dark crack across his nape). There every point is set on the line
+                    // and faces straight out, so the nape is one plain surface down into the collar
+                    float nape = Mathf.SmoothStep(0, 1, (Mathf.Abs(Ang(q)) - 95f) / 30f) * Mathf.SmoothStep(0, 1, (1.60f - q.y) / 0.012f);
+                    if (mr <= lim && nape <= 0f) continue;
+                    float nr = mr > lim ? lim : Mathf.Lerp(mr, lim, nape); if (mr < 1e-5f) continue;
+                    r *= nr / mr; allV[i] = new Vector3(neckMid.x + r.x, q.y, neckMid.y + r.y); ledge++;
+                    if (nape > 0f) allN[i] = Vector3.Slerp(allN[i], new Vector3(r.x, 0, r.y).normalized, nape).normalized;
+                }
+                Debug.Log($"[player body] the scan's collar ledge round his nape: {ledge} points drawn in to his neck");
+            }
             // The neck's open edge, where the scan was cut. The head is kept whole above 1.59 m, the neck only within
             // 7.5 cm of its middle, so the edge runs round the bottom of his neck at the back and climbs under his chin
             // and along the underside of his jaw at the front and sides. Those points were once pulled straight down into
@@ -471,20 +613,33 @@ public static class PlayerBody
             var neckLoops = new HashSet<int>(loopLow.Where(kv => kv.Value < NeckCut + 0.012f).Select(kv => kv.Key));
             var rimEdges = open.Where(d => neckLoops.Contains(LoopOf(Same(d.Item1))) && allV[d.Item1].y < 1.62f && allV[d.Item2].y < 1.62f).ToList();   // (higher up the loop runs on into the scan's holes)
             var low = new List<float>();
-            foreach (int t in head) { var q = allV[t]; if (q.y > NeckCut && q.y < NeckCut + 0.02f) low.Add(new Vector2(q.x - collarC.x, q.z - collarC.y).magnitude); }
+            foreach (int t in head) { var q = allV[t]; if (q.y > NeckCut && q.y < NeckCut + 0.02f) low.Add(new Vector2(q.x - neckMid.x, q.z - neckMid.y).magnitude); }
             low.Sort(); float neckR = low.Count > 0 ? low[low.Count / 2] : 0.06f;
-            const float Tuck = 1.50f;           // inside the collar (its top is at 1.53-1.555 m)
+            const float Tuck = 1.45f;           // well inside the shirt (the collar's top is at 1.53-1.555 m, lower in front)
+            // His throat inside the soldier's collar. The collar's opening is 4.4-5 cm from its middle in front, 6.3 at the
+            // sides and 7.2 behind; the neck stitched on was his own neck's width all round (6.2-6.8 cm in front), so in
+            // front it stood outside the shirt as a square tube with its cut end showing. Now the throat is narrower than
+            // the collar everywhere - set back under the chin as a man's is - and runs down out of sight.
+            float Throat(Vector2 dir)
+            {
+                float a = Mathf.Abs(Mathf.Atan2(dir.x, dir.y) * Mathf.Rad2Deg);
+                return a < 40f ? 0.045f : a < 90f ? Mathf.Lerp(0.045f, 0.058f, Mathf.SmoothStep(0, 1, (a - 40f) / 50f)) : a < 130f ? 0.058f : Mathf.Lerp(0.058f, 0.066f, (a - 130f) / 50f);      // (behind, the collar stands 7.2 cm off: his nape runs straight down into it - narrowed to 5.4 cm it stepped in a centimetre under the cut, a dark slit across his nape)
+            }
+            var deep = new Dictionary<int, int>();
             var twin = new Dictionary<int, int>(); float rimLow = float.MaxValue, rimHigh = float.MinValue; int drawnIn = 0;
             int Twin(int i, int above)
             {
                 if (twin.TryGetValue(i, out var n0)) return n0;
-                var p = allV[i]; var r = new Vector2(p.x - collarC.x, p.z - collarC.y); float mr = r.magnitude;
+                var p = allV[i]; var r = new Vector2(p.x - neckMid.x, p.z - neckMid.y); float mr = r.magnitude;
                 var dir = mr > 1e-5f ? r / mr : Vector2.up;
-                float want = Mathf.Min(mr * 0.92f, neckR); if (mr * 0.92f > neckR) drawnIn++;
+                float want = Mathf.Min(mr * 0.96f, Throat(dir)); if (mr * 0.96f > Throat(dir)) drawnIn++;
                 rimLow = Mathf.Min(rimLow, p.y); rimHigh = Mathf.Max(rimHigh, p.y);
                 n0 = allV.Count; twin[i] = n0;
-                allV.Add(new Vector3(collarC.x + dir.x * want, Mathf.Min(p.y - 0.01f, Tuck), collarC.y + dir.y * want));
-                allN.Add(new Vector3(dir.x, 0, dir.y)); allUv.Add(allUv[above]); allW.Add(allW[i]);   // (its colour from the skin a step up his neck: the edge's own texels are the scan's pale cut)
+                allV.Add(new Vector3(neckMid.x + dir.x * want, p.y - 0.018f, neckMid.y + dir.y * want));
+                allN.Add(new Vector3(dir.x, 0, dir.y)); allUv.Add(allUv[above]); allW.Add(allW[i]);
+                deep[n0] = allV.Count;                                // and the same point again, down inside the shirt
+                allV.Add(new Vector3(neckMid.x + dir.x * want, Tuck, neckMid.y + dir.y * want));
+                allN.Add(new Vector3(dir.x, 0, dir.y)); allUv.Add(allUv[above]); allW.Add(new BoneWeight { boneIndex0 = bChest, weight0 = 1f });       // (with the chest, as the shirt round it is: with the neck it swung out through the shirt front when he looked down)   // (its colour from the skin a step up his neck: the edge's own texels are the scan's pale cut)
                 return n0;
             }
             // each open edge a -> b of a head triangle: the band's quad b, a, a', b' (wound the same way as his skin)
@@ -497,6 +652,9 @@ public static class PlayerBody
                 // wound one way showed the inside of his neck through a gap at the nape (a hundred triangles)
                 neckBand.Add(a0); neckBand.Add(b0); neckBand.Add(ta);
                 neckBand.Add(ta); neckBand.Add(b0); neckBand.Add(tb);
+                int da = deep[ta], db = deep[tb];                      // the throat itself, from under the jaw down into the shirt
+                neckBand.Add(tb); neckBand.Add(ta); neckBand.Add(da); neckBand.Add(tb); neckBand.Add(da); neckBand.Add(db);
+                neckBand.Add(ta); neckBand.Add(tb); neckBand.Add(da); neckBand.Add(da); neckBand.Add(tb); neckBand.Add(db);
             }
             // the scan's own small holes low on his neck and nape (it lost the points there; the old pull into the collar
             // used to drag them shut): each is closed with a fan from its middle, both faces, in its own skin's colour

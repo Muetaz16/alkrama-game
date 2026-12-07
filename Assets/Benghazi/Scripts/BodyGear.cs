@@ -25,6 +25,8 @@ public class BodyGear : MonoBehaviour
     public const float SeatBelowHips = 0.24f, ButtAcross = 0.12f, MuzzleOut = 0.30f;
 
     WeaponController wc; TacticalMechanics tm; Transform chest, hips;
+    public const float BeltUp = 0.045f, BeltHalfWidth = 0.172f, BeltHalfDepth = 0.128f, BeltNear = 32f, BeltFar = 62f;      // the belt line over the hip joint, his pelvis as an ellipse, the pouches' places round it from straight ahead
+    Quaternion hipsRest = Quaternion.identity; float scale = 1f;
     class Home { public Vector3 lp; public Quaternion lr; public Vector3 centre, size; public bool away; }
     readonly Dictionary<Transform, Home> home = new();
     Transform kit; readonly List<Transform> nades = new(); Transform sheath; int nadeKind = -1;
@@ -37,7 +39,7 @@ public class BodyGear : MonoBehaviour
     public void Init(WeaponController w, Transform chestBone)
     {
         wc = w; chest = chestBone; TryGetComponent(out tm);
-        var anim = GetComponentInChildren<Animator>(); hips = anim && anim.isHuman ? anim.GetBoneTransform(HumanBodyBones.Hips) : null;
+        var anim = GetComponentInChildren<Animator>(); hips = anim && anim.isHuman ? anim.GetBoneTransform(HumanBodyBones.Hips) : null; if (hips) { hipsRest = Quaternion.Inverse(hips.rotation) * transform.rotation; scale = Mathf.Max(0.5f, anim.transform.lossyScale.y); }
         if (!chest) return;
         kit = new GameObject("Vest kit").transform; kit.SetParent(chest, false);
         kit.localScale = Vector3.one / Mathf.Max(0.01f, chest.lossyScale.x);
@@ -101,10 +103,20 @@ public class BodyGear : MonoBehaviour
                 // stock lie on the seat, the belt box on the small of his back.
                 float side = n == 0 ? 1f : -1f, len = Mathf.Max(0.2f, k.size.z);
                 float sin = Mathf.Clamp((ButtAcross + MuzzleOut) / len, 0.2f, 0.6f);
-                var along = U * Mathf.Sqrt(1 - sin * sin) + R * (side * sin);
-                Vector3 back = chest.position - F * (0.16f + backOut + thick + n * 0.075f);
-                float seat = hips ? Vector3.Dot(chest.position - hips.position, U) + SeatBelowHips : 0.12f + len * 0.5f * along.y;
-                Vector3 butt = back - U * seat - R * (side * ButtAcross);
+                // Along his spine, not the world's up (owner, Dec 2026: "the arc floating behind his shoulder"). Stood
+                // upright behind a man who leans into his walk, the gun hung in the air a hand's width off his back and
+                // its strap bridged the gap as a loop. Up is now from his hips to his chest, so it lies on his back
+                // however he leans; standing straight it is where it was.
+                Vector3 Us = U, Fs = F;
+                if (hips)
+                {
+                    var sp = chest.position - hips.position; sp -= R * Vector3.Dot(sp, R);          // (a sway to the side does not tip it)
+                    if (sp.sqrMagnitude > 1e-4f && Vector3.Dot(sp.normalized, U) > 0.3f) { Us = sp.normalized; Fs = Vector3.Cross(R, Us).normalized; }
+                }
+                var along = Us * Mathf.Sqrt(1 - sin * sin) + R * (side * sin);
+                Vector3 back = chest.position - Fs * (0.16f + backOut + thick + n * 0.075f);
+                float seat = hips ? Vector3.Dot(chest.position - hips.position, Us) + SeatBelowHips : 0.12f + len * 0.5f * along.y;
+                Vector3 butt = back - Us * seat - R * (side * ButtAcross);
                 Lay(g, k, butt + along * (len * 0.5f), along);
                 Where[s] = n == 0 ? BackFirst : BackSecond;
                 n++;
@@ -143,7 +155,21 @@ public class BodyGear : MonoBehaviour
             {
                 if (!nades[i]) continue;
                 if (nades[i].gameObject.activeSelf != (i < show)) nades[i].gameObject.SetActive(i < show);
-                nades[i].SetPositionAndRotation(chest.position + F * 0.165f - U * 0.2f + R * (0.0f + i * 0.07f), Quaternion.LookRotation(F, U));
+                {
+                    // owner, Dec 2026: on a belt round his hips, not across the front of the carrier (there they stood under
+                    // the tucked elbows and the support forearm). Two each side of the buckle, on the front quarter of the
+                    // pelvis: clear of the thighs when he kneels (the thigh folds below the belt line), of the elbows above
+                    // and of the gun on his back. They ride the hip bone itself, so they tip and turn with the pelvis
+                    if (hips)
+                    {
+                        var hq = hips.rotation * hipsRest; Vector3 hR = hq * Vector3.right, hU = hq * Vector3.up, hF = hq * Vector3.forward;
+                        float ang = (i < 2 ? -1f : 1f) * (i % 2 == 0 ? BeltNear : BeltFar) * Mathf.Deg2Rad, sn = Mathf.Sin(ang), cs = Mathf.Cos(ang);
+                        var outw = (hR * (sn / BeltHalfWidth) + hF * (cs / BeltHalfDepth)).normalized;         // the ellipse's own normal there
+                        var at = hips.position + hU * BeltUp + (hR * (sn * BeltHalfWidth) + hF * (cs * BeltHalfDepth)) * scale + outw * 0.022f;
+                        nades[i].SetPositionAndRotation(at, Quaternion.LookRotation(outw, hU));
+                    }
+                    else nades[i].SetPositionAndRotation(chest.position + F * 0.165f - U * 0.2f + R * (0.0f + i * 0.07f), Quaternion.LookRotation(F, U));
+                }
             }
         }
     }

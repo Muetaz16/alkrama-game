@@ -48,6 +48,9 @@ public static class HeroRoster
     public static bool RifleSuppressed = false;                   // the rifle's muzzle: false its own device (brake, compensator, flash hider), true a suppressor (GunRifleKit)
     public static int RifleSide = 0;                              // on the clamp on its barrel: 0 nothing, 1 a visible laser, 2 a weapon light
     public static bool SvdSuppressed = false;                     // the SVD he takes: false with its flash hider, true with a suppressor
+    public static int Uniform = CmdInt("-uniform", 0);            // his uniform, chosen before the stage: 0 three-colour desert with sand-tan gloves, 1 army olive, 2 urban grey (SoldierUniform) - body and first-person arms alike
+    static int CmdInt(string flag, int def) { var a = Environment.GetCommandLineArgs(); int i = Array.IndexOf(a, flag); return i >= 0 && i + 1 < a.Length && int.TryParse(a[i + 1], out int v) ? v : def; }
+    public static int Sleeves = CmdInt("-sleeves", 0);            // 0 down, 1 rolled above the elbow (the desert and the woodland only: SoldierUniform.CanRoll)
     public static int Grenade = 0;                                // 0 = fragmentation, 1 = stun, 2 = smoke: four of the one kind
     public const int GrenadeCount = 4, RpgRounds = 4;
     /// <summary>The test harness alone carries everything (it has to try every weapon in one run).</summary>

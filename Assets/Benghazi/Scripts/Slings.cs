@@ -126,6 +126,12 @@ public class Slings : MonoBehaviour
     // the strap kept off his front and back as he moves: each point (but the ends on the gun) in the frame of the bone
     // under it as it was measured, pushed out to the surface measured there plus the margin (Dec 2026: half of it
     // left the strap 0.7 cm into the carrier where his shoulders roll forward of the pose it was measured in)
+    string ThighInfo(Vector3 p)
+    {
+        var ul = anim.GetBoneTransform(HumanBodyBones.LeftUpperLeg); var ll = anim.GetBoneTransform(HumanBodyBones.LeftLowerLeg); if (!ul || !ll) return "";
+        Vector3 a = ul.position, ab = ll.position - a; float t = Vector3.Dot(p - a, ab) / ab.sqrMagnitude; var d = p - (a + ab * t); var hp = transform.InverseTransformPoint(a); var kp = transform.InverseTransformPoint(ll.position);
+        return $"; left thigh: {t:F2} of the way down it, {d.magnitude * 100f:F1} cm from its bone, hip ({hp.x:F2},{hp.y:F2},{hp.z:F2}) knee ({kp.x:F2},{kp.y:F2},{kp.z:F2})";
+    }
     void Clear(List<Vector3> path, int ends)
     {
         if (gFront == null) return;
@@ -133,7 +139,7 @@ public class Slings : MonoBehaviour
         // elbow - 7.5 cm round the deltoid, 5 at the elbow - and a strap inside one is lifted out of it along his chest's
         // up (Dec 2026: straight up in the world, it drove the strap into his chest when he leaned forward to run), and
         // that before the strap is laid on his front and back, so those have the last word (pushed out sideways, it was driven in against his neck)
-        Vector3 up = (chest.rotation * chestRest) * Vector3.up;
+        Vector3 up = (chest.rotation * chestRest) * Vector3.up; Vector3 back = (chest.rotation * chestRest) * Vector3.back;
         if (anim && anim.isHuman)
             for (int sd = 0; sd < 2; sd++)
             {
@@ -143,29 +149,38 @@ public class Slings : MonoBehaviour
                 for (int i = ends; i < path.Count - ends; i++)
                 {
                     float t = Mathf.Clamp01(Vector3.Dot(path[i] - a, ab) / l2); var c = a + ab * t;
-                    float r = Mathf.Lerp(0.075f, 0.05f, t) + Margin * 0.5f; var d = path[i] - c;
-                    if (d.sqrMagnitude < r * r) { float du = Vector3.Dot(d, up); path[i] += up * (-du + Mathf.Sqrt(Mathf.Max(0, du * du - d.sqrMagnitude + r * r))); }
+                    float r = Mathf.Lerp(0.092f, 0.05f, t) + Margin * 0.5f; var d = path[i] - c;      // (9 cm at the shoulder: the pad on it; at 7.5 the strap was 2 cm inside it when the firing elbow is drawn back to his ribs)
+                    if (d.sqrMagnitude < r * r)
+                    {
+                        // (a point behind the arm goes out backwards, not up over it: lifted, the strap stood up behind his shoulder as an arc)
+                        var dir = Vector3.Dot(d, back) > 0.02f ? back : up;
+                        float du = Vector3.Dot(d, dir); path[i] += dir * (-du + Mathf.Sqrt(Mathf.Max(0, du * du - d.sqrMagnitude + r * r)));
+                    }
                 }
             }
         // his thighs swing forward of where they were measured when he steps and runs: the top half of each, from the hip
         // joint down (9 cm round, 8 half way to the knee), pushes the strap round his hip straight out from the bone
         // (Dec 2026: 1.3-1.9 cm into the left thigh in a stride)
+        void Thighs()
+        {
         if (anim && anim.isHuman)
             for (int sd = 0; sd < 2; sd++)
             {
                 var ul = anim.GetBoneTransform(sd == 0 ? HumanBodyBones.LeftUpperLeg : HumanBodyBones.RightUpperLeg); var ll = anim.GetBoneTransform(sd == 0 ? HumanBodyBones.LeftLowerLeg : HumanBodyBones.RightLowerLeg);
                 if (!ul || !ll) continue;
-                Vector3 a = ul.position, ab = (ll.position - a) * 0.5f; float l2 = Mathf.Max(1e-4f, ab.sqrMagnitude);
+                Vector3 a = ul.position, ab = (ll.position - a) * 0.68f /* (two thirds of it, Dec 2026: at half, the strap points 17 cm under the hip joint on a stride were past its end and not pushed at all) */; float l2 = Mathf.Max(1e-4f, ab.sqrMagnitude);
                 for (int i = ends; i < path.Count - ends; i++)
                 {
                     // and round the ball of the hip joint above it (Dec 2026: with the knife out and his feet apart the
                     // strap round his right hip, above where the thigh began, was 1.6 cm into it)
                     float t = Vector3.Dot(path[i] - a, ab) / l2; if (t < -0.4f || t > 1f) continue;
                     t = Mathf.Max(0f, t);
-                    var d = path[i] - (a + ab * t); float r = Mathf.Lerp(0.09f, 0.08f, t) + Margin * 0.5f;
+                    var d = path[i] - (a + ab * t); float fb = Mathf.SmoothStep(0, 1, (Mathf.Abs(Vector3.Dot(d.normalized, transform.forward)) - 0.4f) / 0.4f); /* measured Dec 2026: just under the hip joint his buttock and the front of his thigh stand 14.1-14.3 cm from the bone, the side of his hip 12 - a round 12.6 left the back gun's strap 2-10 mm into them on every stride */ float r = Mathf.Lerp(Mathf.Lerp(0.126f, 0.110f, t), Mathf.Lerp(0.158f, 0.112f, t), fb) + Margin * 0.5f;        // (+8 mm, Dec 2026: on the stride and the sprint one strap point was still 1-6 mm into his left hip and thigh)      // (owner, Dec 2026: walking, 1.4 cm into the pocket on his left thigh - the trouser and its pocket stand 2 cm off the leg)
                     if (d.sqrMagnitude < r * r && d.sqrMagnitude > 1e-6f) path[i] = a + ab * t + d.normalized * r;
                 }
             }
+        }
+        Thighs();
         var cr = chest.rotation * chestRest; Quaternion hr = hips ? hips.rotation * hipsRest : cr;
         Vector3 ho = hips ? hips.TransformPoint(hipsOrigin) : chest.position;
         for (int i = ends; i < path.Count - ends; i++)
@@ -191,6 +206,9 @@ public class Slings : MonoBehaviour
             }
             path[i] = p;
         }
+        // and once more after the strap is laid on his hips: that measure is of him standing, and on a stride it laid the
+        // strap back 4-6 mm into the pocket of the thigh that had swung out of it (Dec 2026) - the moving thigh has the last word
+        Thighs();
     }
 
     // one point laid on him as measured, in the frame (rot, o) of a bone that moves with that part of him
@@ -244,12 +262,16 @@ public class Slings : MonoBehaviour
         var path = st.path; int n = path.Count; v.Clear(); nrm.Clear(); tri.Clear();
         var g = st.gun = wc.GunFor(System.Array.IndexOf(straps, st));
         Vector3 axisA = hips ? hips.position : chest.position - transform.up * 0.4f, axisB = chest.position + transform.up * 0.25f;
+        // the webbing lies flat on what it goes round: its face looks away from the middle of its own loop (Dec 2026: it
+        // looked away from his spine, so over the corner of his shoulder it stood on edge - a slab 3 cm proud of his back
+        // that folded over itself at the top, the 'arc' behind his right shoulder)
+        Vector3 mid = chest.position; if (where != BodyGear.InHand && st.pts.Count > 2) { mid = Vector3.zero; for (int k = 1; k < st.pts.Count - 1; k++) mid += st.pts[k]; mid /= st.pts.Count - 2; }
         for (int i = 0; i < n; i++)
         {
             var tan = (path[Mathf.Min(n - 1, i + 1)] - path[Mathf.Max(0, i - 1)]).normalized;
             Vector3 outw;
             if (where == BodyGear.InHand) outw = -g.right;
-            else { var q = ClosestOnSegment(axisA, axisB, path[i]); outw = path[i] - q; if (outw.sqrMagnitude < 1e-6f) outw = transform.forward; }
+            else { var q = Vector3.Lerp(ClosestOnSegment(axisA, axisB, path[i]), mid, 0.85f); outw = path[i] - q; if (outw.sqrMagnitude < 1e-6f) outw = transform.forward; }
             var w = Vector3.Cross(tan, outw).normalized; if (w.sqrMagnitude < 0.5f) w = Vector3.Cross(tan, Vector3.up).normalized;
             var nn = Vector3.Cross(w, tan).normalized;
             if (Vector3.Dot(nn, outw) < 0) nn = -nn;
@@ -422,9 +444,9 @@ public class Slings : MonoBehaviour
             Top(0.20f * s, -0.03f, extra),
             Front(0.15f * s, 0.09f, extra),
             Front(0.0f, -0.06f, extra),
-            Front(-0.10f * s, -0.19f, extra),
-            Side(-s, -0.28f, 0.02f, extra),
-            Back(-0.13f * s, -0.36f, extra),
+            Front(-0.10f * s, -0.15f, extra),           // (owner, Dec 2026: round his hip above the pocket on his thigh, which stands 14 cm out from the bone and came up into the strap at every stride)
+            Side(-s, -0.21f, 0.02f, extra),
+            Back(-0.13f * s, -0.30f, extra),
         };
         // the knife on the left of the carrier and the grenade pouches on the right stand out of it: over them
         for (int i = 0; i < pts.Count; i++)
@@ -480,8 +502,8 @@ public class Slings : MonoBehaviour
                     if (hash.TryGetValue(k0 + new Vector3Int(x, y, z), out var l)) foreach (var j in l) { float d = (pos[j] - p).sqrMagnitude; if (d < best) { best = d; bi = j; } }
                 if (bi < 0) { free++; continue; }
                 if (best > far * far && i > 2 && i < st.path.Count - 3 && transform.InverseTransformPoint(p).y > 1.4f) { far = Mathf.Sqrt(best); var fp = transform.InverseTransformPoint(p); farAt = $" pt {i} ({fp.x:F2},{fp.y:F2},{fp.z:F2})"; }
-                float sd = Vector3.Dot(p - pos[bi], nor[bi]); samples++;
-                if (sd < 0 && best < 0.03f * 0.03f) inside++;
+                float sd = Vector3.Dot(p - pos[bi], nor[bi]); samples++; if (gear.Where[s] == BodyGear.BackFirst && i <= 12) { var vq = Quaternion.Inverse(chest.rotation * chestRest) * (pos[bi] - chest.position); sb.Append($" <{i}: {Mathf.Sqrt(best) * 100f:F1} cm from {who[bi]} ({vq.x:F2},{vq.y:F2},{vq.z:F2}) signed {sd * 100f:F1}>"); }
+                if (sd < 0 && best < 0.03f * 0.03f) { inside++; var ip = transform.InverseTransformPoint(p); sb.Append($" !inside slot {s} pt {i}/{st.path.Count} ({ip.x:F2},{ip.y:F2},{ip.z:F2}) {sd * 100f:F1} cm on {who[bi]}{ThighInfo(p)}!"); }
                 if (sd < least) { least = sd; var lp = transform.InverseTransformPoint(p); where = $" at ({lp.x:F2},{lp.y:F2},{lp.z:F2}) on {who[bi]} pt {i}/{st.path.Count}{OnChest(p)}"; }
             }
             sb.Append($"slot {s} ({(gear.Where[s] == BodyGear.InHand ? "in hand" : gear.Where[s] == BodyGear.Hung ? "hung" : "on the back")}){Highest(st)} closest {(least == float.MaxValue ? "-" : (least * 100f).ToString("F1") + " cm")}{(least < 0.003f ? where : "")}, farthest off him above 1.4 m {far * 100f:F1} cm{farAt}, {free} pts clear of him; ");
@@ -508,6 +530,8 @@ public class Slings : MonoBehaviour
         var run = new System.Text.StringBuilder();
         if (gear.Where[System.Array.IndexOf(straps, st)] == BodyGear.BackSecond)
             for (int i = 0; i < Mathf.Min(st.path.Count, 20); i += 2) { var r = cr * (st.path[i] - chest.position); run.Append($" {i}:({r.x:F2},{r.y:F2},{r.z:F2})"); }
+        if (gear.Where[System.Array.IndexOf(straps, st)] == BodyGear.BackFirst)
+            for (int i = 0; i < Mathf.Min(st.path.Count, 13); i++) { var r = cr * (st.path[i] - chest.position); run.Append($" {i}:({r.x:F3},{r.y:F3},{r.z:F3} back {gBack.At(r.x, r.y, -9f, 0.02f):F3}/{gBack.At(r.x, r.y, -9f):F3})"); }
         return $" [swivel ({sw.x:F2},{sw.y:F2},{sw.z:F2}), highest pt {hi}/{st.path.Count} ({q.x:F2},{q.y:F2},{q.z:F2}), shoulder top there {top:F2}{arm};{run}]";
     }
     // for the probe: a point in the chest's frame as measured, and the surface measured under it

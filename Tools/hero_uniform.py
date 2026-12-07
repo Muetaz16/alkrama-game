@@ -1,5 +1,5 @@
 # The hero's uniform, step 2 (numpy + Pillow): three-colour desert camouflage on his cloth, coyote brown on his plate
-# carrier, chest rig and pouches, desert-tan boots, his black gloves kept. Writes Resources/Uniform/hero_1001.png and
+# carrier, chest rig and pouches, desert-tan boots, sand-tan gloves. Writes Resources/Uniform/hero_1001.png and
 # hero_1002.png (the player only: the squad keeps its olive, the enemy his flat pale khaki - see SoldierUniform).
 #   python Tools/hero_uniform.py <raster dir from Tools/blender/hero_uniform_raster.py> <out dir> [preview dir]
 # The pattern is computed from where each texel is on the body (bind pose, metres), so it runs on across the seams:
@@ -9,13 +9,28 @@
 # centimetres - the original's small digital pattern averages away); fine detail stays in the normal map.
 import sys, os, numpy as np
 from PIL import Image, ImageFilter
-RAS, OUT = sys.argv[1], sys.argv[2]; PREV = sys.argv[3] if len(sys.argv) > 3 else None
+RAS, OUT = sys.argv[1], sys.argv[2]; PREV = sys.argv[3] if len(sys.argv) > 3 and sys.argv[3] != "-" else None
+# The outfits (owner, Dec 2026: one man, uniforms that change on him): which camouflage, and the sleeves down or
+# rolled above the elbow.   python Tools/hero_uniform.py <raster> <out> <preview or -> [desert|wood] [long|rolled]
+#   desert long   -> hero_1001 / hero_1002          desert rolled -> hero_r_1001 (and rolled_1001_normal, shared)
+#   wood long     -> wood_1001 / wood_1002          wood rolled   -> wood_r_1001
+# Rolled: below the elbow pad the sleeve's texels are his forearm - skin, with the turned-up cuff as a band over the
+# elbow - and the cloth's folds are taken out of the normal map there (wrinkled skin read as a tight sleeve).
+CAMO = sys.argv[4] if len(sys.argv) > 4 else "desert"; ROLLED = len(sys.argv) > 5 and sys.argv[5] == "rolled"
+STEM = ("hero" if CAMO == "desert" else "wood") + ("_r" if ROLLED else "")
 TEX = "Assets/Benghazi/Characters/Soldier/Textures/"
 GLOVE, BOOT, CLOTH, GEAR = 1, 2, 3, 4
 def hexc(h): return np.array([int(h[i:i + 2], 16) for i in (1, 3, 5)], np.float32) / 255
 SAND, KHAKI, BROWN = hexc("#C8B699"), hexc("#8E896D"), hexc("#6C5443")
 COYOTE_D, COYOTE, COYOTE_L = hexc("#3A3026"), hexc("#75613F"), hexc("#A48D69")
 BOOT_D, BOOT_L = hexc("#4E3E2D"), hexc("#A88E6B")
+GLOVE_D, GLOVE_M, GLOVE_L = hexc("#4A3D2C"), hexc("#9C8862"), hexc("#CDBB95")      # sand-tan gloves (owner, Dec 2026: black ones did not go with the desert cloth)
+if CAMO == "wood":          # four-colour woodland (his reference pictures): green, brown, black twigs, a light khaki; kit in ranger green, olive boots and gloves
+    W_GREEN, W_BROWN, W_BLACK, W_KHAKI = hexc("#6A7C4C"), hexc("#7D6245"), hexc("#2B2C25"), hexc("#B8AE86")      # (a third lighter than the cloth in the picture: in the game's light the first ones read as black)
+    COYOTE_D, COYOTE, COYOTE_L = hexc("#2A2F20"), hexc("#5E6846"), hexc("#98A27A")
+    BOOT_D, BOOT_L = hexc("#363224"), hexc("#857C5A")
+    GLOVE_D, GLOVE_M, GLOVE_L = hexc("#30351F"), hexc("#6B7350"), hexc("#A3AB82")
+SKIN = np.array([0.635, 0.503, 0.435], np.float32) * 0.86 * 0.94      # his face's (Tools/hero_head.py, with its material's tint), a shade more sun on the forearm
 
 # 3-D value noise (a hashed lattice, smoothstep between), and its octaves
 rng = np.random.default_rng(1977); PERM = rng.permutation(256); PERM = np.concatenate([PERM, PERM]); VAL = rng.random(256).astype(np.float32)
@@ -60,9 +75,24 @@ for mat, name in ((0, "1001"), (1, "1002")):
         green = g > tg
         brown = ((np.abs(g - tg) < 0.028) & (e > 0.50)) | (s > np.quantile(s, 0.955))      # streaks: on blob edges, and a few free
         c = np.where(green[:, None], KHAKI, SAND); c = np.where(brown[:, None], BROWN, c)
+        if CAMO == "wood":
+            k2 = fbm(p * 3.1 + 11.0); b2 = fbm(p * np.array([5.5, 5.5, 3.0]) + 59.0)
+            c = np.where((g > np.quantile(g, 0.52))[:, None], W_BROWN, W_GREEN)                        # green and brown in large shapes, about half and half
+            c = np.where((k2 > np.quantile(k2, 0.80))[:, None], W_KHAKI, c)                            # light khaki patches over a fifth of it
+            c = np.where((((np.abs(b2 - np.quantile(b2, 0.5)) < 0.020) & (e > 0.42)) | (s > np.quantile(s, 0.93)))[:, None], W_BLACK, c)      # black: thin branching shapes
         c = c * (1 + 0.05 * (fbm(p * 22.0 + 5.0, 2)[:, None] - 0.5))              # the cloth's own mottling
         shade = np.clip(l24[cl] / np.maximum(l96[cl], 1e-3), 0.72, 1.15) ** 0.8     # folds and creases, large scale only
         col[cl] = c * shade[:, None]
+        if ROLLED:
+            ax = np.abs(pos[..., 0])                              # the arms run out along x in the bind pose: elbow pad about 0.43, glove from 0.63
+            skinw = np.clip((ax - 0.395) / 0.006, 0, 1) * cl; cuff = np.clip((ax - 0.362) / 0.004, 0, 1) * np.clip((0.398 - ax) / 0.004, 0, 1) * cl      # (rolled above the elbow, as in his pictures: the pad sits on the bare arm; under it the roll was hidden)
+            pp = pos.reshape(-1, 3).astype(np.float64)
+            mott = (1 + 0.05 * (fbm(pp * 60.0 + 3.0, 3) - 0.5) + 0.03 * (fbm(pp * 400.0, 2) - 0.5)).reshape(pos.shape[:2])
+            under = 1 - 0.10 * np.clip(-(pos[..., 2] - 1.39) / 0.03, 0, 1)                             # the under-side of the forearm a little paler-shadowed
+            sk = SKIN[None, None, :] * (mott * under)[..., None]
+            col = col * (1 - skinw[..., None]) + sk * skinw[..., None]
+            col = col * (1 - 0.38 * cuff[..., None] * (0.5 + 0.5 * np.sin(ax * 1400.0))[..., None])        # the cuff: the roll's turns, darker in their folds
+            ROLLMASK = skinw
         # the soldier's own neck and head under the scan: where a bit of it shows at the nape (behind the scan's
         # neck) it must read as the shadow under his hair, not as light camouflage
         nape = np.clip((pos[..., 2] - 1.555) / 0.03, 0, 1) * cl
@@ -80,7 +110,9 @@ for mat, name in ((0, "1001"), (1, "1002")):
         v = lum[bo]; q0, q1 = np.percentile(v, 3), np.percentile(v, 97)
         col[bo] = ramp((v - q0) / max(q1 - q0, 1e-3), BOOT_D, (BOOT_D + BOOT_L) / 2, BOOT_L)
     gl = lab == GLOVE
-    col[gl] = orig[gl]                                                          # the black gloves as they were
+    if gl.any():                                                                # the gloves in sand tan, their own light and dark kept (seams, knuckle pads, palm)
+        v = lum[gl]; q0, q1 = np.percentile(v, 3), np.percentile(v, 97)
+        col[gl] = ramp((v - q0) / max(q1 - q0, 1e-3), GLOVE_D, GLOVE_M, GLOVE_L)
     col = dilate(col, lab)
     # full size: the colour field up, and the original's fine detail (stitching, webbing, buckles) on the gear back on
     colB = np.asarray(Image.fromarray((np.clip(col[::-1], 0, 1) * 255).astype(np.uint8)).resize((W, W), Image.BILINEAR)).astype(np.float32) / 255
@@ -88,10 +120,15 @@ for mat, name in ((0, "1001"), (1, "1002")):
     o = np.asarray(big).astype(np.float32) / 255; ol = o.mean(-1)
     olb = np.asarray(Image.fromarray((ol * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(3))).astype(np.float32) / 255
     fine = np.clip(ol / np.maximum(olb, 1e-3), 0.6, 1.5)
-    gearlike = (labB == GEAR) | (labB == BOOT)
+    gearlike = (labB == GEAR) | (labB == BOOT) | (labB == GLOVE)
     res = np.where(gearlike[..., None], colB * fine[..., None], colB)
-    res = np.where((labB == GLOVE)[..., None], o, res)
     os.makedirs(OUT, exist_ok=True)
-    Image.fromarray((np.clip(res, 0, 1) * 255).astype(np.uint8)).save(f"{OUT}/hero_{name}.png")
-    if PREV: Image.fromarray((np.clip(res, 0, 1) * 255).astype(np.uint8)).resize((768, 768)).save(f"{PREV}/hero_{name}_small.png")
+    if ROLLED and mat == 1: continue                              # (the kit, gloves and boots are the long-sleeved outfit's)
+    Image.fromarray((np.clip(res, 0, 1) * 255).astype(np.uint8)).resize((2048, 2048), Image.LANCZOS).save(f"{OUT}/{STEM}_{name}.png")       # (the game imports them at 2048)
+    if PREV: Image.fromarray((np.clip(res, 0, 1) * 255).astype(np.uint8)).resize((768, 768)).save(f"{PREV}/{STEM}_{name}_small.png")
+    if ROLLED and mat == 0:
+        nm = np.asarray(Image.open(TEX + "Ch15_1001_Normal.png").convert("RGB").resize((2048, 2048), Image.LANCZOS)).astype(np.float32) / 255
+        mk = np.asarray(Image.fromarray((np.clip(ROLLMASK[::-1], 0, 1) * 255).astype(np.uint8)).resize((2048, 2048), Image.BILINEAR).filter(ImageFilter.GaussianBlur(2))).astype(np.float32)[..., None] / 255
+        flat = np.array([0.5, 0.5, 1.0], np.float32)
+        Image.fromarray((np.clip(nm * (1 - mk) + flat * mk, 0, 1) * 255).astype(np.uint8)).save(f"{OUT}/rolled_1001_normal.png")
     print(f"[hero uniform] {name}: written ({W} px); texels cloth {(lab == CLOTH).sum()}, gear {(lab == GEAR).sum()}, boot {(lab == BOOT).sum()}, glove {(lab == GLOVE).sum()}")

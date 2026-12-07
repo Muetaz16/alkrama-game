@@ -190,7 +190,7 @@ public class WetFx : MonoBehaviour
                 float th = d.trail * H, tw = Mathf.Max(2f, r * 0.45f);
                 GUI.DrawTexture(new Rect(px - tw * 0.5f, py - th, tw, th), trailTex);
             }
-            GUI.color = new Color(1, 1, 1, a * 0.85f);
+            GUI.color = new Color(1, 1, 1, a * 0.55f);       // (owner, Dec 2026: with a hard rim they read as bubbles floating round him)
             GUI.DrawTexture(new Rect(px - r, py - r * (d.runs ? 1.18f : 1f), r * 2, r * 2 * (d.runs ? 1.18f : 1f)), dropTex);
         }
         GUI.color = Color.white;
@@ -212,7 +212,7 @@ public class WetFx : MonoBehaviour
                 float shade = edge * Mathf.Clamp01(0.4f + v * 0.6f);
                 var c = new Color(0.78f + lower * 0.22f + hl, 0.86f + lower * 0.14f + hl, 0.92f + lower * 0.08f + hl, 0f);
                 c = Color.Lerp(c, new Color(0.10f, 0.14f, 0.17f), shade * 0.8f);
-                c.a = Mathf.Clamp01(0.10f + lower * 0.30f + edge * 0.55f + hl * 0.9f) * Mathf.SmoothStep(1f, 0.93f, r);
+                c.a = Mathf.Clamp01(0.06f + lower * 0.22f + edge * 0.20f + hl * 0.7f) * Mathf.SmoothStep(1f, 0.93f, r);
                 dropTex.SetPixel(x, y, c);
             }
         dropTex.Apply();
