@@ -37,7 +37,7 @@ PAD_D, PAD, PAD_L = (hexc("#3B3A2B"), hexc("#7C7658"), hexc("#A39C7C")) if CAMO 
 SOLE = hexc("#2A251E"); SOLE_Z = 0.022
 HEM = 0.985          # the shirt's lower edge (bind pose, metres)
 NECK_Y = -0.02; V_HALF = 50.0; V_LOW = 1.468; V_TOP = 1.553      # the neck's middle (bind pose), and the collar's opening: its half angle, the top button, the top of the stand
-SKIN = np.array([0.858, 0.678, 0.624], np.float32)      # his face's own colour (warmed with it to his new front photograph, Dec 2026) (Tools/hero_head.py: fair since 7 Dec 2026, when it was matched to his photographs - the forearm had stayed at the old 0.635 0.503 0.435 and read a quarter darker than his neck; owner: "make it one with his face"). It was 0.81 of it ("a shade more sun"): beside the coyote carrier the forearm then read a third darker than his cheek in the game (measured in the set-up screen, Dec 2026)
+SKIN = np.array([0.841, 0.698, 0.627], np.float32)      # his face's own colour (warmed with it to his new front photograph, Dec 2026) (Tools/hero_head.py: fair since 7 Dec 2026, when it was matched to his photographs - the forearm had stayed at the old 0.635 0.503 0.435 and read a quarter darker than his neck; owner: "make it one with his face"). It was 0.81 of it ("a shade more sun"): beside the coyote carrier the forearm then read a third darker than his cheek in the game (measured in the set-up screen, Dec 2026)
 
 # 3-D value noise (a hashed lattice, smoothstep between), and its octaves
 rng = np.random.default_rng(1977); PERM = rng.permutation(256); PERM = np.concatenate([PERM, PERM]); VAL = rng.random(256).astype(np.float32)
@@ -220,6 +220,17 @@ for mat, name in ((0, "1001"), (1, "1002")):
         flat = np.maximum.reduce([ndimage.gaussian_filter(ghost.astype(np.float32), 3), hips * 0.95, throat.astype(np.float32), tube * 0.8])
         print(f"[hero uniform] {name}: his throat {int((throat > 0.5).sum())} texels of skin in the collar's opening; normals smoothed over {int((flat > 0.5).sum())} texels")
     col = dilate(col, lab)
+    # THE COLLAR'S OWN PATCH (Assets/Editor/HeroCollar.cs: U0 0.752, V0 0.006, 0.4 of the sheet a metre). A pressed collar in
+    # the shirt's print: no folds, the print from another part of the bolt, a little shade along the fold where it turns
+    # down. An empty corner of the sheet, so nothing else is drawn there.
+    if mat == 0:
+        cu0, cv0, cpm = 0.752, 0.006, 0.4; r0, r1 = int(cv0 * N) - 4, int((cv0 + 0.045) * N); c0, c1 = int(cu0 * N) - 4, int((cu0 + 0.093) * N)
+        rr, cc = np.mgrid[r0:r1, c0:c1]; run = (cc / N - cu0) / cpm; down = (rr / N - cv0) / cpm
+        pc = np.stack([run, np.full_like(run, 0.62), 1.48 - down], -1).reshape(-1, 3).astype(np.float64) + np.array([5.1, 0.0, 2.3])
+        cc_, _, _ = camo(pc); fold_sh = 1 - 0.16 * np.exp(-np.clip(down, 0, None) / 0.004)
+        col[r0:r1, c0:c1] = cc_.reshape(rr.shape + (3,)) * fold_sh[..., None]
+        COLLAR = np.zeros(lab.shape, np.float32); COLLAR[r0:r1, c0:c1] = 1
+        lab = lab.copy(); lab[r0:r1, c0:c1] = CLOTH          # (so the full-size sheet keeps it as cloth)
     # full size: the colour field up, and the original's fine detail (stitching, webbing, buckles) on the gear back on
     colB = np.asarray(Image.fromarray((np.clip(col[::-1], 0, 1) * 255).astype(np.uint8)).resize((W, W), Image.BILINEAR)).astype(np.float32) / 255
     labB = np.asarray(Image.fromarray(dilate(lab[..., None].astype(np.float32), lab)[::-1, :, 0].astype(np.uint8)).resize((W, W), Image.NEAREST))
@@ -248,7 +259,7 @@ for mat, name in ((0, "1001"), (1, "1002")):
         gv, gu = np.gradient(ndimage.gaussian_filter(hgt, 1.2)); texel = 0.00085          # metres a texel on the trousers
         nrm = np.stack([-gu / texel, -gv / texel, np.ones_like(gu)], -1); nrm /= np.linalg.norm(nrm, axis=-1, keepdims=True)
         tgt = (nrm * 0.5 + 0.5)[::-1]
-        mk = np.maximum(flat, 0.75 * ndimage.gaussian_filter((POCKETH > 0).astype(np.float32), 2))[::-1]          # (the pocket's own relief over the cloth's there)
+        mk = np.maximum.reduce([flat, 0.75 * ndimage.gaussian_filter((POCKETH > 0).astype(np.float32), 2), COLLAR])[::-1]          # (the collar's patch: flat)          # (the pocket's own relief over the cloth's there)
         if ROLLED: mk = np.maximum(mk, np.clip(ROLLMASK[::-1], 0, 1))
         mk = np.asarray(Image.fromarray((np.clip(mk, 0, 1) * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(2))).astype(np.float32)[..., None] / 255
         Image.fromarray((np.clip(nm * (1 - mk) + tgt * mk, 0, 1) * 255).astype(np.uint8)).save(f"{OUT}/" + ("rolled_1001_normal.png" if ROLLED else "clean_1001_normal.png"))

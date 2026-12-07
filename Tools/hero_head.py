@@ -141,7 +141,8 @@ lo = np.where(skinm & (gf(w, 28) > 0.05), lo, mean_skin.mean())
 dm = float(np.median((lum0 / np.maximum(lo, 1e-3))[w > 0]))             # how the skin's texels sit against their own surroundings, typically
 lum_s = lum0 + (lo * dm - lum0) * nearhair         # (skin at the hairline: never darker than the skin beside it - the old picture's hair shadow is not skin)
 flat = (lo / mean_skin.mean()) ** -(0.66 + 0.30 * np.clip(np.exp(-((np.abs(A) - half) / 0.020) ** 2 - ((Hh - 0.006) / 0.016) ** 2) * (D > 0), 0, 1))
-SKIN = np.array([0.858, 0.678, 0.624], np.float32)        # (owner, 7 Dec 2026, later: his new front photograph, forehead 205 162 149 - warmer and fuller in colour than the 0.870 0.722 0.648 taken from the first two (246 210 191); its hue at about the old brightness, a little darker; the 0.635 0.503 0.435 olive tan before those was too dark)
+SKIN = np.array([0.841, 0.698, 0.627], np.float32)        # (owner, Dec 2026, "match the skin": beside his front photograph in the game his skin read pink - green 4 % low against red, the photo's g/r 0.80 and b/r 0.74, the game's 0.76 and 0.72; green up 5 %, blue 2.5 %, all 2 % darker)
+# (owner, 7 Dec 2026, later: his new front photograph, forehead 205 162 149 - warmer and fuller in colour than the 0.870 0.722 0.648 taken from the first two (246 210 191); its hue at about the old brightness, a little darker; the 0.635 0.503 0.435 olive tan before those was too dark)
 #                 # his skin in the photos: light olive, warm, not red
 tint = base / np.maximum(lum0, 1e-3)[..., None]; tint_mean = mean_skin / mean_skin.mean()
 tint = mix(tint, np.broadcast_to(tint_mean, tint.shape), nearhair)        # (the halo's pale pink is not his colour)
@@ -236,7 +237,7 @@ def brow(sign):
     a = (A - ma) * sign                                             # outward from the middle of the face
     t = (a - 0.008) / 0.047                                         # 0 at the nose end, 1 at the temple end
     centre = 0.0128 + 0.0018 * np.sin(np.clip(t, 0, 1) * np.pi * 0.62) - 0.0040 * np.clip(t - 0.62, 0, 1) / 0.38
-    thick = 0.0064 * (1 - 0.55 * np.clip(t, 0, 1) ** 1.5)        # (his photos: 7 mm deep by the nose, a fine point at the temple - 0.0078 read as two caterpillars)
+    thick = 0.0072 * (1 - 0.55 * np.clip(t, 0, 1) ** 1.5)        # (his photos: 7 mm deep by the nose, a fine point at the temple - 0.0078 read as two caterpillars)
     w = sstep(1.18, 0.30, np.abs(Hh - centre) / thick) * sstep(-0.06, 0.16, t) * sstep(1.06, 0.62, t)      # (soft all round: thinning to nothing at the nose, the temple, above and below)
     return w * (NF > 0.05) * (D > 0.0)
 bw = (brow(1) + brow(-1)) * ok
@@ -553,10 +554,11 @@ if os.environ.get("HERO_FINE", "1") != "0":
     col = col * lidmul[..., None]                                              # the lids' lines and the lashes, hair by hair
     lumf = col.mean(-1); reff = np.maximum(local.mean(-1), 1e-3)
     bzone = sstep(0.003, 0.008, Hh) * sstep(0.028, 0.021, Hh) * sstep(0.064, 0.054, aa_) * sstep(0.003, 0.009, aa_) * (D > 0) * (NF > 0.05) * (1 - np.clip(eyes_w * 3, 0, 1)) * (1 - np.clip(hw_full * 2, 0, 1))
-    bph = sstep(0.92, 0.66, lumf / reff) * bzone                               # his brows where the photograph has them
+    bph = sstep(0.95, 0.70, lumf / reff) * bzone                               # his brows where the photograph has them
+    #     # (owner, Dec 2026, "the eyes, the brows and the age - fix them": beside his photograph his brows read thin and pale - taken a little wider of the photograph's dark, the hairs denser and darker)
     bh2 = fbm(np.stack([(A - ma) * 420 + Hh * 260 * np.sign(A - ma), Hh * 5200 - np.abs(A - ma) * 1500, D * 0], -1), 2)        # (finer and longer than the first drawing's, lying outward and up: those read as stubble)
     bhair = sstep(0.40, 0.50, bh2)
-    col = mix(col, BROW * 0.85, bph * bhair * 0.70); col = mix(col, np.minimum(col * 1.06, local), bph * (1 - bhair) * 0.25)      # hairs, and the skin between them
+    col = mix(col, BROW * 0.75, np.clip(bph * 1.15, 0, 1) * bhair * 0.86); col = mix(col, np.minimum(col * 1.06, local), bph * (1 - bhair) * 0.25)      # hairs, and the skin between them
     bden = bph * bhair                                                         # (the relief follows these, not the old drawn brow: its hairs stood as grains on the bare skin round the photograph's)
     col = col * (1 - 0.13 * lipl * np.clip(lipm, 0, 1))[..., None]             # the fine creases down his lips
     col = col * (1 - 0.16 * np.clip(line, 0, 1) * G(Hh - mh, 0.0006))[..., None]        # the line between them, a hair's breadth
@@ -570,14 +572,14 @@ if os.environ.get("HERO_FINE", "1") != "0":
     def _fold(ax, ay, bx, by, wd):
         t = np.clip(((aa_ - ax) * (bx - ax) + (Hh - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2), 0, 1)
         return G(np.hypot(aa_ - ax - t * (bx - ax), Hh - ay - t * (by - ay)), wd) * np.sin(np.pi * np.clip(t, 0.06, 0.94))
-    MAT = float(os.environ.get("HERO_MATURE", "1.0"))
+    MAT = float(os.environ.get("HERO_MATURE", "1.5"))        # (1.5 since Dec 2026: "the age": at 1 he still read ten years younger than his photograph)
     deep = (0.075 * G(Hh - 0.0095, 0.0055) * G(aa_ - 0.028, 0.019) + 0.060 * G(Hh + 0.016, 0.012) * G(aa_ - 0.0125, 0.0045)
             + 0.060 * _fold(0.011, -0.011, 0.034, -0.021, 0.0035) + 0.070 * _fold(0.019, mh + 0.027, 0.034, mh - 0.006, 0.0032)
             + 0.060 * G(Hh + 0.052, 0.014) * G(aa_ - 0.046, 0.012) + 0.050 * G(Hh - (mh - 0.0125), 0.0035) * G(aa_, 0.012))
     deep = blur((deep * 3.1).astype(np.float32), 3 * K)          # (at 7 % it could not be seen in the game at all: the lamps there are brighter than the shade was deep)
     col = col * (1 - MAT * fz * np.clip(deep, 0, 0.28))[..., None]
     flush = np.clip(G(Hh + 0.026, 0.016) * G(aa_ - 0.036, 0.018) + 0.8 * G(Hh + 0.028, 0.008) * G(aa_, 0.011), 0, 1) * fz * MAT
-    col = col * (1 + flush[..., None] * np.array([0.030, -0.020, -0.025], np.float32))
+    col = col * (1 + flush[..., None] * np.array([0.015, -0.010, -0.012], np.float32))        # (halved, Dec 2026: the end of his nose read pink beside his photograph)
     print(f"[hero head] depth of tone: shade to {float((fz * np.clip(deep, 0, 0.28)).max()) * 100:.1f} %, over {float((fz * deep > 0.02).mean()) * 100:.2f} % of the sheet")
 if os.environ.get("HERO_RULER"):        # (a measuring picture, never installed: a dark line every 10 mm of height on the back of his neck, a thick one every 50; the sewn-on piece reddened, the eased part greened)
     rz = (D < -0.03) & (Hh < -0.03)
@@ -669,7 +671,7 @@ def fold(ax, ay, bx, by, wd):
     return G(np.hypot(aa - ax - t * (bx - ax), Hh - ay - t * (by - ay)), wd) * np.sin(np.pi * np.clip(t, 0.06, 0.94))
 nlf = fold(0.019, mh + 0.027, 0.034, mh - 0.006, 0.0030); trough = fold(0.011, -0.011, 0.034, -0.021, 0.0030)
 forms4 = (-0.0010 * nlf + 0.0005 * fold(0.027, mh + 0.027, 0.042, mh - 0.004, 0.0060) - 0.0006 * trough
-          + 0.0006 * G(Hh - (mh - 0.018), 0.010) * G(aa - 0.058, 0.008) * sstep(-0.06, -0.01, D)) * fw * float(os.environ.get("HERO_MATURE", "1.0"))
+          + 0.0006 * G(Hh - (mh - 0.018), 0.010) * G(aa - 0.058, 0.008) * sstep(-0.06, -0.01, D)) * fw * float(os.environ.get("HERO_MATURE", "1.5"))
 print(f"[hero head] a face of his age: fold beside the mouth to {forms4.min() * 1000:.2f} mm, cheek and jaw to +{forms4.max() * 1000:.2f} mm")
 forms2 = forms2 + forms4
 # his face against his two new photographs (owner, Dec 2026: "match them"): what differed, front and profile, as
@@ -681,8 +683,10 @@ forms2 = forms2 + forms4
 ntip = (ok & (np.abs(A) < 0.006) & (Hh < -0.015) & (Hh > -0.07)); ntH = float(Hh[ntip][np.argmax(D[ntip])]) if ntip.any() else -0.045
 forms5 = (0.0011 * G(Hh - 0.013, 0.0045) * G(aa - 0.020, 0.012)                          # inner brow forward and down over the eye
           - 0.0005 * G(Hh - 0.021, 0.004) * G(aa - 0.016, 0.010)                         # (its raised inner end let down)
-          + 0.0009 * G(Hh - 0.0075, 0.0030) * G(aa - 0.032, 0.013)                       # the lid's fold filled: a heavier upper lid
-          + 0.0016 * G(Hh - (ntH - 0.003), 0.006) * G(A, 0.0075) * sstep(0.2, 0.6, NF)   # the tip of the nose further out, a little lower
+          + 0.0013 * G(Hh - 0.0075, 0.0030) * G(aa - 0.032, 0.013)                       # the lid's fold filled: a heavier upper lid
+          + 0.0000 * G(Hh - (ntH - 0.003), 0.006) * G(A, 0.0075) * sstep(0.2, 0.6, NF)   # (the tip of the nose further out: taken back, Dec 2026 - measured in his profile it stands only 13 mm ahead of his chin, the head's 18)
+          + 0.0032 * G(Hh - 0.007, 0.0065) * G(A, 0.0065) * sstep(0.2, 0.6, NF)          # the root of his nose filled: in his profile the bridge runs straight out of the forehead,
+          + 0.0018 * G(Hh + 0.008, 0.0075) * G(A, 0.0060) * sstep(0.2, 0.6, NF)          # the head's sank 23 mm behind the tip between his eyes; its upper bridge with it
           + 0.0014 * G(Hh + 0.092, 0.011) * G(A, 0.016) * sstep(0.1, 0.5, NF)            # the ball of the chin forward
           + 0.0018 * G(Hh + 0.104, 0.008) * G(A, 0.020) * sstep(-0.2, -0.6, NU)) * fw     # and its underside lower: the face a little longer
 print(f"[hero head] his face to his new photographs: nose tip at {ntH * 1000:.0f} mm under his eyes; brow, lid, nose and chin out by up to {forms5.max() * 1000:.2f} mm")

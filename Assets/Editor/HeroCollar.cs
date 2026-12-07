@@ -10,7 +10,7 @@ using UnityEngine;
 //     middle, to the top button at the pit of the throat; each leaf ends in a point over the carrier's strap;
 //   - every point takes the bones and weights of the body's nearest point, and the mesh the body's bind poses, so it
 //     is skinned by the same skeleton and bends with the neck and chest as the stand does;
-//   - it is drawn from a clean patch of the cloth sheet (the thigh), so it wears whatever outfit the body wears.
+//   - it is drawn from a patch of the cloth sheet of its own (see U0), so it wears whatever outfit the body wears.
 // The body's mesh is only read. SoldierUniform puts the collar on the player (a renderer beside the body's).
 //   Unity -batchmode -executeMethod HeroCollar.Build
 public static class HeroCollar
@@ -18,7 +18,11 @@ public static class HeroCollar
     const string Body = "Assets/Benghazi/Characters/Player/PlayerBody.asset", Out = "Assets/Benghazi/Resources/Uniform/PlayerCollar.asset";
     const float VHalf = 50f, VLow = 1.468f, VTop = 1.553f;          // as NECK / V_* in Tools/hero_uniform.py
     const float Hem = 0.985f;          // as HEM in Tools/hero_uniform.py
-    const float U0 = 0.337f, V0 = 0.497f, PerMetre = 0.5f;           // the clean patch of the cloth sheet, and its scale
+    // the collar's own patch of the cloth sheet, and its scale (owner, Dec 2026: "the collar as in my picture" - it was drawn
+    // from the thigh at 0.337 0.497, and carried the thigh's khaki blot and creases onto a pressed collar). An empty corner
+    // of the sheet: Tools/hero_uniform.py paints the shirt's print there, flat, and Tools/uniform_clean.py copies the
+    // thigh's cloth into it for the outfits it makes.
+    public const float U0 = 0.752f, V0 = 0.006f, PerMetre = 0.4f;
 
     // the point of a triangle nearest to p, and its weights on the three corners
     static Vector3 Closest(Vector3 p, Vector3 a, Vector3 b, Vector3 c, out Vector3 w)

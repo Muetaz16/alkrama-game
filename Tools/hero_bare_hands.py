@@ -12,7 +12,7 @@ from PIL import Image, ImageFilter
 from scipy import ndimage
 RAS = sys.argv[1]; TEX = "Assets/Benghazi/Characters/Soldier/Textures/"; OUT = "Assets/Benghazi/Resources/Uniform/"
 GLOVE = 1
-SKIN = np.array([0.858, 0.678, 0.624], np.float32)      # his face's colour (Tools/hero_head.py)
+SKIN = np.array([0.841, 0.698, 0.627], np.float32)      # his face's colour (Tools/hero_head.py)
 lab = np.load(f"{RAS}/lab_1.npy")[::-1]; pos = np.load(f"{RAS}/pos_1.npy")[::-1]      # (image rows: top = v 1)
 gl = (lab == GLOVE)
 N = 2048

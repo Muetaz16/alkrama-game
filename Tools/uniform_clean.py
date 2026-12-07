@@ -16,7 +16,7 @@ from scipy import ndimage
 from scipy.spatial import cKDTree
 RAS = sys.argv[1]; TEX = "Assets/Benghazi/Characters/Soldier/Textures/"; OUT = "Assets/Benghazi/Resources/Uniform/"
 NECK_Y, V_HALF, V_LOW, V_TOP, HEM = -0.02, 50.0, 1.468, 1.553, 0.985          # as in hero_uniform.py
-SKIN = np.array([0.635, 0.503, 0.435], np.float32)
+SKIN = np.array([0.841, 0.698, 0.627], np.float32)          # (his face's colour, Tools/hero_head.py)
 def load(path, n): return np.asarray(Image.open(path).convert("RGB").resize((n, n), Image.LANCZOS))[::-1].astype(np.float32) / 255      # row 0 = v 0
 def save(a, path): Image.fromarray((np.clip(a[::-1], 0, 1) * 255).astype(np.uint8)).save(path)
 
@@ -56,7 +56,11 @@ def cloth(img):
     out = img.copy(); out[ghost] = img[clean][gi]; out[stand] = img[clean & sh][si]
     out = out * (1 - 0.28 * hemsh[..., None])
     sk = SKIN[None, None, :] * (0.97 - 0.14 * np.exp(-np.clip(over, 0, 1) / 0.014))[..., None]
-    return out * (1 - throat[..., None]) + sk * throat[..., None]
+    out = out * (1 - throat[..., None]) + sk * throat[..., None]
+    # the collar's own patch (Assets/Editor/HeroCollar.cs U0 0.752, V0 0.006): the thigh's cloth it was drawn from before
+    r0, c0, h, w = int(0.006 * N) - 4, int(0.752 * N) - 4, int(0.045 * N) + 4, int(0.093 * N) + 4; ro, co = int(0.497 * N), int(0.337 * N)
+    out[r0:r0 + h, c0:c0 + w] = out[ro:ro + h, co:co + w]
+    return out
 print(f"[clean] cloth: {ghost.sum()} texels of kit print taken from clean cloth, the collar's stand {stand.sum()}, his throat {(throat > 0.5).sum()}")
 
 save(back_panel(load(TEX + "Ch15_1002_Diffuse.png", N)), f"{RAS}/Ch15_1002_clean.png")
