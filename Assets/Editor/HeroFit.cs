@@ -210,6 +210,126 @@ public static class HeroFit
         string note = $"elbows evened ({loose} loose points left out of the measure): {moved} points, out by up to {outMost * 1000:F1} mm, in by up to {-inMost * 1000:F1} mm";
         System.IO.File.WriteAllText(MarkE, note + System.Environment.NewLine); AssetDatabase.Refresh(); Debug.Log("[hero fit] " + note + ";" + said);
     }
+    const string MarkP = "Assets/Editor/HeroFit.pelvis.txt";
+    /// <summary>The front of his trousers lies flat (owner, Dec 2026: "the bulge at the front of the pelvis, at once"). The body
+    /// under the cloth was modelled bare: a mound stood 8-16 mm proud of the thighs between the legs, with a fold under it
+    /// and a crease to each side. The front of the trousers is taken as a height over (across, up) and eased toward its own
+    /// wide mean - in fully where it stands proud, out by half where it is creased - from the top of the legs to under the
+    /// shirt's edge; then the normals there are taken again from the triangles. Points only move front to back: no point,
+    /// triangle, weight or UV is added or taken away. Once: a note beside this file says it was done.</summary>
+    public static void Pelvis()
+    {
+        if (System.IO.File.Exists(MarkP)) { Debug.Log("[hero fit] pelvis: already flattened (" + System.IO.File.ReadAllText(MarkP).Trim() + ") - nothing done"); return; }
+        var m = AssetDatabase.LoadAssetAtPath<Mesh>(Coarse); if (!m) { Debug.LogError("[hero fit] no coarse mesh"); return; }
+        var v = m.vertices; var nr = m.normals;
+        var used = new bool[v.Length]; for (int sub = 0; sub < m.subMeshCount; sub++) foreach (int i in m.GetTriangles(sub)) used[i] = true;
+        var F = new List<int>(); for (int i = 0; i < v.Length; i++) if (used[i] && Mathf.Abs(v[i].x) < 0.24f && v[i].y > 0.63f && v[i].y < 1.08f && nr[i].z > 0.05f) F.Add(i);          // (down onto the tops of the thighs: the creases that run out from between his legs drew a pouch there)
+        float Win(Vector3 q) => Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.20f, 0.13f, Mathf.Abs(q.x))) * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.70f, 0.75f, q.y)) * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.99f, 0.93f, q.y));
+        string Proud() { float mid = -9, side = -9; foreach (int i in F) { if (v[i].y < 0.83f || v[i].y > 0.90f) continue; float ax = Mathf.Abs(v[i].x); if (ax < 0.025f) mid = Mathf.Max(mid, v[i].z); else if (ax > 0.07f && ax < 0.11f) side = Mathf.Max(side, v[i].z); } return $"{(mid - side) * 1000:F1} mm"; }
+        string before = Proud(); int moved = 0; float inMost = 0, outMost = 0; var z0 = new float[v.Length]; foreach (int i in F) z0[i] = v[i].z;
+        for (int it = 0; it < 4; it++)          // (twice, and the creases filled by half, left the folds to either side: the screen's contact shade still drew them dark)
+        {
+            var nz = new float[F.Count];
+            for (int a = 0; a < F.Count; a++)
+            {
+                var q = v[F[a]]; float w = Win(q); nz[a] = q.z; if (w < 1e-3f) continue; float sum = 0, cnt = 0;
+                foreach (int j in F) { var r = v[j]; if (Mathf.Abs(r.z - q.z) > 0.03f) continue; float dx = (r.x - q.x) / 0.06f, dy = (r.y - q.y) / 0.06f; float g = Mathf.Exp(-(dx * dx + dy * dy)); sum += g * r.z; cnt += g; }
+                float d = sum / cnt - q.z; nz[a] = Mathf.Max(q.z + w * (d < 0 ? 0.7f * d : 0.85f * d), z0[F[a]] - 0.013f);          // (not past the thighs: with no limit the middle went 10 mm hollow)
+            }
+            for (int a = 0; a < F.Count; a++) v[F[a]].z = nz[a];
+        }
+        // the cloth bridges from leg to leg: under the front of the trousers the body dives back 70 mm between the thighs
+        // (a dark pit in the picture). What lies behind the thighs' own front there is brought up to just behind it, its
+        // depth kept in order but pressed to a fifth.
+        int bridged = 0;
+        {
+            const int NB = 16; var lvl = new float[NB]; for (int k = 0; k < NB; k++) lvl[k] = -9f;          // the thighs' front, each centimetre from 0.69 up
+            foreach (int i in F) { float ax = Mathf.Abs(v[i].x); if (ax < 0.05f || ax > 0.11f) continue; int k = Mathf.FloorToInt((v[i].y - 0.69f) * 100f); if (k < 0 || k >= NB) continue; lvl[k] = Mathf.Max(lvl[k], v[i].z); }
+            for (int k = 1; k < NB; k++) if (lvl[k] < -1f) lvl[k] = lvl[k - 1];
+            for (int i = 0; i < v.Length; i++)
+            {
+                var q = v[i]; float ax = Mathf.Abs(q.x); if (!used[i] || ax > 0.05f || q.y < 0.70f || q.y > 0.835f) continue;
+                float f = (q.y - 0.69f) * 100f - 0.5f; int k = Mathf.Clamp(Mathf.FloorToInt(f), 0, NB - 2); float top = Mathf.Lerp(lvl[k], lvl[k + 1], Mathf.Clamp01(f - k)) - 0.007f; if (top < -1f) continue;
+                float depth = top - q.z; if (depth <= 0f || depth > 0.085f) continue;
+                float w = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.05f, 0.025f, ax)) * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.70f, 0.74f, q.y)) * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.835f, 0.815f, q.y));
+                q.z = Mathf.Lerp(q.z, top - 0.2f * depth, w); v[i] = q; bridged++;
+            }
+        }
+        foreach (int i in F) { float d = v[i].z - z0[i]; if (Mathf.Abs(d) < 1e-5f) continue; moved++; inMost = Mathf.Min(inMost, d); outMost = Mathf.Max(outMost, d); }
+        // the light on it, as at the elbow: normals from the triangles as they lie now, one for the points that stand at one place
+        {
+            var acc = new Dictionary<Vector3Int, Vector3>(); float agree = 0;
+            bool In(int i) => Mathf.Abs(v[i].x) < 0.23f && v[i].y > 0.66f && v[i].y < 1.03f && v[i].z > 0f;
+            for (int sub = 0; sub < m.subMeshCount; sub++)
+            {
+                var tri = m.GetTriangles(sub);
+                for (int t = 0; t < tri.Length; t += 3)
+                {
+                    int a = tri[t], b = tri[t + 1], c = tri[t + 2]; if (!In(a) && !In(b) && !In(c)) continue;
+                    var fn = Vector3.Cross(v[b] - v[a], v[c] - v[a]); agree += Vector3.Dot(fn, nr[a]);
+                    foreach (int i in new[] { a, b, c }) { var key = Vector3Int.RoundToInt(v[i] * 20000f); acc.TryGetValue(key, out var s0); acc[key] = s0 + fn; }
+                }
+            }
+            float sgn = agree < 0 ? -1f : 1f;
+            foreach (int i in F)
+            {
+                float w = Win(v[i]); if (w < 1e-3f) continue; if (!acc.TryGetValue(Vector3Int.RoundToInt(v[i] * 20000f), out var f) || f.sqrMagnitude < 1e-16f) continue;
+                f = f.normalized * sgn; if (Vector3.Dot(f, nr[i]) < 0.2f) continue; nr[i] = Vector3.Slerp(nr[i], f, w).normalized;
+            }
+        }
+        m.vertices = v; m.normals = nr; m.RecalculateBounds(); EditorUtility.SetDirty(m); AssetDatabase.SaveAssets();
+        string note = $"pelvis flattened ({bridged} points bridged between the legs): {moved} points, in by up to {-inMost * 1000:F1} mm, out by up to {outMost * 1000:F1} mm; the middle stood {before} proud of the thighs, now {Proud()}";
+        System.IO.File.WriteAllText(MarkP, note + System.Environment.NewLine); AssetDatabase.Refresh(); Debug.Log("[hero fit] " + note);
+    }
+    const string MarkI = "Assets/Editor/HeroFit.inseam.txt";
+    /// <summary>Where the trouser legs meet (owner, Dec 2026: "the shade between the legs"). The body was modelled bare: his
+    /// thighs stand 16 mm apart from the very top, and the dark behind him showed through as a black wedge under the
+    /// front of the trousers. Cloth hangs lower than the body it covers: the inner faces of the thighs are brought
+    /// together for the first hand's breadth under the top (to 3 mm apart, easing back to their own shape by 9 cm lower).
+    /// Points move sideways only; no point, triangle, weight or UV is added or taken away. Once.</summary>
+    public static void Inseam()
+    {
+        if (System.IO.File.Exists(MarkI)) { Debug.Log("[hero fit] inseam: already closed (" + System.IO.File.ReadAllText(MarkI).Trim() + ") - nothing done"); return; }
+        var m = AssetDatabase.LoadAssetAtPath<Mesh>(Coarse); if (!m) { Debug.LogError("[hero fit] no coarse mesh"); return; }
+        var v = m.vertices; var nr = m.normals; int moved = 0; float most = 0;
+        var used = new bool[v.Length]; for (int sub = 0; sub < m.subMeshCount; sub++) foreach (int i in m.GetTriangles(sub)) used[i] = true;
+        for (int i = 0; i < v.Length; i++)
+        {
+            var q = v[i]; float ax = Mathf.Abs(q.x); if (!used[i] || ax < 0.0015f || ax > 0.045f || q.y < 0.69f || q.y > 0.815f) continue;
+            if (nr[i].x * q.x > 0.1f) continue;                                                  // (the inner faces only: those that look across at the other leg)
+            float f = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.69f, 0.75f, q.y)) * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.045f, 0.022f, ax));
+            float to = Mathf.Min(ax, 0.0015f + 0.25f * (ax - 0.0015f)); float d = (to - ax) * f; if (d > -1e-5f) continue;
+            q.x += Mathf.Sign(q.x) * d; v[i] = q; moved++; most = Mathf.Min(most, d);
+        }
+        m.vertices = v; m.RecalculateBounds(); EditorUtility.SetDirty(m); AssetDatabase.SaveAssets();
+        string note = $"inseam closed: {moved} points on the inner faces of his thighs, toward the middle by up to {-most * 1000:F1} mm";
+        System.IO.File.WriteAllText(MarkI, note + System.Environment.NewLine); AssetDatabase.Refresh(); Debug.Log("[hero fit] " + note);
+    }
+    public static void InseamResculpt() { Pelvis(); Inseam(); Resculpt(); }
+    /// <summary>How far his right thigh stands from its bone where the knife's two straps go round it (BodyGear.StrapDown), in
+    /// eight directions - the straps are rings about that bone, and must clear the cloth.</summary>
+    public static void ThighMeasure()
+    {
+        var idx = Bones(out _); var m = AssetDatabase.LoadAssetAtPath<Mesh>(Body); var v = m.vertices; var bw = m.boneWeights; var bp = m.bindposes;
+        var used = new bool[v.Length]; for (int sub = 0; sub < m.subMeshCount; sub++) foreach (int i in m.GetTriangles(sub)) used[i] = true;
+        int bT = idx["RightUpLeg"]; Vector3 hip = bp[bT].inverse.MultiplyPoint(Vector3.zero), knee = bp[idx["RightLeg"]].inverse.MultiplyPoint(Vector3.zero), down = (knee - hip).normalized;
+        var F = Vector3.forward; var R = hip.x < 0 ? Vector3.left : Vector3.right; var o = (R * 0.62f + F * 0.78f); o = (o - down * Vector3.Dot(o, down)).normalized; var side = Vector3.Cross(down, o);
+        var sb = new System.Text.StringBuilder($"hip {hip} knee {knee};");
+        foreach (float d in new[] { 0.125f, 0.245f })
+        {
+            var r = new float[8]; float most = 0;
+            for (int i = 0; i < v.Length; i++)
+            {
+                if (!used[i]) continue; var w = bw[i]; float wt = (w.boneIndex0 == bT ? w.weight0 : 0) + (w.boneIndex1 == bT ? w.weight1 : 0) + (w.boneIndex2 == bT ? w.weight2 : 0) + (w.boneIndex3 == bT ? w.weight3 : 0); if (wt < 0.3f) continue;
+                var q = v[i] - hip; float along = Vector3.Dot(q, down); if (Mathf.Abs(along - d) > 0.016f) continue; var rad = q - down * along;
+                float a = Mathf.Atan2(Vector3.Dot(rad, side), Vector3.Dot(rad, o)); int k = ((Mathf.RoundToInt(a / (Mathf.PI / 4f)) % 8) + 8) % 8; r[k] = Mathf.Max(r[k], rad.magnitude); most = Mathf.Max(most, rad.magnitude);
+            }
+            sb.Append($" at {d * 100:F1} cm down: most {most * 1000:F0} mm; round from 'out' by 45 deg:"); foreach (float x in r) sb.Append($" {x * 1000:F0}");
+            sb.Append(";");
+        }
+        Debug.Log("[hero fit] thigh under the straps: " + sb);
+    }
+    public static void PelvisResculpt() { Pelvis(); Resculpt(); }
     public static void ElbowsResculpt() { Forearms(); Elbows(); Resculpt(); }
     public static void ForearmsResculpt() { Forearms(); Resculpt(); }
 

@@ -63,7 +63,10 @@ public class BodyGear : MonoBehaviour
 
     readonly Transform[] strap = new Transform[2];
     // where the straps go round the thigh, down from the hip joint, and the thigh's half width there (metres, at his own size)
-    static readonly float[] StrapDown = { 0.125f, 0.245f }, StrapRadius = { 0.111f, 0.100f };
+    // (Dec 2026, after the front of his trousers was evened the upper strap, a circle about the bone, sank into the
+    // thigh's front. Each strap is now an oval - half its width toward the knife, half across - whose middle sits a little
+    // toward the thigh's front-inside, set by eye from the leg close-ups: the upper one 18 mm, the lower 10 mm.)
+    static readonly float[] StrapDown = { 0.125f, 0.245f }, StrapOut = { 0.124f, 0.110f }, StrapAcross = { 0.112f, 0.095f }, StrapShift = { 0.018f, 0.010f };
     static Mesh band;
     /// <summary>A webbing band: a ring one metre in radius about y, 2.4 cm wide, seen from both sides.</summary>
     static Mesh Band()
@@ -192,8 +195,8 @@ public class BodyGear : MonoBehaviour
             bool on = sheath && sheath.gameObject.activeSelf && thighR && kneeR; if (strap[i].gameObject.activeSelf != on) strap[i].gameObject.SetActive(on);
             if (!on) continue;
             // round the thigh's own middle line, a little wider across than deep as a thigh is
-            strap[i].SetPositionAndRotation(thighR.position + thighDown * (StrapDown[i] * scale), Quaternion.LookRotation(thighOut, -thighDown));
-            float r = StrapRadius[i] * scale; strap[i].localScale = new Vector3(r, 1f, r * 1.04f);
+            strap[i].SetPositionAndRotation(thighR.position + thighDown * (StrapDown[i] * scale) + Vector3.Cross(thighDown, thighOut) * (StrapShift[i] * scale), Quaternion.LookRotation(thighOut, -thighDown));
+            strap[i].localScale = new Vector3(StrapAcross[i] * scale, 1f, StrapOut[i] * scale);
         }
 
         // ---- the grenades ----

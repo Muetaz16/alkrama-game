@@ -139,17 +139,20 @@ public static class CharacterPreview
         rt = new RenderTexture(800, 1280, 24, RenderTextureFormat.ARGB32) { name = "Character preview", antiAliasing = 4 };
         cam.targetTexture = rt;
         // a warm key over the lens, a cold rim from behind that draws his outline, a low fill on the far side
-        Lamp(new Vector3(1.9f, 2.4f, 2.8f), new Color(1f, 0.955f, 0.90f), 5.8f);          // (owner, 7 Dec 2026: lit as a film would light a fighter's face - the key warmer and more from the side, the fills held down so his face has a lit side and a shaded one)
-        Lamp(new Vector3(-1.6f, 2.1f, -2.3f), new Color(0.70f, 0.82f, 1f), 5.4f);
-        Lamp(new Vector3(-1.9f, 0.8f, 2.3f), new Color(0.78f, 0.84f, 0.97f), 1.25f);
-        Lamp(new Vector3(0.2f, 1.3f, 3.6f), new Color(1f, 0.97f, 0.92f), 1.35f);
-        Lamp(new Vector3(0f, 0.75f, 2.4f), new Color(1f, 0.93f, 0.86f), 1.7f);          // from low in front: under his chin and in the collar's opening, where the lamps overhead do not reach
+        Lamp(new Vector3(1.9f, 2.4f, 2.8f), new Color(1f, 0.955f, 0.90f), 7.2f, true);          // (owner, 7 Dec 2026: lit as a film would light a fighter's face - the key warmer and more from the side, the fills held down so his face has a lit side and a shaded one)
+        Lamp(new Vector3(-1.6f, 2.1f, -2.3f), new Color(0.70f, 0.82f, 1f), 6.4f);
+        Lamp(new Vector3(-1.9f, 0.8f, 2.3f), new Color(0.78f, 0.84f, 0.97f), 0.55f);
+        Lamp(new Vector3(0.2f, 1.3f, 3.6f), new Color(1f, 0.97f, 0.92f), 0.35f);          // (the three lamps in front together had filled every shadow on his face: it read flat. Held down, the rim up)
+        Lamp(new Vector3(0f, 0.75f, 2.4f), new Color(1f, 0.93f, 0.86f), 0.7f);          // from low in front: under his chin and in the collar's opening, where the lamps overhead do not reach
     }
 
-    static void Lamp(Vector3 at, Color c, float power)
+    static void Lamp(Vector3 at, Color c, float power, bool key = false)
     {
         var g = new GameObject("Character preview lamp"); g.transform.SetParent(root, false); g.transform.localPosition = at;
         var l = g.AddComponent<Light>(); l.type = LightType.Point; l.range = 7f; l.color = c; l.intensity = power; l.shadows = LightShadows.None;
+        // the key throws a shadow (owner, Dec 2026: "flat"): with none, his brow, nose and chin shaded nothing below them and
+        // the face had no depth whatever the lamps' strengths. A cone on his head and chest, soft, not full black.
+        if (key) { l.type = LightType.Spot; l.spotAngle = 46f; l.innerSpotAngle = 30f; g.transform.LookAt(root.TransformPoint(new Vector3(0, 1.35f, 0))); l.shadows = LightShadows.Soft; l.shadowStrength = 0.72f; l.shadowBias = 0.02f; l.shadowNormalBias = 0.25f; l.shadowNearPlane = 0.3f; }
     }
 
     static bool Ensure()

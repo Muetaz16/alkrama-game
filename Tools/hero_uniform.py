@@ -218,7 +218,7 @@ for mat, name in ((0, "1001"), (1, "1002")):
         pp = pos.reshape(-1, 3).astype(np.float64)
         r = np.hypot(pp[:, 0], (pp[:, 2] - 0.84) * 1.6); fan = np.arctan2(np.abs(pp[:, 0]), pp[:, 2] - 0.80)
         # (shallow, and fading out where the lines meet between his legs: at 3 mm they drew a black star there)
-        hgt = 0.0011 * np.clip((r - 0.05) / 0.10, 0, 1) * (1 - np.abs(2 * fbm(np.stack([fan * 5.0, r * 6.0, pp[:, 1] * 3.0], 1) + 9.0, 2) - 1)) ** 2 + 0.0009 * (1 - np.abs(2 * fbm(pp * np.array([7.0, 7.0, 30.0]) + 31.0, 2) - 1)) ** 2
+        hgt = 0.0003 * np.clip((r - 0.09) / 0.12, 0, 1) * (1 - np.abs(2 * fbm(np.stack([fan * 5.0, r * 6.0, pp[:, 1] * 3.0], 1) + 9.0, 2) - 1)) ** 2 + 0.0009 * (1 - np.abs(2 * fbm(pp * np.array([7.0, 7.0, 30.0]) + 31.0, 2) - 1)) ** 2
         hgt = (hgt.reshape(lab.shape) * hips * (zc < HEM + 0.01)).astype(np.float32)
         if ROLLED: hgt = hgt + SKINH
         near = ndimage.distance_transform_edt(lab == 0, return_distances=False, return_indices=True); hgt = hgt[near[0], near[1]]

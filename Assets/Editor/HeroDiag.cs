@@ -78,6 +78,43 @@ public static class HeroDiag
     }
 
     // His arms as numbers (bind pose: they run out along x): every point beyond 30 cm from his middle - place, normal, uv, and which piece.
+    public static void ClothMats()
+    {
+        var sb = new StringBuilder();
+        foreach (var g in AssetDatabase.FindAssets("t:Material Ch15"))
+        {
+            var path = AssetDatabase.GUIDToAssetPath(g);
+            foreach (var o in AssetDatabase.LoadAllAssetsAtPath(path))
+            {
+                var m = o as Material; if (!m) continue; sb.AppendLine(path + " :: " + m.name + " shader " + m.shader.name + " keywords " + string.Join(",", m.shaderKeywords));
+                foreach (var n in m.GetTexturePropertyNames()) { var t = m.GetTexture(n); if (t) sb.AppendLine("   " + n + " = " + t.name); }
+                foreach (var n in new[] { "_Smoothness", "_Metallic", "_OcclusionStrength", "_BumpScale", "_WorkflowMode", "_SmoothnessTextureChannel" }) if (m.HasProperty(n)) sb.AppendLine("   " + n + " = " + m.GetFloat(n));
+                if (m.HasProperty("_SpecColor")) sb.AppendLine("   _SpecColor = " + m.GetColor("_SpecColor"));
+            }
+        }
+        Debug.Log("[cloth mats] " + sb);
+    }
+    public static void PelvisDump()
+    {
+        var mesh = AssetDatabase.LoadAssetAtPath<Mesh>("Assets/Benghazi/Characters/Player/PlayerBody.asset");
+        var V = mesh.vertices; var N = mesh.normals; var uv = mesh.uv; var bw = mesh.boneWeights; var ci = System.Globalization.CultureInfo.InvariantCulture;
+        var map = new System.Collections.Generic.Dictionary<int, int>(); var sv = new StringBuilder(); var st = new StringBuilder();
+        for (int sub = 0; sub < mesh.subMeshCount; sub++)
+        {
+            var tri = mesh.GetTriangles(sub);
+            for (int t = 0; t < tri.Length; t += 3)
+            {
+                var c = (V[tri[t]] + V[tri[t + 1]] + V[tri[t + 2]]) / 3; if (Mathf.Abs(c.x) > 0.26f || c.y < 0.70f || c.y > 1.15f) continue;
+                for (int e = 0; e < 3; e++) { int i = tri[t + e]; if (!map.ContainsKey(i)) { map[i] = map.Count; var w = bw[i]; sv.AppendLine(string.Format(ci, "{0:F6} {1:F6} {2:F6} {3:F5} {4:F5} {5:F5} {6:F6} {7:F6} {8} {9:F3} {10} {11:F3}", V[i].x, V[i].y, V[i].z, N[i].x, N[i].y, N[i].z, uv[i].x, uv[i].y, w.boneIndex0, w.weight0, w.boneIndex1, w.weight1)); } }
+                st.AppendLine(map[tri[t]] + " " + map[tri[t + 1]] + " " + map[tri[t + 2]] + " " + sub);
+            }
+        }
+        System.IO.File.WriteAllText("D:/Alkarama/hero_head/pel_v.txt", sv.ToString()); System.IO.File.WriteAllText("D:/Alkarama/hero_head/pel_t.txt", st.ToString());
+        var names = new StringBuilder(); var go = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Benghazi/Characters/Player/Player.prefab");
+        if (go) { var smr = go.GetComponentInChildren<SkinnedMeshRenderer>(); if (smr) for (int k = 0; k < smr.bones.Length; k++) names.AppendLine(k + " " + smr.bones[k].name); }
+        System.IO.File.WriteAllText("D:/Alkarama/hero_head/bones.txt", names.ToString());
+        Debug.Log("[pelvis dump] " + map.Count + " points");
+    }
     public static void ElbowWeights()
     {
         var go = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Benghazi/Characters/Player/Player.prefab");

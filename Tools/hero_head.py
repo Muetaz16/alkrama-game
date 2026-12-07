@@ -562,6 +562,23 @@ if os.environ.get("HERO_FINE", "1") != "0":
     col = col * (1 - 0.16 * np.clip(line, 0, 1) * G(Hh - mh, 0.0006))[..., None]        # the line between them, a hair's breadth
     fz = np.clip(fwt, 0, 1) * (1 - np.clip(eyes_w + lipm, 0, 1)) * (1 - bph)
     col = col * (1 + fz * (0.034 * (fbm(HS * 1400, 2) - 0.5) + 0.030 * (fbm(HS * 420 + 9.0, 3) - 0.5)))[..., None]        # the skin's own grain: pores and the faint mottle a lens sees
+    # the depth a lens sees in a grown man's face (owner, Dec 2026: "childish, flat"): his skin was one even tone from brow
+    # to jaw, so every lamp found the same face. A little shade where the bone turns under - the socket under the brow, the
+    # side of the nose, the trough under the eye, the fold beside the mouth, the hollow under the cheekbone, under the lower
+    # lip - and the blood nearer the skin on his cheeks and the end of his nose. Tone only, a few parts in a hundred: no
+    # line is drawn, and nothing on his chin or jaw (it must never read as the shadow of a beard).
+    def _fold(ax, ay, bx, by, wd):
+        t = np.clip(((aa_ - ax) * (bx - ax) + (Hh - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2), 0, 1)
+        return G(np.hypot(aa_ - ax - t * (bx - ax), Hh - ay - t * (by - ay)), wd) * np.sin(np.pi * np.clip(t, 0.06, 0.94))
+    MAT = float(os.environ.get("HERO_MATURE", "1.0"))
+    deep = (0.075 * G(Hh - 0.0095, 0.0055) * G(aa_ - 0.028, 0.019) + 0.060 * G(Hh + 0.016, 0.012) * G(aa_ - 0.0125, 0.0045)
+            + 0.060 * _fold(0.011, -0.011, 0.034, -0.021, 0.0035) + 0.070 * _fold(0.019, mh + 0.027, 0.034, mh - 0.006, 0.0032)
+            + 0.060 * G(Hh + 0.052, 0.014) * G(aa_ - 0.046, 0.012) + 0.050 * G(Hh - (mh - 0.0125), 0.0035) * G(aa_, 0.012))
+    deep = blur((deep * 3.1).astype(np.float32), 3 * K)          # (at 7 % it could not be seen in the game at all: the lamps there are brighter than the shade was deep)
+    col = col * (1 - MAT * fz * np.clip(deep, 0, 0.28))[..., None]
+    flush = np.clip(G(Hh + 0.026, 0.016) * G(aa_ - 0.036, 0.018) + 0.8 * G(Hh + 0.028, 0.008) * G(aa_, 0.011), 0, 1) * fz * MAT
+    col = col * (1 + flush[..., None] * np.array([0.030, -0.020, -0.025], np.float32))
+    print(f"[hero head] depth of tone: shade to {float((fz * np.clip(deep, 0, 0.28)).max()) * 100:.1f} %, over {float((fz * deep > 0.02).mean()) * 100:.2f} % of the sheet")
 if os.environ.get("HERO_RULER"):        # (a measuring picture, never installed: a dark line every 10 mm of height on the back of his neck, a thick one every 50; the sewn-on piece reddened, the eased part greened)
     rz = (D < -0.03) & (Hh < -0.03)
     tick = (np.abs(Hh * 100 - np.round(Hh * 100)) < 0.04) | (np.abs(Hh * 20 - np.round(Hh * 20)) < 0.03)
@@ -643,7 +660,19 @@ NOSE_HUMP = float(os.environ.get("HERO_NOSE_HUMP", "0.0022"))
 forms3 = (0.0007 * G(Hh - 0.014, 0.006) * G(aa - 0.028, 0.026) - 0.0008 * G(Hh - 0.0075, 0.0035) * G(aa - 0.031, 0.016)
           - NOSE_HUMP * np.sin(np.pi * np.clip((0.003 - Hh) / 0.030, 0, 1)) * G(A, 0.0075) + 0.0008 * G(Hh - (mh - 0.0065), 0.0035) * G(A, 0.012)) * fw
 forms2 = forms2 + forms3
-geo = geo + (forms * 1.5 + forms2) * float(os.environ.get("HERO_FORMS", "1.0"))
+# a man in his mid-thirties, not a boy (owner, Dec 2026: "the face reads childish and flat"): the fold from the wing of
+# the nose down past the corner of the mouth with the cheek full beside it, the shallow trough under each eye from its
+# inner corner outward, the angle of the jaw a little squarer. Forms only - no line is drawn on his skin, nothing of his
+# features moves, and his chin and jaw stay bare.
+def fold(ax, ay, bx, by, wd):
+    t = np.clip(((aa - ax) * (bx - ax) + (Hh - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2), 0, 1)
+    return G(np.hypot(aa - ax - t * (bx - ax), Hh - ay - t * (by - ay)), wd) * np.sin(np.pi * np.clip(t, 0.06, 0.94))
+nlf = fold(0.019, mh + 0.027, 0.034, mh - 0.006, 0.0030); trough = fold(0.011, -0.011, 0.034, -0.021, 0.0030)
+forms4 = (-0.0010 * nlf + 0.0005 * fold(0.027, mh + 0.027, 0.042, mh - 0.004, 0.0060) - 0.0006 * trough
+          + 0.0006 * G(Hh - (mh - 0.018), 0.010) * G(aa - 0.058, 0.008) * sstep(-0.06, -0.01, D)) * fw * float(os.environ.get("HERO_MATURE", "1.0"))
+print(f"[hero head] a face of his age: fold beside the mouth to {forms4.min() * 1000:.2f} mm, cheek and jaw to +{forms4.max() * 1000:.2f} mm")
+forms2 = forms2 + forms4
+geo = geo + (forms * 1.85 + forms2 + 0.5 * forms4) * float(os.environ.get("HERO_FORMS", "1.0"))          # (the bone under his face a quarter stronger, the folds of his age half again: at 1.5 he still read as a boy in the game)
 # his hair lies closer to his head (owner's pictures: a short cut, 1-2 cm on top; the scan's hair stood up as a tall block
 # with a quiff over his forehead): the top taken in, from nothing at the hairline, most at the front
 geo = geo - float(os.environ.get("HERO_HAIRDROP", "0.003")) * sstep(hlF0 + 0.002, hlF0 + 0.030, Hh) * (0.65 + 0.35 * sstep(-0.09, 0.0, D)) * ok
