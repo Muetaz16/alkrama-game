@@ -1,17 +1,21 @@
 # The hero as a frame from an action film (owner, Dec 2026): a LOOK-DEV scene of the whole man, not a change to the game.
-#   blender -b --factory-startup -P Tools/blender/hero_action_frame.py -- <AlKarama_Hero.blend> <out dir> [samples: 128] [arms down, degrees: 35]
+#   blender -b --factory-startup -P Tools/blender/hero_action_frame.py -- <AlKarama_Hero.blend> <out dir> [samples: 128] [arms down, degrees: 35] [only shots starting: face]
 # <AlKarama_Hero.blend> is what Assets/Editor/HeroExport.cs + Tools/blender/hero_to_fbx.py write (the game's own mesh,
 # bones, weights, UVs and textures; give Unity  -heroOut <folder>  so the Desktop export is not written over).
 # Nothing here goes back into the game and no point of his mesh is moved: the file is opened, posed with his own
 # bones, lit, shaded and SAVED UNDER A NEW NAME in <out dir>. What the game shows comes, as before, from
 # Tools/hero_head.py (face), Tools/hero_uniform.py (cloth, forearms) and Assets/Editor/HeroFit.cs (body).
 #   pose      his arms lowered from the bind pose (a T) to an A, by his own upper-arm bones: the weights do the rest
-#   skin      (the head's material) subsurface, thin and red-weighted, never on hair; roughness 0.40-0.52; pores as a bump
+#   skin      (the head's material) subsurface, thin and red-weighted, never on hair; roughness from the game's own
+#             smoothness map (the head texture's alpha: a little glossier on the nose, cheekbones and forehead, wet
+#             lips and eyes, dull hair and under the nose) with a faint break-up on top; pores as a bump; no coat
 #   cloth     (every other material) matt ripstop: roughness 0.82-0.92 with a 2.5 mm grid of ribs as a bump, a little sheen
 #   light     key from the side and above (warm), a low cool fill held far under it, a hard rim from behind on the key's
 #             far side and a soft kicker on the other: head, shoulders and arms stand off the dark behind him
 #   picture   Cycles, AgX with a medium-high contrast look, depth of field on the eyes
-# Writes <out>/action_full.png, action_medium.png, action_close.png and <out>/hero_action_frame.blend.
+#   face      two 85 mm shots of his head for checking against his photographs: straight on and at 90 deg (from the fill's side: the key models the profile)
+# Writes <out>/action_full.png, action_medium.png, action_close.png, face_front.png, face_side.png and
+# <out>/hero_action_frame.blend.
 import bpy, sys, os, math
 from mathutils import Vector, Matrix
 
@@ -19,6 +23,7 @@ a = sys.argv[sys.argv.index("--") + 1:]
 SRC, OUT = a[0], a[1]
 SAMPLES = int(a[2]) if len(a) > 2 else 128
 ARMS = float(a[3]) if len(a) > 3 else 35.0
+ONLY = a[4] if len(a) > 4 else ""          # e.g. "face": only the shots whose name starts with it
 os.makedirs(OUT, exist_ok=True)
 if os.path.abspath(os.path.dirname(SRC)) == os.path.abspath(OUT): raise SystemExit("[action] the out dir must not be the export's own folder")
 bpy.ops.wm.open_mainfile(filepath=SRC)
@@ -45,6 +50,12 @@ dg = bpy.context.evaluated_depsgraph_get(); ev = body.evaluated_get(dg); pts = [
 top = max(p.z for p in pts); low = min(p.z for p in pts); cx = sum(p.x for p in pts) / len(pts)
 eye = Vector((cx, min(p.y for p in pts if p.z > top - 0.2), top - 0.115))
 print(f"[action] {body.name}: {len(pts)} points, {low:.3f} to {top:.3f} m ({top - low:.3f} m tall)")
+# which way his face looks: from the middle of his head to the tip of his nose (the scan's head is not square to the body)
+hd = [p for p in pts if p.z > top - 0.26]; hc = sum(hd, Vector()) / len(hd)
+nose = min((p for p in hd if eye.z - 0.07 < p.z < eye.z + 0.01 and abs(p.x - hc.x) < 0.06), key=lambda p: p.y)
+face_yaw = math.degrees(math.atan2(nose.x - hc.x, hc.y - nose.y))
+eye = Vector((nose.x, nose.y, eye.z))
+print(f"[action] his face looks {face_yaw:+.1f} deg off straight ahead")
 
 # ---- materials ----
 def bsdf_of(m): return next((n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'), None) if m and m.node_tree else None
@@ -81,8 +92,12 @@ for m in body.data.materials:
         st = node("ShaderNodeMath", -650, -450, operation='MULTIPLY'); st.inputs[1].default_value = 0.55; L.new(skin.outputs[0], st.inputs[0]); L.new(st.outputs[0], bump.inputs["Strength"]); L.new(vor.outputs["Distance"], bump.inputs["Height"])
         if old_normal: L.new(old_normal, bump.inputs["Normal"])
         L.new(bump.outputs["Normal"], b.inputs["Normal"])
-        rs = node("ShaderNodeMapRange", -650, 150); rs.inputs["To Min"].default_value = 0.40; rs.inputs["To Max"].default_value = 0.52; L.new(noi.outputs[0], rs.inputs["Value"])
-        rm = node("ShaderNodeMix", -450, 150); rm.data_type = 'FLOAT'; L.new(hair.outputs[0], rm.inputs[0]); L.new(rs.outputs[0], rm.inputs[2]); rm.inputs[3].default_value = 0.62; L.new(rm.outputs[0], b.inputs["Roughness"])
+        # the game's smoothness (alpha) to roughness: skin's 0.29-0.39 to 0.52-0.44, the lips' and eyes' wet to 0.30-0.10
+        sm = node("ShaderNodeMapRange", -850, 250); sm.inputs["From Min"].default_value = 0.25; sm.inputs["From Max"].default_value = 0.85
+        sm.inputs["To Min"].default_value = 0.55; sm.inputs["To Max"].default_value = 0.08; L.new(t.outputs["Alpha"], sm.inputs["Value"])
+        jit = node("ShaderNodeMapRange", -850, 50); jit.inputs["To Min"].default_value = -0.03; jit.inputs["To Max"].default_value = 0.03; L.new(noi.outputs[0], jit.inputs["Value"])
+        rs = node("ShaderNodeMath", -650, 150, operation='ADD', use_clamp=True); L.new(sm.outputs[0], rs.inputs[0]); L.new(jit.outputs[0], rs.inputs[1])
+        rm = node("ShaderNodeMix", -450, 150); rm.data_type = 'FLOAT'; L.new(hair.outputs[0], rm.inputs[0]); L.new(rs.outputs[0], rm.inputs[2]); rm.inputs[3].default_value = 0.74; L.new(rm.outputs[0], b.inputs["Roughness"])
         ss = node("ShaderNodeMath", -450, 350, operation='MULTIPLY'); ss.inputs[1].default_value = 0.07; L.new(skin.outputs[0], ss.inputs[0])
         if "Subsurface Weight" in b.inputs: L.new(ss.outputs[0], b.inputs["Subsurface Weight"])
         put(b, "Subsurface Radius", (1.0, 0.35, 0.18)); put(b, "Subsurface Scale", 0.003); put(b, "Specular IOR Level", 0.42); put(b, "Coat Weight", 0.0); put(b, "Metallic", 0.0)
@@ -144,7 +159,7 @@ def lamp(name, loc, power, size, colour, at=None, spread=None):
 # (he faces -Y; the camera stands in front of him)
 lamp("Key", (cx + 1.7, -1.9, top + 0.55), 120, 0.9, (1.0, 0.94, 0.86), at=eye)                 # 45 deg to his side, above: one side of his face lit, the other falling off
 lamp("Fill", (cx - 2.2, -2.0, low + 1.1), 12, 2.4, (0.78, 0.88, 1.0))                          # a tenth of the key, cool, large: the shadows keep their depth
-lamp("Rim", (cx - 1.4, 2.1, top + 0.5), 170, 0.35, (0.80, 0.90, 1.0), at=eye, spread=70)       # hard, from behind on the fill's side: the line of his head, shoulder and arm
+lamp("Rim", (cx - 1.4, 2.1, top + 0.5), 105, 0.35, (0.80, 0.90, 1.0), at=eye, spread=70)       # hard, from behind on the fill's side: the line of his head, shoulder and arm
 lamp("Kicker", (cx + 1.9, 1.7, low + 1.3), 55, 0.8, (1.0, 0.90, 0.78), spread=90)             # soft, warm, from behind on the key's side: the other arm off the dark
 
 cd = bpy.data.cameras.new("Action"); cam = bpy.data.objects.new("Action", cd); sc.collection.objects.link(cam); sc.camera = cam
@@ -152,13 +167,19 @@ cd.dof.use_dof = True
 sc.render.resolution_percentage = 100; sc.render.film_transparent = False
 shots = (("full", 50, Vector((cx, 0, low + (top - low) * 0.52)), 4.6, -14.0, 0.00, 5.6, (900, 1400)),
          ("medium", 85, Vector((cx, 0, low + (top - low) * 0.80)), 3.4, 22.0, 0.05, 4.0, (1100, 1100)),
-         ("close", 110, eye + Vector((0, 0, -0.03)), 1.9, 28.0, 0.02, 2.8, (1000, 1200)))
+         ("close", 110, eye + Vector((0, 0, -0.03)), 1.9, 28.0, 0.02, 2.8, (1000, 1200)),
+         # for checking against his photographs: 85 mm, level with his eyes, straight on and at 90 deg from the fill's side;
+         # stopped down so the whole head is sharp
+         ("face_front", 85, eye + Vector((0, 0.06, -0.04)), 1.45, face_yaw, 0.0, 8.0, (1000, 1200)),
+         ("face_side", 85, eye + Vector((0, 0.09, -0.04)), 1.45, face_yaw - 90.0, 0.0, 8.0, (1000, 1200)))
 for name, lens, aim, dist, yaw, up, fstop, res in shots:
+    if ONLY and not name.startswith(ONLY): continue
+    sc.view_settings.exposure = -0.5 if name.startswith("face") else 0.0          # (close and square on, the key fills more of the face)
     r = math.radians(yaw); cd.lens = lens; cam.location = aim + Vector((math.sin(r) * dist, -math.cos(r) * dist, up))
     cam.rotation_euler = (aim - cam.location).to_track_quat('-Z', 'Y').to_euler()
     cd.dof.focus_distance = (eye - cam.location).length; cd.dof.aperture_fstop = fstop
     sc.render.resolution_x, sc.render.resolution_y = res
-    sc.render.filepath = os.path.join(OUT, f"action_{name}.png")
+    sc.render.filepath = os.path.join(OUT, (name if name.startswith("face") else f"action_{name}") + ".png")
     bpy.ops.render.render(write_still=True); print("[action] wrote", sc.render.filepath)
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, "hero_action_frame.blend"))
 print(f"[action] saved {os.path.join(OUT, 'hero_action_frame.blend')}; the export '{SRC}' and the game's mesh were not changed")

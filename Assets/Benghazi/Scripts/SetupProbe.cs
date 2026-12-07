@@ -132,7 +132,7 @@ public class SetupProbe : MonoBehaviour
             bool ok = MissionLoadout.Wears(worn, CharacterRoster.UniformOf(i), CharacterRoster.SleevesOf(i)) && ViewModel.ArmsWear == worn && MissionLoadout.RigPrint(an.gameObject) == rig0;
             C($"character {i + 1} {c.callEn} ({c.roleEn}): body {worn}, arms {ViewModel.ArmsWear}, rig unchanged {MissionLoadout.RigPrint(an.gameObject) == rig0}", ok);
         }
-        // ---- the knife on his thigh and the shirt over his trousers as he moves: standing, kneeling, running, the knife drawn ----
+        // ---- nothing on his thigh and the shirt over his trousers as he moves: standing, kneeling, running, the knife drawn ----
         CharacterRoster.Select(0); SoldierUniform.DressPlayer(); if (wc) wc.SetView(false);
         var gear = pc.GetComponent<BodyGear>(); var thigh = an.GetBoneTransform(HumanBodyBones.RightUpperLeg); var knee = an.GetBoneTransform(HumanBodyBones.RightLowerLeg);
         var shin = an.GetBoneTransform(HumanBodyBones.RightFoot);
@@ -150,15 +150,11 @@ public class SetupProbe : MonoBehaviour
                 for (float w = 0f, len = st == "run" ? 2.2f : 1.6f; w < len && !(ran && st == "run"); w += Time.unscaledDeltaTime) { ran |= pc.Sprinting; fastest = Mathf.Max(fastest, pc.Speed); yield return null; }
             }
             if (ran) yield return new WaitForSecondsRealtime(0.5f);          // (he may meet the sea wall before the shot: sprinting at any time in the run counts)
-            Transform sh = null; foreach (var t in pc.GetComponentsInChildren<Transform>(true)) if (t.name == "knife sheath") { sh = t; break; }
-            if (sh && thigh && knee)
-            {
-                // the sheath against the thigh bone: how far off the bone's line, how far down it, and how it lies to it
-                Vector3 ax = (knee.position - thigh.position).normalized, d = sh.position - thigh.position; float along = Vector3.Dot(d, ax), off = (d - ax * along).magnitude, lie = Vector3.Angle(sh.up, -ax);
-                float bend = shin ? Vector3.Angle(ax, shin.position - knee.position) : 0f, tip = Vector3.Dot(sh.position + ax * 0.1f - knee.position, ax);          // the knee's bend, and the sheath's lower end short of the knee
-                C($"in the stage, {st}: sheath {off * 100:F1} cm off the thigh bone, {along * 100:F0} cm down it, {lie:F0} deg to it knee bent {bend:F0} deg, its tip {-tip * 100:F0} cm above the knee (slot {(wc ? wc.current : -1)}, crouched {pc.crouch}, sprinting {pc.Sprinting}, sprinted in it {ran}, fastest {fastest:F1} m/s, stamina {pc.Stamina:F2}, swimming {pc.Swimming})", sh.gameObject.activeInHierarchy && off > 0.08f && off < 0.16f && lie < 8f && tip < -0.03f && (st != "kneel" || (pc.crouch && bend > 45f)) && (st != "stand" || (!pc.crouch && bend < 30f)) && (st != "run" || ran));
-            }
-            else C($"in the stage, {st}: the sheath and the thigh are there", false);
+            // nothing on his thigh (owner, Dec 2026: the sheath and its straps are gone), and the knife shown only in his hand
+            bool onThigh = false; foreach (var t in pc.GetComponentsInChildren<Transform>(true)) onThigh |= t.name == "knife sheath" || t.name.StartsWith("sheath strap");
+            var kn = wc ? wc.GunFor(2) : null; bool knifeShown = kn && kn.gameObject.activeInHierarchy;
+            float bend = thigh && knee && shin ? Vector3.Angle(knee.position - thigh.position, shin.position - knee.position) : 0f;
+            C($"in the stage, {st}: nothing on his thigh {!onThigh}, knife shown {knifeShown}, knee bent {bend:F0} deg (slot {(wc ? wc.current : -1)}, crouched {pc.crouch}, sprinting {pc.Sprinting}, sprinted in it {ran}, fastest {fastest:F1} m/s, stamina {pc.Stamina:F2}, swimming {pc.Swimming})", !onThigh && knifeShown == (st == "knife") && (st != "kneel" || (pc.crouch && bend > 45f)) && (st != "stand" || (!pc.crouch && bend < 30f)) && (st != "run" || ran));
             yield return Shot($"setup_6_stage_{st}.png");
         }
         pc.externalInput = ext0; pc.crouch = false; pc.sprint = false; pc.moveInput = Vector2.zero; if (wc) wc.SelectSlot(0); yield return new WaitForSecondsRealtime(0.6f);

@@ -6,7 +6,7 @@ using UnityEngine;
 // model carries a hard plate down the outside of each shin with its buckles and bolts - separate pieces of the one mesh,
 // touching nothing else. Their triangles are left out of the player's body; every vertex stays where it was, so the
 // skin weights, UVs and bones are untouched and the trousers under the plates (whole in the model) show instead.
-// The straps round his calves and the knee pads are other pieces and stay.
+// The knee pads and their straps are other pieces: HeroKnees takes them off.
 public static class HeroLegs
 {
     const string Dir = "Assets/Benghazi/Characters/Player";

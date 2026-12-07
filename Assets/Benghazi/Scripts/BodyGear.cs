@@ -5,9 +5,9 @@ using UnityEngine;
 //   - the long gun not in his hands (the machine gun, or the rifle / SVD / RPG-7 he took as his second weapon) on his
 //     back on its sling, diagonally, muzzle up over the right shoulder; a second one, when both are put away (knife or
 //     grenade in his hand), crosses it over the left shoulder;
-//   - the knife in its sheath on the front of his right thigh, handle up, under the right hand (owner, Dec 2026: off his
-//     chest - nothing stands on the front of the carrier that is not the carrier's);
-//   - the grenades of the kind he chose in their pouches on the front of the carrier, right of the knife, one fewer
+//   - the knife is not on him when it is not in his hand (owner, Dec 2026: the sheath and its thigh straps are gone; a
+//     vest with its own places for the pistol and the knife, off the thigh, comes later);
+//   - the grenades of the kind he chose in their pouches on the front of the carrier, one fewer
 //     for each one thrown;
 //   - while his hands are busy (the opening scene: taking off the mask and the rebreather) the gun in hand hangs on its
 //     sling across his chest, muzzle down to the left, and comes back up into his hands after.
@@ -25,12 +25,12 @@ public class BodyGear : MonoBehaviour
     // a gun on his back: the butt this far below his hip joint (his seat) and this far across the middle; the muzzle this far out the other way
     public const float SeatBelowHips = 0.24f, ButtAcross = 0.12f, MuzzleOut = 0.30f;
 
-    WeaponController wc; TacticalMechanics tm; Transform chest, hips, thighR, kneeR;
+    WeaponController wc; TacticalMechanics tm; Transform chest, hips;
     public const float BeltUp = 0.045f, BeltHalfWidth = 0.172f, BeltHalfDepth = 0.128f, BeltNear = 32f, BeltFar = 62f;      // the belt line over the hip joint, his pelvis as an ellipse, the pouches' places round it from straight ahead
     Quaternion hipsRest = Quaternion.identity; float scale = 1f;
     class Home { public Vector3 lp; public Quaternion lr; public Vector3 centre, size; public bool away; }
     readonly Dictionary<Transform, Home> home = new();
-    Transform kit; readonly List<Transform> nades = new(); Transform sheath; int nadeKind = -1;
+    Transform kit; readonly List<Transform> nades = new(); int nadeKind = -1;
 
     /// <summary>Slot of the third-person guns (0 rifle, 1 SVD, 2 knife, 3 launcher, 4 machine gun) to the weapon number.</summary>
     public static int WeaponOf(int slot) => slot == 3 ? 4 : slot == 4 ? 3 : slot;
@@ -41,49 +41,10 @@ public class BodyGear : MonoBehaviour
     {
         wc = w; chest = chestBone; TryGetComponent(out tm);
         var anim = GetComponentInChildren<Animator>(); hips = anim && anim.isHuman ? anim.GetBoneTransform(HumanBodyBones.Hips) : null; if (hips) { hipsRest = Quaternion.Inverse(hips.rotation) * transform.rotation; scale = Mathf.Max(0.5f, anim.transform.lossyScale.y); }
-        if (anim && anim.isHuman) { thighR = anim.GetBoneTransform(HumanBodyBones.RightUpperLeg); kneeR = anim.GetBoneTransform(HumanBodyBones.RightLowerLeg); }
         if (!chest) return;
         kit = new GameObject("Vest kit").transform; kit.SetParent(chest, false);
         kit.localScale = Vector3.one / Mathf.Max(0.01f, chest.lossyScale.x);
-        // the knife's sheath: dark nylon, strapped on the front of his right thigh
-        var nylon = Rp.Lit("Vest nylon", new Color(0.13f, 0.14f, 0.12f), 0f, 0.12f);
-        sheath = Shapes.Prim(PrimitiveType.Cube, "knife sheath", kit, nylon, Vector3.zero, new Vector3(0.05f, 0.2f, 0.022f));
-        // the two straps that hold it to the leg: webbing bands round the thigh, through the back of the sheath
-        if (thighR && kneeR)
-        {
-            var web = Rp.Lit("Sheath strap", new Color(0.17f, 0.17f, 0.14f), 0f, 0.1f);
-            for (int i = 0; i < 2; i++)
-            {
-                var g = new GameObject("sheath strap " + i); g.transform.SetParent(kit, false);
-                g.AddComponent<MeshFilter>().sharedMesh = Band(); g.AddComponent<MeshRenderer>().sharedMaterial = web; strap[i] = g.transform;
-            }
-        }
         gameObject.AddComponent<Slings>().Init(this, w, chest);
-    }
-
-    readonly Transform[] strap = new Transform[2];
-    // where the straps go round the thigh, down from the hip joint, and the thigh's half width there (metres, at his own size)
-    // (Dec 2026, after the front of his trousers was evened the upper strap, a circle about the bone, sank into the
-    // thigh's front. Each strap is now an oval - half its width toward the knife, half across - whose middle sits a little
-    // toward the thigh's front-inside, set by eye from the leg close-ups: the upper one 18 mm, the lower 10 mm.)
-    static readonly float[] StrapDown = { 0.125f, 0.245f }, StrapOut = { 0.124f, 0.110f }, StrapAcross = { 0.112f, 0.095f }, StrapShift = { 0.018f, 0.010f };
-    static Mesh band;
-    /// <summary>A webbing band: a ring one metre in radius about y, 2.4 cm wide, seen from both sides.</summary>
-    static Mesh Band()
-    {
-        if (band) return band;
-        const int Seg = 28; const float Half = 0.012f;
-        var v = new Vector3[(Seg + 1) * 2]; var n = new Vector3[v.Length]; var t = new int[Seg * 12];
-        for (int i = 0; i <= Seg; i++)
-        {
-            float a = i * Mathf.PI * 2f / Seg; var d = new Vector3(Mathf.Sin(a), 0, Mathf.Cos(a));
-            v[i * 2] = d + Vector3.up * Half; v[i * 2 + 1] = d - Vector3.up * Half; n[i * 2] = n[i * 2 + 1] = d;
-            if (i == Seg) break; int k = i * 12, a0 = i * 2, b0 = a0 + 2;
-            t[k] = a0; t[k + 1] = b0; t[k + 2] = a0 + 1; t[k + 3] = b0; t[k + 4] = b0 + 1; t[k + 5] = a0 + 1;
-            t[k + 6] = a0; t[k + 7] = a0 + 1; t[k + 8] = b0; t[k + 9] = b0; t[k + 10] = a0 + 1; t[k + 11] = b0 + 1;
-        }
-        band = new Mesh { name = "Sheath strap", vertices = v, normals = n, triangles = t }; band.RecalculateBounds();
-        return band;
     }
 
     void Nades(int kind)
@@ -161,43 +122,9 @@ public class BodyGear : MonoBehaviour
             Stowed++;
         }
 
-        // ---- the knife ----
+        // ---- the knife: in his hand, or not shown ----
         var knife = wc.GunFor(2);
-        bool knifeAway = knife && held != 2;
-        // on his right thigh: a hand's length under the hip joint, on the front of the leg a little to the outside (the
-        // thigh's rail is on the outside itself), lying along the thigh bone so it goes with the leg when he kneels or runs
-        Vector3 knifeAt = chest.position + F * 0.17f - R * 0.1f - U * 0.07f, thighDown = -U, thighOut = F;
-        if (thighR && kneeR)
-        {
-            thighDown = (kneeR.position - thighR.position).normalized; thighOut = R * 0.62f + F * 0.78f; thighOut = (thighOut - thighDown * Vector3.Dot(thighOut, thighDown)).normalized;
-            knifeAt = thighR.position + thighDown * (0.17f * scale) + thighOut * (0.105f * scale + 0.012f);
-        }
-        if (knife)
-        {
-            if (knifeAway)
-            {
-                if (!knife.gameObject.activeSelf) knife.gameObject.SetActive(true);
-                var k = Keep(knife);
-                Lay(knife, k, knifeAt + thighOut * (thighR ? 0.004f : 0.012f) + thighDown * 0.04f, thighDown, k.size.x <= k.size.y ? Vector3.Cross(thighOut, thighDown) : thighOut);
-            }
-            else Back(knife);
-        }
-        if (sheath)
-        {
-            sheath.gameObject.SetActive(knifeAway || held == 2);
-            sheath.SetPositionAndRotation(knifeAt + thighOut * (thighR ? 0.006f : 0f) + thighDown * 0.06f,          // (on the thigh the blade is inside it)
-                Quaternion.LookRotation(thighOut, -thighDown));
-        }
-
-        for (int i = 0; i < 2; i++)
-        {
-            if (!strap[i]) continue;
-            bool on = sheath && sheath.gameObject.activeSelf && thighR && kneeR; if (strap[i].gameObject.activeSelf != on) strap[i].gameObject.SetActive(on);
-            if (!on) continue;
-            // round the thigh's own middle line, a little wider across than deep as a thigh is
-            strap[i].SetPositionAndRotation(thighR.position + thighDown * (StrapDown[i] * scale) + Vector3.Cross(thighDown, thighOut) * (StrapShift[i] * scale), Quaternion.LookRotation(thighOut, -thighDown));
-            strap[i].localScale = new Vector3(StrapAcross[i] * scale, 1f, StrapOut[i] * scale);
-        }
+        if (knife) { Back(knife); if (held != 2 && knife.gameObject.activeSelf) knife.gameObject.SetActive(false); }
 
         // ---- the grenades ----
         if (tm && kit)
@@ -251,7 +178,7 @@ public class BodyGear : MonoBehaviour
             sb.Append($"slot{s} on the back: butt at {lo.y:F2} m ({lo.x:+0.00;-0.00} across), muzzle at {hi.y:F2} m ({hi.x:+0.00;-0.00}), {g.forward.y:F2} up; ");
         }
         if (hips) sb.Append($"hip joint at {transform.InverseTransformPoint(hips.position).y:F2} m, head bone at {(head ? transform.InverseTransformPoint(head.position).y : 0):F2} m; ");
-        sb.Append(One("sheath", sheath)); if (nades.Count > 0) sb.Append(One("nade0", nades[0]));
+        if (nades.Count > 0) sb.Append(One("nade0", nades[0]));
         sb.Append($"nades shown {nades.FindAll(n => n && n.gameObject.activeSelf).Count}, carried {(tm ? tm.CarriedLeft : -1)}");
         return sb.ToString();
     }
