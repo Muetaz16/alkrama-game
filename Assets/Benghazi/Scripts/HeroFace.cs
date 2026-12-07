@@ -2,16 +2,16 @@ using System.Collections.Generic;
 using UnityEngine;
 
 // His face moves (owner, Dec 2026). The body's mesh carries five shapes (HeroFit.Shapes: BrowRaise, BrowFurrow, Squint,
-// Smile, JawSet); this drives them on every body that has them - the player, his comrades, the man on show before the
+// Smile, JawSet, Blink, JawOpen); this drives them on every body that has them - the player, his comrades, the man on show before the
 // stage. Aiming: brows down, eyes narrowed, jaw set. Running: jaw set. At ease: a little life - the brows lift and settle,
 // the eyes narrow a touch, now and then the corner of a smile. Weights only (0-100): no bone, no pose, nothing else.
 public class HeroFace : MonoBehaviour
 {
     /// <summary>A probe holds his face still in one expression: shape name -> weight (null: alive as usual).</summary>
     public static Dictionary<string, float> Hold;
-    static readonly string[] Names = { "BrowRaise", "BrowFurrow", "Squint", "Smile", "JawSet" };
+    static readonly string[] Names = { "BrowRaise", "BrowFurrow", "Squint", "Smile", "JawSet", "Blink", "JawOpen" };
 
-    class Face { public SkinnedMeshRenderer r; public int[] idx; public PlayerController pc; public float[] w = new float[5]; public float seed; }
+    class Face { public SkinnedMeshRenderer r; public int[] idx; public PlayerController pc; public float[] w = new float[7]; public float seed; public float nextBlink, blinkT = 1f; }
     readonly List<Face> faces = new List<Face>(); float nextLook;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -48,11 +48,15 @@ public class HeroFace : MonoBehaviour
                 if (f.pc.aiming) { furrow = 70f; squint = 62f; jaw = 45f; brow = 0f; sm = 0f; }
                 else if (f.pc.Sprinting) { furrow = 30f; squint = 25f; jaw = 60f; brow = 0f; sm = 0f; }
             }
-            float[] want = { brow, furrow, squint, sm, jaw };
-            for (int k = 0; k < 5; k++)
+            // he blinks: every three to six seconds, shut in 60 ms and open again in 110; he breathes through his mouth when he runs
+            if (t >= f.nextBlink) { f.blinkT = 0f; f.nextBlink = t + 3f + 3f * Mathf.PerlinNoise(t * 0.7f, f.seed); }
+            f.blinkT += dt; float blink = f.blinkT < 0.06f ? f.blinkT / 0.06f : Mathf.Clamp01(1f - (f.blinkT - 0.06f) / 0.11f);
+            float open = f.pc && f.pc.Sprinting && !f.pc.aiming ? 22f + 10f * Mathf.Sin(t * 5.2f) : 0f;
+            float[] want = { brow, furrow, squint, sm, jaw, 100f * blink, open };
+            for (int k = 0; k < 7; k++)
             {
                 float target = Hold != null ? (Hold.TryGetValue(Names[k], out float hv) ? hv : 0f) : want[k];
-                f.w[k] = Hold != null ? target : Mathf.MoveTowards(f.w[k], target, dt * 260f);
+                f.w[k] = Hold != null || k == 5 ? target : Mathf.MoveTowards(f.w[k], target, dt * 260f);
                 if (Mathf.Abs(f.r.GetBlendShapeWeight(f.idx[k]) - f.w[k]) > 0.05f) f.r.SetBlendShapeWeight(f.idx[k], f.w[k]);
             }
         }

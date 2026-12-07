@@ -80,7 +80,7 @@ public class SetupProbe : MonoBehaviour
         }
         // his face in each of its shapes, close and held (HeroFace)
         CharacterRoster.Select(0); yield return new WaitForSecondsRealtime(0.5f);
-        foreach (var (tag, shapes) in new[] { ("rest", new string[0]), ("aim", new[] { "BrowFurrow", "Squint", "JawSet" }), ("raise", new[] { "BrowRaise" }), ("smile", new[] { "Smile" }) })
+        foreach (var (tag, shapes) in new[] { ("rest", new string[0]), ("aim", new[] { "BrowFurrow", "Squint", "JawSet" }), ("raise", new[] { "BrowRaise" }), ("smile", new[] { "Smile" }), ("blink", new[] { "Blink" }), ("jaw", new[] { "JawOpen" }) })
         {
             var hold = new System.Collections.Generic.Dictionary<string, float>(); foreach (var sn in shapes) hold[sn] = 100f; HeroFace.Hold = hold;
             CharacterPreview.HoldYaw = 12f; CharacterPreview.Aim(1.555f, 0.15f); yield return null; yield return null; yield return null;

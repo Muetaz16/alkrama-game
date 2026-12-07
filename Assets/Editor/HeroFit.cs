@@ -90,7 +90,7 @@ public static class HeroFit
     /// his eyes (across, up, forward). Deltas only: no point, triangle, weight, UV or normal of the mesh itself changes,
     /// and at weight 0 he is exactly as he was. His eyes are painted on the scan (no lids, no mouth inside), so there is
     /// no blink and no open jaw: those need a head built for them. Run again: the shapes are replaced, not added twice.</summary>
-    public static readonly string[] ShapeNames = { "BrowRaise", "BrowFurrow", "Squint", "Smile", "JawSet" };
+    public static readonly string[] ShapeNames = { "BrowRaise", "BrowFurrow", "Squint", "Smile", "JawSet", "Blink", "JawOpen" };
     public static void Shapes()
     {
         Vector3 eyeA = new Vector3(0.0032f, 1.6860f, 0.1035f), eyeB = new Vector3(-0.0507f, 1.6863f, 0.0750f);          // (as in HeroHead: the middles of his eyes)
@@ -118,6 +118,27 @@ public static class HeroFit
                 d[3][i] = L * (sg * 0.0021f * w3) + U * (0.0021f * w3 + 0.0011f * w3b) + F * (0.0008f * w3b - 0.0008f * w3);
                 // the jaw set: the muscle at its corner out
                 d[4][i] = L * (sg * 0.0015f * G(h + 0.070f, 0.020f) * G(aa - 0.058f, 0.014f) * Mathf.SmoothStep(0, 1, Mathf.InverseLerp(-0.075f, -0.045f, f)) * Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.02f, -0.01f, f)));
+                // Blink (his eyes are painted on the skin: no ball, no lid of its own). The opening - an almond 30 mm wide, 10 high
+                // round each pupil - is folded shut onto a line just under its middle, and the skin of the upper lid drawn
+                // down after it from the brow; the lower lid comes up a little.
+                {
+                    float x = (aa - 0.0305f) / 0.0155f, open = x * x < 1f ? 0.0052f * Mathf.Sqrt(1f - x * x) : 0f, wide = Mathf.SmoothStep(0, 1, open / 0.0020f);
+                    float shut = -0.45f * open, dh = 0f;
+                    if (h <= open && h >= -open) dh = shut - h;
+                    else if (h > open && h < open + 0.013f) dh = (shut - open) * (1f - (h - open) / 0.013f);
+                    else if (h < -open && h > -open - 0.004f) dh = (shut + open) * (1f - (-open - h) / 0.004f);
+                    d[5][i] = U * (dh * wide * front);
+                }
+                // JawOpen: everything under the line of his lips swings down and back about the joint in front of his ear,
+                // 5 degrees. There is no mouth inside the scan: the strip of skin along the line of his lips is drawn out
+                // into the dark of it. At the corners of his mouth and back along the jaw the swing eases to nothing.
+                {
+                    const float mouthH = -0.056f, hingeH = -0.018f, hingeD = -0.078f, turn = 0.088f;
+                    float edge = 0.0011f + 0.014f * Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.019f, 0.036f, aa));
+                    float under = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(mouthH + edge, mouthH - edge, h));
+                    float wj = under * Mathf.SmoothStep(0, 1, Mathf.InverseLerp(-0.070f, -0.015f, f)) * Mathf.SmoothStep(0, 1, Mathf.InverseLerp(-0.132f, -0.108f, h));
+                    d[6][i] = (U * (-turn * (f - hingeD)) + F * (turn * (h - hingeH))) * wj;
+                }
                 for (int k = 0; k < d.Length; k++) { float mag = d[k][i].magnitude; if (mag < 2e-5f) d[k][i] = Vector3.zero; else { n[k]++; most[k] = Mathf.Max(most[k], mag); } }
             }
             m.ClearBlendShapes(); for (int k = 0; k < d.Length; k++) m.AddBlendShapeFrame(ShapeNames[k], 100f, d[k], null, null);
@@ -126,5 +147,14 @@ public static class HeroFit
         }
         AssetDatabase.SaveAssets();
         Debug.Log("[hero fit] face shapes:" + said);
+    }
+
+    /// <summary>After the painter has made a new sculpt (../hero_head/sculpt.bin): the scan's own mesh gives up its face
+    /// shapes, the head is sculpted from it again, and the shapes are laid on both again.</summary>
+    public static void Resculpt()
+    {
+        var c = AssetDatabase.LoadAssetAtPath<Mesh>(Coarse); if (!c) { Debug.LogError("[hero fit] no coarse mesh"); return; }
+        c.ClearBlendShapes(); EditorUtility.SetDirty(c); AssetDatabase.SaveAssets();
+        HeroHead.Sculpt(); Shapes(); HeroHead.Bind();
     }
 }
