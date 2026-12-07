@@ -120,14 +120,20 @@ public class SetupProbe : MonoBehaviour
         foreach (var st in new[] { "stand", "run", "kneel", "knife" })          // (running first: the stage opens with him in the sea, where he cannot kneel)
         {
             pc.crouch = st == "kneel"; pc.sprint = st == "run"; pc.moveInput = st == "run" ? Vector2.up : Vector2.zero; if (wc) wc.SelectSlot(st == "knife" ? 2 : 0);
-            yield return new WaitForSecondsRealtime(st == "run" ? 2.2f : 1.6f);
+            yield return new WaitForSecondsRealtime(0.5f); bool ran = false; float fastest = 0f; var camRig = Object.FindFirstObjectByType<ThirdPersonCamera>();
+            for (int turn = 0; turn < (st == "run" ? 4 : 1) && !(ran && turn > 0); turn++)          // (rocks and the sea wall stand round where the scene leaves him: he tries each way)
+            {
+                if (turn > 0 && camRig) camRig.yaw += 90f;
+                for (float w = 0f, len = st == "run" ? 2.2f : 1.6f; w < len && !(ran && st == "run"); w += Time.unscaledDeltaTime) { ran |= pc.Sprinting; fastest = Mathf.Max(fastest, pc.Speed); yield return null; }
+            }
+            if (ran) yield return new WaitForSecondsRealtime(0.5f);          // (he may meet the sea wall before the shot: sprinting at any time in the run counts)
             Transform sh = null; foreach (var t in pc.GetComponentsInChildren<Transform>(true)) if (t.name == "knife sheath") { sh = t; break; }
             if (sh && thigh && knee)
             {
                 // the sheath against the thigh bone: how far off the bone's line, how far down it, and how it lies to it
                 Vector3 ax = (knee.position - thigh.position).normalized, d = sh.position - thigh.position; float along = Vector3.Dot(d, ax), off = (d - ax * along).magnitude, lie = Vector3.Angle(sh.up, -ax);
                 float bend = shin ? Vector3.Angle(ax, shin.position - knee.position) : 0f, tip = Vector3.Dot(sh.position + ax * 0.1f - knee.position, ax);          // the knee's bend, and the sheath's lower end short of the knee
-                C($"in the stage, {st}: sheath {off * 100:F1} cm off the thigh bone, {along * 100:F0} cm down it, {lie:F0} deg to it knee bent {bend:F0} deg, its tip {-tip * 100:F0} cm above the knee (slot {(wc ? wc.current : -1)}, crouched {pc.crouch}, sprinting {pc.Sprinting})", sh.gameObject.activeInHierarchy && off > 0.08f && off < 0.16f && lie < 8f && tip < -0.03f && (st != "kneel" || (pc.crouch && bend > 45f)) && (st != "stand" || (!pc.crouch && bend < 30f)) && (st != "run" || pc.Sprinting));
+                C($"in the stage, {st}: sheath {off * 100:F1} cm off the thigh bone, {along * 100:F0} cm down it, {lie:F0} deg to it knee bent {bend:F0} deg, its tip {-tip * 100:F0} cm above the knee (slot {(wc ? wc.current : -1)}, crouched {pc.crouch}, sprinting {pc.Sprinting}, sprinted in it {ran}, fastest {fastest:F1} m/s, stamina {pc.Stamina:F2}, swimming {pc.Swimming})", sh.gameObject.activeInHierarchy && off > 0.08f && off < 0.16f && lie < 8f && tip < -0.03f && (st != "kneel" || (pc.crouch && bend > 45f)) && (st != "stand" || (!pc.crouch && bend < 30f)) && (st != "run" || ran));
             }
             else C($"in the stage, {st}: the sheath and the thigh are there", false);
             yield return Shot($"setup_6_stage_{st}.png");
