@@ -28,6 +28,7 @@ public static class SoldierUniform
     /// through an arm, a thigh or a gun that another does not.</summary>
     public static bool CanRoll(int kind) => kind == Hero || kind == Woodland;
     public static bool PlayerRolled => HeroRoster.Sleeves == 1 && CanRoll(PlayerKind);
+    static Texture2D oc1001, oc1002, uc1001, uc1002; static bool ownTried;
     static Texture2D cleanN1, cleanN2; static bool cleanTried; static Texture n1002;
     static Texture n1001;             // the cloth sheet's own normal map, kept for when the sleeves come down again
     public static int PlayerKind => Desert ? Mathf.Clamp(HeroRoster.Uniform, 0, Kinds - 1) : Urban;
@@ -49,7 +50,8 @@ public static class SoldierUniform
         if (rolled && !rolledN) { hr1001 = Resources.Load<Texture2D>("Uniform/hero_r_1001"); wr1001 = Resources.Load<Texture2D>("Uniform/wood_r_1001"); rolledN = Resources.Load<Texture2D>("Uniform/rolled_1001_normal"); }
         if (rolled && !(hr1001 && wr1001 && rolledN)) rolled = false;
         if (kind == Olive && !(d1001 && d1002)) kind = Urban;
-        Collar(root);
+        bool hero = Collar(root);          // the player's own body (the hero's mesh): the kit is off it, so every outfit on it is drawn from sheets with the kit's marks cleaned out
+        if (hero && !ownTried) { ownTried = true; oc1001 = Resources.Load<Texture2D>("Uniform/desert_c_1001"); oc1002 = Resources.Load<Texture2D>("Uniform/desert_c_1002"); uc1001 = Resources.Load<Texture2D>("Uniform/urban_1001"); uc1002 = Resources.Load<Texture2D>("Uniform/urban_1002"); }
         foreach (var r in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
             foreach (var m in r.materials)
             {
@@ -59,10 +61,10 @@ public static class SoldierUniform
                 int which = Sheet(t);
                 if (which == 1 && t.name.StartsWith("Ch15_") && !u1001) u1001 = t;
                 if (which == 2 && t.name.StartsWith("Ch15_") && !u1002) u1002 = t;
-                Texture to = which == 1 ? (kind == Hero ? (rolled ? hr1001 : h1001) : kind == Woodland ? (rolled ? wr1001 : w1001) : kind == Olive ? d1001 : u1001) : which == 2 ? (kind == Hero ? h1002 : kind == Woodland ? w1002 : kind == Olive ? d1002 : u1002) : null;
+                Texture to = which == 1 ? (kind == Hero ? (rolled ? hr1001 : h1001) : kind == Woodland ? (rolled ? wr1001 : w1001) : kind == Olive ? (hero && oc1001 ? oc1001 : d1001) : hero && uc1001 ? uc1001 : u1001) : which == 2 ? (kind == Hero ? h1002 : kind == Woodland ? w1002 : kind == Olive ? (hero && oc1002 ? oc1002 : d1002) : hero && uc1002 ? uc1002 : u1002) : null;
                 // the hero's two outfits have normal maps of their own: the print of the kit taken off him (the belt, the
                 // harness, the arm bands, the spine unit) smoothed out, his throat and the collar's stand smooth (Tools/hero_uniform.py)
-                bool own = kind == Hero || kind == Woodland;
+                bool own = kind == Hero || kind == Woodland || hero;
                 if (own && !cleanTried) { cleanTried = true; cleanN1 = Resources.Load<Texture2D>("Uniform/clean_1001_normal"); cleanN2 = Resources.Load<Texture2D>("Uniform/clean_1002_normal"); }
                 if (which == 1 && m.HasProperty("_BumpMap"))
                 {
@@ -84,19 +86,27 @@ public static class SoldierUniform
     /// skinned by the body's own bones with the body's own bind poses and drawn from the body's cloth sheet: put beside
     /// the body's renderer once, it bends with him and wears what he wears. The body's mesh and rig are not touched.</summary>
     static Mesh collarMesh; static bool collarTried;
-    static void Collar(GameObject root)
+    static bool Collar(GameObject root)
     {
-        SkinnedMeshRenderer body = null;
-        foreach (var r in root.GetComponentsInChildren<SkinnedMeshRenderer>(true)) { if (r.name == "Collar") return; if (!body && r.sharedMesh && r.sharedMesh.name.StartsWith("PlayerBody")) body = r; }
-        if (!body) return;
+        SkinnedMeshRenderer body = null; bool has = false;
+        foreach (var r in root.GetComponentsInChildren<SkinnedMeshRenderer>(true)) { if (r.name == "Collar") has = true; if (!body && r.sharedMesh && r.sharedMesh.name.StartsWith("PlayerBody")) body = r; }
+        if (!body) return false;
+        if (has || root.name == "FP Arms") return true;          // (the arms seen in first person are a copy of the body: no collar or shirt tail in front of the lens)
         if (!collarTried) { collarTried = true; collarMesh = Resources.Load<Mesh>("Uniform/PlayerCollar"); }
-        if (!collarMesh || collarMesh.bindposes.Length != body.bones.Length) return;
+        if (!collarMesh || collarMesh.bindposes.Length != body.bones.Length) return true;
         Material cloth = null; foreach (var m in body.sharedMaterials) if (m && m.HasProperty("_BaseMap") && m.GetTexture("_BaseMap") && Sheet(m.GetTexture("_BaseMap")) == 1) { cloth = m; break; }
-        if (!cloth) return;
+        if (!cloth) return true;
         var go = new GameObject("Collar"); go.layer = body.gameObject.layer; go.transform.SetParent(body.transform.parent, false);
         go.transform.SetLocalPositionAndRotation(body.transform.localPosition, body.transform.localRotation); go.transform.localScale = body.transform.localScale;
         var c = go.AddComponent<SkinnedMeshRenderer>(); c.sharedMesh = collarMesh; c.bones = body.bones; c.rootBone = body.rootBone; c.localBounds = body.localBounds;
         c.sharedMaterial = new Material(cloth) { name = cloth.name + " collar" }; if (c.sharedMaterial.HasProperty("_BumpScale")) c.sharedMaterial.SetFloat("_BumpScale", 0.3f);          // (a pressed collar: the trouser leg's folds, where its patch of the sheet lies, are not its own) c.shadowCastingMode = body.shadowCastingMode; c.receiveShadows = body.receiveShadows; c.updateWhenOffscreen = body.updateWhenOffscreen;
+        if (collarMesh.subMeshCount > 1)
+        {
+            // the shirt's buttons: matt plastic, the colour of none of the prints
+            var bm = new Material(cloth) { name = "Shirt button" }; bm.SetTexture("_BaseMap", null); if (bm.HasProperty("_BumpMap")) bm.SetTexture("_BumpMap", null);
+            if (bm.HasProperty("_BaseColor")) bm.SetColor("_BaseColor", new Color(0.25f, 0.22f, 0.16f)); c.sharedMaterials = new[] { c.sharedMaterial, bm };
+        }
+        return true;
     }
 
     /// <summary>The player's choice put on him, body and first-person arms - when the mission starts from the menu
@@ -111,7 +121,7 @@ public static class SoldierUniform
     // which of the soldier's two texture sheets this is (1 cloth, 2 kit, gloves and boots), whatever uniform is on it; 0 neither
     static int Sheet(Texture t)
     {
-        var n = t.name; bool ours = n.StartsWith("Ch15_") || n.StartsWith("desert_") || n.StartsWith("hero_") || n.StartsWith("wood_");
+        var n = t.name; bool ours = n.StartsWith("Ch15_") || n.StartsWith("desert_") || n.StartsWith("hero_") || n.StartsWith("wood_") || n.StartsWith("urban_");
         return !ours ? 0 : n.Contains("1001") ? 1 : n.Contains("1002") ? 2 : 0;
     }
 

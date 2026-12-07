@@ -79,7 +79,7 @@ public static class MissionLoadout
     {
         if (string.IsNullOrEmpty(worn)) return false;
         string p = SheetOf(uniform); bool rolledOn = worn.Contains("_r_1001");
-        foreach (var s in worn.Split('+')) if (!s.StartsWith(p)) return false;
+        foreach (var s in worn.Split('+')) if (!s.StartsWith(p) && !(uniform == SoldierUniform.Urban && s.StartsWith("urban_"))) return false;          // (urban grey on the hero's own body: the model's sheets with the kit's marks cleaned out)
         return rolledOn == (sleeves == 1);
     }
 

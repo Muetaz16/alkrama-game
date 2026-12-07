@@ -17,18 +17,63 @@ public static class HeroCollar
 {
     const string Body = "Assets/Benghazi/Characters/Player/PlayerBody.asset", Out = "Assets/Benghazi/Resources/Uniform/PlayerCollar.asset";
     const float VHalf = 50f, VLow = 1.468f, VTop = 1.553f;          // as NECK / V_* in Tools/hero_uniform.py
+    const float Hem = 0.985f;          // as HEM in Tools/hero_uniform.py
     const float U0 = 0.337f, V0 = 0.497f, PerMetre = 0.5f;           // the clean patch of the cloth sheet, and its scale
+
+    // the point of a triangle nearest to p, and its weights on the three corners
+    static Vector3 Closest(Vector3 p, Vector3 a, Vector3 b, Vector3 c, out Vector3 w)
+    {
+        Vector3 ab = b - a, ac = c - a, ap = p - a; float d1 = Vector3.Dot(ab, ap), d2 = Vector3.Dot(ac, ap);
+        if (d1 <= 0 && d2 <= 0) { w = new Vector3(1, 0, 0); return a; }
+        var bp = p - b; float d3 = Vector3.Dot(ab, bp), d4 = Vector3.Dot(ac, bp);
+        if (d3 >= 0 && d4 <= d3) { w = new Vector3(0, 1, 0); return b; }
+        float vc = d1 * d4 - d3 * d2;
+        if (vc <= 0 && d1 >= 0 && d3 <= 0) { float t = d1 / (d1 - d3); w = new Vector3(1 - t, t, 0); return a + ab * t; }
+        var cp = p - c; float d5 = Vector3.Dot(ab, cp), d6 = Vector3.Dot(ac, cp);
+        if (d6 >= 0 && d5 <= d6) { w = new Vector3(0, 0, 1); return c; }
+        float vb = d5 * d2 - d1 * d6;
+        if (vb <= 0 && d2 >= 0 && d6 <= 0) { float t = d2 / (d2 - d6); w = new Vector3(1 - t, 0, t); return a + ac * t; }
+        float va = d3 * d6 - d5 * d4;
+        if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) { float t = (d4 - d3) / ((d4 - d3) + (d5 - d6)); w = new Vector3(0, 1 - t, t); return b + (c - b) * t; }
+        float den = 1f / (va + vb + vc), tv = vb * den, tw = vc * den; w = new Vector3(1 - tv - tw, tv, tw); return a + ab * tv + ac * tw;
+    }
+
+    /// <summary>The band sewn between the scan's neck and the collar's ring (owner, Dec 2026: "the collar's opening is dark").
+    /// Its faces look down and in, so no lamp or sun lit them and his throat in the open collar was a dark patch. Their
+    /// normals are turned out from the neck's own middle, as a throat's are. Normals only: no point, triangle, weight or UV.</summary>
+    public static void Throat()
+    {
+        var body = AssetDatabase.LoadAssetAtPath<Mesh>(Body); if (!body) return;
+        var v = body.vertices; var nr = body.normals; var head = body.GetTriangles(0);
+        float x0 = 9, x1 = -9, z0 = 9, z1 = -9; var band = new HashSet<int>();
+        for (int t = 0; t < head.Length; t += 3)
+        {
+            bool low = true; for (int k = 0; k < 3; k++) { var q = v[head[t + k]]; if (q.y > 1.575f || q.y < 1.44f || Mathf.Abs(q.x) > 0.1f || Mathf.Abs(q.z) > 0.12f) low = false; }
+            if (!low) continue; for (int k = 0; k < 3; k++) { int i = head[t + k]; band.Add(i); x0 = Mathf.Min(x0, v[i].x); x1 = Mathf.Max(x1, v[i].x); z0 = Mathf.Min(z0, v[i].z); z1 = Mathf.Max(z1, v[i].z); }
+        }
+        var mid = new Vector2((x0 + x1) / 2f, (z0 + z1) / 2f); float was = 0, yLo = 9, yHi = -9; int turned = 0;
+        foreach (int i in band)
+        {
+            var outw = new Vector3(v[i].x - mid.x, 0.12f, v[i].z - mid.y).normalized; was += Vector3.Dot(nr[i], outw); yLo = Mathf.Min(yLo, v[i].y); yHi = Mathf.Max(yHi, v[i].y);
+            float keep = Mathf.InverseLerp(1.555f, 1.575f, v[i].y);          // (into the scan's own neck above it without a line)
+            var n2 = Vector3.Slerp(outw, nr[i], keep).normalized; if (Vector3.Dot(n2, nr[i]) < 0.98f) turned++; nr[i] = n2;
+        }
+        body.normals = nr; EditorUtility.SetDirty(body); AssetDatabase.SaveAssets();
+        Debug.Log($"[hero collar] throat: {band.Count} points of the head's mesh between {yLo:F3} and {yHi:F3} m, {turned} normals turned out (they looked {was / Mathf.Max(1, band.Count):F2} outward before)");
+    }
 
     public static void Build()
     {
         var body = AssetDatabase.LoadAssetAtPath<Mesh>(Body); if (!body) { Debug.LogError("[hero collar] no body"); return; }
         var v = body.vertices; var bw = body.boneWeights;
+        // (only what is drawn: the points of the kit taken off him are still in the mesh, in no triangle)
+        var used = new bool[v.Length]; for (int sm = 0; sm < body.subMeshCount; sm++) foreach (int i in body.GetTriangles(sm)) used[i] = true;
         // the neck's middle: the stand just under its top
         float x0 = 9, x1 = -9, z0 = 9, z1 = -9;
         for (int i = 0; i < v.Length; i++) if (v[i].y > 1.536f && v[i].y < 1.545f && Mathf.Abs(v[i].x) < 0.085f && Mathf.Abs(v[i].z - 0.02f) < 0.085f) { x0 = Mathf.Min(x0, v[i].x); x1 = Mathf.Max(x1, v[i].x); z0 = Mathf.Min(z0, v[i].z); z1 = Mathf.Max(z1, v[i].z); }
         var c = new Vector2((x0 + x1) / 2f, (z0 + z1) / 2f);
         var near = new List<int>();
-        for (int i = 0; i < v.Length; i++) if (v[i].y > 1.36f && v[i].y < 1.545f && new Vector2(v[i].x - c.x, v[i].z - c.y).magnitude < 0.22f) near.Add(i);
+        for (int i = 0; i < v.Length; i++) if (used[i] && v[i].y > 1.36f && v[i].y < 1.545f && new Vector2(v[i].x - c.x, v[i].z - c.y).magnitude < 0.22f) near.Add(i);
         // the body's surface: how far out it stands in a direction (degrees from straight ahead, + to +x) at a height
         float Surface(float deg, float y, float fallback, float reach = 0.16f)
         {
@@ -88,16 +133,132 @@ public static class HeroCollar
                 if (j > 0) for (int r = 0; r < Rows - 1; r++) { int a0 = (j - 1) * Rows + r, b0 = j * Rows + r; tris.AddRange(new[] { a0, a0 + 1, b0, b0, a0 + 1, b0 + 1 }); }
             }
         }
+        int collarPoints = pos.Count; var buttons = new List<(Vector3 at, List<int> from)>();
+        // THE SHIRT'S LOWER EDGE (owner, Dec 2026: "no line where the shirt ends and the trousers begin"). The model's shirt
+        // and trousers are one skin. The shirt's tail is laid over it: from under the carrier's lower edge down to Hem, a
+        // hand above the hip joint, standing a little off the trousers and more so toward its edge, which hangs in the
+        // soft folds an untucked shirt has. Skinned as the collar is, from the body's nearest points.
+        {
+            float[] hy = { 1.106f, 1.082f, 1.054f, 1.020f, Hem };          // (from just under the carrier's lower edge: it goes up under the carrier, not over it)
+            float[] off = { 0.003f, 0.007f, 0.010f, 0.013f, 0.016f };
+            var waist = new List<int>(); float wx0 = 9, wx1 = -9, wz0 = 9, wz1 = -9;
+            for (int i = 0; i < v.Length; i++) if (used[i] && v[i].y > Hem - 0.03f && v[i].y < 1.108f && Mathf.Abs(v[i].x) < 0.26f) { waist.Add(i); if (Mathf.Abs(v[i].y - 1.05f) < 0.02f) { wx0 = Mathf.Min(wx0, v[i].x); wx1 = Mathf.Max(wx1, v[i].x); wz0 = Mathf.Min(wz0, v[i].z); wz1 = Mathf.Max(wz1, v[i].z); } }
+            var wc = new Vector2((wx0 + wx1) / 2f, (wz0 + wz1) / 2f);
+            const int Seg = 48; int rows = hy.Length; var rad = new float[Seg, rows];
+            for (int j = 0; j < Seg; j++)
+            {
+                float deg = j * 360f / Seg;
+                for (int r = 0; r < rows; r++)
+                {
+                    float best = -1f;
+                    foreach (int i in waist)
+                    {
+                        if (Mathf.Abs(v[i].y - hy[r]) > 0.018f) continue; var d = new Vector2(v[i].x - wc.x, v[i].z - wc.y);
+                        if (Mathf.Abs(Mathf.DeltaAngle(Mathf.Atan2(d.x, d.y) * Mathf.Rad2Deg, deg)) < 6f) best = Mathf.Max(best, d.magnitude);
+                    }
+                    rad[j, r] = best;
+                }
+            }
+            for (int r = 0; r < rows; r++)
+            {
+                for (int j = 0; j < Seg; j++) if (rad[j, r] < 0) rad[j, r] = Mathf.Max(rad[(j + 1) % Seg, r], rad[(j + Seg - 1) % Seg, r], 0.15f);
+                for (int pass = 0; pass < 2; pass++) { var t = new float[Seg]; for (int j = 0; j < Seg; j++) t[j] = (rad[(j + Seg - 1) % Seg, r] + 2 * rad[j, r] + rad[(j + 1) % Seg, r]) / 4f; for (int j = 0; j < Seg; j++) rad[j, r] = Mathf.Max(rad[j, r], t[j]); }
+            }
+            // Its print is the shirt's own: each point is drawn from the place on the body's sheet that lies under it (the
+            // body's waist there is hidden by the tail, and painted in the shirt's print, so the pattern is the one the
+            // camouflage has at that spot and runs on round him). A strip between two columns takes its place on the sheet
+            // from one piece of the body's layout only, so no strip is stretched across a seam of it.
+            var wt = new List<int>(); var cloth = body.GetTriangles(1);
+            var isl = new int[v.Length]; for (int i = 0; i < isl.Length; i++) isl[i] = i;
+            int Root(int a) { while (isl[a] != a) { isl[a] = isl[isl[a]]; a = isl[a]; } return a; }
+            for (int t = 0; t < cloth.Length; t += 3)
+            {
+                float ty = (v[cloth[t]].y + v[cloth[t + 1]].y + v[cloth[t + 2]].y) / 3f; if (ty < Hem - 0.06f || ty > 1.16f || Mathf.Abs(v[cloth[t]].x) > 0.26f) continue;
+                wt.Add(t); isl[Root(cloth[t])] = Root(cloth[t + 1]); isl[Root(cloth[t])] = Root(cloth[t + 2]);
+            }
+            var buv = body.uv;
+            (Vector2 uv, int island, float dist) Under(Vector3 p, int only = -1)
+            {
+                float bd = 1e9f; Vector2 best = Vector2.zero; int bi = -1;
+                foreach (int t in wt)
+                {
+                    int i0 = cloth[t], i1 = cloth[t + 1], i2 = cloth[t + 2]; if (only >= 0 && Root(i0) != only) continue;
+                    var q = Closest(p, v[i0], v[i1], v[i2], out var w); float d = (q - p).sqrMagnitude;
+                    if (d < bd) { bd = d; best = buv[i0] * w.x + buv[i1] * w.y + buv[i2] * w.z; bi = Root(i0); }
+                }
+                return (best, bi, Mathf.Sqrt(bd));
+            }
+            // the opening under the last button: the two front edges part toward the tail's edge
+            float[] part = { 0f, 0f, 0f, 0.004f, 0.012f };
+            var P = new Vector3[Seg + 1, rows]; var P0 = new Vector3[Seg + 1, rows];
+            for (int j = 0; j <= Seg; j++)
+            {
+                int jj = j % Seg; float deg = jj * 360f / Seg, th = deg * Mathf.Deg2Rad; var dir = new Vector3(Mathf.Sin(th), 0, Mathf.Cos(th)); float rPrev = 0f;
+                for (int r = 0; r < rows; r++)
+                {
+                    float hang = r / (rows - 1f); hang *= hang;          // the folds open toward the edge
+                    float wave = 0.006f * hang * (0.6f * Mathf.Sin(th * 7f + 1.3f) + 0.4f * Mathf.Sin(th * 13f + 0.4f));
+                    float rr = Mathf.Max(rad[jj, r] + off[r] + wave, rPrev - 0.004f); rPrev = rr;          // (it does not tuck back in under itself)
+                    P0[j, r] = new Vector3(wc.x, 0, wc.y) + dir * rr + Vector3.up * (hy[r] + (r == rows - 1 ? 0.004f * Mathf.Sin(th * 5f) : 0f));
+                    P[j, r] = P0[j, r] + Vector3.right * (j == 0 ? part[r] : j == Seg ? -part[r] : 0f) + Vector3.forward * (j == 0 || j == Seg ? part[r] * 0.35f : 0f);
+                }
+            }
+            int seams = 0, lastIsland = -2;
+            for (int j = 1; j <= Seg; j++)
+            {
+                int island = Under(P0[j, 2]).island; if (island != lastIsland && lastIsland != -2) seams++; lastIsland = island;
+                int first = pos.Count;
+                for (int k = 0; k < 2; k++)
+                    for (int r = 0; r < rows; r++)
+                    {
+                        int col = j - 1 + k; var p = P[col, r]; pos.Add(p); uv.Add(Under(P0[col, r], island).uv);
+                        int bestI = waist[0]; float bd = 1e9f; foreach (int i in waist) { float d = (v[i] - P0[col, r]).sqrMagnitude; if (d < bd) { bd = d; bestI = i; } }
+                        wts.Add(bw[bestI]);
+                    }
+                for (int r = 0; r < rows - 1; r++) { int a0 = first + r, b0 = first + rows + r; tris.AddRange(new[] { a0, a0 + 1, b0, b0, a0 + 1, b0 + 1 }); }
+            }
+            // the front band the buttons sit on: a strip standing a little proud of the tail down the middle, to just above the opening
+            {
+                float[] py = { hy[0], hy[1], hy[2], 1.036f }; int first = pos.Count; int island = Under(P0[0, 1]).island;
+                for (int r = 0; r < py.Length; r++)
+                {
+                    float fr = r < 3 ? rad[0, r] + off[r] : Mathf.Lerp(rad[0, 2] + off[2], rad[0, 3] + off[3], (hy[2] - py[r]) / (hy[2] - hy[3]));
+                    for (int k = -1; k <= 1; k += 2)
+                    {
+                        var p = new Vector3(wc.x + k * 0.016f, py[r], wc.y + fr + 0.004f); pos.Add(p); uv.Add(Under(p, island).uv);
+                        int bestI = waist[0]; float bd = 1e9f; foreach (int i in waist) { float d = (v[i] - p).sqrMagnitude; if (d < bd) { bd = d; bestI = i; } }
+                        wts.Add(bw[bestI]);
+                    }
+                    if (r > 0) { int a0 = first + (r - 1) * 2, b0 = first + r * 2; tris.AddRange(new[] { a0, b0, a0 + 1, a0 + 1, b0, b0 + 1 }); }
+                }
+                // the buttons: two on the tail (the last just above the opening), one at the top of the front where the collar closes
+                foreach (float by in new[] { 1.090f, 1.050f })
+                    buttons.Add((new Vector3(wc.x, by, wc.y + Mathf.Lerp(rad[0, 1] + off[1], rad[0, 2] + off[2], (hy[1] - by) / (hy[1] - hy[2])) + 0.0065f), waist));
+                buttons.Add((new Vector3(c.x, VLow - 0.007f, c.y + Surface(0f, VLow - 0.007f, 0.066f, 0.082f) + 0.004f), near));
+            }
+            say += $" its print from the body's sheet under it ({seams} seams of the layout crossed, each in its own strip);";
+            say += $" the shirt's edge at {Hem:F3} m: {pos.Count - collarPoints} points, middle ({wc.x:F3}, {wc.y:F3}), waist {rad[0, 2] * 100:F1} cm front, {rad[Seg / 4, 2] * 100:F1} cm side, {rad[Seg / 2, 2] * 100:F1} cm back;";
+        }
         // both faces: the under-side is seen at the points and from behind his shoulder
         int n = pos.Count, nt = tris.Count;
         for (int i = 0; i < n; i++) { pos.Add(pos[i]); uv.Add(uv[i]); wts.Add(wts[i]); }
         for (int i = 0; i < nt; i += 3) { tris.Add(tris[i] + n); tris.Add(tris[i + 2] + n); tris.Add(tris[i + 1] + n); }
+        // the buttons, in a material of their own: flat discs 13 mm across, facing forward
+        var tris2 = new List<int>();
+        foreach (var (at, from) in buttons)
+        {
+            int bestI = from[0]; float bd = 1e9f; foreach (int i in from) { float d = (v[i] - at).sqrMagnitude; if (d < bd) { bd = d; bestI = i; } }
+            int c0 = pos.Count; pos.Add(at + Vector3.forward * 0.0015f); uv.Add(Vector2.zero); wts.Add(bw[bestI]);
+            const int Rim = 12;
+            for (int k = 0; k < Rim; k++) { float a = k * Mathf.PI * 2f / Rim; pos.Add(at + new Vector3(Mathf.Cos(a), Mathf.Sin(a), 0) * 0.0065f); uv.Add(Vector2.zero); wts.Add(bw[bestI]); }
+            for (int k = 0; k < Rim; k++) { int a0 = c0 + 1 + k, b0 = c0 + 1 + (k + 1) % Rim; tris2.AddRange(new[] { c0, a0, b0 }); }          // (one face: the two shared their points, and their normals cancelled to black)
+        }
         var m = new Mesh { name = "PlayerCollar" };
-        m.SetVertices(pos); m.SetUVs(0, uv); m.SetTriangles(tris, 0); m.boneWeights = wts.ToArray(); m.bindposes = body.bindposes;
+        m.SetVertices(pos); m.SetUVs(0, uv); m.subMeshCount = 2; m.SetTriangles(tris, 0); m.SetTriangles(tris2, 1); m.boneWeights = wts.ToArray(); m.bindposes = body.bindposes;
         m.RecalculateNormals(); m.RecalculateTangents(); m.RecalculateBounds();
         // the outer face must look out and up: if the winding came out the other way round, turn every triangle
-        var nr = m.normals; float outw = 0; for (int i = 0; i < n; i++) { var d = new Vector3(pos[i].x - c.x, 0.5f, pos[i].z - c.y).normalized; outw += Vector3.Dot(nr[i], d); }
+        var nr = m.normals; float outw = 0; for (int i = 0; i < collarPoints; i++) { var d = new Vector3(pos[i].x - c.x, 0.5f, pos[i].z - c.y).normalized; outw += Vector3.Dot(nr[i], d); }
         AssetDatabase.DeleteAsset(Out); AssetDatabase.CreateAsset(m, Out); AssetDatabase.SaveAssets();
-        Debug.Log($"[hero collar] {Out}: {pos.Count} points, {tris.Count / 3} triangles, {body.bindposes.Length} bind poses as the body's; neck's middle ({c.x:F3}, {c.y:F3}), stand {(x1 - x0) * 100:F1} cm across, {(z1 - z0) * 100:F1} cm deep; outer face out {outw / n:F2};{say}");
+        Debug.Log($"[hero collar] {Out}: {pos.Count} points, {tris.Count / 3} triangles, {body.bindposes.Length} bind poses as the body's; neck's middle ({c.x:F3}, {c.y:F3}), stand {(x1 - x0) * 100:F1} cm across, {(z1 - z0) * 100:F1} cm deep; outer face out {outw / collarPoints:F2};{say}");
     }
 }

@@ -69,7 +69,7 @@ public class SetupProbe : MonoBehaviour
             yield return Shot($"setup_3_character_{i + 1}.png");
         }
         // close on him, held still: his collar and neck, his trunk front and back, an arm
-        foreach (int who in new[] { 0, 2, 3 })
+        foreach (int who in new[] { 0, 2, 3, 4, 5 })
         {
             CharacterRoster.Select(who); yield return new WaitForSecondsRealtime(0.5f);
             foreach (var (tag, h, half, yaw) in new[] { ("neck_front", 1.56f, 0.26f, 0f), ("neck_side", 1.56f, 0.26f, 80f), ("neck_back", 1.56f, 0.26f, 180f), ("trunk_front", 1.2f, 0.5f, 10f), ("trunk_back", 1.2f, 0.5f, 190f), ("trunk_side", 1.2f, 0.5f, 90f), ("legs_front", 0.8f, 0.5f, -30f), ("legs_side", 0.8f, 0.5f, -90f) })
@@ -109,6 +109,30 @@ public class SetupProbe : MonoBehaviour
             bool ok = MissionLoadout.Wears(worn, CharacterRoster.UniformOf(i), CharacterRoster.SleevesOf(i)) && ViewModel.ArmsWear == worn && MissionLoadout.RigPrint(an.gameObject) == rig0;
             C($"character {i + 1} {c.callEn} ({c.roleEn}): body {worn}, arms {ViewModel.ArmsWear}, rig unchanged {MissionLoadout.RigPrint(an.gameObject) == rig0}", ok);
         }
+        // ---- the knife on his thigh and the shirt over his trousers as he moves: standing, kneeling, running, the knife drawn ----
+        CharacterRoster.Select(0); SoldierUniform.DressPlayer(); if (wc) wc.SetView(false);
+        var gear = pc.GetComponent<BodyGear>(); var thigh = an.GetBoneTransform(HumanBodyBones.RightUpperLeg); var knee = an.GetBoneTransform(HumanBodyBones.RightLowerLeg);
+        var shin = an.GetBoneTransform(HumanBodyBones.RightFoot);
+        float waited = 0f; while (DiverIntro.AnyCine && waited < 120f) { waited += Time.unscaledDeltaTime; yield return null; }          // (the opening scene moves him itself: wait for the controls)
+        C($"the opening scene handed him over after {waited:F0} s", !DiverIntro.AnyCine);
+        bool ext0 = pc.externalInput; pc.externalInput = true;          // (the keyboard would take the run and the kneel back each frame)
+        pc.crouch = false; pc.sprint = true; pc.moveInput = Vector2.up; yield return new WaitForSecondsRealtime(1.5f);          // a few strides clear of the rock
+        foreach (var st in new[] { "stand", "run", "kneel", "knife" })          // (running first: the stage opens with him in the sea, where he cannot kneel)
+        {
+            pc.crouch = st == "kneel"; pc.sprint = st == "run"; pc.moveInput = st == "run" ? Vector2.up : Vector2.zero; if (wc) wc.SelectSlot(st == "knife" ? 2 : 0);
+            yield return new WaitForSecondsRealtime(st == "run" ? 2.2f : 1.6f);
+            Transform sh = null; foreach (var t in pc.GetComponentsInChildren<Transform>(true)) if (t.name == "knife sheath") { sh = t; break; }
+            if (sh && thigh && knee)
+            {
+                // the sheath against the thigh bone: how far off the bone's line, how far down it, and how it lies to it
+                Vector3 ax = (knee.position - thigh.position).normalized, d = sh.position - thigh.position; float along = Vector3.Dot(d, ax), off = (d - ax * along).magnitude, lie = Vector3.Angle(sh.up, -ax);
+                float bend = shin ? Vector3.Angle(ax, shin.position - knee.position) : 0f, tip = Vector3.Dot(sh.position + ax * 0.1f - knee.position, ax);          // the knee's bend, and the sheath's lower end short of the knee
+                C($"in the stage, {st}: sheath {off * 100:F1} cm off the thigh bone, {along * 100:F0} cm down it, {lie:F0} deg to it knee bent {bend:F0} deg, its tip {-tip * 100:F0} cm above the knee (slot {(wc ? wc.current : -1)}, crouched {pc.crouch}, sprinting {pc.Sprinting})", sh.gameObject.activeInHierarchy && off > 0.08f && off < 0.16f && lie < 8f && tip < -0.03f && (st != "kneel" || (pc.crouch && bend > 45f)) && (st != "stand" || (!pc.crouch && bend < 30f)) && (st != "run" || pc.Sprinting));
+            }
+            else C($"in the stage, {st}: the sheath and the thigh are there", false);
+            yield return Shot($"setup_6_stage_{st}.png");
+        }
+        pc.externalInput = ext0; pc.crouch = false; pc.sprint = false; pc.moveInput = Vector2.zero; if (wc) wc.SelectSlot(0); yield return new WaitForSecondsRealtime(0.6f);
         // a uniform put on a man is kept for him
         CharacterRoster.Select(4); CharacterRoster.Wear(SoldierUniform.Woodland, 1); CharacterRoster.Select(0); CharacterRoster.Select(4);
         C($"a uniform put on a character is kept for him (uniform {HeroRoster.Uniform}, sleeves {HeroRoster.Sleeves})", HeroRoster.Uniform == SoldierUniform.Woodland && HeroRoster.Sleeves == 1);

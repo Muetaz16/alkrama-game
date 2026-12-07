@@ -9,7 +9,9 @@ using UnityEngine;
 // left out of the player's body: every vertex stays where it was, so the skin weights, UVs, bones and bind poses are
 // untouched, and the shirt, sleeves and trousers under them (whole in the model) show instead. The marks they left in
 // the paint are taken out by Tools/hero_uniform.py.
-// What stays: the plate carrier and its shoulder pads, the gloves and their cuffs, the knee pads, the thigh rails, the boots.
+// And the rails down the outside of his thighs with their end pieces (owner, Dec 2026, later: "the straps standing out on the
+// sides of the thighs").
+// What stays: the plate carrier and its shoulder pads, the gloves and their cuffs, the knee pads and their straps, the boots.
 // Which corners are the kit's: Tools/blender/hero_kit_points.py lists them from Soldier.fbx (Assets/Editor/HeroKitPoints.bytes:
 // texture coordinate and bind-pose position; Blender's x across, y front to back, z up). A vertex of the body is the
 // kit's when it has one of those texture coordinates and stands within a few centimetres of that corner (pieces that

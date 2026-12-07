@@ -68,8 +68,9 @@ public static class CharacterPreview
         for (int s = 0; s < 2; s++)
         {
             float side = s == 0 ? -1f : 1f; var a = arm[s];
-            Aim(a[1], a[2], -U + R * side * 0.15f - F * 0.06f);
-            Aim(a[2], a[3], -U + R * side * 0.05f + F * 0.22f);
+            // (hanging at the trouser seam, a little behind the knife on the front of his right thigh: with the forearm further forward the hand lay on its handle)
+            Aim(a[1], a[2], -U + R * side * 0.17f - F * 0.12f);
+            Aim(a[2], a[3], -U + R * side * 0.07f + F * 0.08f);
             var fg = finger[s]; var hand = a[3]; var idxK = fg[1, 0]; var litK = fg[4, 0]; var midK = fg[2, 0];
             if (!idxK || !litK || !midK) continue;
             Vector3 axis = (idxK.position - litK.position).normalized, along = (midK.position - hand.position).normalized;
@@ -142,6 +143,7 @@ public static class CharacterPreview
         Lamp(new Vector3(-1.6f, 2.1f, -2.3f), new Color(0.70f, 0.82f, 1f), 4.6f);
         Lamp(new Vector3(-1.9f, 0.8f, 2.3f), new Color(0.82f, 0.86f, 0.95f), 2.2f);
         Lamp(new Vector3(0.2f, 1.3f, 3.6f), new Color(1f, 0.97f, 0.92f), 2.8f);
+        Lamp(new Vector3(0f, 0.75f, 2.4f), new Color(1f, 0.93f, 0.86f), 1.7f);          // from low in front: under his chin and in the collar's opening, where the lamps overhead do not reach
     }
 
     static void Lamp(Vector3 at, Color c, float power)

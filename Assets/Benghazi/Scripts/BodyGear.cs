@@ -48,7 +48,39 @@ public class BodyGear : MonoBehaviour
         // the knife's sheath: dark nylon, strapped on the front of his right thigh
         var nylon = Rp.Lit("Vest nylon", new Color(0.13f, 0.14f, 0.12f), 0f, 0.12f);
         sheath = Shapes.Prim(PrimitiveType.Cube, "knife sheath", kit, nylon, Vector3.zero, new Vector3(0.05f, 0.2f, 0.022f));
+        // the two straps that hold it to the leg: webbing bands round the thigh, through the back of the sheath
+        if (thighR && kneeR)
+        {
+            var web = Rp.Lit("Sheath strap", new Color(0.17f, 0.17f, 0.14f), 0f, 0.1f);
+            for (int i = 0; i < 2; i++)
+            {
+                var g = new GameObject("sheath strap " + i); g.transform.SetParent(kit, false);
+                g.AddComponent<MeshFilter>().sharedMesh = Band(); g.AddComponent<MeshRenderer>().sharedMaterial = web; strap[i] = g.transform;
+            }
+        }
         gameObject.AddComponent<Slings>().Init(this, w, chest);
+    }
+
+    readonly Transform[] strap = new Transform[2];
+    // where the straps go round the thigh, down from the hip joint, and the thigh's half width there (metres, at his own size)
+    static readonly float[] StrapDown = { 0.125f, 0.245f }, StrapRadius = { 0.111f, 0.100f };
+    static Mesh band;
+    /// <summary>A webbing band: a ring one metre in radius about y, 2.4 cm wide, seen from both sides.</summary>
+    static Mesh Band()
+    {
+        if (band) return band;
+        const int Seg = 28; const float Half = 0.012f;
+        var v = new Vector3[(Seg + 1) * 2]; var n = new Vector3[v.Length]; var t = new int[Seg * 12];
+        for (int i = 0; i <= Seg; i++)
+        {
+            float a = i * Mathf.PI * 2f / Seg; var d = new Vector3(Mathf.Sin(a), 0, Mathf.Cos(a));
+            v[i * 2] = d + Vector3.up * Half; v[i * 2 + 1] = d - Vector3.up * Half; n[i * 2] = n[i * 2 + 1] = d;
+            if (i == Seg) break; int k = i * 12, a0 = i * 2, b0 = a0 + 2;
+            t[k] = a0; t[k + 1] = b0; t[k + 2] = a0 + 1; t[k + 3] = b0; t[k + 4] = b0 + 1; t[k + 5] = a0 + 1;
+            t[k + 6] = a0; t[k + 7] = a0 + 1; t[k + 8] = b0; t[k + 9] = b0; t[k + 10] = a0 + 1; t[k + 11] = b0 + 1;
+        }
+        band = new Mesh { name = "Sheath strap", vertices = v, normals = n, triangles = t }; band.RecalculateBounds();
+        return band;
     }
 
     void Nades(int kind)
@@ -152,6 +184,16 @@ public class BodyGear : MonoBehaviour
             sheath.gameObject.SetActive(knifeAway || held == 2);
             sheath.SetPositionAndRotation(knifeAt + thighOut * (thighR ? 0.006f : 0f) + thighDown * 0.06f,          // (on the thigh the blade is inside it)
                 Quaternion.LookRotation(thighOut, -thighDown));
+        }
+
+        for (int i = 0; i < 2; i++)
+        {
+            if (!strap[i]) continue;
+            bool on = sheath && sheath.gameObject.activeSelf && thighR && kneeR; if (strap[i].gameObject.activeSelf != on) strap[i].gameObject.SetActive(on);
+            if (!on) continue;
+            // round the thigh's own middle line, a little wider across than deep as a thigh is
+            strap[i].SetPositionAndRotation(thighR.position + thighDown * (StrapDown[i] * scale), Quaternion.LookRotation(thighOut, -thighDown));
+            float r = StrapRadius[i] * scale; strap[i].localScale = new Vector3(r, 1f, r * 1.04f);
         }
 
         // ---- the grenades ----
