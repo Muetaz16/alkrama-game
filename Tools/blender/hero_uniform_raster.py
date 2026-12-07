@@ -26,14 +26,25 @@ for f in bm.faces:
                 if part[h.index] < 0: part[h.index] = len(boxes); st.append(h)
     vs = np.array([P[v.index] for i in idx for v in bm.faces[i].verts])
     boxes.append((vs.min(0), vs.max(0)))
-GLOVE, BOOT, CLOTH, GEAR = 1, 2, 3, 4
+GLOVE, BOOT, CLOTH, GEAR, PAD, STRAP = 1, 2, 3, 4, 5, 6
+# the loose pieces about the knee, listed (which is the pad, which its straps): python reads them from the log
+pmat = {}
+for f in bm.faces: pmat.setdefault(part[f.index], set()).add(f.material_index)
+for i, (lo, hi) in enumerate(boxes):
+    if lo[2] > 0.15 and hi[2] < 0.72: print(f"[uni] piece {i}: materials {sorted(pmat[i])}, x {lo[0]:.2f}..{hi[0]:.2f}, y {lo[1]:.2f}..{hi[1]:.2f}, z {lo[2]:.2f}..{hi[2]:.2f}")
 def kind(f):
     lo, hi = boxes[part[f.index]]
+    # the knee pad (a shell of its own over the trouser knee) and the straps that hold it: pieces that lie wholly about the knee
+    # (measured on Soldier.fbx: the pad with its shin plate is one shell in front of the leg, z 0.31-0.58, in both
+    # materials; the straps and their buckles are material 1 pieces between z 0.34 and 0.57 on one leg)
+    if lo[0] * hi[0] > 0 and lo[2] > 0.28 and hi[2] < 0.62:
+        if hi[1] < 0.0 and hi[0] - lo[0] > 0.10: return PAD
+        if f.material_index == 1 and lo[2] > 0.30 and hi[2] < 0.60: return STRAP
     if lo[0] * hi[0] > 0 and min(abs(lo[0]), abs(hi[0])) > 0.60: return GLOVE          # wholly out past the wrist
     if hi[2] < 0.16: return BOOT
     return CLOTH if f.material_index == 0 else GEAR
 for mat in (0, 1):
-    pos = np.zeros((N, N, 3), np.float32); lab = np.zeros((N, N), np.uint8)
+    pos = np.zeros((N, N, 3), np.float32); lab = np.zeros((N, N), np.uint8); pid = np.full((N, N), -1, np.int16)          # (which loose piece of the mesh: hero_uniform.py cleans the marks left on the cloth by pieces the game no longer draws)
     nf = 0
     for f in bm.faces:
         if f.material_index != mat: continue
@@ -53,7 +64,7 @@ for mat in (0, 1):
             if not ins.any(): continue
             q = l0[..., None] * pp[0] + l1[..., None] * pp[1] + l2[..., None] * pp[2]
             sl = (slice(y0, y1 + 1), slice(x0, x1 + 1))
-            pos[sl][ins] = q[ins]; lab[sl][ins] = k
+            pos[sl][ins] = q[ins]; lab[sl][ins] = k; pid[sl][ins] = part[f.index]
         nf += 1
-    np.save(f"{OUT}/pos_{mat}.npy", pos); np.save(f"{OUT}/lab_{mat}.npy", lab)
-    print(f"[uni] material {mat}: {nf} faces, texels cloth {(lab == CLOTH).sum()}, gear {(lab == GEAR).sum()}, glove {(lab == GLOVE).sum()}, boot {(lab == BOOT).sum()}")
+    np.save(f"{OUT}/pos_{mat}.npy", pos); np.save(f"{OUT}/lab_{mat}.npy", lab); np.save(f"{OUT}/pid_{mat}.npy", pid)
+    print(f"[uni] material {mat}: {nf} faces, texels cloth {(lab == CLOTH).sum()}, gear {(lab == GEAR).sum()}, glove {(lab == GLOVE).sum()}, boot {(lab == BOOT).sum()}, knee pad {(lab == PAD).sum()}, pad straps {(lab == STRAP).sum()}")

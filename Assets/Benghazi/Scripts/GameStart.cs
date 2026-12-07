@@ -15,7 +15,7 @@ public class GameStart : MonoBehaviour
     public static bool IsPaused => inst && MenuOpen && (inst.screen == ScreenState.Pause || (inst.screen == ScreenState.Options && inst.returnToPause));
     static GameStart inst;
 
-    public enum ScreenState { Language, MainMenu, StoryHub, MissionSelect, StorySetup, Armory, SquadPicker, Multiplayer, Options, Pause }
+    public enum ScreenState { Language, MainMenu, StoryHub, MissionSelect, StorySetup, Armory, SquadPicker, Multiplayer, Options, Pause, Character }
     ScreenState screen = ScreenState.Language;
 
     PlayerController pc; WeaponController wc; ThirdPersonCamera rig;
@@ -129,7 +129,8 @@ public class GameStart : MonoBehaviour
     {
         if (!MenuOpen) return;
         HeroRoster.Mode = mode;
-        HeroRoster.EnsureDefaultSquad();
+        HeroRoster.EnsureDefaultSquad(); CharacterRoster.ApplyCommandLine();
+        MissionLoadout.Capture();      // what goes into the stage, written down: MissionLoadout.Verify checks the stage against it
         Difficulty.Set((Difficulty.Level)Mathf.Clamp(diffSel, 0, Difficulty.Profiles.Length - 1), "main menu");
         TimeOfDay.Set(HeroRoster.StartTimeOfDay, true);
         if (wc) { wc.ApplyLoadout(); wc.switchTo = HeroRoster.StartWeapon; } SoldierUniform.DressPlayer();      // (the uniform chosen on the set-up screen: his body and the arms seen in first person)
@@ -150,6 +151,12 @@ public class GameStart : MonoBehaviour
         if (!MenuOpen) inst.Open(st);
         else inst.screen = st;
     }
+    // the set-up's own doors, for the test: the same code the buttons run
+    public static ScreenState ScreenNow => inst ? inst.screen : ScreenState.MainMenu;
+    public static void BeginSetupForTest() { if (inst) { if (!MenuOpen) inst.Open(ScreenState.StoryHub); inst.BeginSetup(); } }
+    public static bool ConfirmStepForTest(int step) { if (!inst) return false; int was = MissionLoadout.Done(step) ? 1 : 0; inst.StepDone(step); return MissionLoadout.Done(step) && (was == 0 || true); }
+    public static bool LaunchForTest() => inst && inst.TryLaunch();
+    public static string SetupMessage => inst ? inst.setupMsg : null;
     public static void DeployForTest(HeroRoster.MissionMode mode, int storyPhase = 1)
     {
         if (inst) inst.Deploy(mode, storyPhase);
@@ -316,8 +323,11 @@ public class GameStart : MonoBehaviour
         {
             if (screen == ScreenState.Pause) ResumeFromPause();
             else if (screen == ScreenState.Options && returnToPause) screen = ScreenState.Pause;
-            else if (screen == ScreenState.SquadPicker || screen == ScreenState.Armory) screen = ScreenState.StorySetup;
-            else if (screen == ScreenState.StorySetup || screen == ScreenState.MissionSelect) screen = ScreenState.StoryHub;
+            else if (screen == ScreenState.Armory) screen = BackOf(MissionLoadout.Weapons);
+            else if (screen == ScreenState.SquadPicker) screen = BackOf(MissionLoadout.Comrades);
+            else if (screen == ScreenState.Character) screen = BackOf(MissionLoadout.Character);
+            else if (screen == ScreenState.StorySetup) screen = BackOf(MissionLoadout.Start);
+            else if (screen == ScreenState.MissionSelect) screen = ScreenState.StoryHub;
             else if (screen != ScreenState.Language && screen != ScreenState.MainMenu) screen = ScreenState.MainMenu;
         }
     }
@@ -352,6 +362,7 @@ public class GameStart : MonoBehaviour
             case ScreenState.Multiplayer: DrawMultiplayer(w, h); break;
             case ScreenState.Options: DrawOptions(w, h); break;
             case ScreenState.Pause: DrawPauseMenu(w, h); break;
+            case ScreenState.Character: DrawCharacter(w, h); break;
         }
         DrawMenuMusicToggle(w, h);
         GUI.color = Color.white;
@@ -499,7 +510,7 @@ public class GameStart : MonoBehaviour
             UiKit.Gold, enabled: true, featured: true))
         {
             CheckpointSystem.ClearCurrentCheckpoint();
-            screen = ScreenState.StorySetup;
+            BeginSetup();
         }
 
         // Option 2: استئناف المهمة الحالية (Resume Current Mission from last saved Checkpoint)
@@ -588,7 +599,7 @@ public class GameStart : MonoBehaviour
                 Tx(c.titleAr, c.titleEn), Tx(c.descAr, c.descEn), tag,
                 c.unlocked ? UiKit.Emerald : UiKit.BorderDim, enabled: c.unlocked, featured: c.unlocked))
             {
-                screen = ScreenState.StorySetup;
+                BeginSetup();
             }
         }
     }
@@ -631,7 +642,8 @@ public class GameStart : MonoBehaviour
         float u = UiKit.U;
         float pw = Mathf.Min(w * 0.90f, h * 1.56f), px = (w - pw) * 0.5f;
         DrawTopBar(px, h * 0.028f, pw, h * 0.078f,
-            Tx("بداية الملحمة  —  فجر المنارة (الجزء الأول)", "BEGIN THE SAGA  —  DAWN OF THE LIGHTHOUSE (PART 1)"), backTarget: ScreenState.StoryHub);
+            Tx("بداية الملحمة  —  فجر المنارة (الجزء الأول)", "BEGIN THE SAGA  —  DAWN OF THE LIGHTHOUSE (PART 1)"), backTarget: BackOf(MissionLoadout.Start));
+        DrawSteps(w, h, MissionLoadout.Start);
 
         // the briefing
         float by = h * 0.122f, bh = h * 0.100f;
@@ -687,33 +699,25 @@ public class GameStart : MonoBehaviour
         if (SimpleBtn(pickBtn, Tx("تغيير الرفاق الثلاثة  ·  قائمة الـ 100 بطل", "CHANGE THE THREE  ·  100-HERO ROSTER"), false, UiKit.Emerald))
             screen = ScreenState.SquadPicker;
 
-        // his uniform: what he wears in the mission, and what his sleeves and gloves are in first person
+        // who he goes in as and what he wears: chosen on its own screen, third in the order
         {
-            float uy = bodyY + bodyH + h * 0.016f;
-            UiKit.Section(new Rect(px, uy, pw, h * 0.036f), Tx("بدلتك (الكمّ والقفاز في منظور الشخص الأول يتبعانها)", "YOUR UNIFORM (SLEEVES AND GLOVES IN FIRST PERSON FOLLOW IT)"));
-            Color[] uc = { new Color(0.78f, 0.71f, 0.58f), new Color(0.47f, 0.53f, 0.33f), new Color(0.56f, 0.60f, 0.64f), new Color(0.30f, 0.40f, 0.24f) };
-            float gp = h * 0.012f, bw3 = (pw - gp * 4f) / 5f;         // four uniforms and, last, the sleeves
-            for (int i = 0; i < SoldierUniform.Kinds; i++)
-            {
-                float rx = Loc.IsArabic ? px + (4 - i) * (bw3 + gp) : px + i * (bw3 + gp);
-                if (SimpleBtn(new Rect(rx, uy + h * 0.042f, bw3, h * 0.050f), UniformName(i), HeroRoster.Uniform == i, uc[i])) HeroRoster.Uniform = i;
-                if (i == SoldierUniform.Kinds - 1)
-                {
-                    // the sleeves: down, or rolled above the elbow (the desert and the woodland: the other two have no rolled cut)
-                    float sx = Loc.IsArabic ? px : px + 4 * (bw3 + gp); bool can = SoldierUniform.CanRoll(HeroRoster.Uniform);
-                    if (!can) HeroRoster.Sleeves = 0;
-                    if (SimpleBtn(new Rect(sx, uy + h * 0.042f, bw3, h * 0.050f), HeroRoster.Sleeves == 1 ? Tx("أكمام مطويّة", "SLEEVES ROLLED") : Tx("أكمام طويلة", "SLEEVES DOWN"), HeroRoster.Sleeves == 1, new Color(0.62f, 0.50f, 0.42f)) && can) HeroRoster.Sleeves = 1 - HeroRoster.Sleeves;
-                }
-            }
+            float uy = bodyY + bodyH + h * 0.016f; var ch = CharacterRoster.Current;
+            UiKit.Section(new Rect(px, uy, pw, h * 0.036f), Tx("شخصيتك وبدلتك (الكمّ والقفاز في منظور الشخص الأول يتبعانها)", "YOUR CHARACTER AND UNIFORM (SLEEVES AND GLOVES IN FIRST PERSON FOLLOW IT)"));
+            float bwc = pw * 0.24f, gpc = h * 0.012f; var line = new Rect(Loc.IsArabic ? px + bwc + gpc : px, uy + h * 0.042f, pw - bwc - gpc, h * 0.050f);
+            UiKit.DrawGlassPanel(line, UiKit.Obsidian, UiKit.BorderDim, UiKit.Gold);
+            UiKit.LabelShadow(new Rect(line.x + 22 * u, line.y, line.width - 44 * u, line.height), Disp(Loc.IsArabic ? $"{ch.callAr}  ·  {ch.roleAr}" : $"{ch.callEn}  ·  {ch.roleEn}") + "   —   " + UniformName(HeroRoster.Uniform) + (HeroRoster.Sleeves == 1 ? Tx("  ·  أكمام مطويّة", "  ·  SLEEVES ROLLED") : ""), UiKit.StSmallLead, UiKit.TextMain);
+            if (SimpleBtn(new Rect(Loc.IsArabic ? px : px + pw - bwc, uy + h * 0.042f, bwc, h * 0.050f), Tx("تغيير الشخصية واللباس", "CHANGE CHARACTER & UNIFORM"), false, new Color(0.78f, 0.71f, 0.58f)))
+                screen = ScreenState.Character;
         }
         DrawDifficultyStrip(px, bodyY + bodyH + h * 0.118f, pw, h);
 
         float lh = h * 0.058f, ly = h * 0.900f, lw = Mathf.Min(pw * 0.34f, w * 0.32f);
-        if (CtaBtn(new Rect((w - lw) * 0.5f, ly, lw, lh), Tx("ابدأ المهمة  —  فجر المنارة", "LAUNCH MISSION"), UiKit.Crimson, UiKit.CrimsonHover))
-            Deploy(HeroRoster.MissionMode.VerticalSlice, 1);
+        bool rdy = !MissionLoadout.Active || MissionLoadout.Ready;
+        if (CtaBtn(new Rect((w - lw) * 0.5f, ly, lw, lh), rdy ? Tx("ابدأ المهمة  —  فجر المنارة", "LAUNCH MISSION") : Tx("أكمل الخطوات أولاً", "FINISH THE STEPS FIRST"), rdy ? UiKit.Crimson : UiKit.Obsidian, rdy ? UiKit.CrimsonHover : UiKit.HoverFill))
+            TryLaunch();
     }
 
-    static string UniformName(int k) => k == SoldierUniform.Woodland ? Tx("غابة رباعية · عتاد أخضر", "WOODLAND · GREEN KIT") : k == SoldierUniform.Olive ? Tx("زيتية · بدلة الجيش", "OLIVE · ARMY FIELD") : k == SoldierUniform.Urban ? Tx("رمادية حضرية · قفاز أسود", "URBAN GREY · BLACK GLOVES") : Tx("صحراوية ثلاثية · قفاز رملي", "THREE-COLOUR DESERT · TAN GLOVES");
+    static string UniformName(int k) => k == SoldierUniform.Woodland ? Tx("غابة رباعية · عتاد كويوت", "WOODLAND · COYOTE KIT") : k == SoldierUniform.Olive ? Tx("زيتية · بدلة الجيش", "OLIVE · ARMY FIELD") : k == SoldierUniform.Urban ? Tx("رمادية حضرية · قفاز أسود", "URBAN GREY · BLACK GLOVES") : Tx("صحراوية ثلاثية · قفاز رملي", "THREE-COLOUR DESERT · TAN GLOVES");
 
     // ---- SCREEN 2b: THE ARMOURY ----
     // One page for the weapon alone. Down the leading side, everything he can set out with - the PKM in its three
@@ -876,7 +880,8 @@ public class GameStart : MonoBehaviour
     {
         float u = UiKit.U;
         float pw = Mathf.Min(w * 0.90f, h * 1.56f), px = (w - pw) * 0.5f;
-        DrawTopBar(px, h * 0.028f, pw, h * 0.078f, Tx("مستودع السلاح  —  عتاد المقاتل", "THE ARMOURY  —  WHAT YOU CARRY"), backTarget: ScreenState.StorySetup);
+        DrawTopBar(px, h * 0.028f, pw, h * 0.078f, Tx("مستودع السلاح  —  عتاد المقاتل", "THE ARMOURY  —  WHAT YOU CARRY"), backTarget: BackOf(MissionLoadout.Weapons));
+        DrawSteps(w, h, MissionLoadout.Weapons);
         var cat = WeaponCatalog.Get();
         // the page as it was opened (or set by the screenshots): the machine gun, the second weapon or the grenades
         if (armFocus != lastArmFocus) { lastArmFocus = armFocus; armCat = armFocus == 2 ? WeaponCategory.Grenade : armFocus == 1 ? CategoryOfSecond : WeaponCategory.MachineGun; }
@@ -1221,8 +1226,8 @@ public class GameStart : MonoBehaviour
         UiKit.LabelShadow(new Rect(Loc.IsArabic ? strip.x + 14 * u : strip.xMax - 14 * u - wcol, strip.y, wcol, strip.height), Tx($"≈ {wgt:F0} كغ", $"≈ {wgt:F0} kg"), chipStyle, wgt > 34f ? new Color(1f, 0.55f, 0.35f) : UiKit.Gold);
 
         float lh = h * 0.056f, ly = Mathf.Min(h * 0.925f, strip.yMax + h * 0.018f), lw = Mathf.Min(pw * 0.32f, w * 0.30f);
-        if (CtaBtn(new Rect((w - lw) * 0.5f, ly, lw, lh), Tx("تأكيد العتاد والعودة", "CONFIRM LOADOUT"), UiKit.Crimson, UiKit.CrimsonHover))
-        { armModify = false; WeaponPreview.Explode(false); screen = ScreenState.StorySetup; }
+        if (CtaBtn(new Rect((w - lw) * 0.5f, ly, lw, lh), StepLabel(MissionLoadout.Weapons, Tx("تأكيد العتاد والعودة", "CONFIRM LOADOUT")), UiKit.Crimson, UiKit.CrimsonHover))
+        { armModify = false; WeaponPreview.Explode(false); StepDone(MissionLoadout.Weapons); }
     }
 
     // a thin straight line between two points on the screen (the label to its part)
@@ -1308,7 +1313,7 @@ public class GameStart : MonoBehaviour
         HeroRoster.EnsureLoaded();
         float pw = Mathf.Min(w * 0.88f, h * 1.50f), px = (w - pw) * 0.5f;
         DrawTopBar(px, h * 0.03f, pw, h * 0.072f,
-            Tx($"اختيار رفاق المغاوير ({HeroRoster.SelectedSquad.Count} / {HeroRoster.SquadSize} من أصل 100 بطل)", $"SELECT COMMANDOS ({HeroRoster.SelectedSquad.Count} / {HeroRoster.SquadSize} OF 100 HEROES)"), backTarget: ScreenState.StorySetup);
+            Tx($"اختيار رفاق المغاوير ({HeroRoster.SelectedSquad.Count} / {HeroRoster.SquadSize} من أصل 100 بطل)", $"SELECT COMMANDOS ({HeroRoster.SelectedSquad.Count} / {HeroRoster.SquadSize} OF 100 HEROES)"), backTarget: BackOf(MissionLoadout.Comrades));
 
         float fy = h * 0.118f, fh = h * 0.054f;
         string[] fAr = { "الكل (100)", "قيادة", "اقتحام", "قنص", "إسناد", "استطلاع", "إسعاف" };
@@ -1357,8 +1362,9 @@ public class GameStart : MonoBehaviour
         UiKit.LabelShadow(new Rect(px + pw * 0.24f, py, pw * 0.30f, ph), Tx($"صفحة {page + 1} من {maxPage + 1}", $"PAGE {page + 1} OF {maxPage + 1}"), UiKit.StBtn, UiKit.Gold);
         if (SimpleBtn(new Rect(px + pw * 0.55f, py, pw * 0.22f, ph), Tx("الصفحة السابقة", "NEXT"), false))
             page = Loc.IsArabic ? Mathf.Max(0, page - 1) : Mathf.Min(maxPage, page + 1);
-        if (SimpleBtn(new Rect(px + pw * 0.79f, py, pw * 0.21f, ph), Tx("تأكيد والعودة", "CONFIRM SQUAD"), true, UiKit.Emerald))
-            screen = ScreenState.StorySetup;
+        if (SimpleBtn(new Rect(px + pw * 0.79f, py, pw * 0.21f, ph), StepLabel(MissionLoadout.Comrades, Tx("تأكيد والعودة", "CONFIRM SQUAD")), true, UiKit.Emerald))
+            StepDone(MissionLoadout.Comrades);
+        DrawSteps(w, h, MissionLoadout.Comrades);
     }
 
     // ---- SCREEN 4: MULTIPLAYER ----
@@ -1609,6 +1615,129 @@ public class GameStart : MonoBehaviour
     }
 
     // ---- Shared Frosted Controls ----
+
+    // ---- THE SET-UP BEFORE A STAGE, IN ITS ONE ORDER: 1 weapons -> 2 comrades -> 3 character and uniform -> 4 start (MissionLoadout) ----
+    string setupMsg; float setupMsgAt;
+    static ScreenState ScreenFor(int step) => step == MissionLoadout.Weapons ? ScreenState.Armory : step == MissionLoadout.Comrades ? ScreenState.SquadPicker : step == MissionLoadout.Character ? ScreenState.Character : ScreenState.StorySetup;
+    void BeginSetup() { MissionLoadout.Begin(); setupMsg = null; screen = ScreenFor(MissionLoadout.Weapons); }
+    /// <summary>Where "back" leads from a step: the step before it while the order is still being gone through, the last screen once all are confirmed.</summary>
+    ScreenState BackOf(int step)
+    {
+        if (!MissionLoadout.Active || (MissionLoadout.Ready && step != MissionLoadout.Start)) return step == MissionLoadout.Start ? ScreenState.StoryHub : ScreenState.StorySetup;
+        return step == MissionLoadout.Weapons ? ScreenState.StoryHub : ScreenFor(step - 1);
+    }
+    string StepLabel(int step, string plain) => !MissionLoadout.Active || MissionLoadout.Ready ? plain
+        : step == MissionLoadout.Weapons ? Tx("تأكيد العتاد  ·  التالي: الرفاق", "CONFIRM  ·  NEXT: COMRADES") : step == MissionLoadout.Comrades ? Tx("تأكيد  ·  التالي: الشخصية", "CONFIRM  ·  NEXT: CHARACTER") : Tx("تأكيد  ·  التالي: بدء المرحلة", "CONFIRM  ·  NEXT: START");
+    /// <summary>A step's own confirm button: confirmed if its turn has come and nothing is wrong with it, then on to the first step still open.</summary>
+    void StepDone(int step)
+    {
+        if (!MissionLoadout.Active) { screen = ScreenState.StorySetup; return; }
+        if (MissionLoadout.Confirm(step)) { setupMsg = null; screen = ScreenFor(MissionLoadout.Next); return; }
+        var why = MissionLoadout.Problem(step) ?? new[] { "أكمل الخطوة السابقة أولاً", "Finish the step before this one first" };
+        setupMsg = Tx(why[0], why[1]); setupMsgAt = Time.realtimeSinceStartup;
+        if (!MissionLoadout.CanEnter(step)) screen = ScreenFor(MissionLoadout.Next);
+    }
+    /// <summary>The start button: the stage starts only when the three steps are confirmed; otherwise it leads to the first one still open.</summary>
+    bool TryLaunch()
+    {
+        if (MissionLoadout.Active && !MissionLoadout.Ready)
+        {
+            setupMsg = Tx("أكمل الخطوات بالترتيب أولاً", "Finish the steps in order first"); setupMsgAt = Time.realtimeSinceStartup;
+            screen = ScreenFor(MissionLoadout.Next); return false;
+        }
+        Deploy(HeroRoster.MissionMode.VerticalSlice, 1); MissionLoadout.End(); return true;
+    }
+    /// <summary>The four steps across the top of each set-up screen: done, this one, still to come. A step whose turn has come can be clicked.</summary>
+    void DrawSteps(float w, float h, int cur)
+    {
+        if (!MissionLoadout.Active) return;
+        float u = UiKit.U, pw = Mathf.Min(w * 0.90f, h * 1.56f), px = (w - pw) * 0.5f, y = h * 0.003f, sh = h * 0.022f, gp = pw * 0.008f, sw = (pw - gp * 3) / 4f;
+        string[] ar = { "١  الأسلحة", "٢  الرفاق", "٣  الشخصية واللباس", "٤  بدء المرحلة" }, en = { "1  WEAPONS", "2  COMRADES", "3  CHARACTER & UNIFORM", "4  START" };
+        var st = new GUIStyle(UiKit.StTag) { alignment = TextAnchor.MiddleCenter };
+        for (int i = 0; i < MissionLoadout.Steps; i++)
+        {
+            var r = new Rect(Loc.IsArabic ? px + (3 - i) * (sw + gp) : px + i * (sw + gp), y, sw, sh);
+            bool done = i < 3 ? MissionLoadout.Done(i) : MissionLoadout.Ready, open = MissionLoadout.CanEnter(i);
+            Color c = i == cur ? UiKit.Gold : done ? UiKit.Emerald : open ? UiKit.TextMain : UiKit.TextMuted;
+            UiKit.Fill(r, new Color(c.r, c.g, c.b, i == cur ? 0.22f : 0.08f), 4f * u); UiKit.Stroke(r, new Color(c.r, c.g, c.b, i == cur ? 0.9f : 0.35f), Mathf.Max(1f, u), 4f * u);
+            UiKit.LabelShadow(r, Tx(ar[i], en[i]) + (done && i != cur ? "  ✓" : ""), st, c);
+            if (i != cur && open && GUI.Button(r, GUIContent.none, GUIStyle.none)) screen = ScreenFor(i);
+        }
+        if (setupMsg != null && Time.realtimeSinceStartup - setupMsgAt < 4f)
+        {
+            var mr = new Rect(px + pw * 0.25f, h * 0.962f, pw * 0.5f, h * 0.032f);
+            UiKit.Fill(mr, new Color(0.35f, 0.05f, 0.05f, 0.92f), 6f * u); UiKit.LabelShadow(mr, setupMsg, st, Color.white);
+        }
+    }
+
+    // ---- STEP 3: WHO HE GOES IN AS, AND WHAT HE WEARS (CharacterRoster: six men on the one body and rig) ----
+    static GUIStyle stPvCap;
+    void DrawCharacter(float w, float h)
+    {
+        float u = UiKit.U, pw = Mathf.Min(w * 0.90f, h * 1.56f), px = (w - pw) * 0.5f;
+        DrawTopBar(px, h * 0.028f, pw, h * 0.078f, Tx("الشخصية واللباس", "CHARACTER AND UNIFORM"), backTarget: BackOf(MissionLoadout.Character));
+        DrawSteps(w, h, MissionLoadout.Character);
+        Color[] uc = { new Color(0.78f, 0.71f, 0.58f), new Color(0.47f, 0.53f, 0.33f), new Color(0.56f, 0.60f, 0.64f), new Color(0.30f, 0.40f, 0.24f) };
+
+        // the man himself on one side, in what is chosen; the six roles and the uniforms beside him
+        float cy = h * 0.128f, headH = h * 0.040f, gp = h * 0.014f, pvw = pw * 0.235f, fullX = px;
+        float aw = pw - pvw - gp, ax = Loc.IsArabic ? px + pvw + gp : px;
+        UiKit.Section(new Rect(ax, cy, aw, headH), Tx("اختر دورك (رجل واحد، ستة أدوار وألبسة)", "CHOOSE YOUR ROLE (ONE MAN, SIX ROLES AND OUTFITS)"));
+        px = ax; pw = aw;
+        float gy = cy + headH + h * 0.010f, cw = (pw - gp * 2) / 3f, chh = h * 0.150f;
+        for (int i = 0; i < CharacterRoster.Count; i++)
+        {
+            var c = CharacterRoster.All[i]; int col = i % 3, row = i / 3; bool sel = CharacterRoster.Selected == i; int un = CharacterRoster.UniformOf(i);
+            var r = new Rect(Loc.IsArabic ? px + (2 - col) * (cw + gp) : px + col * (cw + gp), gy + row * (chh + gp), cw, chh);
+            bool hov = r.Contains(Event.current.mousePosition);
+            UiKit.DrawGlassPanel(r, sel ? UiKit.ActiveFill : hov ? UiKit.HoverFill : UiKit.Obsidian, sel ? UiKit.Gold : UiKit.BorderDim, sel ? UiKit.Gold : uc[un], brackets: sel, borderThick: sel ? 2f : 1f);
+            float pd = 26 * u, sw = chh * 0.30f;
+            // the colour of what he has on, at the far end
+            var swr = new Rect(Loc.IsArabic ? r.x + pd * 0.7f : r.xMax - pd * 0.7f - sw, r.y + (chh - sw) * 0.5f, sw, sw);
+            UiKit.Fill(swr, uc[un], sw * 0.5f); UiKit.Stroke(swr, new Color(1, 1, 1, 0.35f), Mathf.Max(1f, u), sw * 0.5f);
+            UiKit.LabelShadow(swr, (i + 1).ToString(), new GUIStyle(UiKit.StBtnSmall) { font = UiKit.EnFont, fontStyle = FontStyle.Bold }, Color.black);
+            var tr = new Rect(Loc.IsArabic ? r.x + pd + sw : r.x + pd, r.y, r.width - pd * 2 - sw, chh);
+            UiKit.LabelShadow(new Rect(tr.x, tr.y + chh * 0.08f, tr.width, chh * 0.34f), Disp(Loc.IsArabic ? c.callAr : c.callEn), UiKit.StBtnLead, sel ? Color.white : UiKit.TextMain);
+            UiKit.LabelShadow(new Rect(tr.x, tr.y + chh * 0.40f, tr.width, chh * 0.26f), Disp(Loc.IsArabic ? c.roleAr : c.roleEn), UiKit.StSmallLead, sel ? UiKit.Gold : UiKit.TextMuted);
+            UiKit.LabelShadow(new Rect(tr.x, tr.y + chh * 0.64f, tr.width, chh * 0.28f), Disp(Loc.IsArabic ? c.noteAr : c.noteEn), UiKit.StSmallLead, UiKit.TextMuted);
+            GUI.color = Color.white;
+            if (GUI.Button(r, GUIContent.none, GUIStyle.none)) CharacterRoster.Select(i);
+        }
+
+        // what the one chosen wears (kept for him)
+        float uy = gy + 2 * (chh + gp) + h * 0.012f; var cur = CharacterRoster.Current;
+        UiKit.Section(new Rect(px, uy, pw, headH), Disp(Loc.IsArabic ? $"لباس {cur.callAr}  —  الكمّ والقفاز في منظور الشخص الأول يتبعانه" : $"{cur.callEn}'S UNIFORM  —  SLEEVES AND GLOVES IN FIRST PERSON FOLLOW IT"));
+        float by = uy + headH + h * 0.010f, g5 = h * 0.012f, bw5 = (pw - g5 * 4f) / 5f, bh5 = h * 0.062f;
+        for (int i = 0; i < SoldierUniform.Kinds; i++)
+        {
+            float rx = Loc.IsArabic ? px + (4 - i) * (bw5 + g5) : px + i * (bw5 + g5);
+            if (SimpleBtn(new Rect(rx, by, bw5, bh5), UniformName(i), HeroRoster.Uniform == i, uc[i])) CharacterRoster.Wear(i, HeroRoster.Sleeves);
+        }
+        {
+            float sx = Loc.IsArabic ? px : px + 4 * (bw5 + g5); bool can = SoldierUniform.CanRoll(HeroRoster.Uniform);
+            if (SimpleBtn(new Rect(sx, by, bw5, bh5), !can ? Tx("أكمام طويلة فقط", "SLEEVES DOWN ONLY") : HeroRoster.Sleeves == 1 ? Tx("أكمام مطويّة", "SLEEVES ROLLED") : Tx("أكمام طويلة", "SLEEVES DOWN"), HeroRoster.Sleeves == 1, new Color(0.62f, 0.50f, 0.42f)) && can)
+                CharacterRoster.Wear(HeroRoster.Uniform, 1 - HeroRoster.Sleeves);
+        }
+        var note = new Rect(px, by + bh5 + h * 0.016f, pw, h * 0.074f);
+        UiKit.DrawGlassPanel(note, UiKit.ObsidianDeep, UiKit.BorderDim);
+        UiKit.LabelShadow(new Rect(note.x + 24 * u, note.y, note.width - 48 * u, note.height),
+            Tx("تبديل خامات على الجسد نفسه: الواقيات وحزام القنابل والأسلحة في أماكنها.",
+               "Only the sheets change on the same body: pads, grenade belt and weapons stay put."), UiKit.StSmallLead, UiKit.TextMuted);
+        {
+            var pv = new Rect(Loc.IsArabic ? fullX : fullX + aw + gp, cy, pvw, note.yMax - cy);
+            UiKit.DrawGlassPanel(pv, UiKit.ObsidianDeep, UiKit.GoldSoft, UiKit.Gold);
+            var pic = CharacterPreview.Picture(HeroRoster.Uniform, HeroRoster.Sleeves == 1 && SoldierUniform.CanRoll(HeroRoster.Uniform));
+            float m = 6 * u, capH = h * 0.074f, ih = pv.height - m * 2 - capH, iw = Mathf.Min(pv.width - m * 2, ih * 0.625f); ih = Mathf.Min(ih, iw / 0.625f);
+            if (pic) { GUI.color = Color.white; UiKit.Fill(new Rect(pv.x + (pv.width - iw) * 0.5f, pv.y + m + (pv.height - m * 2 - capH - ih) * 0.5f, iw, ih), Color.white, 10f * u, pic); }
+            UiKit.LabelShadow(new Rect(pv.x, pv.yMax - capH - m * 0.5f, pv.width, capH * 0.52f), Disp(Loc.IsArabic ? cur.callAr : cur.callEn) + "  ·  " + Disp(Loc.IsArabic ? cur.roleAr : cur.roleEn), UiKit.StBtnSmall, UiKit.Gold);
+            UiKit.LabelShadow(new Rect(pv.x, pv.yMax - capH * 0.50f - m * 0.5f, pv.width, capH * 0.46f), UniformName(HeroRoster.Uniform), stPvCap ??= new GUIStyle(UiKit.StSmallLead) { alignment = TextAnchor.MiddleCenter }, UiKit.TextMuted);
+            GUI.color = Color.white;
+        }
+
+        float lh = h * 0.058f, ly = h * 0.890f, lw = Mathf.Min(pw * 0.36f, w * 0.34f);
+        if (CtaBtn(new Rect((w - lw) * 0.5f, ly, lw, lh), StepLabel(MissionLoadout.Character, Tx("تأكيد الشخصية واللباس", "CONFIRM CHARACTER & UNIFORM")), UiKit.Crimson, UiKit.CrimsonHover))
+            StepDone(MissionLoadout.Character);
+    }
 
     void DrawTopBar(float x, float y, float w, float h, string title, ScreenState backTarget = ScreenState.MainMenu)
     {

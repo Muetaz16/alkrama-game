@@ -1589,7 +1589,7 @@ public class ViewModel : MonoBehaviour
         // dressed, so first person showed the model's urban-grey sleeves and black gloves on a man in desert camouflage)
         SoldierUniform.Dress(go, SoldierUniform.PlayerKind, SoldierUniform.PlayerRolled); ArmsWear = SoldierUniform.Worn(go);
         foreach (var t in go.GetComponentsInChildren<Transform>(true))
-            if (t && (t.name == "Rifle" || t.name == "Sniper" || t.name == "Knife" || t.name == "Launcher" || t.name == "PKM" || t.name == "RPG pack" || t.name == "Vest kit")) { t.gameObject.SetActive(false); Destroy(t.gameObject); }
+            if (t && (t.name == "Rifle" || t.name == "Sniper" || t.name == "Knife" || t.name == "Launcher" || t.name == "PKM" || t.name == "RPG pack" || t.name == "Vest kit" || t.name == "Collar")) { t.gameObject.SetActive(false); Destroy(t.gameObject); }
         foreach (var c in go.GetComponentsInChildren<Collider>(true)) Destroy(c);
         var a = go.GetComponent<Animator>(); if (!a) { Destroy(go); return; }
         Transform B(HumanBodyBones b) => a.GetBoneTransform(b);

@@ -1,0 +1,130 @@
+using System.Collections;
+using System.IO;
+using System.Linq;
+using UnityEngine;
+
+// "-setupprobe": the set-up before a stage, gone through as the buttons do it, and what comes of it in the stage.
+//   the order      the stage will not start, and a later step will not confirm, until the steps before it are confirmed
+//   the six        each character put on the player: the uniform on his body and on his first-person arms, his rig unchanged
+//   the handover   weapons, comrades, character and uniform in the stage against what was chosen (MissionLoadout.Verify)
+//   the cost       frame time in the stage
+// Writes ../unity_shots_urp/setupprobe.log and setup_*.png.
+public class SetupProbe : MonoBehaviour
+{
+    static bool on;
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    static void Boot()
+    {
+        if (on || !System.Environment.CommandLine.Contains("-setupprobe")) return;
+        on = true; var go = new GameObject("SetupProbe"); DontDestroyOnLoad(go); go.AddComponent<SetupProbe>();
+    }
+
+    StreamWriter log; string dir; int exceptions, fails;
+    void L(string s) { log.WriteLine($"{Time.realtimeSinceStartup:F1}  {s}"); log.Flush(); }
+    void C(string what, bool ok) { if (!ok) fails++; L($"{what} - {(ok ? "PASS" : "FAIL")}"); }
+    void OnLog(string msg, string st, LogType t) { if (t == LogType.Exception) { exceptions++; if (exceptions <= 5) L("EXCEPTION " + msg + " | " + st.Split('\n').FirstOrDefault()); } }
+    IEnumerator Shot(string file) { yield return new WaitForEndOfFrame(); ScreenCapture.CaptureScreenshot(Path.Combine(dir, file)); yield return new WaitForSecondsRealtime(0.35f); }
+
+    IEnumerator Start()
+    {
+        dir = Path.GetFullPath(Path.Combine(Application.dataPath, "../../../unity_shots_urp")); Directory.CreateDirectory(dir);
+        foreach (var f in Directory.GetFiles(dir, "setup_*.png")) File.Delete(f);
+        log = new StreamWriter(Path.Combine(dir, "setupprobe.log"));
+        Application.logMessageReceived += OnLog;
+        yield return new WaitForSecondsRealtime(2f);
+        Loc.Set(Loc.Lang.Arabic);
+        var pc = FindFirstObjectByType<PlayerController>(); var an = pc ? pc.GetComponentInChildren<Animator>() : null;
+        if (!pc || !an) { L("no player - FAIL"); Finish(); yield break; }
+        string rig0 = MissionLoadout.RigPrint(an.gameObject);
+        L("rig before anything is chosen: " + rig0);
+        C($"six characters to choose from ({CharacterRoster.Count})", CharacterRoster.Count == 6 && CharacterRoster.All.Length == 6);
+
+        // ---- the order ----
+        GameStart.BeginSetupForTest(); yield return null;
+        C($"the set-up opens on the weapons (screen {GameStart.ScreenNow})", GameStart.ScreenNow == GameStart.ScreenState.Armory);
+        yield return Shot("setup_1_weapons.png");
+        bool launched = GameStart.LaunchForTest(); yield return null;
+        C($"start refused with nothing confirmed (menu still open {GameStart.MenuOpen}, sent to {GameStart.ScreenNow})", !launched && GameStart.MenuOpen && GameStart.ScreenNow == GameStart.ScreenState.Armory);
+        C("character step refused before the weapons and the comrades", !GameStart.ConfirmStepForTest(MissionLoadout.Character) && !MissionLoadout.Done(MissionLoadout.Character));
+        C("comrades step refused before the weapons", !GameStart.ConfirmStepForTest(MissionLoadout.Comrades) && !MissionLoadout.Done(MissionLoadout.Comrades));
+        // 1 the weapons: the M249 and the sniper rifle
+        HeroRoster.MachineGun = 1; HeroRoster.PkmOptic = 0; HeroRoster.SecondWeapon = 2; HeroRoster.PrimaryWeapon = 3; HeroRoster.Grenade = 2;
+        bool went = GameStart.ConfirmStepForTest(MissionLoadout.Weapons);
+        C($"weapons confirmed, on to the comrades (screen {GameStart.ScreenNow})", went && GameStart.ScreenNow == GameStart.ScreenState.SquadPicker);
+        yield return Shot("setup_2_comrades.png");
+        // 2 the comrades: two is not a team
+        HeroRoster.EnsureLoaded(); HeroRoster.SelectedSquad.Clear(); HeroRoster.SelectedSquad.Add(1); HeroRoster.SelectedSquad.Add(3);
+        went = GameStart.ConfirmStepForTest(MissionLoadout.Comrades);
+        C($"two comrades refused (\"{GameStart.SetupMessage}\")", !went && GameStart.ScreenNow == GameStart.ScreenState.SquadPicker);
+        launched = GameStart.LaunchForTest(); yield return null;
+        C("start refused with the comrades not confirmed", !launched && GameStart.MenuOpen);
+        HeroRoster.SelectedSquad.Add(5);
+        went = GameStart.ConfirmStepForTest(MissionLoadout.Comrades);
+        C($"three comrades confirmed, on to the character (screen {GameStart.ScreenNow})", went && GameStart.ScreenNow == GameStart.ScreenState.Character);
+        // 3 the role and its uniform: each of the six on the man on show, then the third as he comes
+        for (int i = 0; i < CharacterRoster.Count; i++)
+        {
+            CharacterRoster.Select(i); yield return new WaitForSecondsRealtime(0.8f);
+            C($"on show, role {i + 1} {CharacterRoster.All[i].callEn}: the man on the screen wears {CharacterPreview.Worn}", MissionLoadout.Wears(CharacterPreview.Worn, CharacterRoster.UniformOf(i), CharacterRoster.SleevesOf(i)));
+            yield return Shot($"setup_3_character_{i + 1}.png");
+        }
+        // close on him, held still: his collar and neck, his trunk front and back, an arm
+        foreach (int who in new[] { 0, 2, 3 })
+        {
+            CharacterRoster.Select(who); yield return new WaitForSecondsRealtime(0.5f);
+            foreach (var (tag, h, half, yaw) in new[] { ("neck_front", 1.56f, 0.26f, 0f), ("neck_side", 1.56f, 0.26f, 80f), ("neck_back", 1.56f, 0.26f, 180f), ("trunk_front", 1.2f, 0.5f, 10f), ("trunk_back", 1.2f, 0.5f, 190f), ("trunk_side", 1.2f, 0.5f, 90f), ("legs_front", 0.8f, 0.5f, -30f), ("legs_side", 0.8f, 0.5f, -90f) })
+            {
+                CharacterPreview.HoldYaw = yaw; CharacterPreview.Aim(h, half); yield return null; yield return null;
+                CharacterPreview.Save(Path.Combine(dir, $"setup_close_{who + 1}_{tag}.png"));
+            }
+        }
+        CharacterPreview.HoldYaw = float.NaN; CharacterPreview.Aim(0, 0);
+        L("the man on show: " + CharacterPreview.Info);
+        C("the man on show left the player's rig as it was", MissionLoadout.RigPrint(an.gameObject) == rig0);
+        CharacterRoster.Select(2); yield return null;
+        went = GameStart.ConfirmStepForTest(MissionLoadout.Character);
+        C($"character confirmed, on to the start (screen {GameStart.ScreenNow})", went && GameStart.ScreenNow == GameStart.ScreenState.StorySetup);
+        C("all three confirmed: ready", MissionLoadout.Ready);
+        yield return Shot("setup_4_start.png");
+
+        // ---- into the stage ----
+        launched = GameStart.LaunchForTest();
+        C($"the stage starts (menu open {GameStart.MenuOpen})", launched && !GameStart.MenuOpen);
+        yield return new WaitForSecondsRealtime(4f);
+        var ph = pc.GetComponent<PlayerHealth>(); if (ph) ph.invulnerable = true;
+        foreach (var e in EnemyAI.All.ToList()) if (e) e.gameObject.SetActive(false);
+        var wc = pc.GetComponent<WeaponController>(); pc.externalInput = true; if (wc) wc.externalInput = true;
+        L("taken into the stage: " + MissionLoadout.Taken);
+        C("taken through the set-up", MissionLoadout.Taken != null && MissionLoadout.Taken.viaSetup);
+        foreach (var line in MissionLoadout.Verify()) { if (line.EndsWith("FAIL")) fails++; L(line); }
+        C("rig unchanged by the set-up and the start", MissionLoadout.RigPrint(an.gameObject) == rig0);
+        yield return Shot("setup_5_stage_first_person.png");
+
+        // ---- the six, one after another, on the man in the stage ----
+        if (wc) wc.SetView(false); yield return new WaitForSecondsRealtime(0.6f);
+        for (int i = 0; i < CharacterRoster.Count; i++)
+        {
+            CharacterRoster.Select(i); SoldierUniform.DressPlayer(); yield return new WaitForSecondsRealtime(0.4f);
+            string worn = SoldierUniform.Worn(an.gameObject); var c = CharacterRoster.All[i];
+            bool ok = MissionLoadout.Wears(worn, CharacterRoster.UniformOf(i), CharacterRoster.SleevesOf(i)) && ViewModel.ArmsWear == worn && MissionLoadout.RigPrint(an.gameObject) == rig0;
+            C($"character {i + 1} {c.callEn} ({c.roleEn}): body {worn}, arms {ViewModel.ArmsWear}, rig unchanged {MissionLoadout.RigPrint(an.gameObject) == rig0}", ok);
+        }
+        // a uniform put on a man is kept for him
+        CharacterRoster.Select(4); CharacterRoster.Wear(SoldierUniform.Woodland, 1); CharacterRoster.Select(0); CharacterRoster.Select(4);
+        C($"a uniform put on a character is kept for him (uniform {HeroRoster.Uniform}, sleeves {HeroRoster.Sleeves})", HeroRoster.Uniform == SoldierUniform.Woodland && HeroRoster.Sleeves == 1);
+
+        // ---- the cost ----
+        CharacterRoster.Select(2); SoldierUniform.DressPlayer(); if (wc) wc.SetView(true); yield return new WaitForSecondsRealtime(1f);
+        float sum = 0, worst = 0; int n = 0;
+        for (int f = 0; f < 240; f++) { yield return null; float dt = Time.unscaledDeltaTime * 1000f; sum += dt; worst = Mathf.Max(worst, dt); n++; }
+        L($"frame time in the stage, first person: mean {sum / n:F2} ms, worst {worst:F1} ms over {n} frames (the display's refresh holds it near 16.7)");
+        Finish();
+    }
+
+    void Finish()
+    {
+        L($"checks failed {fails} - {(fails == 0 ? "PASS" : "FAIL")}");
+        L($"exceptions {exceptions} - {(exceptions == 0 ? "PASS" : "FAIL")}");
+        L("done"); log.Close(); Application.Quit();
+    }
+}
