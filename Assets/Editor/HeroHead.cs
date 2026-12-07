@@ -16,7 +16,7 @@ using UnityEngine;
 public static class HeroHead
 {
     const string Dir = "Assets/Benghazi/Characters/Player";
-    public const int Size = 2048; const int Pad = 6;
+    public const int Size = 4096; const int Pad = 12;        // (7 Dec 2026: 2048 before - 0.42 mm a texel, his iris 28 texels across; the same layout at twice the detail)
     public static string OutDir => Path.GetFullPath(Path.Combine(Application.dataPath, "../../hero_head"));
 
     [MenuItem("Tools/Hero head: lay out its own texture")]
@@ -256,22 +256,71 @@ public static class HeroHead
         foreach (int i in used) { var s = hSum[keys[i]]; float h = s.w / cnt[keys[i]]; var nrm = new Vector3(s.x, s.y, s.z).normalized; Nn[i] = nrm; V[i] += nrm * h + vSum[keys[i]] / cnt[keys[i]]; lo = Mathf.Min(lo, h); hi = Mathf.Max(hi, h); }
         // where the painter says so (the back of his neck, where the scan's hole was closed with a fan of long thin
         // triangles) the surface is eased: each point towards the middle of its neighbours, many times over
+        Dictionary<Vector3Int, int> easeId; float[] easeW; HashSet<int>[] easeNb;        // (below zero: the point stays, only its normal is eased)
         {
             var id = new Dictionary<Vector3Int, int>(); foreach (int i in used) if (!id.ContainsKey(keys[i])) id[keys[i]] = id.Count;
             var pos = new Vector3[id.Count]; var wgt = new float[id.Count]; var nb = new HashSet<int>[id.Count];
-            foreach (int i in used) { int a = id[keys[i]]; pos[a] = V[i]; wgt[a] = Mathf.Clamp01(rSum[keys[i]] / cnt[keys[i]]); }
+            easeId = id; easeW = wgt; easeNb = nb;
+            foreach (int i in used) { int a = id[keys[i]]; pos[a] = V[i]; wgt[a] = Mathf.Clamp(rSum[keys[i]] / cnt[keys[i]], -1f, 1f); }
             for (int t = 0; t < tri.Count; t += 3)
                 for (int e = 0; e < 3; e++)
                 {
-                    int a = id[keys[tri[t + e]]], b = id[keys[tri[t + (e + 1) % 3]]]; if (a == b || (wgt[a] <= 0 && wgt[b] <= 0)) continue;
+                    int a = id[keys[tri[t + e]]], b = id[keys[tri[t + (e + 1) % 3]]]; if (a == b || (wgt[a] == 0 && wgt[b] == 0)) continue;
                     (nb[a] ??= new HashSet<int>()).Add(b); (nb[b] ??= new HashSet<int>()).Add(a);
                 }
             int eased = wgt.Count(w => w > 0.01f);
+            // (7 Dec 2026, measured with level lines painted every 10 mm on the back of his neck: where it was eased the lines
+            // came out wavy by up to 5 mm - each point had slid along the skin towards its neighbours and taken the picture
+            // with it, and where the eased part began the skin was bunched: the wavy line across his nape. A point now moves
+            // only in and out, along its own normal; it slides as well only in the closed hole itself (weight over 0.85),
+            // whose long thin triangles need it and which the collar covers.)
+            var own = new Vector3[pos.Length]; foreach (int i in used) { var gk = g0[keys[i]]; own[id[keys[i]]] = gk.sqrMagnitude > 1e-20f ? gk / gk.magnitude : Nn[i]; }        // (the surface's own way out, from its triangles: the scan's normals on the bridge of his nose lie along the skin)
+            var slide = new float[pos.Length]; var front = new bool[pos.Length];
+            {
+                Vector3 s1 = new Vector3(0.0032f, 1.6860f, 0.1036f), s2 = new Vector3(-0.0506f, 1.6863f, 0.0751f); var sl = s1 - s2; sl.y = 0; sl.Normalize(); var sf = Vector3.Cross(sl, Vector3.up).normalized; if (sf.z < 0) sf = -sf; var sm = (s1 + s2) / 2;
+                for (int a = 0; a < pos.Length; a++) { var q = pos[a] - sm; front[a] = Vector3.Dot(q, sf) > -0.05f && q.y > -0.095f; slide[a] = Mathf.Max(Mathf.InverseLerp(0.85f, 1f, wgt[a]), Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-0.098f, -0.112f, q.y))); }        // (low on his neck all round, where the neck was sewn on: kept from sliding, a sliver of it stood out of the pit of his throat like a needle)
+            }
             for (int it = 0; it < 140; it++)
             {
                 var next = (Vector3[])pos.Clone();
-                for (int a = 0; a < pos.Length; a++) { if (wgt[a] <= 0.01f || nb[a] == null) continue; var sum = Vector3.zero; foreach (int b in nb[a]) sum += pos[b]; next[a] = Vector3.Lerp(pos[a], sum / nb[a].Count, 0.6f * wgt[a]); }
+                for (int a = 0; a < pos.Length; a++)
+                {
+                    if (wgt[a] <= 0.01f || nb[a] == null) continue; var sum = Vector3.zero; foreach (int b in nb[a]) sum += pos[b];
+                    // (his face: eased plainly, his nose grew thin - every round thing shrinks. There a step in is followed by a slightly
+                    // longer step out (Taubin's way): the flat faces and the creases between them go, the forms stay their size.)
+                    float step = front[a] ? (it % 2 == 0 ? 1.2f : -1.26f) * wgt[a] : 0.6f * wgt[a];
+                    var mv = (sum / nb[a].Count - pos[a]) * step; var along = own[a] * Vector3.Dot(mv, own[a]);
+                    next[a] = pos[a] + Vector3.Lerp(along, mv, slide[a]);
+                }
                 pos = next;
+            }
+            // (7 Dec 2026: where the scan's hole was closed, a knot of a hundred points a few millimetres across stood up to
+            // a centimetre proud of his neck - easing cannot flatten it, each point's neighbours being the knot itself. Each
+            // eased point is measured against the surface round it, every point counted by the area it stands for (the
+            // knot's are next to nothing), and what stands proud is set down on it - the knot, and the lip 1.5 mm high along the seam where the neck was sewn on.)
+            {
+                var rep = new int[pos.Length]; foreach (int i in used) rep[id[keys[i]]] = i;
+                int flat = 0;
+                for (int pass = 0; pass < 6; pass++)
+                {
+                    var area = new float[pos.Length]; var fn = new Vector3[pos.Length];
+                    for (int t = 0; t < tri.Count; t += 3)
+                    {
+                        int a = id[keys[tri[t]]], b = id[keys[tri[t + 1]]], c = id[keys[tri[t + 2]]]; if (wgt[a] <= 0 && wgt[b] <= 0 && wgt[c] <= 0) continue;
+                        var cr = Vector3.Cross(pos[b] - pos[a], pos[c] - pos[a]); if (Vector3.Dot(cr, Nn[rep[a]] + Nn[rep[b]] + Nn[rep[c]]) < 0) cr = -cr;
+                        float ar = cr.magnitude / 6f; area[a] += ar; area[b] += ar; area[c] += ar; fn[a] += cr; fn[b] += cr; fn[c] += cr;
+                    }
+                    var eas = Enumerable.Range(0, pos.Length).Where(a => wgt[a] > 0.3f).ToArray(); var next = (Vector3[])pos.Clone(); const float R2 = 0.014f * 0.014f;
+                    foreach (int a in eas)
+                    {
+                        Vector3 c = Vector3.zero, n = Vector3.zero; float aw = 0;
+                        foreach (int b in eas) { if ((pos[b] - pos[a]).sqrMagnitude > R2) continue; aw += area[b]; c += area[b] * pos[b]; n += fn[b]; }
+                        if (aw < 1e-9f || n.sqrMagnitude < 1e-20f) continue; c /= aw; n /= n.magnitude;
+                        float off = Vector3.Dot(pos[a] - c, n); if (off > 0.0010f) { next[a] = pos[a] - n * ((off - 0.0008f) * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.3f, 0.75f, wgt[a]))); if (pass == 0) flat++; }        // (in full only well inside the eased part: at its edge, where the patch round a point is one-sided, it left a step - a level line with two upright ends across his nape)        // (a point on the plain round of his neck stands 0.8 mm over the middle of the patch round it)
+                    }
+                    pos = next;
+                }
+                Debug.Log($"[hero head] set down on his neck: {flat} points that stood proud of it");
             }
             foreach (int i in used) V[i] = pos[id[keys[i]]];
             Debug.Log($"[hero head] eased smooth: {eased} points on the back of his neck");
@@ -282,6 +331,19 @@ public static class HeroHead
         // (7 Dec 2026: on the bridge of his nose the scan's own normals stood at right angles to the surface over a patch a
         // centimetre wide - it was lit as a dark four-sided mark that no colour could take off. Where a point's normal is
         // more than 60 degrees from the surface it lies in, it takes the surface's, easing in from 32 degrees.)
+        // (same day: a line across the back of his neck. The surface there is flat to a millimetre; its normals were not -
+        // where the scan's hole was closed they tip up, then down, within a centimetre. Where the surface was eased, the
+        // normals are eased too: each towards its neighbours', many times over.)
+        {
+            var nrm = new Vector3[easeId.Count]; foreach (int i in used) nrm[easeId[keys[i]]] = Nn[i];
+            for (int it = 0; it < 60; it++)
+            {
+                var next = (Vector3[])nrm.Clone();
+                for (int a = 0; a < nrm.Length; a++) { float ew = Mathf.Abs(easeW[a]); if ((easeW[a] <= 0.05f && easeW[a] > -0.02f) || easeNb[a] == null) continue; var sum = nrm[a]; foreach (int b in easeNb[a]) sum += nrm[b]; if (sum.sqrMagnitude > 1e-12f) next[a] = Vector3.Slerp(nrm[a], sum.normalized, Mathf.Clamp01(ew * 1.25f)); }
+                nrm = next;
+            }
+            foreach (int i in used) { int a = easeId[keys[i]]; if (easeW[a] > 0.05f || easeW[a] <= -0.02f) Nn[i] = nrm[a]; }
+        }
         { int mended = 0; foreach (int i in used) { var gn = g1[keys[i]]; if (gn.sqrMagnitude < 1e-20f) continue; gn /= gn.magnitude; float dt = Vector3.Dot(Nn[i], gn); if (dt < 0.85f) { Nn[i] = Vector3.Slerp(gn, Nn[i], Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.5f, 0.85f, dt))).normalized; mended++; } } Debug.Log($"[hero head] normals mended: {mended} points"); }
 
         var subs = Enumerable.Range(0, src.subMeshCount).Select(k => src.GetTriangles(k)).ToArray(); subs[0] = tri.ToArray();
@@ -289,6 +351,9 @@ public static class HeroHead
         mesh.Clear(); mesh.indexFormat = V.Count > 65000 ? UnityEngine.Rendering.IndexFormat.UInt32 : UnityEngine.Rendering.IndexFormat.UInt16;
         mesh.SetVertices(V); mesh.SetNormals(Nn); for (int c = 0; c < 3; c++) if (uvs[c] != null) mesh.SetUVs(c, uvs[c]);
         mesh.SetUVs(3, Enumerable.Repeat(new Vector2(Levels, 0), V.Count).ToList());          // (the mark: this mesh is the sculpted one)
+        // (7 Dec 2026: the skin weights at the back of his neck were spread between the head and neck bones for a day, to cure
+        // a line across his nape. The line was in the picture, not in the weights - the owner had them put back: "undo it".
+        // They are the scan's own.)
         mesh.boneWeights = W.ToArray(); mesh.bindposes = bp;
         mesh.subMeshCount = subs.Length; for (int k = 0; k < subs.Length; k++) mesh.SetTriangles(subs[k], k, false);
         mesh.bounds = bounds; mesh.RecalculateTangents();

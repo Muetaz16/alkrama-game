@@ -78,6 +78,20 @@ public class SetupProbe : MonoBehaviour
                 CharacterPreview.Save(Path.Combine(dir, $"setup_close_{who + 1}_{tag}.png"));
             }
         }
+        // (a measuring pass on the back of his neck: his body alone, then everything but his body - which of them draws what)
+        if (System.Environment.GetEnvironmentVariable("HERO_NAPEDIAG") == "1" && CharacterPreview.Man)
+        {
+            CharacterRoster.Select(0); yield return new WaitForSecondsRealtime(0.5f);
+            CharacterPreview.HoldYaw = 180f; CharacterPreview.Aim(1.56f, 0.26f); yield return null; yield return null;
+            var rs = CharacterPreview.Man.GetComponentsInChildren<Renderer>(true); var on = new System.Collections.Generic.List<bool>();
+            foreach (var r in rs) { on.Add(r.enabled); var sm = r as SkinnedMeshRenderer; var mf = r.GetComponent<MeshFilter>(); Debug.Log($"[napediag] {r.name} mesh {(sm ? sm.sharedMesh?.name : mf ? mf.sharedMesh?.name : "-")} enabled {r.enabled} active {r.gameObject.activeInHierarchy} bounds {r.bounds.center} {r.bounds.size} mats {string.Join(",", System.Linq.Enumerable.Select(r.sharedMaterials, m => m ? m.name : "null"))}"); }
+            bool Body(Renderer r) { var sm = r as SkinnedMeshRenderer; return sm && sm.sharedMesh && sm.sharedMesh.name.StartsWith("PlayerBody"); }
+            foreach (var r in rs) r.enabled = Body(r); yield return null; CharacterPreview.Save(Path.Combine(dir, "setup_diag_nape_body.png"));
+            for (int k = 0; k < rs.Length; k++) rs[k].enabled = on[k] && !Body(rs[k]); yield return null; CharacterPreview.Save(Path.Combine(dir, "setup_diag_nape_rest.png"));
+            for (int k = 0; k < rs.Length; k++) rs[k].enabled = on[k];
+            foreach (var r in rs) if (Body(r)) { var ms = r.materials; for (int k = 1; k < ms.Length; k++) ms[k].color = Color.magenta; r.materials = ms; }
+            yield return null; CharacterPreview.Save(Path.Combine(dir, "setup_diag_nape_tint.png"));
+        }
         // his face in each of its shapes, close and held (HeroFace)
         CharacterRoster.Select(0); yield return new WaitForSecondsRealtime(0.5f);
         foreach (var (tag, shapes) in new[] { ("rest", new string[0]), ("aim", new[] { "BrowFurrow", "Squint", "JawSet" }), ("raise", new[] { "BrowRaise" }), ("smile", new[] { "Smile" }), ("blink", new[] { "Blink" }), ("jaw", new[] { "JawOpen" }) })

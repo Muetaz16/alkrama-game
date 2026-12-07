@@ -37,7 +37,7 @@ PAD_D, PAD, PAD_L = (hexc("#3B3A2B"), hexc("#7C7658"), hexc("#A39C7C")) if CAMO 
 SOLE = hexc("#2A251E"); SOLE_Z = 0.022
 HEM = 0.985          # the shirt's lower edge (bind pose, metres)
 NECK_Y = -0.02; V_HALF = 50.0; V_LOW = 1.468; V_TOP = 1.553      # the neck's middle (bind pose), and the collar's opening: its half angle, the top button, the top of the stand
-SKIN = np.array([0.635, 0.503, 0.435], np.float32)      # his face's own colour (Tools/hero_head.py). It was 0.81 of it ("a shade more sun"): beside the coyote carrier the forearm then read a third darker than his cheek in the game (measured in the set-up screen, Dec 2026)
+SKIN = np.array([0.875, 0.722, 0.648], np.float32)      # his face's own colour (Tools/hero_head.py: fair since 7 Dec 2026, when it was matched to his photographs - the forearm had stayed at the old 0.635 0.503 0.435 and read a quarter darker than his neck; owner: "make it one with his face"). It was 0.81 of it ("a shade more sun"): beside the coyote carrier the forearm then read a third darker than his cheek in the game (measured in the set-up screen, Dec 2026)
 
 # 3-D value noise (a hashed lattice, smoothstep between), and its octaves
 rng = np.random.default_rng(1977); PERM = rng.permutation(256); PERM = np.concatenate([PERM, PERM]); VAL = rng.random(256).astype(np.float32)
@@ -120,7 +120,21 @@ for mat, name in ((0, "1001"), (1, "1002")):
             pp = pos.reshape(-1, 3).astype(np.float64)
             mott = (1 + 0.05 * (fbm(pp * 60.0 + 3.0, 3) - 0.5) + 0.03 * (fbm(pp * 400.0, 2) - 0.5)).reshape(pos.shape[:2])
             under = 1 - 0.10 * np.clip(-(pos[..., 2] - 1.39) / 0.03, 0, 1)                             # the under-side of the forearm a little paler-shadowed
-            sk = SKIN[None, None, :] * (mott * under)[..., None]
+            # the skin of a forearm, not a painted tube (owner, 7 Dec 2026: "forearm skin detail was not added"): its grain,
+            # the veins that run down the inside toward the wrist, the tendons at the wrist, the short dark hair lying along
+            # the outside, the elbow a little redder and rougher. Each also as a height, for the normal map below.
+            yy = pos[..., 1]; out_side = np.clip((yy - 1.385) / 0.03, 0, 1); along = np.clip((ax - 0.44) / 0.04, 0, 1)
+            grain = (fbm(pp * 900.0 + 5.0, 2) - 0.5).reshape(pos.shape[:2])
+            vein = ((1 - np.abs(2 * fbm(pp * np.array([7.0, 38.0, 38.0]) + 51.0, 2) - 1)) ** 7).reshape(pos.shape[:2]) * (1 - out_side) * np.clip((ax - 0.47) / 0.05, 0, 1)
+            tend = ((1 - np.abs(2 * fbm(pp * np.array([3.0, 70.0, 70.0]) + 77.0, 1) - 1)) ** 4).reshape(pos.shape[:2]) * np.clip((ax - 0.60) / 0.04, 0, 1)
+            hairn = fbm(pp * np.array([55.0, 700.0, 700.0]) + 23.0, 2).reshape(pos.shape[:2])
+            hair = np.clip((hairn - 0.60) / 0.08, 0, 1) * (0.35 + 0.65 * out_side) * along
+            elbow = np.exp(-((ax - 0.445) / 0.022) ** 2) * np.clip(-(pos[..., 2] + 0.035) / 0.03, 0, 1)
+            tone = mott * under * (1 + 0.05 * grain) * (1 - 0.05 * vein) * (1 - 0.16 * hair) * (1 - 0.08 * elbow)
+            sk = SKIN[None, None, :] * tone[..., None]
+            sk = sk * (1 + (np.array([-0.020, 0.004, 0.030], np.float32) * vein[..., None]) + (np.array([0.035, -0.010, -0.025], np.float32) * elbow[..., None]))
+            SKINH = (0.00006 * grain + 0.00030 * vein + 0.00035 * tend + 0.00012 * elbow * (fbm(pp * 250.0, 2).reshape(pos.shape[:2]) - 0.5)).astype(np.float32) * skinw
+            print(f"[hero uniform] {name}: forearm skin - veins over {(vein * skinw > 0.3).mean() * 100:.2f} % of the sheet, hair {(hair * skinw > 0.3).mean() * 100:.2f} %, elbow {(elbow * skinw > 0.3).mean() * 100:.2f} %")
             col = col * (1 - skinw[..., None]) + sk * skinw[..., None]
             col = col * (1 - 0.38 * cuff[..., None] * (0.5 + 0.5 * np.sin(ax * 1400.0))[..., None])        # the cuff: the roll's turns, darker in their folds
             ROLLMASK = skinw
@@ -206,6 +220,7 @@ for mat, name in ((0, "1001"), (1, "1002")):
         # (shallow, and fading out where the lines meet between his legs: at 3 mm they drew a black star there)
         hgt = 0.0011 * np.clip((r - 0.05) / 0.10, 0, 1) * (1 - np.abs(2 * fbm(np.stack([fan * 5.0, r * 6.0, pp[:, 1] * 3.0], 1) + 9.0, 2) - 1)) ** 2 + 0.0009 * (1 - np.abs(2 * fbm(pp * np.array([7.0, 7.0, 30.0]) + 31.0, 2) - 1)) ** 2
         hgt = (hgt.reshape(lab.shape) * hips * (zc < HEM + 0.01)).astype(np.float32)
+        if ROLLED: hgt = hgt + SKINH
         near = ndimage.distance_transform_edt(lab == 0, return_distances=False, return_indices=True); hgt = hgt[near[0], near[1]]
         gv, gu = np.gradient(ndimage.gaussian_filter(hgt, 1.2)); texel = 0.00085          # metres a texel on the trousers
         nrm = np.stack([-gu / texel, -gv / texel, np.ones_like(gu)], -1); nrm /= np.linalg.norm(nrm, axis=-1, keepdims=True)

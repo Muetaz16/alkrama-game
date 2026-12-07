@@ -17,7 +17,7 @@ from PIL import Image
 from scipy import ndimage
 
 MAP, SRC, OUT = sys.argv[1:4]; PREV = sys.argv[4] if len(sys.argv) > 4 else None
-N = 2048
+N = int(round((os.path.getsize(MAP) / 32) ** 0.5)); K = N / 2048.0        # (the texture's side: 2048, or 4096 for twice the detail)
 m = np.fromfile(MAP, np.float32).reshape(N, N, 8)                 # row 0 = v 0
 ok = ~np.isnan(m[..., 0]); P = np.nan_to_num(m[..., 2:5]); NR = np.nan_to_num(m[..., 5:8])
 src = np.asarray(Image.open(SRC).convert("RGB")).astype(np.float32) / 255; SH, SW, _ = src.shape
@@ -115,7 +115,8 @@ backw = sstep(-0.070, -0.085, D); backf = sstep(-0.104, -0.116, D)
 napeline = sstep(hN - 0.007, hN + 0.007, Hh)
 hair = (np.minimum(hair, 1 - backw * (1 - napeline)) * (1 - backf) + napeline * backf * ok).astype(np.float32)
 okf = ok.astype(np.float32)
-def blur(x, s): return ndimage.gaussian_filter(x * okf, s) / np.maximum(ndimage.gaussian_filter(okf, s), 1e-3) * okf      # within the pieces only: nothing leaks in from the empty texture round them
+def gf(x, s): return ndimage.gaussian_filter(x, s * K)       # (widths are written in texels of the 2048 texture)
+def blur(x, s): return gf(x * okf, s) / np.maximum(gf(okf, s), 1e-3) * okf      # within the pieces only: nothing leaks in from the empty texture round them
 hair = np.maximum(hair, sstep(-0.058, -0.068, D) * sstep(-0.006, 0.004, Hh) * ok).astype(np.float32)        # (the side of his head over the ear: hair by its place - the scan's own pale patches there left holes with straight edges in the fade)
 hair = blur(hair, 6.0)
 # His ears (owner, 7 Dec 2026: "draw the ear as it is in the photograph, its edges smooth"). Each is an oval seen from
@@ -135,8 +136,8 @@ mean_skin = base[skinm & (NF > 0.3) & (Hh > -0.03) & (Hh < 0.05)].mean(0)
 # (the old picture has a pale dotted halo a centimetre wide all round his hair - left by the first repainting of it: that is not his skin either)
 nearhair = sstep(0.01, 0.10, blur((hair > 0.4).astype(np.float32), 20))
 nearhair = np.maximum(nearhair, sstep(0.15, 0.5, blur(old_hair, 5.0)) * (hair < 0.5))        # (and where the old picture had hair that is skin now: his forehead under the raised hairline)
-w = (skinm & (nearhair < 0.02)).astype(np.float32); lo = ndimage.gaussian_filter(lum0 * w, 28) / np.maximum(ndimage.gaussian_filter(w, 28), 1e-3)
-lo = np.where(skinm & (ndimage.gaussian_filter(w, 28) > 0.05), lo, mean_skin.mean())
+w = (skinm & (nearhair < 0.02)).astype(np.float32); lo = gf(lum0 * w, 28) / np.maximum(gf(w, 28), 1e-3)
+lo = np.where(skinm & (gf(w, 28) > 0.05), lo, mean_skin.mean())
 dm = float(np.median((lum0 / np.maximum(lo, 1e-3))[w > 0]))             # how the skin's texels sit against their own surroundings, typically
 lum_s = lum0 + (lo * dm - lum0) * nearhair         # (skin at the hairline: never darker than the skin beside it - the old picture's hair shadow is not skin)
 flat = (lo / mean_skin.mean()) ** -(0.66 + 0.30 * np.clip(np.exp(-((np.abs(A) - half) / 0.020) ** 2 - ((Hh - 0.006) / 0.016) ** 2) * (D > 0), 0, 1))
@@ -247,7 +248,7 @@ col = mix(col, BROW * 1.6, bw * 0.36); col = mix(col, BROW, bden * 0.78)
 
 # ---- eyes: looking straight ahead ----
 SCL = np.array([0.74, 0.715, 0.685], np.float32); IRIS = np.array([0.125, 0.078, 0.048], np.float32)
-eyes_w = np.zeros((N, N), np.float32)
+eyes_w = np.zeros((N, N), np.float32); eyepaint = np.zeros((N, N, 3), np.float32); lidmul = np.ones((N, N), np.float32)
 # THE SCULPT (Dec 2026): the fine form the game mesh is too coarse to carry (its points are 4 mm apart) - lids, the fold
 # over them, the wings of his nose, the groove of his lip, the lips themselves, the locks of his hair - as height in
 # metres over the mesh, at the texture's 0.4 mm. It is baked below into the normal map and into a cavity shade.
@@ -259,38 +260,43 @@ for ec in (e1, e2):
     near = ok & (np.abs(a) < 0.022) & (np.abs(h) < 0.014) & (np.abs(dd) < 0.016)        # (every texel there, whichever way its triangle faces: the scan's eye is a rough pit, and the ones facing sideways stayed skin - patches in the iris, and half of one eye missing)
     s = 1.0 if (ec - E0) @ L > 0 else -1.0                          # +1: this eye's outer corner is at +a
     ao = a * s                                                     # outward
-    near = near & (ao > -0.0165)        # (by place alone - by the way each triangle faces, one triangle of the bridge was left out by itself and showed as a dark four-sided patch)        # (not the wall of his nose beside the inner corner: it stands in the same box, and the lid's line and lashes drawn on it were a brown smear beside his nose)
+    nb_ = sstep(-0.0190, -0.0150, ao)        # (the socket's shade and hollows fade out towards his nose: cut off at a line they left a seam down the side of the bridge - owner, 7 Dec 2026: "the scar on his nose")
+    #        # (by place alone - by the way each triangle faces, one triangle of the bridge was left out by itself and showed as a dark four-sided patch)        # (not the wall of his nose beside the inner corner: it stands in the same box, and the lid's line and lashes drawn on it were a brown smear beside his nose)
     # the opening: an almond, its outer corner a little higher
     wdt = 0.0138; x = ao / wdt
     upper = 0.0049 * (1 - np.clip(x, -1, 1) ** 2) ** 0.75 + 0.0003 * x; lower = -0.0036 * (1 - np.clip(x, -1, 1) ** 2) ** 0.9 + 0.0003 * x
     inside = near & (np.abs(x) < 1) & (h < np.nan_to_num(upper)) & (h > np.nan_to_num(lower))
-    opn = ndimage.gaussian_filter(inside.astype(np.float32), 1.2)
+    opn = gf(inside.astype(np.float32), 1.2)
     rr = np.hypot(a, h - 0.0004)
     eye = SCL * (1 - 0.22 * np.abs(x) ** 2)[..., None] * (1 - 0.30 * sstep(0.0015, 0.0048, h - 0.0002))[..., None]   # whites: greyer to the corners, shaded under the lid
     eye = mix(eye, np.array([0.62, 0.42, 0.38], np.float32), sstep(0.78, 1.0, -x) * 0.5)             # the inner corner
     ir = sstep(0.0060, 0.0052, rr)
     iris = IRIS * (0.75 + 0.9 * sstep(0.0, 0.0058, rr) * (1 - sstep(0.0046, 0.0060, rr)))[..., None]   # lighter round the pupil's ring, a dark rim
-    iris *= (0.9 + 0.35 * (fbm(np.stack([np.arctan2(h, a) * 9, rr * 500, a * 0], -1), 2) - 0.5))[..., None]
+    iris *= (0.9 + 0.60 * (fbm(np.stack([np.arctan2(h, a) * 9, rr * 500, a * 0], -1), 2) - 0.5))[..., None]
     eye = mix(eye, iris, ir)
     eye = mix(eye, np.array([0.02, 0.016, 0.014], np.float32), sstep(0.0026, 0.0021, rr))            # pupil
     cl = np.hypot(a - 0.0016, h - 0.0017); eye = mix(eye, np.array([0.93, 0.93, 0.91], np.float32), sstep(0.0008, 0.0004, cl) * 0.85)   # the light in it
-    col = mix(col, eye, opn)
+    col = mix(col, eye, opn); eyepaint = np.where((opn > 0.01)[..., None], eye, eyepaint)
     # the lid's line and lashes above, a fine line below, the fold of the lid
     ux = np.clip(x, -1, 1); up = 0.0049 * (1 - ux ** 2) ** 0.75 + 0.0003 * ux; lw = -0.0036 * (1 - ux ** 2) ** 0.9 + 0.0003 * ux
     inx = near & (np.abs(x) < 1.08)
     lash = np.exp(-((h - up - 0.0003) / 0.0008) ** 2) * inx; col *= (1 - 0.72 * lash)[..., None]
-    sock = np.exp(-(a / 0.019) ** 2 - ((h - 0.004) / 0.009) ** 2) * near; col *= (1 - 0.20 * sock * (1 - opn))[..., None]       # the socket's own soft shade
+    sock = np.exp(-(a / 0.019) ** 2 - ((h - 0.004) / 0.009) ** 2) * near * nb_; col *= (1 - 0.20 * sock * (1 - opn))[..., None]       # the socket's own soft shade
     lowl = np.exp(-((h - lw + 0.0002) / 0.0006) ** 2) * inx; col *= (1 - 0.30 * lowl)[..., None]
     fold = np.exp(-((h - up - 0.0036) / 0.0010) ** 2) * inx * sstep(1.05, 0.6, np.abs(x)); col *= (1 - 0.22 * fold)[..., None]
     eyes_w = np.maximum(eyes_w, opn)
+    # (the lashes one by one, for the drawing over the photograph below: fine strokes fanning out from the lid's edge, longer and thicker on the upper)
+    lsk = fbm(np.stack([(ao + 0.35 * (h - up) * x) * 5200, h * 260, a * 0], -1), 2)
+    lsh = sstep(0.44, 0.60, lsk) * G(h - up - 0.0009, 0.0013) * (h > up - 0.0004) * inx * sstep(-1.0, -0.55, x) + 0.55 * sstep(0.50, 0.64, lsk) * G(h - lw + 0.0006, 0.0007) * (h < lw + 0.0003) * inx * sstep(-0.9, -0.2, x)
+    lidmul *= (1 - 0.60 * lash) * (1 - 0.55 * np.clip(lsh, 0, 1)) * (1 - 0.26 * lowl) * (1 - 0.20 * fold)
     # sculpt of the eye: the ball set back behind the lids (their thickness), a rim on each lid, the fold over the
     # upper lid, the soft hollow under the lower one towards the nose, the corner by the nose
-    inxs = ndimage.gaussian_filter(inx.astype(np.float32), 2.0)
+    inxs = gf(inx.astype(np.float32), 2.0)
     sculpt += (-0.0007 * opn + 0.00030 * G(h - up, 0.0007) * inxs + 0.00022 * G(h - lw, 0.0007) * inxs
                - 0.00050 * G(h - up - 0.0036, 0.0009) * inxs * sstep(1.05, 0.6, np.abs(x))
                + 0.00020 * G(h - up - 0.0058, 0.0016) * inxs * sstep(1.05, 0.5, np.abs(x))
-               - 0.00028 * G(h - lw + 0.0050, 0.0020) * near * sstep(0.6, -0.9, x) * sstep(-1.15, -0.8, x)
-               - 0.00030 * G(x + 1.06, 0.07) * G(h, 0.0016) * near)
+               - 0.00028 * G(h - lw + 0.0050, 0.0020) * near * nb_ * sstep(0.6, -0.9, x) * sstep(-1.15, -0.8, x)
+               - 0.00030 * G(x + 1.06, 0.07) * G(h, 0.0016) * near * nb_)
 
 # ---- hair ----
 C = E0 - F * 0.085 + U * 0.035                                      # the middle of his skull
@@ -377,6 +383,10 @@ sculpt += 0.00006 * (fbm(np.stack([am * 2600, Hh * 260, D * 0], -1), 2) - 0.5) *
 sculpt -= 0.00045 * line                                                                    # the line between them, deeper
 sculpt -= 0.00035 * G(np.abs(am) - 0.0225, 0.0016) * G(Hh - mh, 0.0020) * face              # the corners
 sculpt -= 0.00038 * G(Hh - (mh - 0.0150), 0.0030) * sstep(0.017, 0.008, np.abs(am)) * face  # the hollow between his lower lip and his chin
+# the fine creases down his lips (owner, same day: "bring out the finest detail of every part of his face")
+lipl = sstep(0.52, 0.80, fbm(np.stack([A * 1100, Hh * 140, D * 0], -1), 2)) * np.clip(lipm, 0, 1)
+sculpt -= 0.00007 * lipl; col *= (1 - 0.10 * lipl)[..., None]
+sculpt -= 0.00050 * sstep(1.0, 0.50, np.hypot((np.abs(A) - 0.0072) / 0.0044, (Hh - (tipH - 0.0066)) / 0.0026)) * sstep(-0.05, -0.50, NU) * ok        # his nostrils, a millimetre in
 # his hair in locks: broad clumps a millimetre proud, the strands on them
 lock = fbm(st * np.array([0.42, 0.42, 0.8]) + 11.0, 2)
 sculpt += hw * (0.0011 * (lock - 0.5) + 0.00030 * (strand - 0.5))
@@ -454,8 +464,8 @@ if os.path.exists(FACE) and os.environ.get("HERO_FACE_W", "1") != "0":
 aa_ = np.abs(A); lumc = col.mean(-1)
 plainm = (ok & (hw < 0.05) & (eyes_w < 0.05) & (bw < 0.05) & (lipm < 0.05)).astype(np.float32)
 medl = float(np.median(lumc[plainm > 0])); wgt = plainm * (lumc > 0.88 * medl)
-den = ndimage.gaussian_filter(wgt, 30)
-local = np.stack([ndimage.gaussian_filter(col[..., k] * wgt, 30) / np.maximum(den, 1e-3) for k in range(3)], -1)
+den = gf(wgt, 30)
+local = np.stack([gf(col[..., k] * wgt, 30) / np.maximum(den, 1e-3) for k in range(3)], -1)
 local = np.where((den > 0.05)[..., None], local, np.median(col[plainm > 0], 0))
 z_fore = np.maximum(sstep(0.028, 0.036, Hh), sstep(-0.036, -0.026, Hh) * sstep(0.046, 0.054, aa_)) * sstep(-0.086, -0.074, D) * (1 - earm)        # (and his temples down to the cheekbone)
 #
@@ -473,16 +483,21 @@ print(f"[hero head] clean skin: forehead {int((z_fore * ok > 0.5).sum())}, under
 
 # The back and sides of his neck, one colour by height alone (owner, 7 Dec 2026: a faint line across the nape - the edge
 # between two ways of painting plain skin, following the scan's ledge there).
-backneck = sstep(-0.040, -0.070, D) * sstep(-0.066, -0.082, Hh) * (1 - np.clip(hw_full * 2, 0, 1)) * (1 - earm) * ok
-col = mix(col, SKIN * (level * (1 - 0.03 * sstep(-0.070, -0.095, Hh) - 0.07 * sstep(-0.10, -0.16, Hh)) * (1 - 0.28 * sstep(-0.155, -0.195, Hh)) * (1 + 0.02 * (fbm(HS * 160, 3) - 0.5)))[..., None], blur(backneck.astype(np.float32), 4))
+# (7 Dec 2026, the line across his nape traced texel by texel through this file: it is in the skin's first colour, from
+# the scan's old picture - the shadow its hair threw on his neck, 7 % darker under a clean edge 68 mm under his eyes.
+# Making the skin one colour began just there and so left 3 % of it. It now begins 25 mm higher, under the clipped
+# hair, is whole well above the edge, and the hair that shows is laid back over it.)
+backneck = sstep(-0.040, -0.070, D) * sstep(-0.034, -0.052, Hh) * (1 - earm) * ok
+oneskin = SKIN * (level * (1 - 0.03 * sstep(-0.070, -0.095, Hh) - 0.07 * sstep(-0.10, -0.16, Hh)) * (1 - 0.28 * sstep(-0.155, -0.195, Hh)) * (1 + 0.02 * (fbm(HS * 160, 3) - 0.5)))[..., None]
+col = mix(col, mix(oneskin, hc, np.clip(hw, 0, 1)), blur(backneck.astype(np.float32), 4))
 
 # Under his nose (owner, 7 Dec 2026: "no holes, no edges standing out on his nose"): the scan's nostrils were a few dark
 # and bluish texels that stood on the wings as specks. The underside of his nose is plain skin in a soft warm shade, and
 # each nostril one soft oval in it.
 z_nost = sstep(0.019, 0.014, aa_) * sstep(tipH - 0.014, tipH - 0.009, Hh) * sstep(tipH + 0.004, tipH - 0.001, Hh) * sstep(0.008, 0.016, D) * ok
-undn = sstep(-0.15, -0.65, NU)
-nost = G(np.hypot((aa_ - 0.0070) / 1.5, Hh - (tipH - 0.0062)), 0.0026) * undn
-col = mix(col, local * ((1 - 0.10 * undn - 0.22 * nost)[..., None] * np.array([1.0, 0.94, 0.93], np.float32)), blur(z_nost.astype(np.float32), 2) * 0.92)
+undn = sstep(-0.05, -0.50, NU)
+nost = sstep(1.0, 0.50, np.hypot((aa_ - 0.0072) / 0.0044, (Hh - (tipH - 0.0066)) / 0.0026)) * undn        # (owner, same day: "make his two nostrils clear" - each a dark oval, 9 by 5 mm, its edge soft)
+col = mix(col, local * ((1 - 0.10 * undn - 0.66 * nost)[..., None] * (np.array([1.0, 0.94, 0.93], np.float32) * (1 - nost[..., None]) + np.array([1.0, 0.80, 0.76], np.float32) * nost[..., None])), blur(z_nost.astype(np.float32), 2) * 0.92)
 
 # ---- his ears, drawn (see EARS above): the rim round the back and over the top, the groove inside it, the inner ridge
 # that forks at the top, the hollow of the shell deepest at the canal, the small flap in front of it, a plain soft lobe.
@@ -512,9 +527,9 @@ ear_h = 0.6 * blur(ear_h, 2.5)
 skinw = (ok * (1 - np.clip(hw * 2, 0, 1)) * (1 - np.clip((eyes_w + lipm) * 2, 0, 1))).astype(np.float32)
 tan = 1 - float(os.environ.get("HERO_TAN", "0.0")) * (1 - np.array([0.975, 0.925, 0.855], np.float32))        # (no tan: fair, as in his photographs)
 col = mix(col, col * tan, skinw * (0.75 + 0.25 * sstep(0.050, 0.020, Hh)))
-col = mix(col, col * (1 + 0.45 * blood[..., None] * np.array([0.060, -0.035, -0.040], np.float32)), skinw)
+col = mix(col, col * (1 + 0.70 * blood[..., None] * np.array([0.060, -0.035, -0.040], np.float32)), skinw)
 mot2 = fbm(HS * 38 + 11.0, 3) - 0.5
-col = mix(col, col * (1 + 0.35 * mot2[..., None] * np.array([0.060, 0.030, 0.020], np.float32)), skinw)
+col = mix(col, col * (1 + 0.50 * mot2[..., None] * np.array([0.060, 0.030, 0.020], np.float32)), skinw)
 
 # the bake: the sculpt's hollows a little darker, its ridges a little lighter (a cavity shade - what a baked occlusion of the
 # high-detail head gives the game mesh), within the pieces only
@@ -525,10 +540,34 @@ pxm = float(np.median(np.linalg.norm(np.diff(P, axis=1), axis=-1)[ok[:, 1:] & ok
 # itself eased smooth (the same easing as the scan's closed hole under the collar).
 neckz = (sstep(-0.070, -0.090, Hh) * sstep(-0.028, -0.052, D) * ok).astype(np.float32)
 neckall = (sstep(-0.092, -0.108, Hh) * ok).astype(np.float32)        # (owner, 7 Dec 2026: "polish and soften the detail of his neck" - all the way round, the front too)
-cav = (sculpt - blur(sculpt, 0.0022 / pxm)) * (1 - neckz) * (1 - 0.7 * neckall) * (1 - earm)
+cav = (sculpt - blur(sculpt, 0.0022 / pxm / K)) * (1 - neckz) * (1 - 0.7 * neckall) * (1 - earm)
 cavity = np.clip(1 + cav / 0.0005 * 0.16, 0.74, 1.07) * (1 - eyes_w) + eyes_w
 col *= cavity[..., None]
 print(f"[hero head] sculpt: {sculpt[ok].min() * 1000:.2f} to {sculpt[ok].max() * 1000:.2f} mm; cavity shade {cavity[ok].min():.2f} to {cavity[ok].max():.2f}; tip of his nose {-tipH * 1000:.0f} mm under his eyes")
+# ---- the fine drawing over the photograph (owner, 7 Dec 2026: "the finest detail of his brows, eyes, nose, ears,
+# forehead, hair, mouth, cheeks and neck - a documentary film's picture, not a cartoon"). His photograph is 62 pixels
+# from pupil to pupil - a millimetre a pixel: laid on his face it gave the likeness and took the sharpness, the drawn
+# eye and the brow's hairs lost under its blur. What a lens would resolve is drawn again over it, in its places:
+if os.environ.get("HERO_FINE", "1") != "0":
+    col = mix(col, eyepaint, np.clip(eyes_w, 0, 1) * 0.78)                    # the eye itself: the iris's rim and fibres, the pupil, the light in it
+    col = col * lidmul[..., None]                                              # the lids' lines and the lashes, hair by hair
+    lumf = col.mean(-1); reff = np.maximum(local.mean(-1), 1e-3)
+    bzone = sstep(0.003, 0.008, Hh) * sstep(0.028, 0.021, Hh) * sstep(0.064, 0.054, aa_) * sstep(0.003, 0.009, aa_) * (D > 0) * (NF > 0.05) * (1 - np.clip(eyes_w * 3, 0, 1)) * (1 - np.clip(hw_full * 2, 0, 1))
+    bph = sstep(0.92, 0.66, lumf / reff) * bzone                               # his brows where the photograph has them
+    bh2 = fbm(np.stack([(A - ma) * 420 + Hh * 260 * np.sign(A - ma), Hh * 5200 - np.abs(A - ma) * 1500, D * 0], -1), 2)        # (finer and longer than the first drawing's, lying outward and up: those read as stubble)
+    bhair = sstep(0.40, 0.50, bh2)
+    col = mix(col, BROW * 0.85, bph * bhair * 0.70); col = mix(col, np.minimum(col * 1.06, local), bph * (1 - bhair) * 0.25)      # hairs, and the skin between them
+    bden = bph * bhair                                                         # (the relief follows these, not the old drawn brow: its hairs stood as grains on the bare skin round the photograph's)
+    col = col * (1 - 0.13 * lipl * np.clip(lipm, 0, 1))[..., None]             # the fine creases down his lips
+    col = col * (1 - 0.16 * np.clip(line, 0, 1) * G(Hh - mh, 0.0006))[..., None]        # the line between them, a hair's breadth
+    fz = np.clip(fwt, 0, 1) * (1 - np.clip(eyes_w + lipm, 0, 1)) * (1 - bph)
+    col = col * (1 + fz * (0.034 * (fbm(HS * 1400, 2) - 0.5) + 0.030 * (fbm(HS * 420 + 9.0, 3) - 0.5)))[..., None]        # the skin's own grain: pores and the faint mottle a lens sees
+if os.environ.get("HERO_RULER"):        # (a measuring picture, never installed: a dark line every 10 mm of height on the back of his neck, a thick one every 50; the sewn-on piece reddened, the eased part greened)
+    rz = (D < -0.03) & (Hh < -0.03)
+    tick = (np.abs(Hh * 100 - np.round(Hh * 100)) < 0.04) | (np.abs(Hh * 20 - np.round(Hh * 20)) < 0.03)
+    col = np.where((rz & alien)[..., None], col * np.array([1.0, 0.6, 0.6], np.float32), col)
+    col = np.where((rz & ~alien & (sstep(-0.058, -0.074, Hh) * sstep(-0.045, -0.065, D) > 0.5))[..., None], col * np.array([0.7, 1.0, 0.7], np.float32), col)
+    col = np.where((rz & tick)[..., None], col * 0.35, col)
 col = np.clip(col, 0, 1); col[~ok] = 0
 # texels outside the pieces take their neighbours' colour (no dark line where the GPU filters across an edge)
 fi = ndimage.distance_transform_edt(~ok, return_distances=False, return_indices=True); out = col[fi[0], fi[1]]      # (all of them: the small mip levels reach far past an edge)
@@ -544,7 +583,7 @@ smo = np.clip(sm, 0.04, 0.95); smo = smo[fi[0], fi[1]]
 Image.fromarray((np.dstack([out, smo])[::-1] * 255).astype(np.uint8), "RGBA").save(OUT)
 # and its relief, as a normal map: the strands of his hair, each hair of his brows and stubble, pores (metres of height,
 # differenced along the texture - the pieces of UV are all one size, and each keeps its own shape)
-hgt = 0.00035 * hw * (strand + 0.6 * fine) + 0.00020 * bden + 0.00012 * dots + 0.000007 * (pore - 0.5) * (1 - hw) * (1 - eyes_w)        # (pores are finer than a texel: at 0.02 mm they tilted the skin 3 deg, and where the light grazes it that read as sandpaper) - 0.0004 * line + sculpt
+hgt = 0.00050 * hw * (strand + 0.6 * fine) + 0.00030 * bden + 0.00012 * dots + (0.000011 if K < 1.5 else 0.000020) * (pore - 0.5) * (1 - hw) * (1 - eyes_w)        # (pores are finer than a texel: at 0.02 mm they tilted the skin 3 deg, and where the light grazes it that read as sandpaper) - 0.0004 * line + sculpt
 # THE FINE SCULPT, BAKED (owner, Dec 2026: "high-density sculpt and bake"). The mesh carries the sculpt down to its own
 # points (under a millimetre); what is finer than that - the crisp edge of a lid, of the nostril's wing, of the lips and
 # the groove over them - goes into the relief here, with the lines a face of his age has and the scan had rubbed away:
@@ -559,19 +598,19 @@ for ec in (e1, e2):
 frontf = sstep(0.0, 0.03, D) * sstep(0.052, 0.034, np.abs(A - ma))
 for h0, dp in ((0.031, 1.0), (0.041, 0.7)):
     micro -= 0.000060 * dp * G(Hh - (h0 + 0.0014 * np.sin(A * 75.0 + h0 * 900)), 0.00045) * frontf * (0.55 + 0.45 * fbm(np.stack([A * 180, Hh * 40, D * 0], -1), 2)) * ok
-crisp = sculpt - blur(sculpt, 0.0012 / pxm)
+crisp = sculpt - blur(sculpt, 0.0012 / pxm / K)
 hgt = hgt + (0.6 * crisp + micro) * (1 - hw) * (1 - eyes_w) * (1 - neckz) * (1 - 0.7 * neckall) * (1 - earm) + ear_h
 print(f"[hero head] fine sculpt baked into the relief: crisp edges {crisp[ok].min() * 1000:.3f} to {crisp[ok].max() * 1000:.3f} mm, lines to {micro.min() * 1000:.3f} mm")
 # where the skin's pores are drawn (the material's detail map: hero_skin_detail.py): skin only - not hair, brows, eyes; less on the lips
-dm = np.clip((1 - hw) * (1 - eyes_w) * (1 - 0.7 * lipm) * (1 - np.clip(bw, 0, 1)), 0, 1) * ok
-dm = dm[fi[0], fi[1]] * ndimage.binary_dilation(ok, iterations=6)
+dm = np.clip((1 - hw) * (1 - eyes_w) * (1 - 0.7 * lipm) * (1 - np.clip(bw, 0, 1)), 0, 1) * ok * (1 - sstep(-0.085, -0.108, Hh))        # (no pores low on his neck: the sewn-on piece has its own scale of UV, and the pores changed size along the seam)
+dm = dm[fi[0], fi[1]] * ndimage.binary_dilation(ok, iterations=int(6 * K))
 Image.fromarray((np.dstack([dm, dm, dm, dm])[::-1] * 255).astype(np.uint8), "RGBA").resize((1024, 1024), Image.LANCZOS).save(OUT.replace("_Albedo", "_DetailMask"))
 hgt = hgt[fi[0], fi[1]]
 # and the sculpt itself, for the mesh: HeroHead.Sculpt (Unity) splits each triangle of his head in sixteen and moves the
 # new points along their normals by this (metres, row 0 = v 0). GEO is how much deeper than the painted relief the real
 # forms are - a lid, a lip and a nostril are millimetres, not tenths.
 GEO = float(os.environ.get("HERO_GEO", "2.0"))
-geo = blur(sculpt, 0.0006 / pxm) * GEO
+geo = blur(sculpt, 0.0006 / pxm / K) * GEO
 # the forms of the bone and the flesh under his skin, which a painted relief cannot give and the scan had rubbed away
 # (it read as a face of dough): the ridge of the brow, the hollow over the lid and beside the nose, the hollow under
 # the eye, the cheekbone and the hollow of the cheek under it, the temple, the ball of the chin
@@ -586,7 +625,7 @@ forms = (0.0016 * G(Hh - 0.014, 0.006) * G(aa - 0.028, 0.026)
          + 0.0012 * G(Hh + 0.090, 0.010) * G(A, 0.014)) * fw
 # second pass (owner: "deeper" - jaw, neck, cheek): the flesh under the jaw drawn up so the jaw has an edge, the
 # muscle at its angle, the larynx, and the two muscles down the sides of the neck from behind the ear to the collar
-under = blur(sstep(-0.25, -0.60, NU) * sstep(-0.150, -0.125, Hh) * sstep(-0.078, -0.092, Hh) * sstep(-0.075, -0.045, D), 0.003 / pxm)      # (under the jaw only: at first this took his nostrils too)
+under = blur(sstep(-0.25, -0.60, NU) * sstep(-0.150, -0.125, Hh) * sstep(-0.078, -0.092, Hh) * sstep(-0.075, -0.045, D), 0.003 / pxm / K)      # (under the jaw only: at first this took his nostrils too)
 def seg(sign):
     ax, ay, bx, by = sign * 0.060, -0.060, sign * 0.018, -0.160
     t = np.clip(((A - ax) * (bx - ax) + (Hh - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2), 0, 1)
@@ -633,9 +672,9 @@ want_s = np.interp(th, cen, rTs, period=2 * np.pi) * (1 - tt) + np.interp(th, ce
 sy = sstep(0.0, 0.30, tt) * sstep(1.0, 0.80, tt)
 print(f"[hero head] his neck's two sides differed by up to {np.abs(rT - rT[::-1])[np.abs(cen) < 2.0].max() * 1000:.1f} mm at the jaw ring and {np.abs(rB - rB[::-1])[np.abs(cen) < 2.0].max() * 1000:.1f} mm at the collar ring")
 want = want * (1 - sy) + want_s * sy
-lump = np.clip(rr - want, -0.008, 0.022) * sstep(2.10, 1.60, np.abs(th)) * ok * (Hh < HT) * (Hh > HB)        # (owner, 7 Dec 2026: "a bump on the nape - level the back of his neck": the whole back of it now lies on the straight run between the two rings, hollows filled as well as lumps taken off; 5 mm of the lump had been left)
+lump = np.clip(rr - want, -0.008, 0.022) * sstep(2.10, 1.60, np.abs(th)) * ok * sstep(HT, HT - 0.022, Hh) * (Hh > HB)        # (eased in over 22 mm under the upper ring - begun at the ring itself it left a step there, level, with an upright end each side: the line across his nape that outlived every other cure) (owner, 7 Dec 2026: "a bump on the nape - level the back of his neck": the whole back of it now lies on the straight run between the two rings, hollows filled as well as lumps taken off; 5 mm of the lump had been left)
 #       # (no easing out at the bottom: the collar's lower rim is the last of it, and under it the sewn neck is already on the line)
-lump = blur(lump, 0.004 / pxm)
+lump = blur(lump, 0.004 / pxm / K)
 # (not along the normal like the rest: the lump was the scan's collar, and its under-side faces the ground - moved along
 # its normal it went down and stood out as a ledge with a spur. Every point of it moves straight in towards the neck's axis.)
 rad = (A - Ac)[..., None] * L + (D - Dc)[..., None] * F; rad /= np.maximum(np.linalg.norm(rad, axis=-1, keepdims=True), 1e-6)
@@ -663,14 +702,28 @@ geo = geo + neckm
 geo = np.where(ok, geo, 0)[fi[0], fi[1]].astype(np.float32)
 print(f"[hero head] the lump on the back of his neck: taken in by up to {lump.max() * 1000:.1f} mm (neck axis a {Ac * 1000:+.0f} d {Dc * 1000:+.0f} mm)")
 hole = sstep(-0.090, -0.115, D) * sstep(-0.095, -0.110, Hh)
-relax = (np.maximum.reduce([hole * sstep(-0.150, -0.165, Hh), 0.25 * hole, 0.40 * neckz, 0.40 * neckall, 0.80 * neckall * sstep(-0.060, -0.040, D), 0.80 * neckz * sstep(-0.080, -0.095, Hh)]) * ok)[fi[0], fi[1]]        # (the front of his neck most: its lumps shaded grey under the lamps. Only his neck: eased, his ears and then his face and nose broke into shards - tried twice, 7 Dec 2026)
+relax = (np.maximum.reduce([hole * sstep(-0.150, -0.165, Hh), 0.25 * hole, 0.40 * neckz, 0.40 * neckall, 0.80 * neckall * sstep(-0.060, -0.040, D), 0.80 * sstep(-0.058, -0.074, Hh) * sstep(-0.045, -0.065, D) * (1 - earm)]) * ok)[fi[0], fi[1]]        # (the front of his neck most: its lumps shaded grey under the lamps. Only his neck: eased, his ears and then his face and nose broke into shards - tried twice, 7 Dec 2026)
 #        # (a quarter where his neck shows: enough to take out what is finer than a muscle, not the muscles)
 #      # where the mesh is then eased smooth: the scan's closed hole under its collar (a fan of long thin triangles: pleats, a ledge and a spur)
+# (owner, 7 Dec 2026: "the edge of the shade down the side of the bridge of his nose is still there". The ridge of his
+# nose is a crease in the scan, so the lamp's shade ends on it at a line. Where this channel is below zero the mesh
+# is not moved: only its normals are eased, each towards its neighbours' - the shade then turns over a few millimetres.)
+nsoft = np.maximum(0.34 * sstep(0.026, 0.016, aa_) * sstep(0.022, 0.012, Hh) * sstep(tipH - 0.014, tipH - 0.006, Hh) * (D > -0.010),
+                   0.07 * sstep(-0.040, -0.020, D) * sstep(-0.095, -0.080, Hh)) * (1 - np.clip(eyes_w * 2, 0, 1)) * (1 - earm) * ok
+nsoft = nsoft[fi[0], fi[1]]
+# (same day, the face drawn outside the game from the mesh alone: the scan's head is 3433 triangles, his nose a prism of
+# a dozen flat faces - no lamp or texture makes that a living face. Easing it was tried twice and "shattered" it; the
+# level lines on his nape showed why - eased points slid along the skin and took the picture with them. They no longer
+# slide, so the face is eased too: lightly, his nose more, his eyes and ears not at all.)
+fsoft = np.maximum(0.26 * sstep(0.028, 0.018, aa_) * sstep(0.024, 0.014, Hh) * sstep(tipH - 0.016, tipH - 0.008, Hh) * (D > -0.010),
+                   0.12 * sstep(-0.045, -0.025, D) * sstep(-0.100, -0.085, Hh)) * (1 - np.clip(blur(eyes_w, 3) * 3, 0, 1)) * (1 - earm) * (1 - 0.5 * np.clip(lipm, 0, 1)) * ok
+fsoft = float(os.environ.get("HERO_FSOFT", "1")) * fsoft[fi[0], fi[1]]
+relax = np.where(relax > 0.004, relax, np.where(fsoft > 0.004, fsoft, -nsoft))
 np.dstack([geo, np.where(ok[..., None], vec, 0)[fi[0], fi[1]], relax]).astype(np.float32).tofile(os.path.join(os.path.dirname(MAP), "sculpt.bin"))      # height along the normal, then a move in x y z
 print(f"[hero head] sculpt for the mesh: {geo.min() * 1000:.2f} to {geo.max() * 1000:.2f} mm (x{GEO})")
 px = float(np.median(np.linalg.norm(np.diff(P, axis=1), axis=-1)[ok[:, 1:] & ok[:, :-1]]))          # metres per texel
 gx = ndimage.sobel(hgt, axis=1) / 8 / px; gy = ndimage.sobel(hgt, axis=0) / 8 / px
-inner = ndimage.binary_erosion(ok, iterations=2)
+inner = ndimage.binary_erosion(ok, iterations=int(2 * K))
 gx = np.where(inner, gx, 0); gy = np.where(inner, gy, 0)
 nm = np.dstack([-gx, -gy, np.ones_like(gx)]); nm /= np.linalg.norm(nm, axis=-1, keepdims=True)
 Image.fromarray(((nm[::-1] * 0.5 + 0.5) * 255).astype(np.uint8)).save(OUT.replace("_Albedo", "_Normal"))
@@ -685,7 +738,7 @@ if PREV:
         np.add.at(acc, (py[gd], px[gd]), img[ys[gd], xs[gd]]); np.add.at(cnt, (py[gd], px[gd]), 1)
         o = acc / np.maximum(cnt, 1)[..., None]; hole = cnt == 0
         f = ndimage.distance_transform_edt(hole, return_distances=False, return_indices=True); o2 = o[f[0], f[1]]
-        o = np.where((hole & (ndimage.distance_transform_edt(hole) < 2.5))[..., None], o2, o)
+        o = np.where((hole & (ndimage.distance_transform_edt(hole) < 2.5 * K))[..., None], o2, o)
         Image.fromarray((o * 255).astype(np.uint8)).save(f"{PREV}/{name}")
     for nm, img in (("new", col), ("old", base)):
         splat(img, ok & (NF > 0.12), -A, Hh, (-0.10, 0.10), (-0.13, 0.11), f"face_{nm}.png")
