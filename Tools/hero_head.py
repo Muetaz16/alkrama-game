@@ -388,6 +388,25 @@ sculpt -= 0.00038 * G(Hh - (mh - 0.0150), 0.0030) * sstep(0.017, 0.008, np.abs(a
 lipl = sstep(0.52, 0.80, fbm(np.stack([A * 1100, Hh * 140, D * 0], -1), 2)) * np.clip(lipm, 0, 1)
 sculpt -= 0.00007 * lipl; col *= (1 - 0.10 * lipl)[..., None]
 sculpt -= 0.00050 * sstep(1.0, 0.50, np.hypot((np.abs(A) - 0.0072) / 0.0044, (Hh - (tipH - 0.0066)) / 0.0026)) * sstep(-0.05, -0.50, NU) * ok        # his nostrils, a millimetre in
+# the lines of his age (owner, Dec 2026: "strengthen the age on his face"): beside his photograph his skin had the
+# broad shade of a grown face but not one fine line, and read ten years young. Drawn in the relief and, after his
+# photograph is laid on, in the tone: three faint lines across his forehead, the fans at the outer corners of his
+# eyes, the line under each lower lid, a short crease between his brows. Shallow and soft - a man of his thirties
+# and forties, not an old one; nothing on his chin or jaw.
+AGE = float(os.environ.get("HERO_AGE_LINES", "1.0"))
+aam = np.abs(am)
+def _ray(x0, y0, ang, ln, wd):
+    dx, dy = np.cos(ang), np.sin(ang); px, py = aam - x0, Hh - y0; t = np.clip(px * dx + py * dy, 0, ln)
+    return G(np.hypot(px - t * dx, py - t * dy), wd) * (1 - t / ln) * sstep(0.0, 0.0015, px * dx + py * dy)
+fhead = sum(G(Hh - h - 0.0010 * np.sin(aam * 70 + h * 400), 0.00065) * (1 - 0.3 * k) for k, h in enumerate((0.034, 0.041, 0.048)))
+fhead = fhead * sstep(0.047, 0.030, aam) * sstep(0.004, 0.010, aam) * sstep(hlF0 - 0.003, hlF0 - 0.009, Hh)
+crow = _ray(0.046, 0.0015, 0.40, 0.009, 0.00050) + _ray(0.047, -0.001, 0.0, 0.010, 0.00050) + _ray(0.046, -0.0035, -0.42, 0.009, 0.00050)
+under = G(Hh - (-0.0100 - 0.0035 * ((aam - 0.030) / 0.014) ** 2), 0.00075) * sstep(0.015, 0.021, aam) * sstep(0.045, 0.037, aam)
+glab = G(aam - 0.0042, 0.00055) * sstep(0.009, 0.012, Hh) * sstep(0.025, 0.021, Hh)
+agel = np.clip((0.85 * fhead + crow + 0.75 * under + 0.7 * glab) * face * (1 - np.clip(eyes_w * 3, 0, 1)) * (1 - np.clip(hw_full * 2, 0, 1)), 0, 1).astype(np.float32)
+agel = blur(agel, 0.6)
+sculpt -= 0.00012 * AGE * agel
+print(f"[hero head] the lines of his age: {int((agel > 0.3).sum())} texels")
 # his hair in locks: broad clumps a millimetre proud, the strands on them
 lock = fbm(st * np.array([0.42, 0.42, 0.8]) + 11.0, 2)
 sculpt += hw * (0.0011 * (lock - 0.5) + 0.00030 * (strand - 0.5))
@@ -572,12 +591,13 @@ if os.environ.get("HERO_FINE", "1") != "0":
     def _fold(ax, ay, bx, by, wd):
         t = np.clip(((aa_ - ax) * (bx - ax) + (Hh - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2), 0, 1)
         return G(np.hypot(aa_ - ax - t * (bx - ax), Hh - ay - t * (by - ay)), wd) * np.sin(np.pi * np.clip(t, 0.06, 0.94))
-    MAT = float(os.environ.get("HERO_MATURE", "1.5"))        # (1.5 since Dec 2026: "the age": at 1 he still read ten years younger than his photograph)
+    MAT = float(os.environ.get("HERO_MATURE", "2.0"))        # (1.5 since Dec 2026: "the age": at 1 he still read ten years younger than his photograph; 2.0 with the lines of his age, "strengthen it")
     deep = (0.075 * G(Hh - 0.0095, 0.0055) * G(aa_ - 0.028, 0.019) + 0.060 * G(Hh + 0.016, 0.012) * G(aa_ - 0.0125, 0.0045)
             + 0.060 * _fold(0.011, -0.011, 0.034, -0.021, 0.0035) + 0.070 * _fold(0.019, mh + 0.027, 0.034, mh - 0.006, 0.0032)
             + 0.060 * G(Hh + 0.052, 0.014) * G(aa_ - 0.046, 0.012) + 0.050 * G(Hh - (mh - 0.0125), 0.0035) * G(aa_, 0.012))
     deep = blur((deep * 3.1).astype(np.float32), 3 * K)          # (at 7 % it could not be seen in the game at all: the lamps there are brighter than the shade was deep)
     col = col * (1 - MAT * fz * np.clip(deep, 0, 0.28))[..., None]
+    col = col * (1 - 0.09 * AGE * agel * (1 - bph))[..., None]                 # (the lines of his age, in the tone: the photograph laid on had covered them)
     flush = np.clip(G(Hh + 0.026, 0.016) * G(aa_ - 0.036, 0.018) + 0.8 * G(Hh + 0.028, 0.008) * G(aa_, 0.011), 0, 1) * fz * MAT
     col = col * (1 + flush[..., None] * np.array([0.015, -0.010, -0.012], np.float32))        # (halved, Dec 2026: the end of his nose read pink beside his photograph)
     print(f"[hero head] depth of tone: shade to {float((fz * np.clip(deep, 0, 0.28)).max()) * 100:.1f} %, over {float((fz * deep > 0.02).mean()) * 100:.2f} % of the sheet")
@@ -671,7 +691,7 @@ def fold(ax, ay, bx, by, wd):
     return G(np.hypot(aa - ax - t * (bx - ax), Hh - ay - t * (by - ay)), wd) * np.sin(np.pi * np.clip(t, 0.06, 0.94))
 nlf = fold(0.019, mh + 0.027, 0.034, mh - 0.006, 0.0030); trough = fold(0.011, -0.011, 0.034, -0.021, 0.0030)
 forms4 = (-0.0010 * nlf + 0.0005 * fold(0.027, mh + 0.027, 0.042, mh - 0.004, 0.0060) - 0.0006 * trough
-          + 0.0006 * G(Hh - (mh - 0.018), 0.010) * G(aa - 0.058, 0.008) * sstep(-0.06, -0.01, D)) * fw * float(os.environ.get("HERO_MATURE", "1.5"))
+          + 0.0006 * G(Hh - (mh - 0.018), 0.010) * G(aa - 0.058, 0.008) * sstep(-0.06, -0.01, D)) * fw * float(os.environ.get("HERO_MATURE", "2.0"))
 print(f"[hero head] a face of his age: fold beside the mouth to {forms4.min() * 1000:.2f} mm, cheek and jaw to +{forms4.max() * 1000:.2f} mm")
 forms2 = forms2 + forms4
 # his face against his two new photographs (owner, Dec 2026: "match them"): what differed, front and profile, as
