@@ -95,7 +95,7 @@ hair = (np.maximum.reduce([dark, crown, nape]) * scalp * ok).astype(np.float32)
 hlF = 0.060 - 0.017 * np.clip(np.abs(A) / 0.064, 0, 1) ** 3 + 0.0012 * np.sin(A * 260)        # (an arch, as in the owner's six pictures: highest in the middle, rounding down into the temple - level and square it read as a cap)
 hlF0 = hlF        # (painted at 64: the strands at its edge and the lift of the hair bring it down to the 57 of his photos)
 dE = np.interp(Hh, [-0.040, -0.013, 0.025, 0.050], [-0.066, -0.062, -0.050, -0.030])        # how far forward it comes at each height
-design = np.maximum(sstep(hlF - 0.003, hlF + 0.003, Hh), sstep(dE + 0.003, dE - 0.003, D) * sstep(-0.040, -0.028, Hh))
+design = np.maximum(sstep(hlF - 0.004, hlF + 0.010, Hh), sstep(dE + 0.009, dE - 0.005, D) * sstep(-0.046, -0.026, Hh))        # (owner, Dec 2026: "no sharp artificial hair edges" - the hair comes in over 14 mm, thinning hair by hair, not over 6)
 frontw = sstep(-0.078, -0.066, D)
 old_hair = hair.copy()
 hair = (hair * (1 - frontw) + design * frontw * ok).astype(np.float32)
@@ -298,9 +298,12 @@ hc = mix(hc, SKIN * 0.62 + 0.03, fadeN * 0.62)
 # the grey: ash, in strands, more at the temples
 temple = sstep(0.07, 0.02, Hh) * sstep(-0.07, 0.0, D) * sstep(0.045, 0.062, np.abs(A - ma))
 gn = fbm(st * np.array([1.9, 1.9, 0.5]) + 31.0, 2)             # (long along the strand: grey hairs, not specks)
+temple0 = temple          # the temples themselves (owner, Dec 2026: "light grey strands at the temples" - they did not read in the game)
 temple = np.maximum(temple, 1.0 * sides)                          # (grey all round the sides, not only at the temples)
 grey = sstep(0.72 - 0.21 * temple, 0.80 - 0.21 * temple, gn)
-hc = mix(hc, np.array([0.40, 0.385, 0.37], np.float32) * (0.75 + 0.5 * fine)[..., None], grey * (0.46 + 0.16 * np.clip(sides, 0, 1)))
+temple0 = np.maximum(temple0, sstep(0.080, 0.035, Hh) * sstep(-0.085, -0.02, D) * sstep(0.048, 0.060, np.abs(A - ma)))          # (the side of his head over and in front of the ear: where the hair is)
+grey = np.maximum(grey, sstep(0.52, 0.64, gn) * temple0)          # more of them at the temple, still in strands
+hc = mix(hc, np.array([0.40, 0.385, 0.37], np.float32) * (0.75 + 0.5 * fine)[..., None], grey * (0.46 + 0.16 * np.clip(sides, 0, 1) + 0.30 * temple0))
 # the hairline: thins out hair by hair
 hairS = hair  # blur(hair, 16.0): no - a wide blur runs across the texture's pieces and left skin triangles in his hair                                          # (the old picture's hairline is a saw edge: taken wide, then broken up by the strands)
 naped = 1 - 0.75 * backw * sstep(-0.030, -0.045, Hh)        # (at the nape the edge is a clean taper: no single hairs standing out of it)
@@ -308,6 +311,13 @@ edge = np.clip(hairS + (strand - 0.5) * 0.55 * naped * sstep(0.02, 0.5, hairS) *
 hw = sstep(0.26, 0.80, edge) * (1 - eyes_w)
 hw = np.maximum(hw * sstep(0.02, 0.30, hw + (fine - 0.5) * 0.5), sstep(0.75, 0.95, hw))        # (at its edge: single hairs with skin between, not a cut line)
 col = mix(col, hc, hw)
+# The hair's edge on his forehead and temple (owner, Dec 2026: "no sharp artificial hair edges"): outside the cut line
+# the hair does not stop, it thins - a band 9 mm wide of fine short hairs with skin between, strongest at the line.
+haloF = sstep(hlF - 0.011, hlF + 0.001, Hh)
+haloS = sstep(dE + 0.013, dE + 0.001, D) * sstep(-0.046, -0.026, Hh)
+halo = np.maximum(haloF, haloS) * frontw * (1 - hw) * (1 - eyes_w) * ok
+halo = halo * halo * (0.25 + 0.75 * sstep(0.35, 0.75, strand))
+col = mix(col, hc, 0.62 * np.clip(halo, 0, 1))
 
 # ---- sculpt of the nose, mouth and chin (heights in metres) ----
 nz = ok & (np.abs(A) < 0.012) & (Hh < -0.012) & (Hh > -0.050) & (D > 0.02)

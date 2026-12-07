@@ -72,7 +72,7 @@ public class SetupProbe : MonoBehaviour
         foreach (int who in new[] { 0, 2, 3, 4, 5 })
         {
             CharacterRoster.Select(who); yield return new WaitForSecondsRealtime(0.5f);
-            foreach (var (tag, h, half, yaw) in new[] { ("neck_front", 1.56f, 0.26f, 0f), ("neck_side", 1.56f, 0.26f, 80f), ("neck_back", 1.56f, 0.26f, 180f), ("trunk_front", 1.2f, 0.5f, 10f), ("trunk_back", 1.2f, 0.5f, 190f), ("trunk_side", 1.2f, 0.5f, 90f), ("legs_front", 0.8f, 0.5f, -30f), ("legs_side", 0.8f, 0.5f, -90f) })
+            foreach (var (tag, h, half, yaw) in new[] { ("neck_front", 1.56f, 0.26f, 0f), ("neck_side", 1.56f, 0.26f, 80f), ("neck_back", 1.56f, 0.26f, 180f), ("trunk_front", 1.2f, 0.5f, 10f), ("trunk_back", 1.2f, 0.5f, 190f), ("trunk_side", 1.2f, 0.5f, 90f), ("legs_front", 0.8f, 0.5f, -30f), ("legs_side", 0.8f, 0.5f, -90f), ("boots_front", 0.3f, 0.36f, -25f), ("boots_side", 0.3f, 0.36f, -90f), ("head_side", 1.72f, 0.17f, 75f), ("arm_side", 1.3f, 0.4f, 90f) })
             {
                 CharacterPreview.HoldYaw = yaw; CharacterPreview.Aim(h, half); yield return null; yield return null;
                 CharacterPreview.Save(Path.Combine(dir, $"setup_close_{who + 1}_{tag}.png"));

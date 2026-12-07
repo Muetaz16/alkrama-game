@@ -28,7 +28,8 @@ public static class HeroExport
     static void Export(bool interactive)
     {
         string desk = System.Environment.GetFolderPath(System.Environment.SpecialFolder.DesktopDirectory);
-        string outDir = Path.Combine(desk, FolderName), src = Path.Combine(outDir, "source"), texDir = Path.Combine(outDir, "textures");
+        var cl = System.Environment.GetCommandLineArgs(); int ci = System.Array.IndexOf(cl, "-heroOut");          // (a folder of the caller's choosing: the Desktop one may hold the owner's own sculpt)
+        string outDir = ci >= 0 && ci + 1 < cl.Length ? cl[ci + 1] : Path.Combine(desk, FolderName), src = Path.Combine(outDir, "source"), texDir = Path.Combine(outDir, "textures");
         Directory.CreateDirectory(src); Directory.CreateDirectory(texDir);
 
         var root = PrefabUtility.LoadPrefabContents(SoldierSetup.PrefabPath);

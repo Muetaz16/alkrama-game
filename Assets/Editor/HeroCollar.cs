@@ -133,7 +133,7 @@ public static class HeroCollar
                 if (j > 0) for (int r = 0; r < Rows - 1; r++) { int a0 = (j - 1) * Rows + r, b0 = j * Rows + r; tris.AddRange(new[] { a0, a0 + 1, b0, b0, a0 + 1, b0 + 1 }); }
             }
         }
-        int collarPoints = pos.Count, hemEnd = 0; var buttons = new List<(Vector3 at, List<int> from)>();
+        int collarPoints = pos.Count, hemEnd = 0; var weld = new List<(int from, int to)>(); var buttons = new List<(Vector3 at, List<int> from)>();
         // THE SHIRT'S LOWER EDGE (owner, Dec 2026: "no line where the shirt ends and the trousers begin"). The model's shirt
         // and trousers are one skin. The shirt's tail is laid over it: from under the carrier's lower edge down to Hem, a
         // hand above the hip joint, standing a little off the trousers and more so toward its edge, which hangs in the
@@ -219,7 +219,7 @@ public static class HeroCollar
             }
             // the front band the buttons sit on: a strip standing a little proud of the tail down the middle, to just above the opening
             {
-                float[] py = { hy[0], hy[1], hy[2], 1.036f }; hemEnd = pos.Count; int first = pos.Count; int island = Under(P0[0, 1]).island;
+                float[] py = { hy[0], hy[1], hy[2], 1.036f }; hemEnd = pos.Count; weld.Add((collarPoints, hemEnd)); int first = pos.Count; int island = Under(P0[0, 1]).island;
                 for (int r = 0; r < py.Length; r++)
                 {
                     float fr = r < 3 ? rad[0, r] + off[r] : Mathf.Lerp(rad[0, 2] + off[2], rad[0, 3] + off[3], (hy[2] - py[r]) / (hy[2] - hy[3]));
@@ -249,6 +249,103 @@ public static class HeroCollar
             }
             say += $" its print from the body's sheet under it ({seams} seams of the layout crossed, each in its own strip);";
             say += $" the shirt's edge at {Hem:F3} m: {pos.Count - collarPoints} points, middle ({wc.x:F3}, {wc.y:F3}), waist {rad[0, 2] * 100:F1} cm front, {rad[Seg / 4, 2] * 100:F1} cm side, {rad[Seg / 2, 2] * 100:F1} cm back;";
+            // THE TROUSERS' WAISTBAND (owner, Dec 2026: "a clear start of the trousers"): a band 4 cm deep round the top of the
+            // trousers, standing 4 mm off them under the shirt's tail - seen in the opening under the last button, under the
+            // tail's edge from below, and when the tail lifts as he bends. In the trousers' own print (the clean patch).
+            {
+                float[] by = { 1.030f, 1.026f, 0.992f, 0.988f }, bo = { 0.0005f, 0.0045f, 0.0045f, 0.0005f }; int first = pos.Count; float run = 0f; Vector3 last = Vector3.zero;
+                for (int j = 0; j <= Seg; j++)
+                {
+                    int jj = j % Seg; float th = jj * Mathf.PI * 2f / Seg; var dir = new Vector3(Mathf.Sin(th), 0, Mathf.Cos(th));
+                    for (int r = 0; r < by.Length; r++)
+                    {
+                        var p = new Vector3(wc.x, by[r], wc.y) + dir * (Mathf.Lerp(rad[jj, 3], rad[jj, 4], Mathf.InverseLerp(hy[3], hy[4], by[r])) + bo[r]);
+                        if (r == 1) { if (j > 0) run += (p - last).magnitude; last = p; }
+                        pos.Add(p); uv.Add(new Vector2(U0 + Mathf.PingPong(run, 0.22f) * PerMetre, V0 + (by[0] - by[r] + bo[r]) * PerMetre));
+                        int bestI = waist[0]; float bd = 1e9f; foreach (int i in waist) { float d = (v[i] - p).sqrMagnitude; if (d < bd) { bd = d; bestI = i; } }
+                        wts.Add(bw[bestI]);
+                    }
+                    if (j > 0) for (int r = 0; r < by.Length - 1; r++) { int a0 = first + (j - 1) * by.Length + r, b0 = first + j * by.Length + r; tris.AddRange(new[] { a0, a0 + 1, b0, b0, a0 + 1, b0 + 1 }); }
+                }
+                say += $" waistband {by[1]:F3}..{by[2]:F3} m;";
+            }
+        }
+        // THE TROUSERS' ENDS (owner, Dec 2026: "the trousers cover the boot"). The model's trousers go into the boots. A cuff
+        // is laid over each: from inside the trouser leg a hand under the knee pad, straight down over the boot's top to
+        // the ankle. Its print is the trouser leg's own, from the body's sheet under it; it follows the shin.
+        {
+            var cloth = body.GetTriangles(1); var buv = body.uv; var onCloth = new bool[v.Length]; foreach (int i in cloth) onCloth[i] = true;
+            float[] cy = { 0.275f, 0.235f, 0.195f, 0.165f, 0.140f }; const int CS = 24; int rows = cy.Length;
+            // (to the boot's top and no lower: over the instep it stood out like a bell)
+            for (int s = -1; s <= 1; s += 2)
+            {
+                var leg = new List<int>(); var shin = new List<int>(); float lx0 = 9, lx1 = -9, lz0 = 9, lz1 = -9;
+                for (int i = 0; i < v.Length; i++)
+                {
+                    if (!used[i] || v[i].y < 0.09f || v[i].y > 0.31f || v[i].x * s < 0.02f || v[i].x * s > 0.30f) continue;
+                    leg.Add(i); if (onCloth[i] && v[i].y > 0.17f) { shin.Add(i); if (Mathf.Abs(v[i].y - 0.21f) < 0.02f) { lx0 = Mathf.Min(lx0, v[i].x); lx1 = Mathf.Max(lx1, v[i].x); lz0 = Mathf.Min(lz0, v[i].z); lz1 = Mathf.Max(lz1, v[i].z); } }
+                }
+                if (shin.Count == 0) continue;
+                var lc = new Vector2((lx0 + lx1) / 2f, (lz0 + lz1) / 2f); var rad = new float[CS, rows];
+                for (int j = 0; j < CS; j++)
+                    for (int r = 0; r < rows; r++)
+                    {
+                        float best = -1f, deg = j * 360f / CS;
+                        foreach (int i in leg)
+                        {
+                            if (Mathf.Abs(v[i].y - cy[r]) > 0.02f) continue; var d = new Vector2(v[i].x - lc.x, v[i].z - lc.y);
+                            if (Mathf.Abs(Mathf.DeltaAngle(Mathf.Atan2(d.x, d.y) * Mathf.Rad2Deg, deg)) < 10f) best = Mathf.Max(best, d.magnitude);
+                        }
+                        rad[j, r] = best;
+                    }
+                for (int r = 0; r < rows; r++)
+                {
+                    for (int j = 0; j < CS; j++) if (rad[j, r] < 0) rad[j, r] = Mathf.Max(rad[(j + 1) % CS, r], rad[(j + CS - 1) % CS, r], 0.085f);
+                    for (int j = 0; j < CS; j++) rad[j, r] = r == 0 ? rad[j, r] - 0.004f : r == 1 ? rad[j, r] + 0.003f : Mathf.Min(rad[j, r] + 0.006f, 0.106f);
+                    var t = new float[CS]; for (int j = 0; j < CS; j++) t[j] = (rad[(j + CS - 1) % CS, r] + 2 * rad[j, r] + rad[(j + 1) % CS, r]) / 4f; for (int j = 0; j < CS; j++) rad[j, r] = t[j];
+                }
+                // its place on the sheet: the trouser leg's triangles under it, one piece of the layout to a strip
+                var st = new List<int>(); var isl = new Dictionary<int, int>();
+                int Root(int a) { while (isl.TryGetValue(a, out int b) && b != a) a = b; return a; }
+                for (int t = 0; t < cloth.Length; t += 3)
+                {
+                    var q = (v[cloth[t]] + v[cloth[t + 1]] + v[cloth[t + 2]]) / 3f; if (q.y < 0.15f || q.y > 0.37f || q.x * s < 0.02f || q.x * s > 0.30f) continue;
+                    st.Add(t); int r0 = Root(cloth[t]); isl[r0] = r0; isl[Root(cloth[t + 1])] = r0; isl[Root(cloth[t + 2])] = r0;
+                }
+                (Vector2 uv, int island) Under(Vector3 p, int only = -1)
+                {
+                    float bd = 1e9f; Vector2 best = Vector2.zero; int bi = -1;
+                    foreach (int t in st)
+                    {
+                        int i0 = cloth[t], i1 = cloth[t + 1], i2 = cloth[t + 2]; if (only >= 0 && Root(i0) != only) continue;
+                        var q = Closest(p, v[i0], v[i1], v[i2], out var w); float d = (q - p).sqrMagnitude;
+                        if (d < bd) { bd = d; best = buv[i0] * w.x + buv[i1] * w.y + buv[i2] * w.z; bi = Root(i0); }
+                    }
+                    return (best, bi);
+                }
+                var P = new Vector3[CS + 1, rows];
+                for (int j = 0; j <= CS; j++)
+                    for (int r = 0; r < rows; r++)
+                    {
+                        float th = (j % CS) * Mathf.PI * 2f / CS; float fold = r < 2 ? 0f : 0.0025f * Mathf.Sin(th * 5f + r * 1.7f + s);
+                        P[j, r] = new Vector3(lc.x + Mathf.Sin(th) * (rad[j % CS, r] + fold), cy[r] + (r == rows - 1 ? 0.003f * Mathf.Sin(th * 3f + s) : 0f), lc.y + Mathf.Cos(th) * (rad[j % CS, r] + fold));
+                    }
+                int start = pos.Count;
+                for (int j = 1; j <= CS; j++)
+                {
+                    int island = Under(P[j, 1] + Vector3.up * 0.06f).island; int first = pos.Count;
+                    for (int k = 0; k < 2; k++)
+                        for (int r = 0; r < rows; r++)
+                        {
+                            var p = P[j - 1 + k, r]; pos.Add(p); uv.Add(Under(new Vector3(p.x, p.y + 0.06f, p.z), island).uv);          // (the print of the leg a hand higher: the leg's own end is inside the boot and drawn out thin there)
+                            int bestI = shin[0]; float bd = 1e9f; foreach (int i in shin) { float d = (v[i] - p).sqrMagnitude; if (d < bd) { bd = d; bestI = i; } }
+                            wts.Add(bw[bestI]);
+                        }
+                    for (int r = 0; r < rows - 1; r++) { int a0 = first + r, b0 = first + rows + r; tris.AddRange(new[] { a0, a0 + 1, b0, b0, a0 + 1, b0 + 1 }); }
+                }
+                weld.Add((start, pos.Count));
+                say += $" cuff {(s < 0 ? "x-" : "x+")}: middle ({lc.x:F3}, {lc.y:F3}), {rad[0, 1] * 100:F1} cm at {cy[1]:F2} m to {rad[0, rows - 1] * 100:F1} cm front, {rad[CS / 2, rows - 1] * 100:F1} cm back at {cy[rows - 1]:F2} m;";
+            }
         }
         // both faces: the under-side is seen at the points and from behind his shoulder
         int n = pos.Count, nt = tris.Count;
@@ -275,8 +372,8 @@ public static class HeroCollar
             {
                 var at = new Dictionary<Vector3Int, Vector3>(); int o = side * n;
                 Vector3Int Key(Vector3 q) => new Vector3Int(Mathf.RoundToInt(q.x * 20000f), Mathf.RoundToInt(q.y * 20000f), Mathf.RoundToInt(q.z * 20000f));
-                for (int i = collarPoints; i < hemEnd; i++) { var k = Key(pos[i]); at.TryGetValue(k, out var sum); at[k] = sum + nn[i + o]; }
-                for (int i = collarPoints; i < hemEnd; i++) nn[i + o] = at[Key(pos[i])].normalized;
+                foreach (var (wa, wb) in weld) for (int i = wa; i < wb; i++) { var k = Key(pos[i]); at.TryGetValue(k, out var sum); at[k] = sum + nn[i + o]; }
+                foreach (var (wa, wb) in weld) for (int i = wa; i < wb; i++) nn[i + o] = at[Key(pos[i])].normalized;
             }
             m.normals = nn;
         }
