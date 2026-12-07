@@ -14,7 +14,7 @@ public class PlayerBodyPose : MonoBehaviour
 {
     PlayerController player; ThirdPersonCamera rig; Animator anim;
     Transform armL, foreL, handL, neck, head;
-    Transform[] spine; float twist, leanF, leanS, breath;
+    Transform[] spine; float twist, leanF, leanS, breath, clipChestSm = 16f, keepAim;
     Transform armR, foreR, legL, legR, shinL, shinR, hips; Vector3 modelPos; Quaternion modelRot; bool modelKept;
     Transform[] guns; Transform[] models;
     float ikW, lookPitch, blade, heavyT; WeaponController wcRef; bool holdSet; Vector3 holdPos; Quaternion holdRot;
@@ -90,6 +90,7 @@ public class PlayerBodyPose : MonoBehaviour
     void LateUpdate()
     {
         Pose();
+        if (armL && armR) ChestYaw = LineYaw(armL, armR);
         if (ScriptW > 0.001f && armL && foreL && handL && armR && foreR)
         {
             if (!handR) handR = anim.GetBoneTransform(HumanBodyBones.RightHand);
@@ -101,10 +102,18 @@ public class PlayerBodyPose : MonoBehaviour
         }
     }
 
+    // How the motion capture itself turns him (deg about the vertical, + to his right, against the way his feet
+    // face): the line of the shoulders and of the hips, as the clip left them, before anything here touches them.
+    // And the shoulders once everything here has run. (owner, Dec 2026: "moving sideways and back does not feel good")
+    public static float ClipChestYaw, ClipHipYaw, ChestYaw;
+    float LineYaw(Transform l, Transform r) { var d = Vector3.ProjectOnPlane(r.position - l.position, Vector3.up); return d.sqrMagnitude < 1e-6f ? 0 : Vector3.SignedAngle(transform.right, d, Vector3.up); }
+
     void Pose()
     {
         if (!anim || !player) return;
         float dt = Mathf.Max(Time.deltaTime, 1e-4f);
+        if (armL && armR) ClipChestYaw = LineYaw(armL, armR);
+        if (legL && legR) ClipHipYaw = LineYaw(legL, legR);
         if (Swim(dt)) return;
         if (spine != null && spine.Length > 0)
         {
@@ -117,6 +126,16 @@ public class PlayerBodyPose : MonoBehaviour
             breath += dt * (1.5f + 2.5f * Mathf.Clamp01(player.Speed / PlayerController.SprintMove));
             float chestUp = Mathf.Sin(breath) * 0.7f * still;
             float n = spine.Length;
+            // On the aim while he moves (owner, Dec 2026: "sideways and back feel wrong - only forward is good, make it feel
+            // like real war"). Running forward the clip turns his shoulders 16 deg off his feet - his rifle stance; running
+            // sideways or back it turns them 42-53 deg, hips and all, and the rifle swung 40 deg off where he looks. A
+            // soldier moving off his line keeps the chest and the muzzle on the threat and lets the hips and legs go
+            // where they are going: so the hips stay as the clip has them and the back turns the shoulders back to the
+            // forward stance. Only the clip's steady turn is taken out (low-passed); the swing of each stride stays.
+            clipChestSm = Mathf.Lerp(clipChestSm, ClipChestYaw, 1 - Mathf.Exp(-5f * dt));
+            bool onFeet = !player.prone && !player.Swimming && !player.Sprinting;
+            float keepWant = onFeet ? -(clipChestSm - 16f) * Mathf.Clamp01((player.Speed - 0.3f) / 1.2f) : 0f;
+            keepAim = Mathf.Lerp(keepAim, Mathf.Clamp(keepWant, -60f, 60f), 1 - Mathf.Exp(-8f * dt));
             // the fighting stance with the rifle up: the weight forward, nose over the toes, 7 deg (it takes the recoil,
             // and brings the support shoulder towards the handguard)
             // owner, Dec 2026: how far by the gun - a rifle 6 deg (balance, and the recoil of a 7.62x39 taken without a
@@ -130,7 +149,7 @@ public class PlayerBodyPose : MonoBehaviour
             spine[0].rotation = Quaternion.AngleAxis(hinge, transform.right) * spine[0].rotation;
             foreach (var b in spine)
             {
-                b.rotation = Quaternion.AngleAxis((twist + blade) / n, Vector3.up) * b.rotation;
+                b.rotation = Quaternion.AngleAxis((twist + blade + keepAim) / n, Vector3.up) * b.rotation;
                 b.rotation = Quaternion.AngleAxis((leanF + chestUp + stanceLean) / n, transform.right) * b.rotation;
                 b.rotation = Quaternion.AngleAxis(-leanS / n, transform.forward) * b.rotation;
             }

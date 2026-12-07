@@ -1535,7 +1535,7 @@ public class GameStart : MonoBehaviour
                     ("W A S D", "الحركة", "Move"), ("Shift", "الركض / حبس النفس", "Sprint / hold breath"), ("C · Z", "الانحناء · الانبطاح", "Crouch · prone"),
                     ("Space", "القفز", "Jump"), ("Q · E", "الميلان يساراً ويميناً", "Lean left / right"), ("X", "تبديل الكتف", "Switch shoulder"),
                     ("1 · 2 · 3 · 4", "البندقية · الرشاش · آر بي جي · القنبلة", "Rifle · machine gun · RPG · grenade"), ("F", "السكين / الاقتحام", "Knife / breach"),
-                    ("B", "تثبيت السلاح على الساتر · تبديل المنظار", "Rest the gun on cover · change sight"), ("R", "إعادة التلقيم", "Reload"),
+                    ("B", "تثبيت السلاح على الساتر · تبديل المنظار", "Rest the gun on cover · change sight"), ("R", "إعادة التلقيم", "Reload"), ("I", "تفقّد السلاح", "Inspect the rifle"),
                     ("G", "التقاط الذخيرة والتزوّد من الصناديق", "Take ammunition / resupply at a crate"), ("E (3 s)", "فتح باب · تحرير الأسرى", "Open a door · free captives"),
                     ("F1 – F4", "أوامر المغاوير", "Squad orders"), ("V", "المنظور", "View"), ("ESC", "إيقاف مؤقت", "Pause"),
                 };

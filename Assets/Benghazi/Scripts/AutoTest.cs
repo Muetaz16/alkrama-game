@@ -2016,6 +2016,67 @@ public class AutoTest : MonoBehaviour
             log.WriteLine("done"); log.Close();
             Application.Quit(); yield break;
         }
+        if (System.Environment.CommandLine.Contains("-reloadfilm"))
+        {
+            // the rifle reloaded (key R) with rounds still in it, as the owner played it: every frame at 30 a second
+            foreach (var en in EnemyAI.All.ToArray()) if (en) Destroy(en.gameObject);
+            var spr = FindFirstObjectByType<EnemySpawner>(); if (spr) spr.enabled = false;
+            var wr = player.GetComponent<WeaponController>(); if (wr) wr.SetView(true);
+            player.moveInput = Vector2.zero; player.sprint = false; cam.pitch = 4f;
+            yield return new WaitForSeconds(3.5f);
+            var vmr = wr.View;
+            if (System.Environment.CommandLine.Contains("-reloadempty")) wr.W.mag = 0;      // the magazine run dry: the handle is pulled too
+            typeof(WeaponController).GetMethod("StartReload", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).Invoke(wr, null);
+            log.WriteLine($"reload started: {wr.ReloadDuration:F2} s, tactical {wr.LastReloadTactical}");
+            Time.captureFramerate = 30;
+            for (int f = 0; f < Mathf.CeilToInt(wr.ReloadDuration * 30) + 20; f++)
+            {
+                yield return new WaitForEndOfFrame();
+                var shot = ScreenCapture.CaptureScreenshotAsTexture();
+                File.WriteAllBytes(Path.Combine(outDir, $"film_reload_{f:000}.png"), shot.EncodeToPNG()); Destroy(shot);
+                if (f % 10 == 0) log.WriteLine($"reload frame {f}: {vmr.ReloadDebug()} | {vmr.InspectDebug()} | {vmr.TwistDebug()}");
+                yield return null;
+            }
+            Time.captureFramerate = 0;
+            log.WriteLine("reload film done"); log.Close();
+            Application.Quit(); yield break;
+        }
+        if (System.Environment.CommandLine.Contains("-inspectonly"))
+        {
+            // the rifle looked over (key I), through his own eyes: every frame at 30 a second
+            foreach (var en in EnemyAI.All.ToArray()) if (en) Destroy(en.gameObject);
+            var spi = FindFirstObjectByType<EnemySpawner>(); if (spi) spi.enabled = false;
+            var wi = player.GetComponent<WeaponController>(); if (wi) wi.SetView(true);
+            player.moveInput = Vector2.zero; player.sprint = false; cam.pitch = 4f;
+            yield return new WaitForSeconds(1.0f);
+            log.WriteLine($"at the hip ready: {wi.View.TwistDebug()}");
+            yield return Shot("film_ready_hip.png");                     // the rifle up at the ready, before he lets it down
+            yield return new WaitForSeconds(2.5f);                       // long enough to drop to the low ready
+            log.WriteLine($"at the ready: {wi.View.TwistDebug()}");
+            yield return Shot("film_ready_arm.png");
+            // on the sights (owner, Dec 2026: "in sniping something is off"): the support hand must stay under the sight line
+            wi.aimHeld = true; yield return new WaitForSeconds(1.0f);
+            log.WriteLine($"aiming: {wi.View.TwistDebug()}");
+            yield return Shot("film_aim.png");
+            wi.aimHeld = false; yield return new WaitForSeconds(0.8f);
+            if (System.Environment.CommandLine.Contains("-readyonly")) { log.Close(); Application.Quit(); yield break; }
+            var vmi = wi.View; vmi.Inspect(); log.WriteLine($"inspect started: {vmi.Inspecting}");
+            Time.captureFramerate = 30;
+            for (int f = 0; f < Mathf.CeilToInt(ViewModel.InspectTime * 30) + 15; f++)
+            {
+                yield return new WaitForEndOfFrame();
+                var shot = ScreenCapture.CaptureScreenshotAsTexture();
+                File.WriteAllBytes(Path.Combine(outDir, $"film_inspect_{f:000}.png"), shot.EncodeToPNG()); Destroy(shot);
+                if (f % 10 == 0 || (f >= 64 && f <= 76)) log.WriteLine($"inspect frame {f}: {vmi.ReloadDebug()} | {vmi.HandleDebug()} | {vmi.InspectDebug()} | {vmi.TwistDebug()}");
+                yield return null;
+            }
+            Time.captureFramerate = 0;
+            // and stopped half way by the trigger: back to the ready at once
+            vmi.Inspect(); yield return new WaitForSeconds(1.4f); vmi.StopInspect(); yield return new WaitForSeconds(0.3f);
+            yield return Shot("film_inspect_stopped.png");
+            log.WriteLine("inspect done"); log.Close();
+            Application.Quit(); yield break;
+        }
         if (System.Environment.CommandLine.Contains("-filmonly"))
         {
             // just the film takes, on open ground in third person, facing the open side (away from the sea wall)
@@ -2042,6 +2103,34 @@ public class AutoTest : MonoBehaviour
             yield return Shot("film_fp_sprint.png");
             player.moveInput = Vector2.zero; player.sprint = false;
             log.WriteLine("film done"); log.Close();
+            Application.Quit(); yield break;
+        }
+        if (System.Environment.CommandLine.Contains("-strafefilm"))
+        {
+            // (owner, Dec 2026: "moving sideways and back does not feel good, only forward") third person, at a jog with
+            // no sprint: forward, right, left, back, back-right - filmed (15 a second) and the body's turn logged
+            foreach (var en in EnemyAI.All.ToArray()) if (en) Destroy(en.gameObject);
+            var sps = FindFirstObjectByType<EnemySpawner>(); if (sps) sps.enabled = false;
+            var ws = player.GetComponent<WeaponController>(); if (ws) ws.SetView(false);
+            cam.pitch = 8f; yield return new WaitForSeconds(0.8f);
+            var legs = new (string, Vector2)[] { ("forward", Vector2.up), ("right", Vector2.right), ("left", Vector2.left), ("back", Vector2.down), ("back right", new Vector2(0.7071f, -0.7071f)) };
+            int fr = 0;
+            foreach (var (nm, mv) in legs)
+            {
+                yield return Open(mv, 2.6f, 5f);
+                player.moveInput = mv; Time.captureFramerate = 30;
+                float chS = 0, hpS = 0, fiS = 0, chMax = 0, fiMax = 0; int n = 0;
+                for (int f = 0; f < 78; f++)
+                {
+                    yield return new WaitForEndOfFrame();
+                    if (f >= 20) { chS += PlayerBodyPose.ClipChestYaw; hpS += PlayerBodyPose.ClipHipYaw; fiS += PlayerBodyPose.ChestYaw; n++; chMax = Mathf.Max(chMax, Mathf.Abs(PlayerBodyPose.ClipChestYaw)); fiMax = Mathf.Max(fiMax, Mathf.Abs(PlayerBodyPose.ChestYaw)); }
+                    if (f % 2 == 0) { var shot = ScreenCapture.CaptureScreenshotAsTexture(); File.WriteAllBytes(Path.Combine(outDir, $"film_strafe_{fr++:000}.png"), shot.EncodeToPNG()); Destroy(shot); }
+                    yield return null;
+                }
+                Time.captureFramerate = 0; player.moveInput = Vector2.zero;
+                log.WriteLine($"strafe {nm}: clip turns the shoulders {chS / n:F0} deg (most {chMax:F0}), the hips {hpS / n:F0} deg; shoulders in the end {fiS / n:F0} deg (most {fiMax:F0}); twist {player.Twist:F0}; speed {player.Speed:F1}"); log.Flush();
+            }
+            log.WriteLine("done"); log.Close();
             Application.Quit(); yield break;
         }
         if (System.Environment.CommandLine.Contains("-gaitonly"))

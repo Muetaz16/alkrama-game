@@ -37,7 +37,7 @@ public class WeaponController : MonoBehaviour
     public static int Refused;                       // times a weapon he does not carry was asked for
     public static float LastShotTime = -99;          // enemies hear this
     public static float LastShotHeard = 45f;         // how far that shot carries to them (the suppressed SVD much less)
-    [HideInInspector] public bool fireHeld, aimHeld, reloadPressed, quickKnife, toggleView, holdBreath, supportShoulder; [HideInInspector] public int switchTo = -1;
+    [HideInInspector] public bool fireHeld, aimHeld, reloadPressed, quickKnife, toggleView, holdBreath, supportShoulder, inspectPressed; [HideInInspector] public int switchTo = -1;
 
     public bool Aiming { get; private set; }
     public bool Reloading => reloading;
@@ -320,6 +320,10 @@ public class WeaponController : MonoBehaviour
         if (Time.unscaledTime - GameStart.MenuClosedUnscaledAt < 0.22f) fireHeld = false;
         if (frozen || player.Swimming) { fireHeld = aimHeld = reloadPressed = quickKnife = false; switchTo = -1; }      // both hands are busy in the water
         if (toggleView) { SetView(!camRig.firstPerson); toggleView = false; }
+        // I: look the rifle over (first person, the rifle, nothing going on); anything that needs the rifle stops it
+        if (inspectPressed && current == 0 && camRig.firstPerson && !reloading && !vm.Busy && !player.Sprinting && !aimHeld && !fireHeld) vm.Inspect();
+        else if (vm.Inspecting && (fireHeld || aimHeld || reloadPressed || switchTo >= 0 || quickKnife || player.Sprinting || current != 0)) vm.StopInspect();
+        inspectPressed = false;
         // quick knife: out, one slash, back to the gun
         if (quickKnife && nadeOut) { int back = nadeFrom; EndNade(); quickFrom = back; switchTo = 2; quickBack = Time.time + 0.75f; if (current == 2) { nextShot = Time.time + 0.12f; pendingSlash = true; } }
         else if (quickKnife && !W.melee && !vm.Busy) { quickFrom = current; switchTo = 2; quickBack = Time.time + 0.75f; }
@@ -561,6 +565,7 @@ public class WeaponController : MonoBehaviour
         aimHeld = W.melee ? (m != null && locked && m.rightButton.wasPressedThisFrame) || (g != null && g.leftTrigger.wasPressedThisFrame)
                           : (m != null && m.rightButton.isPressed) || (g != null && g.leftTrigger.isPressed);
         reloadPressed = (k != null && k.rKey.wasPressedThisFrame) || (g != null && g.buttonWest.wasPressedThisFrame);
+        inspectPressed = (k != null && k.iKey.wasPressedThisFrame) || (g != null && g.dpad.up.wasPressedThisFrame);      // I: look the rifle over
         // 1 the rifle, 2 the machine gun (2 again: the sniper rifle, if that is what he carries), 3 the RPG-7,
         // 4 the grenades; F the knife; B the next sight on the machine gun. The wheel goes round the same order.
         if (k != null && k.digit1Key.wasPressedThisFrame) SelectSlot(0);

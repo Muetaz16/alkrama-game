@@ -50,7 +50,7 @@ public class ViewModel : MonoBehaviour
     // key-frame animation: offsets of the gun (p, r) or of a part, over u = 0..1
     struct Key { public float u; public Vector3 p, r; public int e; public Key(float u, Vector3 p, Vector3 r, int e = 0) { this.u = u; this.p = p; this.r = r; this.e = e; } }
     class Anim { public Key[] gun, part1, part2; public float start = -1, len; public int weapon; public float side = 1; public float[] events; public string[] eventNames; public int fired; }
-    Anim reloadAnim = new(), knifeAnim = new(), boltAnim = new();
+    Anim reloadAnim = new(), knifeAnim = new(), boltAnim = new(), inspectAnim = new();
 
     static Key K(float u, float px, float py, float pz, float rx, float ry, float rz, int e = 0) => new(u, new Vector3(px, py, pz), new Vector3(rx, ry, rz), e);
     static readonly Key Zero0 = K(0, 0, 0, 0, 0, 0, 0), Zero1 = K(1, 0, 0, 0, 0, 0, 0);
@@ -1042,6 +1042,128 @@ public class ViewModel : MonoBehaviour
                   Random.insideUnitSphere * 180f, 18f, player ? player.transform : null);
     }
 
+    // ---------- looking the rifle over (key I), owner, Dec 2026 ----------
+    // What a soldier does with a quiet moment: the rifle comes in off the shoulder and is rolled over to show its right
+    // side (the ejection port, the selector), then flipped to show its left; the support hand rocks the magazine out,
+    // lifts it up to the eyes to see the round on top and turns it once, rocks it back in with a slap; then a press check
+    // - the charging handle drawn back a few centimetres to see brass in the chamber, and let go - and the rifle goes back
+    // up to the ready. Every move eases in and out, the big ones go a little past and settle (the rifle has weight), and
+    // the support hand starts each of its moves a beat after the rifle. The firing hand never leaves the pistol grip.
+    // Fire, aim, reload, sprint or a weapon change stops it: the rifle comes straight back to the ready (0.2 s).
+    public const float InspectTime = 4.2f;
+    public bool Inspecting => Playing(inspectAnim);
+    public string InspectDebug() => $"hand {lhA}/{lhB} k {lhK:F2}, top round {(topRound ? (topRound.gameObject.activeInHierarchy ? "shown" : "hidden") : "none")}, pad left {padMiss[1]:F3} right {padMiss[0]:F3}, wrist off its mark left {wristMiss[1] * 1000:F0} mm, stretch {SupportStretch:F2}, knuckle off {knuckleMiss[1] * 1000:F0} mm, left hand cam-local {(arm[1][2] ? cam.transform.InverseTransformPoint(arm[1][2].position) : Vector3.zero):F3} elbow {(arm[1][1] ? cam.transform.InverseTransformPoint(arm[1][1].position) : Vector3.zero):F3}";
+    float inspFade, inspStopU; int inspHand;
+    static readonly float[] InspEv = { 0.19f, 0.58f, 0.705f, 0.74f };
+    static readonly string[] InspNm = { "magout", "magin", "boltback", "boltfwd" };
+    // (owner, Dec 2026, a second video: "do it as simple as this". No turning the rifle over: it is tipped up and rolled
+    //  a little so the magazine well comes to the support hand, and stays so; the magazine comes out, is looked at low
+    //  beside the rifle and goes back; then the charging handle is pulled, and up to the ready)
+    static readonly Key[] InspectGun = { Zero0,
+        // (the video: the rifle is brought right in to the face and fills the picture - everything happens big, in the middle)
+        K(0.12f, -0.035f, 0.03f, -0.11f, -14, -18, -40, 1),         // in close, tipped up and rolled: the magazine well turned to the support hand
+        K(0.34f, -0.038f, 0.034f, -0.115f, -12, -20, -42),          // never quite still: drifting while the magazine is looked at
+        K(0.56f, -0.036f, 0.031f, -0.112f, -13, -18, -41),
+        K(0.585f, -0.034f, 0.038f, -0.108f, -18, -18, -38, 1),      // the magazine slapped home: the rifle jumps
+        K(0.66f, -0.03f, 0.02f, -0.09f, -8, -8, -22),               // the handle turned up to the hand
+        K(0.80f, -0.032f, 0.018f, -0.094f, -7, -9, -20),
+        K(0.93f, 0.004f, -0.004f, 0.003f, 1.5f, -0.5f, 1.5f, 1),    // up to the ready, a touch past
+        Zero1 };
+    public void Inspect()
+    {
+        if (Shown != AK || Busy || Playing(inspectAnim) || !mag[AK]) return;
+        Play(inspectAnim, AK, InspectTime); inspFade = 0;
+        var r = mag[AK].Find("Top round"); if (r) r.gameObject.SetActive(true);
+        // the round in the chamber, seen through the port when the handle is drawn back: the magazine's top round, copied
+        if (!chamberRound && r && eject[AK])
+        {
+            chamberRound = Instantiate(r.gameObject, model[AK]).transform; chamberRound.name = "Chamber round";
+            chamberRound.rotation = r.rotation; var e = model[AK].InverseTransformPoint(eject[AK].position);
+            chamberRound.localPosition = new Vector3(0.004f, e.y, e.z); chamberRound.gameObject.SetActive(false);
+        }
+    }
+    public void StopInspect()
+    {
+        if (!Playing(inspectAnim)) return;
+        inspStopU = U(inspectAnim); inspFade = 1; inspectAnim.start = -1;
+        inspHand = lhK < 0.5f ? lhA : lhB;
+    }
+    // a magazine pose (as PoseMag) without moving it
+    void MagPose(int w, float ang, Vector3 off, out Vector3 lp, out Quaternion lr)
+    {
+        lr = Quaternion.AngleAxis(ang * rockSign, Vector3.right); var P = magFront[w];
+        lp = P + lr * (magHome[w] - P) + off;
+    }
+    void InspectPose(int w, float dt, ref Vector3 pos, ref Vector3 rot)
+    {
+        var m = mag[w];
+        if (!Playing(inspectAnim))
+        {
+            // stopped part way: straight back to the ready, the magazine home, the hand back on the handguard
+            inspFade = Mathf.MoveTowards(inspFade, 0, dt / 0.2f); float k = Mathf.SmoothStep(0, 1, inspFade);
+            Eval(InspectGun, inspStopU, out var p0, out var r0); pos += p0 * k; rot += r0 * k;
+            if (m) { m.localPosition = magHome[w]; m.localRotation = Quaternion.identity; }
+            if (bolt[w]) bolt[w].localPosition = boltHome[w];
+            if (handle[w]) handle[w].localEulerAngles = Vector3.zero;
+            if (GunFactory.G36) G36Lever(w, 0);
+            if (chamberRound) chamberRound.gameObject.SetActive(false);
+            if (topRound) topRound.localPosition = topRoundHome;
+            lhA = inspHand; lhB = 0; lhK = 1 - k; return;
+        }
+        float u = U(inspectAnim);
+        Eval(InspectGun, u, out var p, out var r); pos += p; rot += r;
+        // the magazine: rocked out, held up low beside the rifle (upright, its side to the eyes, the rounds on top showing),
+        // a small turn in the hand, back in front lug first and rocked home. The hand never lets go of it.
+        if (m)
+        {
+            MagPose(w, 0, Vector3.zero, out var homeP, out var homeR);
+            MagPose(w, 30f, new Vector3(0, -0.045f, 0.02f), out var outP, out var outR);
+            MagPose(w, 24f, new Vector3(0, -0.012f, 0), out var lugP, out var lugR);
+            var ct = cam.transform; var par = m.parent;
+            var look = Quaternion.LookRotation(ct.forward * 0.95f + ct.right * 0.25f * WorkSide, ct.up * 0.8f - ct.forward * 0.6f);   // (owner's picture) its narrow back edge to the eyes, upright, the top tipped back: the rounds stand up in sight       // its front to the rifle: the hand BEHIND it, palm to the face, the body and the rounds in sight
+            float turn = 14f * Mathf.Sin(Sm(u, 0.31f, 0.45f) * Mathf.PI);
+            var lookR = Quaternion.Inverse(par.rotation) * Quaternion.AngleAxis(turn, look * Vector3.up) * look;
+            var lookP = par.InverseTransformPoint(ct.TransformPoint(new Vector3(-0.13f * WorkSide, -0.11f, 0.42f))) - lookR * (magCentre[w] - magHome[w]);
+            Vector3 lp; Quaternion lr;
+            if (u < 0.17f) { lp = homeP; lr = homeR; }
+            else if (u < 0.21f) { float t = Sm(u, 0.17f, 0.21f); MagPose(w, 30f * t, new Vector3(0, -0.045f, 0.02f) * t * t, out lp, out lr); }
+            else if (u < 0.29f) { float t = Sm(u, 0.21f, 0.29f); lp = Arc(outP, (outP + lookP) * 0.5f + par.InverseTransformVector(-ct.up * 0.03f), lookP, t); lr = Quaternion.Slerp(outR, lookR, t); }
+            else if (u < 0.47f) { lp = lookP; lr = lookR; }
+            else if (u < 0.55f) { float t = Sm(u, 0.47f, 0.55f); lp = Arc(lookP, (lookP + lugP) * 0.5f + par.InverseTransformVector(-ct.up * 0.03f), lugP, t); lr = Quaternion.Slerp(lookR, lugR, t); }
+            else if (u < 0.58f) { float t = Sm(u, 0.55f, 0.58f); MagPose(w, 24f * (1 - t), new Vector3(0, -0.012f, 0) * (1 - t), out lp, out lr); }
+            else { lp = homeP; lr = homeR; }
+            m.localPosition = lp; m.localRotation = lr;
+            if (!m.gameObject.activeSelf) m.gameObject.SetActive(true);
+        }
+        thumbPress = 0;
+        // the charging handle: the hand goes up onto it, draws it right back and lets it go - the carrier flies home
+        // on its own and the rifle jumps with it (the same pull as the reload's)
+        float pull = Sm(u, 0.69f, 0.72f), home = Sm(u, 0.735f, 0.745f), back = pull * (1 - home);
+        if (bolt[w]) bolt[w].localPosition = boltHome[w] + new Vector3(0, 0, -0.085f) * back;
+        if (GunFactory.G36) G36Lever(w, Sm(u, 0.66f, 0.69f) * (1 - Sm(u, 0.745f, 0.765f)));
+        pos += new Vector3(0, 0, -0.014f) * back; rot += new Vector3(-1.5f, 0, 0) * back;
+        rackLag = home * (1 - Sm(u, 0.755f, 0.77f));
+        if (u >= 0.735f && !rackJolt) { rackJolt = true; recPV += new Vector3(0, -0.02f, 0.14f); recRV += new Vector3(14f, 0, 0); }
+        if (u < 0.5f) rackJolt = false;
+        if (chamberRound) chamberRound.gameObject.SetActive(false);
+        // the support hand (see Support): 0 handguard, 10 the magazine in the hand (fingers laid round it), 5 under the
+        // rifle, 4 the charging handle
+        if (u < 0.03f) { lhA = lhB = 0; lhK = 0; }
+        else if (u < 0.12f) { lhA = 0; lhB = 10; lhK = Sm(u, 0.03f, 0.12f); }
+        else if (u < 0.21f) { lhA = lhB = 10; lhK = 0; }
+        else if (u < 0.29f) { lhA = 10; lhB = 12; lhK = Sm(u, 0.21f, 0.29f); }          // down the magazine's body: its top and the rounds in sight
+        else if (u < 0.47f) { lhA = lhB = 12; lhK = 0; }
+        else if (u < 0.55f) { lhA = 12; lhB = 10; lhK = Sm(u, 0.47f, 0.55f); }
+        else if (u < 0.60f) { lhA = lhB = 10; lhK = 0; }
+        else if (WorkSide < 0) { lhA = 10; lhB = 0; lhK = Sm(u, 0.60f, 0.70f); }        // left shoulder: no pull from the wrong side
+        else if (u < 0.63f) { lhA = 10; lhB = 5; lhK = Sm(u, 0.60f, 0.63f); }
+        else if (u < 0.68f) { lhA = 5; lhB = 4; lhK = Sm(u, 0.63f, 0.68f); }
+        else if (u < 0.80f) { lhA = lhB = 4; lhK = 0; }
+        else if (u < 0.83f) { lhA = 4; lhB = 5; lhK = Sm(u, 0.80f, 0.83f); }
+        else { lhA = 5; lhB = 0; lhK = Sm(u, 0.83f, 0.90f); }
+    }
+    float thumbPress; Transform chamberRound, topRound; Vector3 topRoundHome;
+
     // Knife work. Two grips:
     //   forward (hammer) grip - blade out of the thumb side: horizontal cuts, a downward diagonal cut, a straight thrust
     //   reverse (ice-pick) grip - blade out of the little-finger side, edge out: the overhand stab downwards
@@ -1179,6 +1301,11 @@ public class ViewModel : MonoBehaviour
             if (boltAnim.fired == 1 && u > 0.42f) { boltAnim.fired = 2; onEject?.Invoke(); }
             if (boltAnim.fired == 2 && u > 0.62f) { boltAnim.fired = 3; onSound?.Invoke("boltfwd"); }
         }
+        if (Playing(inspectAnim))
+        {
+            float u = U(inspectAnim);
+            while (inspectAnim.fired < InspEv.Length && u >= InspEv[inspectAnim.fired]) onSound?.Invoke(InspNm[inspectAnim.fired++]);
+        }
         if (Playing(knifeAnim) && knifeAnim.fired == 0 && U(knifeAnim) > KnifeHitAt[knifeKind]) { knifeAnim.fired = 1; onKnifeHit?.Invoke(heavyKnife); }
         // weapon switch: lower, swap, raise
         if (switching)
@@ -1256,7 +1383,7 @@ public class ViewModel : MonoBehaviour
 
         // ready posture: low ready when nothing is happening (muzzle just under the line of sight), straight
         // up to the shoulder the moment there is a threat, a shot or the aim button
-        bool calm = Time.time - combatAt > 2.5f && !sprint && w != Knife && !Playing(reloadAnim);
+        bool calm = Time.time - combatAt > 2.5f && !sprint && w != Knife && !Playing(reloadAnim) && !Inspecting;
         lowT = Mathf.MoveTowards(lowT, calm ? 1 : 0, dt / (calm ? 0.7f : 0.12f));
         float low = Mathf.SmoothStep(0, 1, lowT) * free;
         pos += new Vector3(0.003f, -0.008f, -0.003f) * low; rot += new Vector3(1.6f, -0.6f, 1f) * low;
@@ -1300,6 +1427,7 @@ public class ViewModel : MonoBehaviour
             if (legL) legL.localEulerAngles = new Vector3(0, 15f * bipodT, 0);
             if (legR) legR.localEulerAngles = new Vector3(0, -15f * bipodT, 0);
         }
+        if (reloadingW || w != AK) { if (Playing(inspectAnim)) inspectAnim.start = -1; inspFade = 0; }     // a reload or another weapon ends a look at the rifle at once
         if (reloadingW && w == Launcher) LauncherReload(U(reloadAnim), ref pos, ref rot);
         else if (reloadingW && w == PKM) PkmReload(U(reloadAnim), a, ref pos, ref rot);
         else if (reloadingW) ReloadPose(w, U(reloadAnim), a, ref pos, ref rot);
@@ -1310,6 +1438,7 @@ public class ViewModel : MonoBehaviour
             Eval(BoltSlide, u, out p, out r); bolt[w].localPosition = boltHome[w] + p;
             Eval(BoltHandle, u, out p, out r); handle[w].localEulerAngles = r;
         }
+        else if (w == AK && (Playing(inspectAnim) || inspFade > 0)) InspectPose(w, dt, ref pos, ref rot);
         else
         {
             if (mag[w]) { mag[w].localPosition = magHome[w]; mag[w].localEulerAngles = Vector3.zero; }
@@ -1786,6 +1915,76 @@ public class ViewModel : MonoBehaviour
             g.wrist = g0 - fingers.normalized * 0.062f - rs * 0.028f + u * 0.032f - f * 0.022f; g.rot = Basis(fingers, u * 0.9f + f * 0.25f);
             g.i = 1.15f; g.m = 1.2f; g.r = 1.26f; g.l = 1.3f; g.t = 0.98f; return g;
         }
+        if (w == AK && kind >= 10 && kind <= 13)
+        {
+            // the holds of the look over the rifle (owner's video, Dec 2026). P: the way the palm faces, F: the fingers
+            Grip H(Vector3 palm, Vector3 F, Vector3 P, float back, float ci, float cm, float cr, float cl, float ct_)
+            {
+                F = F.normalized; P = P.normalized;
+                g.rot = Basis(F, Vector3.Cross(F, P) * s);
+                g.wrist = palm - F * back - P * 0.018f;
+                g.i = ci; g.m = cm; g.r = cr; g.l = cl; g.t = ct_; return g;
+            }
+            var mg = mag[w]; Vector3 hf = mg ? mg.forward : f, hu = mg ? mg.up : u;
+            Vector3 mc = mg ? mg.TransformPoint(magCentre[w] - magHome[w]) : gm.TransformPoint(magCentre[w]);
+            // The magazine in the hand, held for real (owner, Dec 2026: "the fingers don't look real"). A fixed curl closed
+            // the fingers on air or into a lump; here every finger is laid round the magazine's own shape, as on the
+            // handguard: the palm flat on one side of it, the knuckles there, the fingers forward round its rounded
+            // front spine and back along the far side; the thumb along the near side behind the knuckles.
+            // side: the side the palm is on; y: the height (magazine space) of the knuckle line.
+            Grip MagHold(Vector3 side, float y, float ci) { g = MagFist(g, w, mg, side, y, s, 0.6f, 0.7f); g.i = ci; return g; }
+            if (kind == 10 && mg)
+                return MagHold(-(mg.right * s), magCentre[w].y + 0.01f, 1f);
+            if (kind == 10)
+            {
+                var ms = (mg ? mg.right : gm.right) * s;      // the magazine's own side: the hand stays on it when it comes out
+                // the palm on its side, back from the middle, so the fingers reach its curved front and close round it (too far
+                // forward they went past the front and closed on nothing - an open hand in the air)
+                return H(mc + hu * 0.03f - hf * 0.035f - ms * 0.022f, hf * 0.85f - hu * 0.12f + ms * 0.2f, ms, 0.05f, 1.1f, 1.15f, 1.15f, 1.1f, 0.5f);
+            }
+            if (kind == 11)
+                // over the top while it is flipped: palm flat on the top cover, the fingers down over the far side
+                return H(gm.TransformPoint(new Vector3(0, 0.11f, 0.24f)) - rs * 0.012f, rs * 0.7f - u * 0.45f + f * 0.25f, -u * 0.85f + rs * 0.3f, 0.055f, 0.75f, 0.8f, 0.8f, 0.75f, 0.25f);      // forward, over the front of the top cover: further from the eye
+            if (kind == 12)
+            {
+                // the magazine up at the eyes (the owner's video): the palm against its back, the last three fingers
+                // round its side and front, the thumb round the other side; the index finger reaches up to the top and
+                // its pad lies on the top round - pressing it down into the magazine and letting the spring push it back
+                var mr = mg ? mg.right : gm.right;          // held up at the eyes the magazine's right side faces them: the hand is on its LEFT, behind it
+                Grip g12;
+                if (mg)
+                {
+                    // held by its top rear corner (owner's picture, Dec 2026): the hand on the side of it towards the eyes,
+                    // the knuckles at its rear edge just under the top, the fingers laid flat forward across the upper part
+                    // of its side, the tips a little down; the thumb round the rear edge onto the far side. The body of the
+                    // magazine and the rounds on top stay in sight - not a fist under its bottom like holding a cup.
+                    var near = mg.right; if (Vector3.Dot(near, cam.transform.position - mc) < 0) near = -near;
+                    float hx = magSize[w].x * 0.5f;
+                    var kn = mg.TransformPoint(new Vector3(magCentre[w].x, magRear[w].y - 0.06f, magRear[w].z + 0.004f) - magHome[w]) - near * (hx + 0.009f);         // behind it: the back of the hand away from the eyes
+                    var F = (hu * 0.8f + hf * 0.25f - near * 0.15f).normalized; var P = near;   // the fingers UP its rear edge and hooked over the top rear corner; the front of the top, the rounds, left clear
+                    // (owner: "he does not hold the magazine well" - fingers hooked over the top stood up in the air) a
+                    // real grip: the palm behind its upper part, every finger laid round its front edge onto the near
+                    // side, the thumb along the back. The top with the rounds and the body stay in sight.
+                    var leftFace = mg.right; if (Vector3.Dot(leftFace, cam.transform.right) * WorkSide > 0) leftFace = -leftFace;
+                    g12 = MagHold(leftFace, magCentre[w].y - 0.02f, 1f);       // palm flat on its left face, fingers round its front edge
+                }
+                else g12 = H(mc - mr * 0.022f, hu * 0.6f + hf * 0.45f, mr, 0.05f, 0.4f, 1.0f, 1.05f, 1.05f, 0.7f);
+                // (the round of the procedural magazine moves itself; the model AK's rounds are part of its magazine, so there
+                //  the pad goes to the middle of the mouth and it is the finger that goes down and comes back up)
+                if (!mg)
+                {
+                    var mouth = new Vector3(magFront[w].x, magFront[w].y, (magFront[w].z + magRear[w].z) * 0.5f) - magHome[w];
+                    bool own = topRound && topRound.gameObject.activeInHierarchy;
+                    g12.pad = (own ? topRound.position : mg.TransformPoint(mouth)) + hu * (own ? 0.007f : 0.006f - 0.005f * thumbPress); g12.padW = 1f;
+                }
+                return g12;
+            }
+            // 13: the press check, an AK's way: the rifle swung so its right side faces the eyes, the hand comes UNDER it
+            // and up the far side, palm to the receiver below the handle, the first two fingers hooked round the handle
+            // from in front; it draws it back - the port above the hand stays open to the eyes, the brass showing in it
+            var hd = handle[w] ? handle[w].position : bolt[w] ? bolt[w].TransformPoint(handleAt[w]) : gm.TransformPoint(new Vector3(0, 0.08f, 0.1f));
+            return H(hd - u * 0.03f + gm.right * 0.026f + f * 0.035f, u * 0.75f - f * 0.45f, -gm.right, 0.05f, 1.1f, 1.1f, 1.0f, 1.0f, 0.3f);
+        }
         if (kind == 9 && coverGrip)
         {
             // on the PKM's top cover: the hand over it from the working side, palm down, lifting it or pressing it shut
@@ -1798,7 +1997,8 @@ public class ViewModel : MonoBehaviour
             // reaching into the mag pouch on the chest rig: hand turned to take the magazine, fingers opening
             g.wrist = ct.TransformPoint(Pouch(s)) - ct.forward * 0.05f - ct.right * 0.03f * s + ct.up * 0.02f;
             g.rot = Basis(ct.forward * 0.7f - ct.up * 0.6f + ct.right * 0.25f * s, ct.up + ct.forward * 0.5f);
-            g.i = g.m = g.r = g.l = 0.35f; g.t = 0.15f;
+            // an empty hand is never flat (owner, Dec 2026: the open hand in the air): relaxed, the fingers half closed, more towards the little one
+            g.i = 0.5f; g.m = 0.6f; g.r = 0.68f; g.l = 0.76f; g.t = 0.35f;
             if (ReloadFingers) { g.i = 0.28f; g.m = 0.38f; g.r = 0.48f; g.l = 0.56f; g.t = 0.25f; g.ease = 1; }       // an open hand at rest: each finger a little more closed than the one before it
         }
         else if (held && held.gameObject.activeSelf)
@@ -1842,6 +2042,13 @@ public class ViewModel : MonoBehaviour
                     g.wrist = wr.knuckle - mc.normalized * 0.08f; g.rot = Basis(mc, hf); g.wrap = wr; g.wrapW = 1;
                 }
             }
+            if (w == AK && !GunFactory.G36)
+            {
+                // (owner, Dec 2026: "what we did for the look over the rifle does not apply here") the same real hold as
+                // there: every finger laid round the magazine's own shape - the palm on its outer side, the fingers round
+                // its curved front - instead of a fixed curl with the index finger standing straight up in the air
+                g = MagFist(g, w, held, -(held.right * s), magCentre[w].y + (tacReload ? -0.045f : -0.02f), s, 0.8f, 0.5f);      // (the hand points more forward here: the magazine goes in tipped, and the wrist stays straight - 10 deg against 30)
+            }
         }
         else if (kind == 4)
         {
@@ -1853,6 +2060,25 @@ public class ViewModel : MonoBehaviour
             Vector3 fingers = u * 0.9f - side * 0.25f + f * 0.1f;
             g.wrist = hd - fingers.normalized * 0.08f + side * 0.03f + f * 0.012f; g.rot = Basis(fingers, f * s);
             g.i = 0.75f; g.m = 0.75f; g.r = 0.6f; g.l = 0.55f; g.t = 0.25f;
+            if (w == AK && !GunFactory.G36 && !GunFactory.Fal)
+            {
+                // looking the rifle over (owner, Dec 2026: "the fingers don't look real"): a real hook on the handle - the
+                // knuckles under it and a little in front, the fingers laid up round the front of the knob and over its
+                // top, the palm to the rear; the thumb under it. It draws the knob straight back.
+                const float kr = 0.008f;
+                var wr = new Wrap
+                {
+                    c = hd - side * 0.012f + side * 0.014f, axis = -side, ex = f, ax = kr + 0.0072f, ey = kr + 0.0072f,
+                    first = 0, stop = 3.4f, press = -1f,
+                };
+                wr.knuckle = wr.c - u * (kr + 0.0085f) + f * 0.004f + side * 0.006f;
+                wr.thumbJoint = wr.c - u * 0.022f - f * 0.012f;
+                wr.thumbTip = wr.thumbJoint - side * 0.016f + u * 0.004f;
+                var F = (u * 0.92f + f * 0.25f).normalized; var P = -f;
+                g.rot = Basis(F, Vector3.Cross(F, P) * s);
+                g.wrist = wr.knuckle - F * 0.085f + f * 0.012f;
+                g.wrap = wr; g.wrapW = 1; g.i = g.m = g.r = g.l = 1f; g.t = 0.5f;
+            }
             if (w == AK && GunFactory.G36)
             {
                 // The G36's lever, swung out beside the receiver top: the hand stays OUTSIDE it, level with it, palm to
@@ -1888,7 +2114,7 @@ public class ViewModel : MonoBehaviour
             // on the way under the rifle: below the magazine, hand open, turning palm-up
             Vector3 fingers = gm.right * 0.75f * s + f * 0.35f + u * 0.2f;
             g.wrist = gm.TransformPoint(magCentre[w]) - u * 0.2f - rs * 0.05f + f * 0.02f; g.rot = Basis(fingers, f * 0.8f - u * 0.3f);
-            g.i = g.m = g.r = g.l = 0.3f; g.t = 0.15f;
+            g.i = 0.45f; g.m = 0.55f; g.r = 0.62f; g.l = 0.7f; g.t = 0.3f;              // relaxed, never flat
             if (ReloadFingers) { g.i = 0.25f; g.m = 0.35f; g.r = 0.45f; g.l = 0.52f; g.t = 0.25f; g.ease = 1; }
         }
         else if (w == AK && GunFactory.RealAK && GunFactory.G36)
@@ -1921,7 +2147,7 @@ public class ViewModel : MonoBehaviour
             // (the AK-74's, off its model: 30 mm across and 39 mm high round the same centre line - slimmer)
             // (the FAL's, off its model: 47 mm across and 55 mm high, all round the barrel, its centre 71 mm up)
             float hx = GunFactory.Fal ? 0.0235f : GunFactory.Ak74 ? 0.015f : 0.023f, hy = GunFactory.Fal ? 0.0275f : GunFactory.Ak74 ? 0.0195f : 0.017f;
-            var hc = gm.TransformPoint(new Vector3(0, GunFactory.Fal ? 0.0715f : 0.053f, gripL[w].z));
+            var hc = gm.TransformPoint(new Vector3(0, GunFactory.Fal ? 0.0715f : 0.053f, gripL[w].z + (GunFactory.Fal ? 0f : HG(9, -0.04f))));      // (a little back toward the magazine: the elbow bends and the forearm comes up from below, the picture)
             var wr = new Wrap
             {
                 c = hc, axis = f, ex = rs, ax = hx + 0.0072f, ey = hy + 0.0072f,
@@ -1942,7 +2168,34 @@ public class ViewModel : MonoBehaviour
             wr.thumbTip = wr.thumbJoint + u * 0.024f + rs * 0.014f + f * 0.010f;
             // the back of the hand along the bottom of the handguard, the wrist under its near side
             Vector3 mc = rs * 0.85f + u * 0.3f + f * 0.42f;      // (the hand a little oblique across the wood, as a hand lies there: square across it - forward 0.12 - the wrist was bent 42 deg to meet a forearm that comes up from behind)
+            if (!GunFactory.Fal)
+            {
+                // (owner, Dec 2026: "the palm must be stuck to the rifle", "the thumb over the top", "a real grip") The
+                // handguard lies IN the palm, the way a real hand takes it: the heel of the palm pressed on its near side,
+                // the palm running down that side to the roots of the fingers just under it; the fingers round the bottom
+                // and up the far side; the thumb up the near side and over the top. The hand points along the wood (not
+                // up at it - pointed up, only the knuckles touched and the palm stood off the rifle), the wrist out to the
+                // near side at the height of the bottom of the handguard, the elbow down under the rifle.
+                float axr = hx + 0.0072f + 0.001f, eyr = hy + 0.0072f + 0.001f;
+                float ka = HG(0, 355f) * Mathf.Deg2Rad;                                         // where round the wood the knuckles are (deg, 0 = far side, 90 = top)
+                wr.knuckle = hc + rs * (Mathf.Cos(ka) * axr) + u * (Mathf.Sin(ka) * eyr); wr.stop = HG(4, 1.7f);      // the fingers up the far side to just under the top - not over it
+                wr.thumbJoint = hc + u * (hy + 0.0065f) - rs * (hx * 0.5f) + f * 0.03f;
+                wr.thumbTip = wr.thumbJoint + rs * 0.022f + f * 0.012f - u * 0.004f;
+                mc = rs * HG(1, 0.5f) + u * HG(2, 0.5f) + f * HG(3, 0.8f);
+                // On the sights the eye is right behind the rifle: fingers pointing up and forward rise over the receiver
+                // into the sight picture (owner, Dec 2026). So with the aim the hand lies flatter, along under the wood.
+                {
+                    float am = Mathf.SmoothStep(0, 1, aimT);
+                    var mcAim = rs * HG(11, 0.6f) + u * HG(12, 0.2f) + f * HG(13, 0.75f);
+                    mc = Vector3.Lerp(mc.normalized, mcAim.normalized, am);
+                    float kaA = HG(10, 290f) * Mathf.Deg2Rad;      // the knuckles under the far bottom corner: the fingers curl only half way up the far side, below the sight line
+                    var kAim = hc + rs * (Mathf.Cos(kaA) * axr) + u * (Mathf.Sin(kaA) * eyr);
+                    wr.knuckle = Vector3.Lerp(wr.knuckle, kAim, am);
+                }      // the hand straight on from the forearm, pointing forward along the wood, the palm up under it (owner's two photos, Dec 2026: "straight, not tilted" - wrist bent 4/2 deg, palm 1 mm on the wood; across it bent 57/60 deg)
+                g.pole = -ct.up - ct.right * HG(7, 0.1f) * s + ct.forward * HG(8, -0.4f);
+            }
             g.wrist = wr.knuckle - mc.normalized * 0.085f; g.rot = Basis(mc, f); g.wrap = wr; g.wrapW = 1;
+            if (!GunFactory.Fal) g.wrist += u * HG(5, 0f) - rs * HG(6, 0f);
         }
         else if (w == PKM && mgKind == 1)
         {
@@ -2127,7 +2380,7 @@ public class ViewModel : MonoBehaviour
             else if (over > 0) arms.position += (want - sh).normalized * Mathf.Min(over, 0.25f);
         }
         // which hand does what: k = 1 the right hand fires, 0 the left one does (support-side shoulder)
-        bool reloading = Playing(reloadAnim) && reloadAnim.weapon == w;
+        bool reloading = Playing(reloadAnim) && reloadAnim.weapon == w || w == AK && (Playing(inspectAnim) || inspFade > 0);
         float free = Mathf.SmoothStep(0, 1, sprintT);
         // dying: the support hand goes first, the firing hand a second after it (whichever hand that is)
         float drop = deadT > 0 ? Sm(deadT, 0.05f, 0.6f) : 0, release = deadT > 0 ? Sm(deadT, 1.05f, 1.5f) : 0;
@@ -2250,6 +2503,8 @@ public class ViewModel : MonoBehaviour
     readonly float[] wristMiss = new float[2], knuckleMiss = new float[2]; readonly Vector3[] wristMissV = new Vector3[2];
 
     // put a hand on its grip: arm bent onto the wrist point, hand turned, fingers curled
+    readonly Vector3[] poleSoft = new Vector3[2]; readonly bool[] poleLive = new bool[2];
+    readonly Quaternion[] wristRot = new Quaternion[2]; readonly Vector3[] wristPrev = new Vector3[2], wristVel = new Vector3[2]; readonly bool[] wristLive = new bool[2];
     void Place(int h, Grip g) => Place(h, g, 0);
     void Place(int h, Grip g, int depth)
     {
@@ -2262,14 +2517,50 @@ public class ViewModel : MonoBehaviour
         var hand = a[2];
         bool wrap = g.wrapW > 0.01f && midH[h] && idxH[h] && litH[h];
         var wrist = g.wrist;
+        // A loose wrist (owner, Dec 2026: "the wrist does not move freely"). With the hand exactly on its mark and the
+        // elbow put straight where it belongs, forearm and hand moved as one stiff piece. While the rifle is looked
+        // over, the elbow comes a moment after the hand (a soft spring on where it points): as the hand moves, the
+        // wrist bends, and straightens again as the forearm catches up. The hand itself never leaves its mark.
+        var pole = g.pole;
+        if (g.support && (Playing(inspectAnim) || inspFade > 0 || Playing(reloadAnim)))
+        {
+            // ... and the wrist itself is never frozen (owner: "his wrist looks frozen, I want it a little supple"):
+            // the hand turns about its knuckles (the fingers stay laid round what they hold) - it trails a little behind
+            // where it is going and swings back into place as it stops, and while it holds still it breathes, a
+            // couple of degrees of flex and turn that never repeat exactly.
+            float dt = Mathf.Max(Time.deltaTime, 1e-4f);
+            var piv = g.wrapW > 0.01f ? g.wrap.knuckle : g.wrist + (g.rot * Vector3.forward) * 0.08f;
+            if (!wristLive[h]) { wristRot[h] = g.rot; wristPrev[h] = piv; wristVel[h] = Vector3.zero; wristLive[h] = true; }
+            var vel = (piv - wristPrev[h]) / dt; wristPrev[h] = piv;
+            wristVel[h] = Vector3.Lerp(wristVel[h], vel, 1 - Mathf.Exp(-dt * 12f));
+            wristRot[h] = Quaternion.Slerp(wristRot[h], g.rot, 1 - Mathf.Exp(-dt * 9f));           // turns come a moment late
+            var lag = wristRot[h] * Quaternion.Inverse(g.rot);
+            lag.ToAngleAxis(out float la, out var lx); if (la > 180) la -= 360;
+            if (Mathf.Abs(la) > 18f) lag = Quaternion.AngleAxis(Mathf.Sign(la) * 18f, lx);          // never more than a loose wrist gives
+            var F = g.rot * Vector3.forward; var v = wristVel[h];
+            float drag = Mathf.Min(v.magnitude * 22f, 14f);                                             // the fingers trail the move
+            var dragQ = drag > 0.01f ? Quaternion.AngleAxis(drag, Vector3.Cross(F, -v).normalized) : Quaternion.identity;
+            float t = Time.time;
+            var across = g.rot * Vector3.right;
+            var breathe = Quaternion.AngleAxis(2.2f * Mathf.Sin(t * 1.7f) + 1.2f * Mathf.Sin(t * 2.9f + 1f), across)
+                        * Quaternion.AngleAxis(1.6f * Mathf.Sin(t * 1.3f + 2f), F);
+            var dq = breathe * dragQ * lag;
+            g.rot = dq * g.rot; g.wrist = piv + dq * (g.wrist - piv); wrist = g.wrist;
+            if (!poleLive[h]) { poleSoft[h] = pole; poleLive[h] = true; }
+            poleSoft[h] = Vector3.Slerp(poleSoft[h], pole, 1 - Mathf.Exp(-Time.deltaTime * 5f));
+            pole = poleSoft[h];
+            // the elbow also hangs a little lower than the line asks (the forearm's weight), so the wrist is never dead straight
+            pole = (pole.normalized - Vector3.up * 0.35f).normalized;
+        }
+        else if (g.support) { poleLive[h] = false; wristLive[h] = false; }
         for (int pass = 0; pass < (wrap ? 3 : 1); pass++)
         {
             // the firing elbow behind the wrist on the line of the hand, so the forearm runs on in to the hand (owner, Dec 2026:
             // the wrist was bent 111 deg at the ready - the forearm came at the hand from the side and the wrist wrung thin)
-            var pole = g.pole;
+            var poleP = pole;
             if (h == 0 && wrap && !g.support) { var ew = wrist - (g.rot * Vector3.forward) * Vector3.Distance(a[2].position, a[1].position); var pe = (ew - a[0].position).normalized; var ctp = cam.transform; float upc = Vector3.Dot(pe, ctp.up); if (upc > -0.55f) pe += ctp.up * (-0.55f - upc);       // (owner, Dec 2026: on that line alone the elbow stood up at the right of the picture, level with his eye, a dark block of sleeve and pad over a fifth of the view - the elbow stays down by his ribs, and the line of the hand only turns it there)
-                pole = pe.normalized * 0.6f + g.pole.normalized * 0.8f; }
-            TwoBone(a[0], a[1], a[2], wrist, pole);
+                poleP = pe.normalized * 0.6f + g.pole.normalized * 0.8f; }
+            TwoBone(a[0], a[1], a[2], wrist, poleP);
             if (!midH[h] || !idxH[h] || !litH[h]) { wristMiss[h] = Vector3.Distance(a[2].position, g.wrist); return; }
             Vector3 cF = (midH[h].position - hand.position).normalized, cA = (idxH[h].position - litH[h].position).normalized;
             var gr = g.rot;
@@ -2285,6 +2576,24 @@ public class ViewModel : MonoBehaviour
             // wrapped: bring the middle finger's knuckle to its place beside the grip (the wrist follows)
             if (wrap) wrist += (g.wrap.knuckle - midH[h].position) * g.wrapW;
         }
+        // The forearm turns with the hand (owner, Dec 2026: "his arm here is very thin"). A hand turned about the line
+        // of the forearm while the forearm itself stays put wrings the skin between them like a towel: the wrist went
+        // thin as a stick. In a real arm the two bones of the forearm roll over each other and the whole forearm turns:
+        // so most of the hand's twist (60%) is given to the forearm, about its own length - the wrist stays where it
+        // is, the hand keeps its exact place and turn, and only the rest of the twist is left at the wrist.
+        {
+            var fa = a[1]; var axisL = hand.localPosition.normalized;
+            if (axisL.sqrMagnitude > 0.5f)
+            {
+                var q = hand.localRotation * Quaternion.Inverse(armRest[h][2]);             // the hand's turn from rest, in the forearm's frame
+                float ang = 2f * Mathf.Atan2(Vector3.Dot(new Vector3(q.x, q.y, q.z), axisL), q.w) * Mathf.Rad2Deg;
+                ang = Mathf.DeltaAngle(0, ang);
+                var handWorld = hand.rotation;
+                fa.rotation = Quaternion.AngleAxis(ang * 0.88f, fa.TransformDirection(axisL)) * fa.rotation;      // a wrist does not twist: the forearm turns (owner: "it looks twisted")
+                hand.rotation = handWorld;
+                wristTwist[h] = ang;
+            }
+        }
         wristMiss[h] = Vector3.Distance(a[2].position, wrist); wristMissV[h] = a[2].position - wrist;
         if (wrap) knuckleMiss[h] = Vector3.Distance(midH[h].position, g.wrap.knuckle);
         // (how far the hand is from where it was asked to be: by its knuckle when it is laid round something - 'wrist' has
@@ -2292,11 +2601,28 @@ public class ViewModel : MonoBehaviour
         if (wrap) wristMissV[h] = (midH[h].position - g.wrap.knuckle) * g.wrapW;
         Curl(h, g.i, g.m, g.r, g.l, g.t);
         if (wrap) WrapFingers(h, g.wrap, g.wrapW);
+        if (g.support && Shown >= 0 && model[Shown] && gunTris[Shown] != null && midH[h] && idxH[h] && litH[h])
+        {
+            // how far the skin of the palm (half way to the roots of the fingers) is from the rifle
+            Vector3 aFp = (midH[h].position - hand.position).normalized, axp = (idxH[h].position - litH[h].position).normalized;
+            var palmN = Vector3.Cross(aFp, axp).normalized * (h == 0 ? 1 : -1);
+            float Gap(Vector3 pp) { var pq = model[Shown].InverseTransformPoint(pp); float dep = SunkIn(Shown, pq, out var sf); return dep > 0 ? -dep : model[Shown].TransformVector(sf - pq).magnitude; }
+            var mid = Vector3.Lerp(hand.position, midH[h].position, 0.55f);
+            palmGap = Gap(mid + palmN * 0.012f); backGap = Gap(mid - palmN * 0.012f);
+            var hq = model[Shown].InverseTransformPoint(mid); palmAt = hq; palmDirG = model[Shown].InverseTransformDirection(palmN);
+            // how the wrist is bent (owner, Dec 2026, two photos: "the hand is tilted - I want it straight"): the hand
+            // against the line of the forearm - sideways (in the plane of the palm) and up/down (towards the palm)
+            var fd = (hand.position - a[1].position).normalized;
+            wristSide = Vector3.SignedAngle(Vector3.ProjectOnPlane(fd, palmN), Vector3.ProjectOnPlane(aFp, palmN), palmN);
+            wristFlex = Vector3.SignedAngle(Vector3.ProjectOnPlane(fd, axp), Vector3.ProjectOnPlane(aFp, axp), axp);
+        }
         padMiss[h] = -1;
         if (g.padW > 0.01f) IndexPad(h, g.pad, g.padW);
-        if (settleW >= 0) Settle(h, g.support, wrap);
-        if (settleW >= 0) SeatStep(h, g.support);
-        if (settleW >= 0 && g.support) SeatIn(h);
+        // the support hand learns its seat on the handguard - not while it is off it looking the rifle over
+        bool looking = g.support && settleW == AK && (Playing(inspectAnim) || inspFade > 0);
+        if (settleW >= 0 && !looking) Settle(h, g.support, wrap);
+        if (settleW >= 0 && !looking) SeatStep(h, g.support);
+        if (settleW >= 0 && g.support && !looking) SeatIn(h);
     }
 
     // ---- the support hand brought up to the handguard: low under it, the fingers curl into a fist beneath the wood
@@ -2338,6 +2664,44 @@ public class ViewModel : MonoBehaviour
     // phalanx) bent the way a finger bends - middle knuckle out towards the back of the hand - with the
     // last phalanx left almost straight so it is the flat of the pad that arrives, not the tip or a crease.
     readonly float[] padMiss = { -1, -1 };
+    readonly float[] wristTwist = { 0, 0 };
+    float palmGap, backGap, wristSide, wristFlex; Vector3 palmAt, palmDirG;
+    // handguard grip numbers, overridable for testing: -hg a,b,c,... on the command line
+    static float[] hgArgs;
+    // The magazine in a fist (owner, Dec 2026, two photos with a bottle: "now it looks like the first, I want the
+    // second"). Before, the hand stood beside the magazine with the fingertips round its front and the wrist bent, the
+    // magazine upright across the line of the forearm. Now it is gripped the way a hand really closes on it: the body
+    // deep in the palm, every finger closed round its front edge, the thumb over the near side closing the ring; the
+    // forearm comes up from under and behind, straight into the hand, and the top with the rounds stands out of the
+    // fist above the thumb and index finger. side: the side the palm is on; y: the height (magazine space) asked for.
+    Grip MagFist(Grip g, int w, Transform m, Vector3 side, float y, float s, float fwd, float up)
+    {
+        Vector3 hf = m.forward, hu = m.up;
+        y += HG(20, 0.02f);                                                             // round the lower middle: the top third stands out of the fist
+        float hx = magSize[w].x * 0.5f, fz = magFront[w].z + (magFront[w].y - y) * 0.09f;
+        const float rf = 0.03f;                                                         // the front of the section: a rounded spine
+        Vector3 L(float yy, float z) => m.TransformPoint(new Vector3(magCentre[w].x, yy, z) - magHome[w]);
+        var c = L(y, fz - rf);
+        var wr = new Wrap { c = c, axis = hu, ex = hf, ax = rf + 0.0072f, ey = hx + 0.0072f, first = 0, stop = HG(24, 3.4f), press = -1f };
+        wr.knuckle = c + side * (hx + 0.0080f) - hf * HG(23, 0.012f);                  // the knuckles a little back: the fingers close further round
+        wr.thumbJoint = L(y + HG(25, 0.012f), fz - 0.085f) + side * (hx + 0.009f);     // the thumb above the index finger, across the near side
+        wr.thumbTip = wr.thumbJoint + hf * 0.024f + hu * 0.004f;
+        var F = (hf * HG(21, fwd) + hu * HG(22, up)).normalized; var P = -side;    // the hand points up along it: the wrist under and behind, in line with the forearm
+        g.rot = Basis(F, Vector3.Cross(F, P) * s);
+        g.wrist = wr.knuckle - F * 0.085f + side * 0.010f;
+        g.wrap = wr; g.wrapW = 1; g.i = g.m = g.r = g.l = 1f; g.t = 0.6f;
+        return g;
+    }
+    static float HG(int i, float def)
+    {
+        if (hgArgs == null)
+        {
+            hgArgs = new float[0]; var a = System.Environment.GetCommandLineArgs();
+            for (int k = 0; k < a.Length - 1; k++) if (a[k] == "-hg") { var parts = a[k + 1].Split(','); hgArgs = new float[parts.Length]; for (int j = 0; j < parts.Length; j++) hgArgs[j] = parts[j] == "" ? float.NaN : float.Parse(parts[j], System.Globalization.CultureInfo.InvariantCulture); }
+        }
+        return i < hgArgs.Length && !float.IsNaN(hgArgs[i]) ? hgArgs[i] : def;
+    }
+    public string TwistDebug() => $"wrist twist from rest: right {wristTwist[0]:F0} deg, left {wristTwist[1]:F0} deg (88% of it carried by the forearm), palm off the gun {palmGap * 1000:F0} mm (back of hand {backGap * 1000:F0} mm), hand middle in gun space {palmAt * 1000:F0} mm, palm faces {palmDirG:F2}, wrist bent sideways {wristSide:F0} deg, up/down {wristFlex:F0} deg";
     public string TriggerDebug() => $"index pad to its point: right {(padMiss[0] < 0 ? "-" : (padMiss[0] * 1000).ToString("F0") + " mm")}, left {(padMiss[1] < 0 ? "-" : (padMiss[1] * 1000).ToString("F0") + " mm")}, on trigger {trigT:F2}";
     void IndexPad(int h, Vector3 target, float weight)
     {
