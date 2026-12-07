@@ -279,6 +279,10 @@ public static class HeroHead
         var g1 = Faces();
         // the normal: the smooth one the scan was given, turned by as much as the sculpt turned the surface under it
         foreach (int i in used) { var k = keys[i]; var nn = Nn[i] + g1[k].normalized - g0[k].normalized; float rw = Mathf.Clamp01(rSum[k] / cnt[k]); nn = Vector3.Lerp(nn.normalized, g1[k].normalized, rw); if (nn.sqrMagnitude > 1e-8f) Nn[i] = nn.normalized; }
+        // (7 Dec 2026: on the bridge of his nose the scan's own normals stood at right angles to the surface over a patch a
+        // centimetre wide - it was lit as a dark four-sided mark that no colour could take off. Where a point's normal is
+        // more than 60 degrees from the surface it lies in, it takes the surface's, easing in from 32 degrees.)
+        { int mended = 0; foreach (int i in used) { var gn = g1[keys[i]]; if (gn.sqrMagnitude < 1e-20f) continue; gn /= gn.magnitude; float dt = Vector3.Dot(Nn[i], gn); if (dt < 0.85f) { Nn[i] = Vector3.Slerp(gn, Nn[i], Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.5f, 0.85f, dt))).normalized; mended++; } } Debug.Log($"[hero head] normals mended: {mended} points"); }
 
         var subs = Enumerable.Range(0, src.subMeshCount).Select(k => src.GetTriangles(k)).ToArray(); subs[0] = tri.ToArray();
         var bp = src.bindposes; var bounds = src.bounds;

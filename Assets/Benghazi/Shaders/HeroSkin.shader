@@ -230,7 +230,7 @@ Shader "Benghazi/HeroSkin"
                     lit += HeroSkinScatter(GetAdditionalLight(lightIndex, pws, half4(1, 1, 1, 1)), n);
                 LIGHT_LOOP_END
             #endif
-                outColor.rgb += tex.rgb * _BaseColor.rgb * lit * (skin * 0.36) * half3(0.86, 0.36, 0.22);
+                outColor.rgb += tex.rgb * _BaseColor.rgb * lit * (skin * 0.24) * half3(0.86, 0.40, 0.28);
             }
             ENDHLSL
         }

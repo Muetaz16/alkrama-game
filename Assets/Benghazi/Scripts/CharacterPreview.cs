@@ -139,11 +139,11 @@ public static class CharacterPreview
         rt = new RenderTexture(800, 1280, 24, RenderTextureFormat.ARGB32) { name = "Character preview", antiAliasing = 4 };
         cam.targetTexture = rt;
         // a warm key over the lens, a cold rim from behind that draws his outline, a low fill on the far side
-        Lamp(new Vector3(1.9f, 2.4f, 2.8f), new Color(1f, 0.91f, 0.79f), 6.0f);          // (owner, 7 Dec 2026: lit as a film would light a fighter's face - the key warmer and more from the side, the fills held down so his face has a lit side and a shaded one)
+        Lamp(new Vector3(1.9f, 2.4f, 2.8f), new Color(1f, 0.955f, 0.90f), 5.4f);          // (owner, 7 Dec 2026: lit as a film would light a fighter's face - the key warmer and more from the side, the fills held down so his face has a lit side and a shaded one)
         Lamp(new Vector3(-1.6f, 2.1f, -2.3f), new Color(0.70f, 0.82f, 1f), 5.4f);
         Lamp(new Vector3(-1.9f, 0.8f, 2.3f), new Color(0.78f, 0.84f, 0.97f), 1.6f);
         Lamp(new Vector3(0.2f, 1.3f, 3.6f), new Color(1f, 0.97f, 0.92f), 1.7f);
-        Lamp(new Vector3(0f, 0.75f, 2.4f), new Color(1f, 0.93f, 0.86f), 1.2f);          // from low in front: under his chin and in the collar's opening, where the lamps overhead do not reach
+        Lamp(new Vector3(0f, 0.75f, 2.4f), new Color(1f, 0.93f, 0.86f), 1.7f);          // from low in front: under his chin and in the collar's opening, where the lamps overhead do not reach
     }
 
     static void Lamp(Vector3 at, Color c, float power)
