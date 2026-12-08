@@ -278,6 +278,7 @@ public class SideTasks : MonoBehaviour
         int roomsOpen = rooms.Count(c => !c.done), storesOpen = stores.Count(s => !s.done);
         string line = Loc.T($"مهام جانبية: الأسرى {Freed}/{Hostages} محرّرون · مخازن الذخيرة {CachesBlown}/{Caches}", $"Side tasks: captives freed {Freed}/{Hostages} · stores blown {CachesBlown}/{Caches}");
         var st = new GUIStyle(UiKit.StHudSmall) { alignment = TextAnchor.MiddleLeft, wordWrap = false, clipping = TextClipping.Clip, fontSize = Mathf.RoundToInt(UiKit.StHudSmall.fontSize * 0.9f) };
+        UiKit.Fill(new Rect(r.x - 8f, r.y + 1f, Mathf.Min(r.width, st.CalcSize(new GUIContent(UiKit.ShapeIfArabic(line))).x + 14f), r.height - 2f), new Color(0f, 0f, 0f, 0.24f), 3f);      // (the same faint band as the objective line)
         UiKit.LabelShadow(r, UiKit.ShapeIfArabic(line), st, new Color(0.75f, 1f, 0.8f, roomsOpen + storesOpen > 0 ? 0.85f : 0.5f));
         if (!string.IsNullOrEmpty(prompt))
         {

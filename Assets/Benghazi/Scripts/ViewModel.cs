@@ -423,6 +423,9 @@ public class ViewModel : MonoBehaviour
     /// of finger cuts into the gun opens until it lies on it; a finger that should be closed on the gun but whose tip
     /// stands off it closes until it touches. (The owner: "no finger through the body of the gun, no slack grip, no
     /// finger out of its place".)</summary>
+    // a support fingertip above the top of the AK's lower handguard (gun space), where a grip round it never reaches
+    bool TipHigh(Transform[] f) => settleW == AK && GunFactory.RealAK && !GunFactory.Fal && !GunFactory.G36 && model[AK]
+        && model[AK].InverseTransformPoint(Tip(f)).y > HG(24, 0.078f);
     void Settle(int h, bool support, bool wrapped = false)
     {
         if (settleW < 0 || settleW == Knife || !handCol[settleW] || handColCount[settleW] == 0 || !midH[h] || !idxH[h] || !litH[h]) return;
@@ -516,10 +519,15 @@ public class ViewModel : MonoBehaviour
                         for (int k = 0; k < 9; k++)
                         {
                             f[j].rotation = Quaternion.AngleAxis(step * sgn, ax) * f[j].rotation; SettleClosed++;
-                            if (FingerCuts(f, j, R) || BoneThrough(f, j)) { f[j].rotation = Quaternion.AngleAxis(-step * sgn, ax) * f[j].rotation; break; }
+                            if (FingerCuts(f, j, R) || BoneThrough(f, j) || (support && TipHigh(f))) { f[j].rotation = Quaternion.AngleAxis(-step * sgn, ax) * f[j].rotation; break; }
                         }
                     }
             }
+            // (8 Dec 2026, the new framing looks down the far side of the rifle: a support finger closing round the lower
+            //  handguard with nothing to meet went on up over the top, its tip standing over the receiver by the rear sight.
+            //  The tips stop at the top of the lower handguard, under the gas tube, where a real grip stops)
+            if (support && still && !thumb)
+                for (int j = 2; j >= 0; j--) { if (!f[j]) continue; for (int k = 0; k < 14 && TipHigh(f); k++) f[j].rotation = Quaternion.AngleAxis(-step * sgn, ax) * f[j].rotation; }
             // the exact test (the gun's own triangles: a capsule wholly inside a part touches none of its faces, so the
             // physics above never sees the deepest ones): a joint or the tip inside the gun opens the joint before it;
             // what was learned in the first moments a weapon is held is kept for it, hand by hand, from then on
@@ -1145,11 +1153,55 @@ public class ViewModel : MonoBehaviour
     // (Euler: x + muzzle down, y - muzzle to the left, z + top to the left)
     static readonly Vector3[] ReadySight = { new(0.095f, 0.010f, 0.06f), new(0.13f, -0.075f, 0.20f), Vector3.zero, new(0.10f, -0.018f, 0.05f), new(0.11f, 0.004f, 0.08f) };          // (p fp01: the rifle's rear sight came 80 % across and 32 % up; his pictures have it at 73 and 45)
     static readonly Vector3[] ReadyTurn = { new(-2f, -8f, 3f), new(-1.5f, -8f, 3f), Vector3.zero, new(-1.5f, -6f, 2f), new(-1.5f, -7f, 2.5f) };
+    // (owner, 8 Dec 2026, his picture of the machine gun at the ready: "the rear sight, the front sight and the whole
+    //  receiver cover, with a little of the start of the stock" - and that angle for every gun.) In it the rear sight
+    //  stands 81 % across and 53 % up, the front sight 55 % across at the same height, the cover running level between
+    //  them and the first of the stock in the bottom right corner. So the rear sight (the gun's aim point) is put where
+    //  it is there, a set distance before the eye, and the gun is turned in about it until its front end comes to the
+    //  front sight's place - worked out from each gun's own length from rear sight to muzzle, so a long PKM and a short
+    //  AK show the same picture. (The launcher keeps its table pose: its sight is on the tube, the owner passed it.)
+    // (on an AK or a PKM the rear sight is at the FRONT of the receiver, not at its back as on his machine gun, and held
+    //  out at a set distance the stock lay in front of the eye and filled the corner - the PKM's and the SVD's above all.
+    //  In his picture the gun is in the shoulder: the stock runs back under the eye and out of sight, only its start in
+    //  the corner. So the butt plate is put just behind the eye (ReadyButtZ), and how far out the rear sight comes follows
+    //  from each gun's own length; across, the rear sight and the front end go where they are in his picture.)
+    static readonly bool[] ReadyNew = { true, true, false, false, true };
+    // across (-1 left .. 1 right): the AK's rear sight is a hand ahead of its cover, so it stands further in than his machine
+    // gun's (fp13: at 0.50 the AK's cover ran off the edge and no stock showed; at 0.26 the whole cover and the start of the
+    // stock); the PKM's at 0.50 is his picture. Butt: m before the eye (the SVD's cheek piece is tall: its butt a little further back)
+    static readonly float[] ReadyRearXs = { 0.26f, 0.26f, 0f, 0f, 0.50f }, ReadyButtZs = { -0.03f, -0.07f, 0f, 0f, -0.03f };
+    public static float ReadyRearY = 0.06f, ReadyFrontX = 0.10f;      // screen: -1 bottom .. 1 top; the front end across
     (Vector3, Vector3) CodReady(int w)
     {
-        var at = ReadySight[w]; at.z += AdsDistance(w);
-        var rot = ReadyTurn[w];
-        return (at - Quaternion.Euler(rot) * sight[w], rot);
+        if (!ReadyNew[w])
+        {
+            var at = ReadySight[w]; at.z += AdsDistance(w);
+            return (at - Quaternion.Euler(ReadyTurn[w]) * sight[w], ReadyTurn[w]);
+        }
+        float tv = Mathf.Tan(WeaponController.FirstPersonFov * 0.5f * Mathf.Deg2Rad), th = tv * (cam ? cam.aspect : 16f / 9f);
+        float rx = HG(20, ReadyRearXs[w]) * th, ry = HG(21, ReadyRearY) * tv, fx = HG(22, ReadyFrontX) * th, bz = HG(19, ReadyButtZs[w]);
+        Vector3 mz = muzzle[w] && model[w] ? model[w].InverseTransformPoint(muzzle[w].position) : sight[w] + Vector3.forward * 0.4f;
+        float L = Mathf.Max(0.15f, mz.z - sight[w].z);
+        Vector3 bv = butt[w] - sight[w];
+        float zr = 0.35f; Vector3 rot = Vector3.zero, R = Vector3.zero;
+        for (int it = 0; it < 6; it++)
+        {
+            R = new Vector3(rx * zr, ry * zr, zr);
+            // the turn that brings the front end to its place across the screen (more turn, further left)
+            float lo = 0f, hi = 60f;
+            for (int k = 0; k < 24; k++)
+            {
+                float m = (lo + hi) * 0.5f, a = m * Mathf.Deg2Rad;
+                if ((R.x - L * Mathf.Sin(a)) / (R.z + L * Mathf.Cos(a)) > fx) lo = m; else hi = m;
+            }
+            // level: the front end as high on the screen as the rear sight - the muzzle a little up, by the depth it gains
+            float a2 = (lo + hi) * 0.5f * Mathf.Deg2Rad, fz = R.z + L * Mathf.Cos(a2);
+            float pitch = -Mathf.Atan2(R.y * (fz / R.z - 1f), L) * Mathf.Rad2Deg;
+            rot = new Vector3(pitch, -(lo + hi) * 0.5f, HG(23, 2f));
+            zr = Mathf.Clamp(bz - (Quaternion.Euler(rot) * bv).z, 0.2f, 0.7f);      // the butt plate just behind the eye
+        }
+        R = new Vector3(rx * zr, ry * zr, zr);
+        return (R - Quaternion.Euler(rot) * sight[w], rot);
     }
     public string FramingDebug()
     {
@@ -2280,7 +2332,12 @@ public class ViewModel : MonoBehaviour
             // (the AK-74's, off its model: 30 mm across and 39 mm high round the same centre line - slimmer)
             // (the FAL's, off its model: 47 mm across and 55 mm high, all round the barrel, its centre 71 mm up)
             float hx = GunFactory.Fal ? 0.0235f : GunFactory.Ak74 ? 0.015f : 0.023f, hy = GunFactory.Fal ? 0.0275f : GunFactory.Ak74 ? 0.0195f : 0.017f;
-            var hc = gm.TransformPoint(new Vector3(0, GunFactory.Fal ? 0.0715f : 0.053f, gripL[w].z + (GunFactory.Fal ? 0f : HG(9, -0.04f))));      // (a little back toward the magazine: the elbow bends and the forearm comes up from below, the picture)
+            // (8 Dec 2026, the owner's game shot beside the reference pictures: at the ready the support forearm came straight
+            //  up out of the bottom edge at the eye, seen end-on - a bare lump filling the bottom right. In the references the
+            //  hand is further out along the handguard and the forearm runs in from the lower left, seen from its side. rd: how
+            //  much of the ready there is (none on the sights, where the hold stays as the owner set it)
+            float rd = GunFactory.Fal ? 0f : 1f - Mathf.SmoothStep(0, 1, aimT);
+            var hc = gm.TransformPoint(new Vector3(0, GunFactory.Fal ? 0.0715f : 0.053f, gripL[w].z + (GunFactory.Fal ? 0f : HG(9, -0.04f) + HG(14, 0.05f) * rd)));      // (a little back toward the magazine: the elbow bends and the forearm comes up from below, the picture)
             var wr = new Wrap
             {
                 c = hc, axis = f, ex = rs, ax = hx + 0.0072f, ey = hy + 0.0072f,
@@ -2333,7 +2390,12 @@ public class ViewModel : MonoBehaviour
                     wr.thumbJoint = Vector3.Lerp(wr.thumbJoint, tjA, am);
                     wr.thumbTip = Vector3.Lerp(wr.thumbTip, tjA + f * 0.03f + u * 0.003f + rs * 0.002f, am);
                 }      // the hand straight on from the forearm, pointing forward along the wood, the palm up under it (owner's two photos, Dec 2026: "straight, not tilted" - wrist bent 4/2 deg, palm 1 mm on the wood; across it bent 57/60 deg)
-                g.pole = -ct.up - ct.right * HG(7, 0.1f) * s + ct.forward * HG(8, -0.4f);
+                g.pole = -ct.up - ct.right * Mathf.Lerp(HG(7, 0.1f), HG(15, 0.9f), rd) * s + ct.forward * Mathf.Lerp(HG(8, -0.4f), HG(16, -0.1f), rd);
+                // (the hand turned across the wood as well was tried: its fingers went up the far side and over the top of
+                //  the receiver again. It stays pointing along the wood; only the elbow goes out)
+                // and at the ready the fingers curl only half way up the far side: the eye looks down that side, and a fingertip
+                // at the top of it stood over the receiver
+                wr.stop = Mathf.Lerp(wr.stop, HG(17, 1.15f), rd);
             }
             g.wrist = wr.knuckle - mc.normalized * 0.085f; g.rot = Basis(mc, f); g.wrap = wr; g.wrapW = 1;
             if (!GunFactory.Fal) g.wrist += u * HG(5, 0f) - rs * HG(6, 0f);

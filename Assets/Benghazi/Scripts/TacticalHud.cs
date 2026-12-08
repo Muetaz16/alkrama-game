@@ -483,6 +483,9 @@ public class TacticalHud : MonoBehaviour
         var r = new Rect(18f, 16f + size + 24f, Mathf.Max(size * 1.9f, 300f), h * 0.03f);     // under the radar's bearing line
         bool fresh = Time.unscaledTime < objectiveFreshUntil;
         var st = new GUIStyle(UiKit.StHudSmall) { alignment = TextAnchor.MiddleLeft, wordWrap = false, clipping = TextClipping.Clip };
+        // (8 Dec 2026: over haze, smoke or bright sky the line was hard to read - a faint dark band behind the text only)
+        float tw = Mathf.Min(r.width - 8f, st.CalcSize(new GUIContent(Disp(obj))).x + 14f);
+        UiKit.Fill(new Rect(r.x, r.y + 1f, tw + 8f, r.height - 2f), new Color(0f, 0f, 0f, fresh ? 0.34f : 0.24f), 3f);
         UiKit.Fill(new Rect(r.x, r.y + r.height * 0.2f, 2f, r.height * 0.6f), new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, fresh ? 0.95f : 0.5f), 1f);
         UiKit.LabelShadow(new Rect(r.x + 8f, r.y, r.width - 8f, r.height), Disp(obj), st, new Color(1f, 1f, 1f, fresh ? 0.95f : 0.62f));
     }
