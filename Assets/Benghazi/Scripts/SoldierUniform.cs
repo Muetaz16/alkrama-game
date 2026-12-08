@@ -79,6 +79,7 @@ public static class SoldierUniform
                 if (to && to != t) m.SetTexture("_BaseMap", to);
                 Matte(m);
             }
+        HeroOutfit.Apply(root, kind, rolled);          // the hero's Meshy body: its own sheets for each uniform, and the carrier he chose
     }
 
     /// <summary>The hero's shirt collar (owner, Dec 2026: the uniform's own collar, turned down and open at the throat -

@@ -120,7 +120,10 @@ public class EnemyAI : Damageable
         tempo = (0.85f + R * 0.4f) * dp.tempo; huntAfter = (4 + R * 3) * dp.huntAfter; nextLook = Time.time + R * 0.1f;      // nobody shares a clock
         heardShot = WeaponController.LastShotTime; idleYaw = transform.eulerAngles.y;
         // High-readability desert-khaki insurgent kit + subtle shadow readability floor so enemies NEVER vanish into dark shadows at dawn/sunset/night
+        // his own character's body (EnemyLook, owner Dec 2026), its own textures - not lightened with the old kit below
+        var lookBody = EnemyLook.Apply(gameObject);
         foreach (var r in GetComponentsInChildren<Renderer>())
+            if (r != lookBody)
             foreach (var m in r.materials)
             {
                 if (m.HasProperty("_BaseColor"))
@@ -134,7 +137,7 @@ public class EnemyAI : Damageable
         // his jalabiya, a plain colour of his own (EnemyRobe; the tint above is for the rest of his kit)
         var robe = GetComponent<EnemyRobe>(); if (robe) robe.Colour();
         // Distinct light-sand headwrap/shemagh collar + chest contrast so hostiles read clearly against dark alleys and are unmistakably distinct from friendly SWAT
-        if (anim && !(robe && robe.wrap))     // the robed men have their own head cloth
+        if (anim && !(robe && robe.wrap) && !lookBody)     // the robed men have their own head cloth
         {
             var headB = anim.GetBoneTransform(HumanBodyBones.Head);
             if (headB)

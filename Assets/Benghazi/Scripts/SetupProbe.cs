@@ -68,6 +68,19 @@ public class SetupProbe : MonoBehaviour
             C($"on show, role {i + 1} {CharacterRoster.All[i].callEn}: the man on the screen wears {CharacterPreview.Worn}", MissionLoadout.Wears(CharacterPreview.Worn, CharacterRoster.UniformOf(i), CharacterRoster.SleevesOf(i)));
             yield return Shot($"setup_3_character_{i + 1}.png");
         }
+        // the hero's outfits on his Meshy body (owner, 8 Dec 2026): each uniform, its sleeves, and both carriers, front-on
+        {
+            int wasU = HeroRoster.Uniform, wasS = HeroRoster.Sleeves, wasV = HeroRoster.Vest;
+            for (int k = 0; k < SoldierUniform.Kinds; k++) for (int s = 0; s < (SoldierUniform.CanRoll(k) ? 2 : 1); s++) for (int v = 0; v < 2; v++)
+            {
+                if (v == 1 && !(s == 0)) continue;
+                CharacterRoster.Wear(k, s); HeroRoster.Vest = v; SoldierUniform.DressPlayer(); CharacterPreview.HoldYaw = 18f; CharacterPreview.Aim(0, 0);
+                CharacterPreview.Picture(HeroRoster.Uniform, HeroRoster.Sleeves == 1 && SoldierUniform.CanRoll(HeroRoster.Uniform));
+                yield return null; yield return null;
+                CharacterPreview.Save(Path.Combine(dir, $"setup_outfit_{k}_{(s == 1 ? "rolled" : "long")}_{(v == 1 ? "woodvest" : "tanvest")}.png"));
+            }
+            CharacterRoster.Wear(wasU, wasS); HeroRoster.Vest = wasV; SoldierUniform.DressPlayer(); CharacterPreview.HoldYaw = float.NaN;
+        }
         // close on him, held still: his collar and neck, his trunk front and back, an arm
         foreach (int who in new[] { 0, 2, 3, 4, 5 })
         {

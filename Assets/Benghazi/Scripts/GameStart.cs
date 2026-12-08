@@ -1718,11 +1718,19 @@ public class GameStart : MonoBehaviour
             if (SimpleBtn(new Rect(sx, by, bw5, bh5), !can ? Tx("أكمام طويلة فقط", "SLEEVES DOWN ONLY") : HeroRoster.Sleeves == 1 ? Tx("أكمام مطويّة", "SLEEVES ROLLED") : Tx("أكمام طويلة", "SLEEVES DOWN"), HeroRoster.Sleeves == 1, new Color(0.62f, 0.50f, 0.42f)) && can)
                 CharacterRoster.Wear(HeroRoster.Uniform, 1 - HeroRoster.Sleeves);
         }
+        // his plate carrier (owner, Dec 2026: his two pictures - coyote tan and woodland): a label and two buttons on one line
         var note = new Rect(px, by + bh5 + h * 0.016f, pw, h * 0.074f);
         UiKit.DrawGlassPanel(note, UiKit.ObsidianDeep, UiKit.BorderDim);
-        UiKit.LabelShadow(new Rect(note.x + 24 * u, note.y, note.width - 48 * u, note.height),
-            Tx("تبديل خامات على الجسد نفسه: الواقيات وحزام القنابل والأسلحة في أماكنها.",
-               "Only the sheets change on the same body: pads, grenade belt and weapons stay put."), UiKit.StSmallLead, UiKit.TextMuted);
+        {
+            float vb = (pw - g5 * 4f) / 5f, vh = note.height - 12 * u, vy = note.y + 6 * u;
+            UiKit.LabelShadow(new Rect(Loc.IsArabic ? note.xMax - vb * 1.6f - 24 * u : note.x + 24 * u, note.y, vb * 1.6f, note.height), Tx("الدرع (الفشلك)", "PLATE CARRIER"), UiKit.StBtnSmall, UiKit.Gold);
+            for (int v = 0; v < 2; v++)
+            {
+                float vx = Loc.IsArabic ? note.x + 6 * u + (1 - v) * (vb + g5) : note.xMax - 6 * u - (2 - v) * (vb + g5) + g5;
+                if (SimpleBtn(new Rect(vx, vy, vb, vh), v == 0 ? Tx("درع كويوت رملي", "COYOTE TAN") : Tx("درع غابة مموّه", "WOODLAND CAMO"), HeroRoster.Vest == v, v == 0 ? new Color(0.62f, 0.53f, 0.38f) : new Color(0.30f, 0.38f, 0.24f)))
+                { HeroRoster.Vest = v; SoldierUniform.DressPlayer(); }
+            }
+        }
         {
             var pv = new Rect(Loc.IsArabic ? fullX : fullX + aw + gp, cy, pvw, note.yMax - cy);
             UiKit.DrawGlassPanel(pv, UiKit.ObsidianDeep, UiKit.GoldSoft, UiKit.Gold);
