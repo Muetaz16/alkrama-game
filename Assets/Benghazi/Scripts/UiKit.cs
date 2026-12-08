@@ -12,8 +12,8 @@ public static class UiKit
 {
     public static readonly Color Gold = new(0.91f, 0.77f, 0.44f, 1f);
     public static readonly Color GoldSoft = new(0.91f, 0.77f, 0.44f, 0.55f);
-    public static readonly Color Obsidian = new(0.055f, 0.070f, 0.092f, 0.86f);
-    public static readonly Color ObsidianDeep = new(0.032f, 0.042f, 0.056f, 0.92f);
+    public static readonly Color Obsidian = new(0.040f, 0.048f, 0.060f, 0.72f);       // (owner, 8 Dec 2026: translucent black, the picture behind showing through)
+    public static readonly Color ObsidianDeep = new(0.022f, 0.026f, 0.034f, 0.80f);
     public static readonly Color HoverFill = new(0.16f, 0.145f, 0.105f, 0.95f);
     public static readonly Color ActiveFill = new(0.22f, 0.185f, 0.112f, 0.97f);
     public static readonly Color BorderDim = new(0.85f, 0.88f, 0.92f, 0.16f);
@@ -180,11 +180,12 @@ public static class UiKit
 
     // ---- AAA Drawing Primitives ----
 
-    public static void DrawMenuBackdrop(float w, float h, bool showcaseSide = false, bool light = false)
+    public static void DrawMenuBackdrop(float w, float h, bool showcaseSide = false, bool light = false, bool pictures = false)
     {
         // Soft cinematic dark tint + vignette so the live HDRP Corniche seafront still breathes behind the glass
         // (lightest on the title page, whose picture is the point of it)
-        GUI.color = new Color(0.018f, 0.024f, 0.034f, light ? 0.30f : showcaseSide ? 0.56f : 0.78f);
+        // (over the combat pictures less: they are there to be seen, the glass and the shadowed text keep it readable)
+        GUI.color = new Color(0.018f, 0.024f, 0.034f, light ? 0.30f : showcaseSide ? (pictures ? 0.40f : 0.56f) : pictures ? 0.50f : 0.78f);
         GUI.DrawTexture(new Rect(0, 0, w, h), Texture2D.whiteTexture);
         if (showcaseSide && TexGradH)
         {

@@ -16,8 +16,11 @@ public class ViewModel : MonoBehaviour
     // wall, a roof between him and the sun - is looked for toward the sun a few times a second and darkens them instead
     Material[] armM; Color[] armBase;
     float armShade = 1f, armShadeWant = 1f, armShadeSet = -1f, nextShadeCheck;
-    Light armFill; public const float ArmFillShare = 1.6f;
+    Light armFill; public const float ArmFillShare = 1.3f; const float FillDist = 1.4f, FillGain = 1.4f * 1.4f / (0.45f * 0.45f) * 0.65f;
     int armRenderers;
+    public string ArmMatInfo { get { if (!arms) return "no arms"; var sb = new System.Text.StringBuilder();
+        foreach (var r in arms.GetComponentsInChildren<Renderer>(true)) foreach (var m in r.sharedMaterials) if (m) sb.Append($"{r.name}:{m.name} [{m.shader.name}] sm {(m.HasProperty("_Smoothness") ? m.GetFloat("_Smoothness") : -1):F2} gloss-src {(m.HasProperty("_SmoothnessTextureChannel") ? m.GetFloat("_SmoothnessTextureChannel") : -1):F0} metal {(m.HasProperty("_Metallic") ? m.GetFloat("_Metallic") : -1):F2} spec-map {(m.HasProperty("_MetallicGlossMap") && m.GetTexture("_MetallicGlossMap") ? m.GetTexture("_MetallicGlossMap").name : "-")} kw {string.Join(",", m.shaderKeywords)}; ");
+        return sb.ToString(); } }
     public string ArmLightInfo => $"arms shade {armShade:F2}, fill {(armFill ? armFill.intensity : -1f):F2}, arm renderers {armRenderers} ({(armM != null ? armM.Length : 0)} materials) on layer {HeroLight.Layer}";
     public float ArmShade => armShade;
     static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
@@ -48,9 +51,19 @@ public class ViewModel : MonoBehaviour
             // every pose (a lamp fixed to the lens burnt the hands white when they came up near it, behind the menu, and left
             // them grey when it was set back behind them)
             Vector3 hm = arm[0][2] && arm[1][2] ? (arm[0][2].position + arm[1][2].position) * 0.5f : ct.position + ct.forward * 0.4f;
-            Vector3 toEye = ct.position + ct.up * 0.15f - ct.right * 0.10f - hm;
-            armFill.transform.position = hm + (toEye.sqrMagnitude > 1e-4f ? toEye.normalized : -ct.forward) * 0.45f;
-            armFill.intensity = ArmFillShare * power * armShade;
+            // (owner, 8 Dec 2026: the hand on the AK's grip, a hand's span under the eye, shone like plastic - the lamp stood
+            // almost on the line of sight and threw its highlight straight back into the lens. Higher and further to the
+            // support side, its highlight falls off the lens and the hand is modelled, not glazed)
+            // (p74/p75: still a round hot spot on the near hand - at 0.45 m from the middle of the hands the near one was a
+            // hand's length from the lamp, and a point light that close falls off over the hand itself: a flash, not daylight.
+            // Now 1.4 m off, above and to the support side, its strength raised by the square of the distance (less a third):
+            // the near and far hand lit alike, modelled by the angle of the light and not by its distance)
+            Vector3 toEye = ct.position + ct.up * 0.9f - ct.right * 0.35f - hm;
+            armFill.transform.position = hm + (toEye.sqrMagnitude > 1e-4f ? toEye.normalized : -ct.forward) * FillDist;
+            armFill.intensity = ArmFillShare * power * armShade * FillGain;
+            // (off behind the menu: at 1.4 m it reached the man on show on the outfit page - the player's body copied,
+            // on the same layer, standing where the player stands - and bleached him white, p78)
+            armFill.enabled = !GameStart.MenuOpen;
             armFill.color = sun ? Color.Lerp(sun.color, new Color(1f, 0.93f, 0.84f), 0.7f) : Color.white;
         }
         if (Mathf.Abs(armShade - armShadeSet) < 0.005f) return;
@@ -1598,7 +1611,7 @@ public class ViewModel : MonoBehaviour
     readonly Transform[][][] fing = new Transform[2][][];                          // [hand][index, middle, ring, little, thumb][3 joints]
     readonly Quaternion[][][] fingRest = new Quaternion[2][][];
     readonly Vector3[] gripR = new Vector3[Slots], gripL = new Vector3[Slots];
-    const float ArmScale = 1.26f, HandScale = 0.93f;       // viewmodel arms a little long, as in every shooter; the bare hands kept to the forearm (Dec 2026, the defects log: 1.34 and 0.88 gave heavy forearms and small fists)
+    const float ArmScale = 1.26f, HandScale = 0.86f, ArmSmooth = 0.1f;       // (8 Dec 2026: 0.93 made up for the glove's padding; with the hand drawn in to a hand's size (SoldierUniform.SlimHands) and seen a span from the eye it read 17 % too big)       // viewmodel arms a little long, as in every shooter; the bare hands kept to the forearm (Dec 2026, the defects log: 1.34 and 0.88 gave heavy forearms and small fists)
     [HideInInspector] public bool leftShoulder;            // rifle on the support-side shoulder (set by the weapon: left lean / X)
     float shoulderT = 1, trigT, lastFireT = -9;            // +1 strong side .. -1 support side
     public float ShoulderSide => shoulderT;
@@ -1766,8 +1779,7 @@ public class ViewModel : MonoBehaviour
     public void BuildArms(Animator src)
     {
         if (!src || !root) return;
-        // the trigger finger out of its glove, on the soldier's own body - the arms seen here are a copy of it
-        GloveCutTris = 0;      // owner, Dec 2026: the bare trigger finger read as a pink stub against the black glove - the glove stays whole (GloveCut.Apply(src.gameObject) to cut it again)
+        // the arms seen here are a copy of the soldier's own body (bare hands, as on him)
         var go = Instantiate(src.gameObject, root, true); go.name = "FP Arms";
         // the sleeves and gloves in his hands are his body's (owner, Dec 2026: the copy was made before the body was
         // dressed, so first person showed the model's urban-grey sleeves and black gloves on a man in desert camouflage)
@@ -1815,13 +1827,18 @@ public class ViewModel : MonoBehaviour
             if (r is SkinnedMeshRenderer sk) sk.updateWhenOffscreen = true;
             r.gameObject.layer = HeroLight.Layer; nr++;      // (his body's layer: its own lights are off in first person)
             foreach (var m in r.materials)                    // (the copy's own: the body's are not touched)
+            {
                 if (m && m.HasProperty(BaseColorId) && !ml.Contains(m)) { ml.Add(m); bl.Add(m.GetColor(BaseColorId)); }
+                // (a span from the eye with the fill close by, skin and sleeve at 0.2 still threw a wet highlight down the
+                // back of the hand - the 'plastic sausage' fingers; dry skin and cotton up close sit near 0.1)
+                if (m && m.HasProperty("_Smoothness") && m.GetFloat("_Smoothness") > ArmSmooth) m.SetFloat("_Smoothness", ArmSmooth);
+            }
         }
         armM = ml.ToArray(); armBase = bl.ToArray(); armShadeSet = -1f; armRenderers = nr;
         if (!armFill && !System.Environment.CommandLine.Contains("-noarmfill"))      // (the switch: to time a frame without it)
         {
             var lg = new GameObject("FP arms fill"); lg.transform.SetParent(root, false);
-            armFill = lg.AddComponent<Light>(); armFill.type = LightType.Point; armFill.range = 1.6f; armFill.shadows = LightShadows.None;
+            armFill = lg.AddComponent<Light>(); armFill.type = LightType.Point; armFill.range = FillDist + 1.2f; armFill.shadows = LightShadows.None;
             armFill.cullingMask = 1 << HeroLight.Layer; armFill.renderMode = LightRenderMode.ForcePixel; armFill.intensity = 0f;
         }
         go.transform.localScale *= ArmScale;
@@ -2798,7 +2815,7 @@ public class ViewModel : MonoBehaviour
     // line - the handle's radius plus half the thickness of a gloved finger - one joint after another, each bone
     // as far round the circle as its own length takes it.
     public static string KnifeFistDebug = "";
-    public static int GloveCutTris, TorsoCutTris, TorsoGearHidden; public static string ArmsWear = "";
+    public static int TorsoCutTris, TorsoGearHidden; public static string ArmsWear = "";
 
     // The arms alone. The copy keeps the chest, the back and the tops of the shoulders, and the body is brought up to
     // the stock: behind a machine gun or the SVD (their butt sits higher and nearer the eye than a rifle's) the chest

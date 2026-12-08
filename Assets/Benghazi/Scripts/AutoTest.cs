@@ -427,7 +427,6 @@ public class AutoTest : MonoBehaviour
         yield return null;
         yield return Shot("fp_knife.png");
         log.WriteLine("knife fist: " + ViewModel.KnifeFistDebug);
-        log.WriteLine($"trigger finger: {ViewModel.GloveCutTris} triangles bare of the glove");
         log.WriteLine($"first-person arms: {ViewModel.TorsoCutTris} triangles of chest and shoulders taken off the copy, {ViewModel.TorsoGearHidden} pieces of chest kit hidden");
         yield return Inspect("inspect_knife_grip.png", KnifeFrom, KnifeAt);
         before = gun.knifeHits; gun.forceKnife = ViewModel.CutAcross; gun.fireHeld = true;
@@ -492,7 +491,8 @@ public class AutoTest : MonoBehaviour
         log.WriteLine("first-person wrists at the ready: " + gun.View.WristDebug());
         log.WriteLine("first-person pose at the ready: " + gun.View.PoseDebug());
         { var body = player.GetComponentInChildren<Animator>(); string onBody = body ? SoldierUniform.Worn(body.gameObject) : "?";
-          log.WriteLine($"first-person sleeves and gloves: {ViewModel.ArmsWear}; on his body: {onBody}; uniform {SoldierUniform.PlayerKind} - {(ViewModel.ArmsWear == onBody && onBody.Length > 0 ? "PASS" : "FAIL")}"); }
+          log.WriteLine($"first-person sleeves and gloves: {ViewModel.ArmsWear}; on his body: {onBody}; uniform {SoldierUniform.PlayerKind} - {(ViewModel.ArmsWear == onBody && onBody.Length > 0 ? "PASS" : "FAIL")}"); }
+
         if (System.Environment.CommandLine.Contains("-griponly"))
         {
             // the choice changed on the set-up screen and put on as the mission starts (GameStart.Deploy -> DressPlayer): each uniform, on body and arms alike, and his own back on

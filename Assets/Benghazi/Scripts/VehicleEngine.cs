@@ -107,6 +107,11 @@ public class VehicleEngine : MonoBehaviour
 
     // ------------------------------------------------------------ the recordings
 
+    static AudioClip outboard;
+    /// <summary>The commando boat's twin outboards: a fast, smooth four-stroke note (synthesised like the others; no
+    /// recording of one in the owner's set). Made once.</summary>
+    public static AudioClip Outboard() => outboard ? outboard : (outboard = EngineLoop("Outboard engines", 46f, 0.06f, 0.35f, 15));
+
     static void Build()
     {
         if (built && petrol) return;

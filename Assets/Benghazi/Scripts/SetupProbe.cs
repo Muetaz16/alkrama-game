@@ -103,6 +103,27 @@ public class SetupProbe : MonoBehaviour
         HeroFace.Hold = null;
         CharacterPreview.HoldYaw = float.NaN; CharacterPreview.Aim(0, 0);
         L("the man on show: " + CharacterPreview.Info);
+        C($"his hands drawn in from the glove's padding: {SoldierUniform.SlimInfo}", SoldierUniform.SlimInfo.Contains("vertices drawn in"));
+        C($"his fingers a man's, not the glove's tubes (right hand, width x depth): {SoldierUniform.FingerInfo}", SoldierUniform.FingerInfo.Contains("I ") && SoldierUniform.FingerInfo.Contains("L "));
+        // the page as the owner asked for it (8 Dec 2026): no role cards, one large viewport the player turns by hand, in to his face and back
+        CharacterPreview.ResetView(); yield return null; yield return null;
+        C("viewport: he turns by himself until the player takes him", CharacterPreview.Spinning);
+        float y0 = CharacterPreview.Yaw; CharacterPreview.Turn(150f, 12f); yield return null; yield return null;
+        C($"viewport: dragged round {Mathf.DeltaAngle(y0, CharacterPreview.Yaw):F0} deg (asked 150), tilted {CharacterPreview.Pitch:F0} deg (asked 12), held there", !CharacterPreview.Spinning && Mathf.Abs(Mathf.DeltaAngle(y0 + 150f, CharacterPreview.Yaw)) < 1f && Mathf.Abs(CharacterPreview.Pitch - 12f) < 0.01f);
+        yield return new WaitForSecondsRealtime(0.6f); yield return Shot("setup_3_view_turned.png");
+        CharacterPreview.Turn(0f, -90f); C($"viewport: the tilt stops at {CharacterPreview.Pitch:F0} deg below", CharacterPreview.Pitch >= -12.01f);
+        CharacterPreview.ResetView(); CharacterPreview.FocusFace(); yield return new WaitForSecondsRealtime(1.4f);
+        C($"viewport: in on his face (lens {CharacterPreview.ZoomNow:F2} of the way), facing it", CharacterPreview.ZoomNow > 0.97f && !CharacterPreview.Spinning);
+        yield return Shot("setup_3_view_face.png");
+        CharacterPreview.ZoomBy(-0.5f); yield return new WaitForSecondsRealtime(1.2f); yield return Shot("setup_3_view_half.png");
+        CharacterPreview.FocusWhole(); yield return new WaitForSecondsRealtime(1.4f);
+        C($"viewport: back to the whole man (lens {CharacterPreview.ZoomNow:F2})", CharacterPreview.ZoomNow < 0.03f);
+        CharacterPreview.ResetView();
+        // the combat pictures behind the menus: changing, never the same one twice running
+        C($"menu pictures: {MenuBackdrop.Count} in Resources/MenuBg", MenuBackdrop.Count >= 2);
+        int ch0 = MenuBackdrop.Changes; for (int k = 0; k < 16; k++) { MenuBackdrop.Next(); yield return null; yield return null; }
+        C($"menu pictures: {MenuBackdrop.Changes - ch0} changes, {MenuBackdrop.Repeats} straight repeats", MenuBackdrop.Changes - ch0 >= 12 && MenuBackdrop.Repeats == 0);
+        yield return new WaitForSecondsRealtime(0.7f); yield return Shot("setup_3_view_fade.png");
         C("the man on show left the player's rig as it was", MissionLoadout.RigPrint(an.gameObject) == rig0);
         CharacterRoster.Select(2); yield return null;
         went = GameStart.ConfirmStepForTest(MissionLoadout.Character);
@@ -160,6 +181,8 @@ public class SetupProbe : MonoBehaviour
             float bend = thigh && knee && shin ? Vector3.Angle(knee.position - thigh.position, shin.position - knee.position) : 0f;
             C($"in the stage, {st}: nothing on his thigh {!onThigh}, knife and pistol on him {knifeShown} (knife {kOff * 100:F0} cm, holster {hOff * 100:F0} cm from the chest bone), knee bent {bend:F0} deg (slot {(wc ? wc.current : -1)}, crouched {pc.crouch}, sprinting {pc.Sprinting}, sprinted in it {ran}, fastest {fastest:F1} m/s, stamina {pc.Stamina:F2}, swimming {pc.Swimming})", !onThigh && knifeShown && (st != "kneel" || (pc.crouch && bend > 45f)) && (st != "stand" || (!pc.crouch && bend < 30f)) && (st != "run" || ran));
             yield return Shot($"setup_6_stage_{st}.png");
+            if (st != "knife") C($"in the stage, {st}: the rifle clear of his trunk by {(PlayerBodyPose.GunTorsoClear < 8f ? (PlayerBodyPose.GunTorsoClear * 100f).ToString("F1") + " cm" : "- (this gun is not shouldered by the pose: not measured)")} at least (pushed out on {PlayerBodyPose.GunTorsoPushes} frames)", PlayerBodyPose.GunTorsoClear > -0.03f);
+            PlayerBodyPose.GunTorsoClear = 9f; PlayerBodyPose.GunTorsoPushes = 0;
         }
         pc.externalInput = ext0; pc.crouch = false; pc.sprint = false; pc.moveInput = Vector2.zero; if (wc) wc.SelectSlot(0); yield return new WaitForSecondsRealtime(0.6f);
         // his hands on the rifle in his own eyes, at the ready and on the sights (Dec 2026: the shot above is taken while the
@@ -171,6 +194,10 @@ public class SetupProbe : MonoBehaviour
             C($"first person: his gun in his hands (slot {wc.current}, came in with {hands0})", wc.current == hands0 && hands0 != 2);
             yield return new WaitForSecondsRealtime(3.2f);          // (past the calm low-ready's 2.5 s)
             yield return Shot("setup_7_fp_ready.png");
+            L($"first person: the arms' materials: {(wc.View ? wc.View.ArmMatInfo : "no view")}");
+            { var cp = Camera.main ? Camera.main.transform.position : Vector3.zero; var near = new System.Text.StringBuilder();
+              foreach (var rr in Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None)) if (rr.enabled && rr.gameObject.activeInHierarchy && rr.bounds.SqrDistance(cp) < 0.6f * 0.6f) near.Append($"{rr.name} (layer {rr.gameObject.layer}, {(rr.sharedMaterial ? rr.sharedMaterial.name : "-")}); ");
+              L($"first person: what is drawn within 0.6 m of the eye: {near}"); }
             C($"first person: the arms' light ({(wc.View ? wc.View.ArmLightInfo : "no view")})", wc.View && wc.View.ArmLightInfo.Contains("fill"));
             wc.aimHeld = true; yield return new WaitForSecondsRealtime(1.0f);
             C($"first person on the sights: aiming {wc.Aiming}", wc.Aiming);

@@ -21,6 +21,8 @@ using UnityEngine.InputSystem;
 public class DiverIntro : MonoBehaviour
 {
     public static bool Running, OwnsCamera;
+    // the kit comes off at this pace against the times written in Kit() (owner, 8 Dec 2026: brisk, no stretching: 2.8 s, not 3.5)
+    const float DoffPace = 0.8f;
     /// <summary>Any cut scene on screen (the diver intro, the truck taken, the boat in): the HUD stands aside for it.</summary>
     public static bool AnyCine => Running || MountedGun.Cine || MissionDirector.CineCam;
     public static string Phase = "", Report = "";
@@ -169,10 +171,10 @@ public class DiverIntro : MonoBehaviour
         //    kit left on the sand at his left hand
         shot = 3; Phase = "kit";
         pc.moveInput = Vector2.zero; pc.crouch = true; pc.walk = true;
-        yield return new WaitForSeconds(0.45f);
+        yield return new WaitForSeconds(0.25f);
         doffT = 0;
         while (doffT < 3.5f) yield return null;
-        yield return new WaitForSeconds(0.4f);
+        yield return new WaitForSeconds(0.15f);
         // 4  into his eyes, and he looks round
         shot = 4; Phase = "eyes";
         if (rig) { rig.yaw = pc.yaw; rig.pitch = 2f; }
@@ -180,14 +182,15 @@ public class DiverIntro : MonoBehaviour
         float y0 = Mathf.MoveTowardsAngle(pc.yaw, lineYaw, 360f);
         var looks = new (float yaw, float pitch, float move, float hold)[]
         {
-            // (Dec 2026, the defects log: 7.8 s in all read slow for a man on a hostile beach - now 5.3 s: quick, sure turns of the
-            // head with short holds, the same sectors in the same order)
-            (y0, 2f, 0.6f, 0.12f),           // to the Corniche
-            (y0 + 48f, -3f, 0.7f, 0.35f),    // right, along the beach
-            (y0 - 45f, -3f, 0.95f, 0.35f),   // left
-            (y0 - 10f, -22f, 0.65f, 0.35f),  // up: the seawall, the roofs
-            (y0 + 5f, 15f, 0.55f, 0.2f),     // down: the ground in front of him
-            (y0, 1f, 0.5f, 0.05f),           // and on the line
+            // (Dec 2026, the defects log: 7.8 s in all read slow for a man on a hostile beach, then 5.3 s; owner, 8 Dec 2026:
+            // "no artificial slowness" - now 3.3 s: right, left, up, down, each a quick sure turn of the head and a short
+            // look, then straight back onto the line and the controls are his)
+            (y0, 2f, 0.40f, 0.05f),          // to the Corniche
+            (y0 + 48f, -3f, 0.42f, 0.22f),   // right, along the beach
+            (y0 - 45f, -3f, 0.55f, 0.22f),   // left
+            (y0 - 10f, -20f, 0.36f, 0.20f),  // up: the seawall, the roofs
+            (y0 + 5f, 14f, 0.36f, 0.12f),    // down: the ground in front of him
+            (y0, 1f, 0.30f, 0f),             // and on the line
         };
         float fy = rig ? rig.yaw : pc.yaw, fp = rig ? rig.pitch : 0;
         foreach (var l in looks)
@@ -209,7 +212,7 @@ public class DiverIntro : MonoBehaviour
     {
         if (!Running || GameStart.MenuOpen) return;
         sceneT += Time.deltaTime;
-        if (doffT >= 0 && doffT < 3.5f) doffT += Time.deltaTime;
+        if (doffT >= 0 && doffT < 3.5f) doffT += Time.deltaTime / DoffPace;
         // the district does not know he is coming: men who come into the world alerted (the street garrisons) stand easy
         if (Time.time >= nextCalm) { nextCalm = Time.time + 0.25f; foreach (var e in EnemyAI.All) if (e && !e.IsDead && e.Alerted) { e.Unaware(); calmed++; } }
         var k = Keyboard.current; var g = Gamepad.current;

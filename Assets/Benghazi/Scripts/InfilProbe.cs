@@ -72,8 +72,8 @@ public class InfilProbe : MonoBehaviour
         var shots = new System.Collections.Generic.List<(string ph, float at, string file)>
         {
             ("sea", 2.5f, "infil_intro_1_sea_a.png"), ("sea", 6f, "infil_intro_2_sea_b.png"), ("beach", 1.4f, "infil_intro_3_beach.png"),
-            ("kit", 1.35f, "infil_intro_4_mask_off.png"), ("kit", 2.4f, "infil_intro_5_over_head.png"), ("kit", 4.2f, "infil_intro_6_kit_down.png"),
-            ("eyes", 2.3f, "infil_intro_7_looks_right.png"), ("eyes", 5.4f, "infil_intro_8_looks_up.png"),
+            ("kit", 1.35f, "infil_intro_4_mask_off.png"), ("kit", 2.4f, "infil_intro_5_over_head.png"), ("kit", 2.75f, "infil_intro_6_kit_down.png"),
+            ("eyes", 0.95f, "infil_intro_7_looks_right.png"), ("eyes", 2.3f, "infil_intro_8_looks_up.png"),
         };
         var taken = new System.Collections.Generic.HashSet<string>();
         while (md && md.Current != MissionDirector.Stage.Infiltration && t < 80f)
@@ -85,6 +85,8 @@ public class InfilProbe : MonoBehaviour
             t += Time.deltaTime; yield return null;
         }
         L($"scene over at {t:F1} s: {jumps} jumps of the player (largest {bigJump:F2} m) - {(jumps == 0 ? "one take, PASS" : "FAIL")}; {DiverIntro.Report}");
+        // from here the probe alone drives the gun: a stray click on the desktop while it runs must not count as his shot
+        wc.externalInput = true; wc.fireHeld = false; wc.aimHeld = false;
         yield return new WaitForSeconds(1.0f);
         L($"stage {md?.Current}, infiltrating {MissionDirector.Infiltrating}, stealth {EnemyAI.Stealth}; player at {pc.transform.position}, crouched {pc.crouch}, in water {pc.Swimming}");
         var men = EnemyAI.All.Where(e => e && !e.IsDead).ToList();
@@ -114,6 +116,7 @@ public class InfilProbe : MonoBehaviour
         float worst = 0; for (float w = 0; w < 12f; w += Time.deltaTime) { foreach (var e in EnemyAI.All) if (e && !e.IsDead) worst = Mathf.Max(worst, e.Suspicion); yield return null; }
         bool unseen = MissionDirector.Infiltrating && !EnemyAI.All.Any(e => e && !e.IsDead && e.Alerted);
         L($"12 s crouched and still behind the rock: highest suspicion {worst:F2}, {(unseen ? "nobody has seen him - PASS" : "SEEN - FAIL")}");
+        if (!unseen) L("  alerted: " + string.Join("; ", EnemyAI.All.Where(e => e && !e.IsDead && e.Alerted).Take(8).Select(e => $"{e.name} {Vector3.Distance(e.transform.position, pc.transform.position):F0} m, suspicion {e.Suspicion:F2}")) + $" (infiltrating {MissionDirector.Infiltrating})");
 
         // ---- his first shot starts the fight ----
         var target = EnemyAI.All.Where(e => e && !e.IsDead).OrderBy(e => Vector3.Distance(e.transform.position, pc.transform.position)).FirstOrDefault();
@@ -162,6 +165,7 @@ public class InfilProbe : MonoBehaviour
             yield return null;
         }
         L($"the boat beached and its cinematic ran ({MissionDirector.BoatCineRuns}, {Time.time - cineAt:F1} s): squad ashore {SquadManager.Mates.Count} - {(MissionDirector.BoatCineRuns > 0 ? "PASS" : "FAIL")}");
+        L($"the boat's spray thrown up as she grounded: {SquadManager.BoatSprayBursts} burst(s); the comrades' footsteps heard so far: {SquadMateAI.MateSteps} - {(SquadManager.BoatSprayBursts > 0 && SquadMateAI.MateSteps > 0 ? "PASS" : "FAIL")}");
         yield return new WaitForSeconds(1.5f);
         var shares = MissionDirector.Share.GroupBy(kv => kv.Value).OrderBy(g => g.Key).Select(g => $"{(g.Key == 0 ? "player" : "mate " + g.Key)} {g.Count()}");
         int mineN = MissionDirector.Share.Count(kv => kv.Value == 0); bool matesOk = MissionDirector.Share.Where(kv => kv.Value > 0).GroupBy(kv => kv.Value).All(g => g.Count() >= 1 && g.Count() <= 3);
@@ -211,6 +215,26 @@ public class InfilProbe : MonoBehaviour
             int mateKills = MissionDirector.Share.Count(kv => kv.Value > 0 && (!kv.Key || kv.Key.IsDead));
             L($"squad discipline (16 s): shots from cover {SquadMateAI.CoverShots - cs0}, close-contact shots {SquadMateAI.CqbShots - cq0}, held (in the open or moving) {SquadMateAI.HeldOpen}, held (player in line) {SquadMateAI.HeldPlayerInLine}, covers read off the ground {SquadMateAI.HastyCovers - hc0}; set in cover {atCov}/{samples} samples; mates' share down {mateKills} - {(SquadMateAI.CoverShots - cs0 > 0 ? "PASS" : "NO FIRE FROM COVER - FAIL")}");
             yield return Shot("infil_squad_cover.png");
+        }
+        // the rifle and his own trunk (Dec 2026, the defects log): in third person, at the ready, the view swung hard
+        // across his body and back for 3 s - the rifle may not go into the plate carrier
+        {
+            var wcT = pc.GetComponent<WeaponController>(); var phT = pc.GetComponent<PlayerHealth>();
+            if (wcT && rig)
+            {
+                wcT.SetView(false); yield return new WaitForSeconds(0.5f);
+                PlayerBodyPose.GunTorsoClear = PlayerBodyPose.GunTorsoDeep = 9f; PlayerBodyPose.GunTorsoPushes = 0;
+                yield return new WaitForSeconds(1f);
+                float restClear = PlayerBodyPose.GunTorsoDeep; int restPush = PlayerBodyPose.GunTorsoPushes;
+                L($"third person, at rest at the ready: the rifle {(restClear < 8f ? (restClear * 100f).ToString("F1") + " cm" : "-")} clear of his trunk, pushed on {restPush} frames - {(restClear < 8f && restPush == 0 ? "PASS" : restClear >= 8f ? "NOT MEASURED" : "FAIL (pushed at rest: the trunk is drawn too big)")}");
+                PlayerBodyPose.GunTorsoClear = PlayerBodyPose.GunTorsoDeep = 9f; PlayerBodyPose.GunTorsoPushes = 0; float yawBase = rig.yaw;
+                for (float ts = 0; ts < 3f; ts += Time.deltaTime) { rig.yaw = yawBase + Mathf.Sin(ts * 2.4f) * 80f; if (phT && phT.Health < 60f) phT.Heal(100f); yield return null; }
+                rig.yaw = yawBase;
+                bool meas = PlayerBodyPose.GunTorsoClear < 8f;
+                L($"third person, the view swung 80 deg either way for 3 s ({wcT.current}): the rifle clear of his trunk by {(meas ? (PlayerBodyPose.GunTorsoClear * 100f).ToString("F1") + " cm" : "- (not shouldered)")} at least (before the push {PlayerBodyPose.GunTorsoDeep * 100f:F1} cm), pushed out on {PlayerBodyPose.GunTorsoPushes} frames - {(!meas ? "NOT MEASURED" : PlayerBodyPose.GunTorsoClear > -0.03f ? "PASS" : "FAIL")}");
+                yield return Shot("infil_rifle_swing.png");
+                wcT.SetView(true); yield return null;
+            }
         }
         foreach (var e in EnemyAI.All.ToList()) if (e && !e.IsDead && MissionDirector.Share.ContainsKey(e)) e.Hit(999f, e.transform.position + Vector3.up, Vector3.forward);
         t = 0; while (md.Current == MissionDirector.Stage.CornicheLine && t < 8f) { t += Time.deltaTime; yield return null; }

@@ -40,7 +40,8 @@ public class SquadManager : MonoBehaviour
     Vector3 boatStartPos, boatBeachPos, seaOutwardDir, beachExitNavPos;
     float boatTimer, boatDuration = 3.2f;
     bool boatMoving, holdAtRocks; float nextHoldCheck;
-    ParticleSystem boatWake;
+    ParticleSystem boatWake, bowSpray; AudioSource boatEngine; Vector3 boatPrev; float boatCut;
+    public static int BoatSprayBursts;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetStatics() { Instance = null; Mates.Clear(); Troopers.Clear(); SquadMateAI.TroopersKilled = 0; SquadMateAI.CoverShots = SquadMateAI.HeldOpen = SquadMateAI.HeldPlayerInLine = SquadMateAI.HastyCovers = SquadMateAI.CqbShots = 0; }
@@ -199,6 +200,22 @@ public class SquadManager : MonoBehaviour
         }
         puff.SetPixels32(px); puff.Apply();
         pr.sharedMaterial = new Material(Rp.Fx) { mainTexture = puff, color = new Color(0.9f, 0.95f, 1f, 0.45f) };
+
+        // spray thrown off both sides of the bow while she is under way, and the burst when her keel runs up the sand
+        // (Dec 2026, the defects log: she came in and stopped without a sound or a splash)
+        var bowGo = new GameObject("BowSpray"); bowGo.transform.SetParent(root, false); bowGo.transform.localPosition = new Vector3(0f, 0.25f, 2.6f);
+        bowSpray = bowGo.AddComponent<ParticleSystem>();
+        var bm = bowSpray.main; bm.simulationSpace = ParticleSystemSimulationSpace.World; bm.startLifetime = 0.9f; bm.startSpeed = new ParticleSystem.MinMaxCurve(2.5f, 4.5f);
+        bm.startSize = new ParticleSystem.MinMaxCurve(0.35f, 0.8f); bm.gravityModifier = 0.9f; bm.startColor = new Color(0.9f, 0.95f, 1f, 0.6f); bm.maxParticles = 300;
+        var be = bowSpray.emission; be.rateOverTime = 0f;
+        var bs = bowSpray.shape; bs.shapeType = ParticleSystemShapeType.Cone; bs.angle = 55f; bs.radius = 0.5f; bs.rotation = new Vector3(-35f, 0f, 0f);
+        bowGo.GetComponent<ParticleSystemRenderer>().sharedMaterial = pr.sharedMaterial;
+        // the engines: two outboards, heard from far out at sea, throttled back for the run onto the beach
+        boatEngine = root.gameObject.AddComponent<AudioSource>();
+        boatEngine.clip = VehicleEngine.Outboard(); boatEngine.loop = true; boatEngine.spatialBlend = 1f; boatEngine.dopplerLevel = 0.5f; boatEngine.priority = 30;
+        boatEngine.rolloffMode = AudioRolloffMode.Logarithmic; boatEngine.minDistance = 12f; boatEngine.maxDistance = 320f; boatEngine.volume = 0.9f; boatEngine.pitch = 1.1f;
+        boatEngine.Play();
+        boatPrev = root.position;
 
         AssaultBoat = root;
         return root;
@@ -374,16 +391,34 @@ public class SquadManager : MonoBehaviour
                 float under = (1f - ease) * 3.5f;
                 AssaultBoat.position = new Vector3(pos.x, PlayerController.WaterLevel + rise, pos.z);
                 AssaultBoat.rotation = Quaternion.LookRotation(-seaOutwardDir, Vector3.up) * Quaternion.Euler(-(wp * 1.2f + under), 0f, -wr * 1.3f);
+                float bspd = Time.deltaTime > 1e-4f ? Vector3.Distance(AssaultBoat.position, boatPrev) / Time.deltaTime : 0f; boatPrev = AssaultBoat.position;
+                if (bowSpray) { var be = bowSpray.emission; be.rateOverTime = Mathf.Clamp(bspd * 7f, 0f, 90f); if (!bowSpray.isPlaying) bowSpray.Play(); }
+                if (boatEngine) { float thr = Mathf.Clamp01(bspd / 12f); boatEngine.pitch = Mathf.Lerp(0.72f, 1.15f, thr); boatEngine.volume = Mathf.Lerp(0.45f, 0.95f, thr); }
                 if (u >= 1f)
                 {
                     boatMoving = false;
                     BoatLanded = true;
                     if (boatWake) boatWake.Stop(true, ParticleSystemStopBehavior.StopEmitting);
+                    if (bowSpray)
+                    {
+                        // the burst when the keel runs up the sand: heavier and slower to fall than the running spray, so it
+                        // is still in the air when the landing's cinematic opens on her
+                        var be = bowSpray.emission; be.rateOverTime = 0f;
+                        var ep = new ParticleSystem.EmitParams { startLifetime = 2.2f, startSize = 1.1f };
+                        bowSpray.Emit(ep, 90); BoatSprayBursts++;
+                    }
+                    if (boatEngine) boatCut = Time.time;           // the engines die away once she is on the sand
                     foreach (var m in Mates) if (m) m.OnBoatBeached(holdAtRocks);
                 }
             }
             else
             {
+                if (boatEngine && boatEngine.isPlaying)
+                {
+                    float f = Mathf.Clamp01((Time.time - boatCut) / 2.2f);
+                    boatEngine.pitch = Mathf.Lerp(0.72f, 0.45f, f); boatEngine.volume = Mathf.Lerp(0.45f, 0f, f);
+                    if (f >= 1f) boatEngine.Stop();
+                }
                 // Gentle moored wave bobbing at the shoreline
                 // beached: her keel is on the sand, so only the stern still lifts a little on the swell
                 SeaWaves.Ride(AssaultBoat, CommandoBoat.Length, CommandoBoat.Beam, out float rise, out float wp, out float wr);
@@ -643,6 +678,7 @@ public class SquadMateAI : MonoBehaviour
         q.SetActive(false);
     }
 
+    float climbDelay;
     public void OnBoatBeached(bool holdBehindRocks)
     {
         if (Insertion != InsertPhase.OnBoat) return;
@@ -829,15 +865,22 @@ public class SquadMateAI : MonoBehaviour
             // Smooth athletic climb from beach/rocks up onto the Corniche promenade NavMesh (staggered slightly per operator!)
             if (!climbTargetSet)       // (once, not every frame: Dec 2026, the defects log)
             {
-                Vector3 sideOff = Vector3.Cross(Vector3.up, (shoreExitPos - climbStart).normalized) * ((SlotIndex - 1) * 2.1f);
+                Vector3 sideOff = Vector3.Cross(Vector3.up, (shoreExitPos - climbStart).normalized) * ((SlotIndex - 1) * 2.6f);
                 climbTarget = shoreExitPos + sideOff;
                 if (NavMesh.SamplePosition(climbTarget, out var nh, 5f, NavMesh.AllAreas)) climbTarget = nh.position;
                 climbTargetSet = true;
+                // one after another off the boat, the nearest to the road first, each 0.35 s behind, all at one pace (Dec
+                // 2026, seen in the landing's cinematic: at their old different paces the man behind ran into and through
+                // the one ahead of him)
+                int rank = 0; float mine = Vector3.Distance(climbStart, shoreExitPos);
+                foreach (var o in SquadManager.Mates) if (o && o != this && o.Insertion == InsertPhase.ClimbingToRoad && Vector3.Distance(o.climbStart, shoreExitPos) < mine) rank++;
+                climbDelay = rank * 0.35f;
             }
+            if (climbDelay > 0f) { climbDelay -= dt; UpdateAnim(Vector3.zero, false, false); return; }
             Vector3 target = climbTarget;
 
             float dist = Mathf.Max(1f, Vector3.Distance(climbStart, target));
-            climbT += (dt * (5.2f - SlotIndex * 0.25f)) / dist;
+            climbT += (dt * 5.0f) / dist;
             float u = Mathf.Clamp01(climbT);
             Vector3 prev = transform.position;
             Vector3 nextP = Vector3.Lerp(climbStart, target, u);
@@ -1215,11 +1258,19 @@ public class SquadMateAI : MonoBehaviour
         else CombatFx.Impact(Surface.Concrete, end, -shotDir, shotDir, isSniper);
     }
 
+    float stepDist; public static int MateSteps;
     void UpdateAnim(Vector3 worldVel, bool crouchNow, bool sprinting)
     {
         if (!anim) return;
         float dt = Time.deltaTime;
         Vector3 v = worldVel; v.y = 0f; float sp = v.magnitude;
+        // his footsteps and the rattle of his kit, as the enemy's are heard (Dec 2026, the defects log: the squad moved
+        // without a sound) - by the distance covered, a longer stride when running; quieter crouched
+        if (sp > 0.5f && !IsDown && Insertion != InsertPhase.OnBoat)
+        {
+            stepDist += sp * dt;
+            if (stepDist >= (sp > 3.5f ? 1.5f : sp > 2f ? 1.1f : 0.75f)) { stepDist = 0f; CombatAudio.Footstep(transform.position, sp, crouchNow); MateSteps++; }
+        }
         crouchBlend = Mathf.MoveTowards(crouchBlend, crouchNow ? 1f : 0f, dt * 4.5f);
         raiseW = Mathf.Lerp(raiseW, !sprinting && !IsDown ? 1f : 0f, 1f - Mathf.Exp(-8f * dt));
         anim.SetFloat(Raise, raiseW);

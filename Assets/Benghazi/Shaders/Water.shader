@@ -122,10 +122,13 @@ Shader "Benghazi/Water"
                 half shadow = lerp(0.55, 1.0, sun.shadowAttenuation);
 
                 // body colour: shallow turquoise -> deep blue, lit by sun and sky
-                half deep = saturate(depth / _DepthFade);
                 half nearMan = saturate(1 - distance(i.positionWS.xz, _Swimmer.xz) / 3.2) * _Swimmer.w;
                 nearMan *= nearMan * (3 - 2 * nearMan);
-                deep = lerp(deep, max(deep, 0.8), nearMan);
+                // (owner, 8 Dec 2026: a white block in the sea in front of him, in his own shape.) What the depth buffer
+                // has just under the surface round him is his body, not the sea bed: there the water is as deep as the
+                // open sea for its colour and its foam - only its see-through keeps the true depth, so he shows through
+                float depthW = lerp(depth, max(depth, 8.0), nearMan);
+                half deep = saturate(depthW / _DepthFade);
                 half3 body = lerp(_ShallowColor.rgb, _DeepColor.rgb, deep * deep * (3 - 2 * deep));
                 half3 ambient = SampleSH(half3(0, 1, 0));
                 body *= ambient * 0.9 + sun.color * saturate(sun.direction.y) * 0.55 * shadow;
@@ -146,25 +149,29 @@ Shader "Benghazi/Water"
                 // the wash runs up and back (the foam line breathes with a ~7 s period) and small breakers roll in:
                 // bands of foam that move from deeper water towards the beach and die in the last metre and a half
                 float surge = 0.8 + 0.3 * sin(_Time.y * 0.9) + 0.12 * sin(_Time.y * 2.3 + 1.7);
-                half foamLine = 1 - saturate(depth / (_FoamDistance * surge));
+                // (the line at most 0.4 m deep, and lace, not a sheet: over the whole swash zone of this flat beach it was
+                // solid white - the owner's "snow" in front of the camera on the sand)
+                half foamLine = 1 - saturate(depthW / (min(_FoamDistance, 0.4) * surge));
                 half breakup = saturate((n.x + n.z) * 3 + 0.55);
-                half foam = saturate(foamLine * 1.6 - (1 - breakup) * 0.8);
-                float roll = sin(depth * 4.6 + _Time.y * 1.45 + sw.x * 9);
-                half breaker = smoothstep(0.62, 0.97, roll) * saturate(1 - depth / 1.6) * saturate(depth * 6) * saturate(breakup * 1.3);
-                foam = max(foam, breaker * 0.75);
+                half foam = saturate(foamLine * 1.4 - (1 - breakup) * 1.25);
+                float roll = sin(depthW * 4.6 + _Time.y * 1.45 + sw.x * 9);
+                // (the breakers' band was 1.6 m deep and the crests' 3 m: on this gentle beach that is tens of metres of
+                // white seen low along the sand, read as snow and ice in the owner's picture - now a metre and 1.6 m)
+                half breaker = smoothstep(0.70, 0.97, roll) * saturate(1 - depthW / 1.0) * saturate(depthW * 6) * saturate(breakup * 1.3);
+                foam = max(foam, breaker * 0.6);
                 // the swell breaking: as a crest comes into the last three metres of depth it tumbles white, and the
                 // highest crests out at sea show a fleck of white cap
-                half shoal = saturate(1 - depth / 3.0) * saturate(depth * 3) * i.lift;
+                half shoal = saturate(1 - depthW / 1.6) * saturate(depthW * 3) * i.lift;
                 half crestFoam = smoothstep(0.14, 0.32, sw.x) * shoal * saturate(breakup * 1.4);
                 half whiteCap = smoothstep(0.30, 0.44, sw.x) * saturate(breakup * 2 - 0.9) * 0.45 * i.lift;
                 foam = max(foam, max(crestFoam * 0.85, whiteCap));
-                foam *= 1 - nearMan * 0.82;                                   // a wash round him, not a white ring
-                col = lerp(col, _FoamColor.rgb * (ambient + sun.color * 0.6 * shadow), foam);
+                foam *= 1 - nearMan * 0.9;                                    // a wash round him, not a white ring
+                col = lerp(col, _FoamColor.rgb * (ambient * 0.85 + sun.color * 0.5 * shadow), foam * 0.85);
 
                 // see-through in the shallows, solid further out
                 half alpha = saturate(lerp(0.55, 1.0, deep) + fres * 0.4 + foam);
-                alpha = lerp(alpha, saturate(0.8 + fres * 0.3 + foam), nearMan);     // he shows through the water he is in
-                alpha *= saturate(depth * 4);
+                alpha = lerp(alpha, saturate(0.62 + fres * 0.3), nearMan);           // he shows through the water he is in (dark sea over him, not foam)
+                alpha *= saturate(depth * 2.5);                                     // (a film of water over the sand: the wet sand shows, not a turquoise sheet)
                 col = MixFog(col, i.fogFactor);
                 return half4(col, alpha);
             }

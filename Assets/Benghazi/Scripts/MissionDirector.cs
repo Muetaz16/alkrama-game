@@ -540,7 +540,8 @@ public class MissionDirector : MonoBehaviour
         var free = wave2.Where(e => e && !e.IsDead).ToList();
         foreach (var m in SquadManager.Mates.Where(m => m && !m.IsDown).OrderBy(m => m.SlotIndex))
         {
-            int n = Random.Range(lo, hi + 1);
+            int n = Mathf.Min(Random.Range(lo, hi + 1), free.Count - 2);       // the player always keeps two (Dec 2026: men already dead when shared left him none)
+            if (n <= 0) break;
             foreach (var e in free.OrderBy(e => Vector3.Distance(e.transform.position, m.transform.position)).Take(n).ToList()) { Share[e] = m.SlotIndex + 1; free.Remove(e); }
             if (free.Count <= 2) break;                    // the player always has some of his own
         }

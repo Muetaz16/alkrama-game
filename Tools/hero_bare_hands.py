@@ -1,3 +1,4 @@
+# SUPERSEDED (8 Dec 2026) by Tools/hero_hands.py, which paints the hands from their positions (nails, creases, the sleeve's cuff) - do not run this after it.
 # His hands bare (owner, Dec 2026: his picture of the uniform - no gloves). The gloves are the soldier model's own hands,
 # one piece with the sleeves; a new hand is not made here. Their texels on the kit sheet (1002) of every outfit are
 # painted his skin instead of the glove's leather, shaded only by the glove's large-scale light and dark (the palm, the

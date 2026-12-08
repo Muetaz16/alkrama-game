@@ -317,7 +317,9 @@ public class BattleSupport : MonoBehaviour
         for (int k = 0; k < 2; k++)
         {
             if (btr) p = btr.transform.position + Vector3.up * 1.4f;     // where it rolled to as it stopped
-            Vector3 from = shooters.Count > 0 ? shooters[k % shooters.Count].transform.position + Vector3.up * 1.5f : p + Ahead() * 70f + Vector3.up * 3f;
+            // (the man picked may have died, or been taken away, since the first rocket)
+            var sh = shooters.Count > 0 ? shooters[k % shooters.Count] : null;
+            Vector3 from = sh && !sh.IsDead ? sh.transform.position + Vector3.up * 1.5f : p + Ahead() * 70f + Vector3.up * 3f;
             if ((from - p).magnitude > 140f) from = p + (from - p).normalized * 140f;
             if (k == 0) TacticalHud.PostRadio(Loc.T("قائد الناقلة", "BTR commander"), Loc.T("آر بي جي على الناقلة! آر بي جي!", "RPG on the BTR! RPG!"));
             yield return Rocket(from, p + Random.insideUnitSphere * 0.4f, 85f, false, () =>

@@ -346,8 +346,10 @@ public class GameStart : MonoBehaviour
         }
         else
         {
-            if (screen == ScreenState.Language || screen == ScreenState.MainMenu) DrawTitleBackground(w, h);
-            UiKit.DrawMenuBackdrop(w, h, showcaseSide: screen == ScreenState.MainMenu, light: screen == ScreenState.Language);
+            // the combat pictures, changing at random (MenuBackdrop); the title picture only if there are none
+            bool pics = MenuBackdrop.Draw(w, h);
+            if (!pics && (screen == ScreenState.Language || screen == ScreenState.MainMenu)) DrawTitleBackground(w, h);
+            UiKit.DrawMenuBackdrop(w, h, showcaseSide: screen == ScreenState.MainMenu, light: screen == ScreenState.Language, pictures: pics);
         }
 
         switch (screen)
@@ -701,12 +703,12 @@ public class GameStart : MonoBehaviour
 
         // who he goes in as and what he wears: chosen on its own screen, third in the order
         {
-            float uy = bodyY + bodyH + h * 0.016f; var ch = CharacterRoster.Current;
-            UiKit.Section(new Rect(px, uy, pw, h * 0.036f), Tx("شخصيتك وبدلتك (الكمّ والقفاز في منظور الشخص الأول يتبعانها)", "YOUR CHARACTER AND UNIFORM (SLEEVES AND GLOVES IN FIRST PERSON FOLLOW IT)"));
+            float uy = bodyY + bodyH + h * 0.016f;
+            UiKit.Section(new Rect(px, uy, pw, h * 0.036f), Tx("بدلتك (الكمّ واليدان في منظور الشخص الأول يتبعانها)", "YOUR UNIFORM (SLEEVES AND HANDS IN FIRST PERSON FOLLOW IT)"));
             float bwc = pw * 0.24f, gpc = h * 0.012f; var line = new Rect(Loc.IsArabic ? px + bwc + gpc : px, uy + h * 0.042f, pw - bwc - gpc, h * 0.050f);
             UiKit.DrawGlassPanel(line, UiKit.Obsidian, UiKit.BorderDim, UiKit.Gold);
-            UiKit.LabelShadow(new Rect(line.x + 22 * u, line.y, line.width - 44 * u, line.height), Disp(Loc.IsArabic ? $"{ch.callAr}  ·  {ch.roleAr}" : $"{ch.callEn}  ·  {ch.roleEn}") + "   —   " + UniformName(HeroRoster.Uniform) + (HeroRoster.Sleeves == 1 ? Tx("  ·  أكمام مطويّة", "  ·  SLEEVES ROLLED") : ""), UiKit.StSmallLead, UiKit.TextMain);
-            if (SimpleBtn(new Rect(Loc.IsArabic ? px : px + pw - bwc, uy + h * 0.042f, bwc, h * 0.050f), Tx("تغيير الشخصية واللباس", "CHANGE CHARACTER & UNIFORM"), false, new Color(0.78f, 0.71f, 0.58f)))
+            UiKit.LabelShadow(new Rect(line.x + 22 * u, line.y, line.width - 44 * u, line.height), Tx("ضابط قوات خاصة", "SPECIAL FORCES OFFICER") + "   —   " + UniformName(HeroRoster.Uniform) + (HeroRoster.Sleeves == 1 ? Tx("  ·  أكمام مطويّة", "  ·  SLEEVES ROLLED") : ""), UiKit.StSmallLead, UiKit.TextMain);
+            if (SimpleBtn(new Rect(Loc.IsArabic ? px : px + pw - bwc, uy + h * 0.042f, bwc, h * 0.050f), Tx("تغيير اللباس", "CHANGE UNIFORM"), false, new Color(0.78f, 0.71f, 0.58f)))
                 screen = ScreenState.Character;
         }
         DrawDifficultyStrip(px, bodyY + bodyH + h * 0.118f, pw, h);
@@ -717,7 +719,7 @@ public class GameStart : MonoBehaviour
             TryLaunch();
     }
 
-    static string UniformName(int k) => k == SoldierUniform.Woodland ? Tx("غابة رباعية · عتاد كويوت", "WOODLAND · COYOTE KIT") : k == SoldierUniform.Olive ? Tx("زيتية · بدلة الجيش", "OLIVE · ARMY FIELD") : k == SoldierUniform.Urban ? Tx("رمادية حضرية · قفاز أسود", "URBAN GREY · BLACK GLOVES") : Tx("صحراوية ثلاثية · قفاز رملي", "THREE-COLOUR DESERT · TAN GLOVES");
+    static string UniformName(int k) => k == SoldierUniform.Woodland ? Tx("غابة رباعية · عتاد كويوت", "WOODLAND · COYOTE KIT") : k == SoldierUniform.Olive ? Tx("زيتية · بدلة الجيش", "OLIVE · ARMY FIELD") : k == SoldierUniform.Urban ? Tx("رمادية حضرية · قفاز أسود", "URBAN GREY · BLACK GLOVES") : Tx("صحراوية ثلاثية · يدان عاريتان", "THREE-COLOUR DESERT · BARE HANDS");
 
     // ---- SCREEN 2b: THE ARMOURY ----
     // One page for the weapon alone. Down the leading side, everything he can set out with - the PKM in its three
@@ -1670,8 +1672,14 @@ public class GameStart : MonoBehaviour
         }
     }
 
-    // ---- STEP 3: WHO HE GOES IN AS, AND WHAT HE WEARS (CharacterRoster: six men on the one body and rig) ----
-    static GUIStyle stPvCap;
+    // ---- CHARACTER AND UNIFORM (owner, 8 Dec 2026): one man, the uniform only ----
+    // The six role cards are gone: there is one hero, a special forces officer in his mid-thirties, 184 cm and 85 kg,
+    // clean-shaven - what changes here is what he wears, nothing else. The man fills most of the page in a large
+    // viewport: drag to turn him all the way round and tilt the view a little, the wheel brings the lens in from head to
+    // boot down to his face, and two buttons go straight to his face or the whole man. The uniform is put on him through
+    // SoldierUniform.Dress, as in the stage (the body and the first-person sleeves and hands follow it).
+    static GUIStyle stPvHint;
+    static bool pvDragging;
     void DrawCharacter(float w, float h)
     {
         float u = UiKit.U, pw = Mathf.Min(w * 0.90f, h * 1.56f), px = (w - pw) * 0.5f;
@@ -1679,64 +1687,84 @@ public class GameStart : MonoBehaviour
         DrawSteps(w, h, MissionLoadout.Character);
         Color[] uc = { new Color(0.78f, 0.71f, 0.58f), new Color(0.47f, 0.53f, 0.33f), new Color(0.56f, 0.60f, 0.64f), new Color(0.30f, 0.40f, 0.24f) };
 
-        // the man himself on one side, in what is chosen; the six roles and the uniforms beside him
-        float cy = h * 0.128f, headH = h * 0.040f, gp = h * 0.014f, pvw = pw * 0.235f, fullX = px;
-        float aw = pw - pvw - gp, ax = Loc.IsArabic ? px + pvw + gp : px;
-        UiKit.Section(new Rect(ax, cy, aw, headH), Tx("اختر دورك (رجل واحد، ستة أدوار وألبسة)", "CHOOSE YOUR ROLE (ONE MAN, SIX ROLES AND OUTFITS)"));
-        px = ax; pw = aw;
-        float gy = cy + headH + h * 0.010f, cw = (pw - gp * 2) / 3f, chh = h * 0.150f;
-        for (int i = 0; i < CharacterRoster.Count; i++)
-        {
-            var c = CharacterRoster.All[i]; int col = i % 3, row = i / 3; bool sel = CharacterRoster.Selected == i; int un = CharacterRoster.UniformOf(i);
-            var r = new Rect(Loc.IsArabic ? px + (2 - col) * (cw + gp) : px + col * (cw + gp), gy + row * (chh + gp), cw, chh);
-            bool hov = r.Contains(Event.current.mousePosition);
-            UiKit.DrawGlassPanel(r, sel ? UiKit.ActiveFill : hov ? UiKit.HoverFill : UiKit.Obsidian, sel ? UiKit.Gold : UiKit.BorderDim, sel ? UiKit.Gold : uc[un], brackets: sel, borderThick: sel ? 2f : 1f);
-            float pd = 26 * u, sw = chh * 0.30f;
-            // the colour of what he has on, at the far end
-            var swr = new Rect(Loc.IsArabic ? r.x + pd * 0.7f : r.xMax - pd * 0.7f - sw, r.y + (chh - sw) * 0.5f, sw, sw);
-            UiKit.Fill(swr, uc[un], sw * 0.5f); UiKit.Stroke(swr, new Color(1, 1, 1, 0.35f), Mathf.Max(1f, u), sw * 0.5f);
-            UiKit.LabelShadow(swr, (i + 1).ToString(), new GUIStyle(UiKit.StBtnSmall) { font = UiKit.EnFont, fontStyle = FontStyle.Bold }, Color.black);
-            var tr = new Rect(Loc.IsArabic ? r.x + pd + sw : r.x + pd, r.y, r.width - pd * 2 - sw, chh);
-            UiKit.LabelShadow(new Rect(tr.x, tr.y + chh * 0.08f, tr.width, chh * 0.34f), Disp(Loc.IsArabic ? c.callAr : c.callEn), UiKit.StBtnLead, sel ? Color.white : UiKit.TextMain);
-            UiKit.LabelShadow(new Rect(tr.x, tr.y + chh * 0.40f, tr.width, chh * 0.26f), Disp(Loc.IsArabic ? c.roleAr : c.roleEn), UiKit.StSmallLead, sel ? UiKit.Gold : UiKit.TextMuted);
-            UiKit.LabelShadow(new Rect(tr.x, tr.y + chh * 0.64f, tr.width, chh * 0.28f), Disp(Loc.IsArabic ? c.noteAr : c.noteEn), UiKit.StSmallLead, UiKit.TextMuted);
-            GUI.color = Color.white;
-            if (GUI.Button(r, GUIContent.none, GUIStyle.none)) CharacterRoster.Select(i);
-        }
+        float cy = h * 0.128f, gp = h * 0.018f, bottom = h * 0.872f, sideW = pw * 0.34f, vw = pw - sideW - gp;
+        // the viewport: the leading side of the page (right in Arabic), the choices beside it
+        var pv = new Rect(Loc.IsArabic ? px + sideW + gp : px, cy, vw, bottom - cy);
+        float sx = Loc.IsArabic ? px : px + vw + gp;
+        DrawPreviewViewport(pv, u, h);
 
-        // what the one chosen wears (kept for him)
-        float uy = gy + 2 * (chh + gp) + h * 0.012f; var cur = CharacterRoster.Current;
-        UiKit.Section(new Rect(px, uy, pw, headH), Disp(Loc.IsArabic ? $"لباس {cur.callAr}  —  الكمّ والقفاز في منظور الشخص الأول يتبعانه" : $"{cur.callEn}'S UNIFORM  —  SLEEVES AND GLOVES IN FIRST PERSON FOLLOW IT"));
-        float by = uy + headH + h * 0.010f, g5 = h * 0.012f, bw5 = (pw - g5 * 4f) / 5f, bh5 = h * 0.062f;
+        // who he is: fixed, not chosen
+        float headH = h * 0.040f, y = cy;
+        UiKit.Section(new Rect(sx, y, sideW, headH), Tx("المقاتل", "THE FIGHTER")); y += headH + h * 0.008f;
+        var who = new Rect(sx, y, sideW, h * 0.118f);
+        UiKit.DrawGlassPanel(who, UiKit.Obsidian, UiKit.BorderDim, UiKit.Gold);
+        UiKit.LabelShadow(new Rect(who.x + 20 * u, who.y + who.height * 0.06f, who.width - 40 * u, who.height * 0.46f),
+            Tx("ضابط قوات خاصة", "SPECIAL FORCES OFFICER"), UiKit.StBtnLead, Color.white);
+        UiKit.LabelShadow(new Rect(who.x + 20 * u, who.y + who.height * 0.50f, who.width - 40 * u, who.height * 0.42f),
+            Tx("منتصف الثلاثينات  ·  184 سم  ·  85 كغ  ·  حليق", "MID-THIRTIES  ·  184 CM  ·  85 KG  ·  CLEAN-SHAVEN"), UiKit.StSmallLead, UiKit.TextMuted);
+        y = who.yMax + gp;
+
+        // what he wears
+        UiKit.Section(new Rect(sx, y, sideW, headH), Tx("اللباس  —  الكمّ واليدان في منظور الشخص الأول يتبعانه", "UNIFORM  —  FIRST-PERSON SLEEVES AND HANDS FOLLOW IT")); y += headH + h * 0.008f;
+        float bh = h * 0.058f, g = h * 0.010f;
         for (int i = 0; i < SoldierUniform.Kinds; i++)
         {
-            float rx = Loc.IsArabic ? px + (4 - i) * (bw5 + g5) : px + i * (bw5 + g5);
-            if (SimpleBtn(new Rect(rx, by, bw5, bh5), UniformName(i), HeroRoster.Uniform == i, uc[i])) CharacterRoster.Wear(i, HeroRoster.Sleeves);
+            if (SimpleBtn(new Rect(sx, y, sideW, bh), UniformName(i), HeroRoster.Uniform == i, uc[i])) CharacterRoster.Wear(i, HeroRoster.Sleeves);
+            y += bh + g;
         }
         {
-            float sx = Loc.IsArabic ? px : px + 4 * (bw5 + g5); bool can = SoldierUniform.CanRoll(HeroRoster.Uniform);
-            if (SimpleBtn(new Rect(sx, by, bw5, bh5), !can ? Tx("أكمام طويلة فقط", "SLEEVES DOWN ONLY") : HeroRoster.Sleeves == 1 ? Tx("أكمام مطويّة", "SLEEVES ROLLED") : Tx("أكمام طويلة", "SLEEVES DOWN"), HeroRoster.Sleeves == 1, new Color(0.62f, 0.50f, 0.42f)) && can)
+            bool can = SoldierUniform.CanRoll(HeroRoster.Uniform);
+            if (SimpleBtn(new Rect(sx, y, sideW, bh), !can ? Tx("أكمام طويلة فقط", "SLEEVES DOWN ONLY") : HeroRoster.Sleeves == 1 ? Tx("أكمام مطويّة", "SLEEVES ROLLED") : Tx("أكمام طويلة", "SLEEVES DOWN"), HeroRoster.Sleeves == 1, new Color(0.62f, 0.50f, 0.42f)) && can)
                 CharacterRoster.Wear(HeroRoster.Uniform, 1 - HeroRoster.Sleeves);
+            y += bh + gp;
         }
-        var note = new Rect(px, by + bh5 + h * 0.016f, pw, h * 0.074f);
+        var note = new Rect(sx, y, sideW, Mathf.Max(h * 0.06f, bottom - y));
         UiKit.DrawGlassPanel(note, UiKit.ObsidianDeep, UiKit.BorderDim);
-        UiKit.LabelShadow(new Rect(note.x + 24 * u, note.y, note.width - 48 * u, note.height),
-            Tx("تبديل خامات على الجسد نفسه: الواقيات وحزام القنابل والأسلحة في أماكنها.",
-               "Only the sheets change on the same body: pads, grenade belt and weapons stay put."), UiKit.StSmallLead, UiKit.TextMuted);
-        {
-            var pv = new Rect(Loc.IsArabic ? fullX : fullX + aw + gp, cy, pvw, note.yMax - cy);
-            UiKit.DrawGlassPanel(pv, UiKit.ObsidianDeep, UiKit.GoldSoft, UiKit.Gold);
-            var pic = CharacterPreview.Picture(HeroRoster.Uniform, HeroRoster.Sleeves == 1 && SoldierUniform.CanRoll(HeroRoster.Uniform));
-            float m = 6 * u, capH = h * 0.074f, ih = pv.height - m * 2 - capH, iw = Mathf.Min(pv.width - m * 2, ih * 0.625f); ih = Mathf.Min(ih, iw / 0.625f);
-            if (pic) { GUI.color = Color.white; UiKit.Fill(new Rect(pv.x + (pv.width - iw) * 0.5f, pv.y + m + (pv.height - m * 2 - capH - ih) * 0.5f, iw, ih), Color.white, 10f * u, pic); }
-            UiKit.LabelShadow(new Rect(pv.x, pv.yMax - capH - m * 0.5f, pv.width, capH * 0.52f), Disp(Loc.IsArabic ? cur.callAr : cur.callEn) + "  ·  " + Disp(Loc.IsArabic ? cur.roleAr : cur.roleEn), UiKit.StBtnSmall, UiKit.Gold);
-            UiKit.LabelShadow(new Rect(pv.x, pv.yMax - capH * 0.50f - m * 0.5f, pv.width, capH * 0.46f), UniformName(HeroRoster.Uniform), stPvCap ??= new GUIStyle(UiKit.StSmallLead) { alignment = TextAnchor.MiddleCenter }, UiKit.TextMuted);
-            GUI.color = Color.white;
-        }
+        UiKit.LabelShadow(new Rect(note.x + 20 * u, note.y, note.width - 40 * u, note.height),
+            Tx("تتبدّل الخامات على الجسد نفسه: الواقيات وحزام القنابل والأسلحة في أماكنها.",
+               "Only the cloth changes on the same body: pads, grenade belt and weapons stay put."), UiKit.StSmallLead, UiKit.TextMuted);
 
         float lh = h * 0.058f, ly = h * 0.890f, lw = Mathf.Min(pw * 0.36f, w * 0.34f);
-        if (CtaBtn(new Rect((w - lw) * 0.5f, ly, lw, lh), StepLabel(MissionLoadout.Character, Tx("تأكيد الشخصية واللباس", "CONFIRM CHARACTER & UNIFORM")), UiKit.Crimson, UiKit.CrimsonHover))
+        if (CtaBtn(new Rect((w - lw) * 0.5f, ly, lw, lh), StepLabel(MissionLoadout.Character, Tx("تأكيد اللباس", "CONFIRM UNIFORM")), UiKit.Crimson, UiKit.CrimsonHover))
             StepDone(MissionLoadout.Character);
+    }
+
+    // The large picture of him: drag to turn him (and tilt the view), the wheel to come in, two buttons for his face and the whole man.
+    void DrawPreviewViewport(Rect pv, float u, float h)
+    {
+        UiKit.DrawGlassPanel(pv, UiKit.ObsidianDeep, UiKit.GoldSoft, UiKit.Gold);
+        float m = 6 * u, barH = h * 0.052f;
+        var area = new Rect(pv.x + m, pv.y + m, pv.width - m * 2, pv.height - m * 3 - barH);
+        // the picture is taller than wide (5:8); the viewport is shown whole in the area, centred
+        float ih = area.height, iw = Mathf.Min(area.width, ih * CharacterPreview.Aspect); ih = iw / CharacterPreview.Aspect;
+        var img = new Rect(area.x + (area.width - iw) * 0.5f, area.y + (area.height - ih) * 0.5f, iw, ih);
+        var pic = CharacterPreview.Picture(HeroRoster.Uniform, HeroRoster.Sleeves == 1 && SoldierUniform.CanRoll(HeroRoster.Uniform));
+        if (pic) { GUI.color = Color.white; UiKit.Fill(img, Color.white, 10f * u, pic); }
+
+        var e = Event.current;
+        if (e.type == EventType.MouseDown && e.button == 0 && area.Contains(e.mousePosition)) { pvDragging = true; e.Use(); }
+        else if (e.type == EventType.MouseUp && pvDragging) { pvDragging = false; e.Use(); }
+        else if (e.type == EventType.MouseDrag && pvDragging) { CharacterPreview.Turn(e.delta.x * 0.45f, -e.delta.y * 0.20f); e.Use(); }
+        else if (e.type == EventType.ScrollWheel && area.Contains(e.mousePosition)) { CharacterPreview.ZoomBy(-e.delta.y * 0.06f); e.Use(); }
+
+        // under the picture: a hint, and the three lens buttons
+        var bar = new Rect(pv.x + m, pv.yMax - m - barH, pv.width - m * 2, barH);
+        float bw = Mathf.Min(bar.width * 0.17f, 200 * u), bg = 8 * u;
+        string[] lab = { Tx("الوجه", "FACE"), Tx("كامل", "FULL"), Tx("دوران", "AUTO-TURN") };
+        for (int i = 0; i < 3; i++)
+        {
+            var r = new Rect(Loc.IsArabic ? bar.x + i * (bw + bg) : bar.xMax - (i + 1) * bw - i * bg, bar.y, bw, bar.height);
+            bool on = i == 0 ? CharacterPreview.ZoomTarget > 0.99f : i == 1 ? CharacterPreview.ZoomTarget < 0.01f : CharacterPreview.Spinning;
+            if (SimpleBtn(r, lab[i], on, UiKit.Gold))
+            {
+                if (i == 0) CharacterPreview.FocusFace(); else if (i == 1) CharacterPreview.FocusWhole(); else CharacterPreview.ResetView();
+            }
+        }
+        var hr = new Rect(Loc.IsArabic ? bar.x + 3 * (bw + bg) : bar.x, bar.y, bar.width - 3 * (bw + bg), bar.height);
+        UiKit.LabelShadow(new Rect(hr.x + 12 * u, hr.y, hr.width - 24 * u, hr.height),
+            Tx("اسحب لتدويره ٣٦٠°  ·  العجلة للتقريب", "DRAG TO TURN 360°  ·  WHEEL TO ZOOM"),
+            stPvHint ??= new GUIStyle(UiKit.StSmallLead) { alignment = TextAnchor.MiddleCenter }, UiKit.TextMuted);
+        GUI.color = Color.white;
     }
 
     void DrawTopBar(float x, float y, float w, float h, string title, ScreenState backTarget = ScreenState.MainMenu)

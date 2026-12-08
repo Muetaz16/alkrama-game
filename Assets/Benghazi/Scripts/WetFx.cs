@@ -19,7 +19,7 @@ public class WetFx : MonoBehaviour
     public static int Exits, MaxDrops; public static float MaxSoak;
     public static float Soak => Instance ? Instance.soak : 0f;
 
-    PlayerController pc; Camera cam;
+    PlayerController pc; Camera cam; WeaponController wcView_; WeaponController wcView => wcView_ ? wcView_ : (pc ? wcView_ = pc.GetComponent<WeaponController>() : null);
     float soak, pulse, nextSplash, dripAcc, dripGunAcc, nextScan;
     bool wasIn;
 
@@ -170,7 +170,12 @@ public class WetFx : MonoBehaviour
                         bool hc = m.HasProperty("_BaseColor");
                         o = (m.GetFloat("_Smoothness"), hc ? m.GetColor("_BaseColor") : Color.white, hc); mats[m] = o;
                     }
-                    m.SetFloat("_Smoothness", Mathf.Lerp(o.s, Mathf.Max(o.s, 0.80f), w * 0.9f));
+                    // (owner, 8 Dec 2026, his first-person picture behind the rock: the hands "plastic". Wet webbing and
+                    // steel take a gloss of 0.8; skin and soaked cotton only a film over a matte surface - and the arms
+                    // in his hands, a span from the eye, show any gloss as a mirror)
+                    float wetTop = r.gameObject.layer == HeroLight.Layer && cam && root == cam.transform ? 0.30f
+                        : m.name.StartsWith("PlayerBody") || m.name.StartsWith("Ch15_body") || m.name.StartsWith("PlayerSleeve") ? 0.50f : 0.80f;
+                    m.SetFloat("_Smoothness", Mathf.Lerp(o.s, Mathf.Max(o.s, wetTop), w * 0.9f));
                     if (o.hasC) { var c = o.c; float k = Mathf.Lerp(1f, 0.70f, w); m.SetColor("_BaseColor", new Color(c.r * k, c.g * k, c.b * k, c.a)); }
                 }
             }
@@ -179,6 +184,9 @@ public class WetFx : MonoBehaviour
     void OnGUI()
     {
         if (drops.Count == 0 || GameStart.MenuOpen || !dropTex) return;
+        // drops on the glass only where there is glass at his eye: in first person. Over a camera behind him or a
+        // cinematic shot they hung in the air round him as bubbles (owner, 8 Dec 2026: his picture on the beach)
+        if (DiverIntro.AnyCine || !wcView || !wcView.FirstPerson) return;
         float W = Screen.width, H = Screen.height, s = Mathf.Min(W, H);
         foreach (var d in drops)
         {

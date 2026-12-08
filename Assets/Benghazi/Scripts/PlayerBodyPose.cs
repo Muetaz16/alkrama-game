@@ -185,6 +185,30 @@ public class PlayerBodyPose : MonoBehaviour
     Vector3 sightGun, eyeLocal, eyeLeftLocal; bool eyeSet, eyesMeasured; Transform midR;
     public static float FaceOff; public static string EyeSource = "eye guessed";
     public static float LastButtGap { get; private set; } = -1;
+    /// <summary>The trunk's radius with the plate carrier on it, for keeping the rifle out of it.</summary>
+    public const float TrunkRadius = 0.16f;
+    /// <summary>For the probe: the least room between the rifle and his trunk since it was last reset (negative: it went
+    /// in, and was pushed out by that much), and how many frames it had to be pushed.</summary>
+    public static float GunTorsoClear = 9f, GunTorsoDeep = 9f; public static int GunTorsoPushes;
+    static void SegClosest(Vector3 p1, Vector3 q1, Vector3 p2, Vector3 q2, out Vector3 c1, out Vector3 c2)
+    {
+        Vector3 d1 = q1 - p1, d2 = q2 - p2, r = p1 - p2; float a = Vector3.Dot(d1, d1), e = Vector3.Dot(d2, d2), f = Vector3.Dot(d2, r);
+        float s, t;
+        if (a <= 1e-8f && e <= 1e-8f) { c1 = p1; c2 = p2; return; }
+        if (a <= 1e-8f) { s = 0; t = Mathf.Clamp01(f / e); }
+        else
+        {
+            float c = Vector3.Dot(d1, r);
+            if (e <= 1e-8f) { t = 0; s = Mathf.Clamp01(-c / a); }
+            else
+            {
+                float b = Vector3.Dot(d1, d2), den = a * e - b * b;
+                s = den != 0 ? Mathf.Clamp01((b * f - c * e) / den) : 0f; t = (b * s + f) / e;
+                if (t < 0) { t = 0; s = Mathf.Clamp01(-c / a); } else if (t > 1) { t = 1; s = Mathf.Clamp01((b - c) / a); }
+            }
+        }
+        c1 = p1 + d1 * s; c2 = p2 + d2 * t;
+    }
     public static string StanceInfo = "", HeadSolve = "";                   // for HeroProbe: eye to the sight line, the butt on the shoulder, elbows and wrists
     public static float EyeUp, EyeOffLine = -1, ButtOverShoulder, ElbowOutR, WristL, WristR;
     public static float WristGive = 6f, WristEase; Transform idxR, litR, easedGun;       // how far the firing hand may turn round the grip to spare its wrist (deg), and how far it did this frame
@@ -300,6 +324,27 @@ public class PlayerBodyPose : MonoBehaviour
         var shift = (gunUp * Mathf.Clamp(Vector3.Dot(toEye, gunUp), -0.05f, Mathf.Lerp(0.085f, 0.14f, sights))
                    + gunRight * (Mathf.Clamp(Vector3.Dot(toEye, gunRight), -0.05f, 0.05f) * sights)) * (1 - carry);
         gunPos += shift;
+        // the rifle kept out of his own trunk (Dec 2026, the defects log: only fixed limits held it, so turned hard across
+        // his body the receiver could pass into the plate carrier): the trunk is a capsule from the hips to the top of the
+        // chest, the carrier on it; where the rifle's line from a hand in front of the butt to the muzzle comes inside it,
+        // the rifle goes out along the line of his shoulders by the difference, 10 cm at most
+        if (spine != null && spine.Length > 0)
+        {
+            // (the axis through the middle of the chest, a little in front of the spine bones; the rifle's line from a
+            //  hand's length past the cheek - from the butt to there it lies on the shoulder and the face by design)
+            Vector3 t0 = spine[0].position - up * 0.10f + fwd * 0.06f, t1 = spine[spine.Length - 1].position + up * 0.12f + fwd * 0.06f;
+            Vector3 g0 = gunPos + rot * Vector3.Scale(plateLocal, gun.lossyScale) + dir * 0.30f, g1 = g0 + dir * 0.55f;
+            SegClosest(t0, t1, g0, g1, out var pt, out var pg);
+            float clear = Vector3.Distance(pt, pg) - TrunkRadius; GunTorsoDeep = Mathf.Min(GunTorsoDeep, clear);
+            if (clear < -0.02f)
+            {
+                var outw = Vector3.ProjectOnPlane(pg - pt, up); if (outw.sqrMagnitude < 1e-6f) outw = right; outw.Normalize();
+                if (Vector3.Dot(outw, right) < 0f) outw = Vector3.ProjectOnPlane(right, dir).normalized;    // out on the firing side, never across
+                float push = Mathf.Min(-clear, 0.10f) * w; gunPos += outw * push; GunTorsoPushes++;
+                SegClosest(t0, t1, g0 + outw * push, g1 + outw * push, out pt, out pg); clear = Vector3.Distance(pt, pg) - TrunkRadius;
+            }
+            GunTorsoClear = Mathf.Min(GunTorsoClear, clear);
+        }
         // the right hand goes where it has to be for the rifle to lie like that
         var handRot = rot * Quaternion.Inverse(gunLocalRot);
         var handPos = gunPos - handRot * Vector3.Scale(gunLocalPos, handR.lossyScale);

@@ -118,7 +118,9 @@ public static class CharacterPreview
                 AtEase();
             }
             else if (anim && anim.enabled) { anim.SetBool("Grounded", true); anim.SetBool("Crouch", false); anim.SetBool("Prone", false); anim.SetFloat("VelX", 0f); anim.SetFloat("VelZ", 0f); anim.SetFloat("AnimSpeed", 1f); }
-            if (pivot) pivot.localRotation = Quaternion.Euler(0, float.IsNaN(HoldYaw) ? 14f + Mathf.Sin(Time.unscaledTime * 0.45f) * 36f : HoldYaw, 0);
+            curYaw = !float.IsNaN(HoldYaw) ? HoldYaw : !float.IsNaN(userYaw) ? userYaw : 14f + Mathf.Sin(Time.unscaledTime * 0.45f) * 36f;
+            if (pivot) pivot.localRotation = Quaternion.Euler(0, curYaw, 0);
+            if (cam && cam.enabled && !aimed) PlaceLens(Time.unscaledDeltaTime);
         }
     }
 
@@ -197,6 +199,43 @@ public static class CharacterPreview
         return true;
     }
 
+    // THE VIEWPORT (owner, 8 Dec 2026: "a large preview, turned all the way round by hand, zoom, the face"): the player
+    // drags him round (any angle), tilts the lens a little up or down, and brings it in from head to boot to his face.
+    // The lens moves on an orbit about the point it looks at; the lamps stay where they are, as a studio's would.
+    public const float Aspect = 0.625f;                                   // the picture: 800 x 1280
+    const float FaceHeight = 1.56f, FaceHalf = 0.19f, WholeHeight = 1.06f, WholeHalf = 1.16f;
+    static float userYaw = float.NaN, pitch, zoom, curYaw; static bool aimed;
+    /// <summary>Where the lens is going: 0 the whole man, 1 his face.</summary>
+    public static float ZoomTarget { get; private set; }
+    /// <summary>Turning by itself (nobody has taken the turntable).</summary>
+    public static bool Spinning => float.IsNaN(userYaw);
+    public static float Pitch => pitch;
+    public static float Yaw => curYaw;
+    public static float ZoomNow => zoom;
+    /// <summary>The player's drag: this much round him, this much up or down.</summary>
+    public static void Turn(float dYaw, float dPitch)
+    {
+        if (float.IsNaN(userYaw)) userYaw = curYaw;
+        userYaw = Mathf.Repeat(userYaw + dYaw, 360f); pitch = Mathf.Clamp(pitch + dPitch, -12f, 28f);
+    }
+    public static void ZoomBy(float d) => ZoomTarget = Mathf.Clamp01(ZoomTarget + d);
+    /// <summary>The lens on his face; if he was turning by himself he stops, facing it.</summary>
+    public static void FocusFace() { ZoomTarget = 1f; if (Spinning) userYaw = 8f; pitch = Mathf.Clamp(pitch, -6f, 10f); }
+    public static void FocusWhole() => ZoomTarget = 0f;
+    public static void ResetView() { userYaw = float.NaN; pitch = 0f; ZoomTarget = 0f; }
+
+    static void PlaceLens(float dt)
+    {
+        zoom = Mathf.Lerp(zoom, ZoomTarget, 1f - Mathf.Exp(-Mathf.Max(0f, dt) * 6f));
+        if (Mathf.Abs(zoom - ZoomTarget) < 0.0005f) zoom = ZoomTarget;
+        // in evenly: each step of the wheel takes the same share off what is in the frame
+        float half = WholeHalf * Mathf.Pow(FaceHalf / WholeHalf, zoom), height = Mathf.Lerp(WholeHeight, FaceHeight, zoom);
+        float dist = half / Mathf.Tan(Fov * 0.5f * Mathf.Deg2Rad), lift = Mathf.Lerp(0.06f, 0.02f, zoom);
+        var at = Vector3.up * height;
+        var off = Quaternion.AngleAxis(-pitch, Vector3.right) * new Vector3(0, lift, dist);
+        cam.transform.localPosition = at + off; cam.transform.LookAt(root.TransformPoint(at));
+    }
+
     /// <summary>For the probes: the turntable held at this angle (NaN: it turns as it does on the screen).</summary>
     public static float HoldYaw = float.NaN;
     /// <summary>For the probes: the man in the picture.</summary>
@@ -204,7 +243,7 @@ public static class CharacterPreview
     /// <summary>For the probes: the lens on a part of him - its middle this high off his feet, this much of him above and below it (0: the whole man again).</summary>
     public static void Aim(float height, float half)
     {
-        if (!cam) return; bool whole = half <= 0f; if (whole) { half = 1.16f; height = 1.06f; }
+        if (!cam) return; bool whole = half <= 0f; aimed = !whole; if (whole) { half = 1.16f; height = 1.06f; }
         float dist = half / Mathf.Tan(Fov * 0.5f * Mathf.Deg2Rad);
         cam.transform.localPosition = new Vector3(0, height + (whole ? 0.06f : half * 0.25f), dist); cam.transform.LookAt(root.position + Vector3.up * height);
     }

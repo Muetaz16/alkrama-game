@@ -169,7 +169,11 @@ public class EnemyAI : Damageable
             // and he fights from it (down, up for a burst, down) without looking for a better one
             holdUntil = Time.time + holdFor;
             hasCover = true; cover = new CoverSpot { pos = transform.position, side = new Vector3(-coverDir.z, 0, coverDir.x), top = holdTop };
-            alerted = true; Known(player.position); flankDone = true;
+            // (not while the player is still creeping in unseen: a man put in his place then holds it without knowing
+            //  where anyone is - Dec 2026, the defects log: the streets' garrisons, made while he lay behind the rock,
+            //  each started out knowing where he was)
+            if (!Stealth) { alerted = true; Known(player.position); }
+            flankDone = true;
             coverCheckT = holdFor; peeksLeft = 9999; phaseT = (0.6f + R * 2.4f) * tempo;
         }
     }
