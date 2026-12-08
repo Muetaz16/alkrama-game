@@ -144,7 +144,7 @@ public static class HeroCollar
         // soft folds an untucked shirt has. Skinned as the collar is, from the body's nearest points.
         {
             float[] hy = { 1.106f, 1.082f, 1.054f, 1.020f, Hem };          // (from just under the carrier's lower edge: it goes up under the carrier, not over it)
-            float[] off = { 0.003f, 0.007f, 0.010f, 0.013f, 0.016f };
+            float[] off = { 0.002f, 0.004f, 0.006f, 0.008f, 0.009f };          // (halved, 8 Dec 2026: beside his picture the tail stood out 2 cm at its edge, a stiff ring round him; his shirt hangs flat over the trousers)
             var waist = new List<int>(); float wx0 = 9, wx1 = -9, wz0 = 9, wz1 = -9;
             for (int i = 0; i < v.Length; i++) if (used[i] && v[i].y > Hem - 0.03f && v[i].y < 1.108f && Mathf.Abs(v[i].x) < 0.26f) { waist.Add(i); if (Mathf.Abs(v[i].y - 1.05f) < 0.02f) { wx0 = Mathf.Min(wx0, v[i].x); wx1 = Mathf.Max(wx1, v[i].x); wz0 = Mathf.Min(wz0, v[i].z); wz1 = Mathf.Max(wz1, v[i].z); } }
             var wc = new Vector2((wx0 + wx1) / 2f, (wz0 + wz1) / 2f);
@@ -193,7 +193,7 @@ public static class HeroCollar
                 return (best, bi, Mathf.Sqrt(bd));
             }
             // the opening under the last button: the two front edges part toward the tail's edge
-            float[] part = { 0f, 0f, 0f, 0.004f, 0.012f };
+            float[] part = { 0f, 0f, 0f, 0f, 0f };          // (closed, 8 Dec 2026: beside his picture the 12 mm gap at the edge showed as a pale triangle under the last button - in the picture the two fronts meet to the hem)
             var P = new Vector3[Seg + 1, rows]; var P0 = new Vector3[Seg + 1, rows];
             for (int j = 0; j <= Seg; j++)
             {
@@ -201,8 +201,8 @@ public static class HeroCollar
                 for (int r = 0; r < rows; r++)
                 {
                     float hang = r / (rows - 1f); hang *= hang;          // the folds open toward the edge
-                    float wave = 0.006f * hang * (0.6f * Mathf.Sin(th * 7f + 1.3f) + 0.4f * Mathf.Sin(th * 13f + 0.4f));
-                    float rr = Mathf.Max(rad[jj, r] + off[r] + wave, rPrev - 0.004f); rPrev = rr;          // (it does not tuck back in under itself)
+                    float wave = 0.004f * hang * (0.6f * Mathf.Sin(th * 7f + 1.3f) + 0.4f * Mathf.Sin(th * 13f + 0.4f));
+                    float rr = Mathf.Max(rad[jj, r] + off[r] + wave, rPrev - 0.008f); rPrev = rr;          // (it does not tuck back in under itself; 8 mm a row, 8 Dec 2026: at 4 it went on flaring out where his belly falls back to the belt)
                     P0[j, r] = new Vector3(wc.x, 0, wc.y) + dir * rr + Vector3.up * (hy[r] + (r == rows - 1 ? 0.004f * Mathf.Sin(th * 5f) : 0f));
                     P[j, r] = P0[j, r] + Vector3.right * (j == 0 ? part[r] : j == Seg ? -part[r] : 0f) + Vector3.forward * (j == 0 || j == Seg ? part[r] * 0.35f : 0f);
                 }
@@ -252,6 +252,7 @@ public static class HeroCollar
                 buttons.Add((new Vector3(c.x, VLow - 0.007f, c.y + Surface(0f, VLow - 0.007f, 0.066f, 0.082f) + 0.004f), near));
             }
             say += $" its print from the body's sheet under it ({seams} seams of the layout crossed, each in its own strip);";
+            { var rows_ = new System.Text.StringBuilder(" rows (front/side/back cm, body then tail):"); for (int r = 0; r < rows; r++) rows_.Append($" {hy[r]:F3} m {rad[0, r] * 100:F1}/{rad[Seg / 4, r] * 100:F1}/{rad[Seg / 2, r] * 100:F1} -> {(P0[0, r] - new Vector3(wc.x, hy[r], wc.y)).magnitude * 100:F1}/{(P0[Seg / 4, r] - new Vector3(wc.x, hy[r], wc.y)).magnitude * 100:F1};"); say += rows_.ToString(); }
             say += $" the shirt's edge at {Hem:F3} m: {pos.Count - collarPoints} points, middle ({wc.x:F3}, {wc.y:F3}), waist {rad[0, 2] * 100:F1} cm front, {rad[Seg / 4, 2] * 100:F1} cm side, {rad[Seg / 2, 2] * 100:F1} cm back;";
             // THE TROUSERS' WAISTBAND (owner, Dec 2026: "a clear start of the trousers"): a band 4 cm deep round the top of the
             // trousers, standing 4 mm off them under the shirt's tail - seen in the opening under the last button, under the

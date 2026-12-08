@@ -141,7 +141,8 @@ lo = np.where(skinm & (gf(w, 28) > 0.05), lo, mean_skin.mean())
 dm = float(np.median((lum0 / np.maximum(lo, 1e-3))[w > 0]))             # how the skin's texels sit against their own surroundings, typically
 lum_s = lum0 + (lo * dm - lum0) * nearhair         # (skin at the hairline: never darker than the skin beside it - the old picture's hair shadow is not skin)
 flat = (lo / mean_skin.mean()) ** -(0.66 + 0.30 * np.clip(np.exp(-((np.abs(A) - half) / 0.020) ** 2 - ((Hh - 0.006) / 0.016) ** 2) * (D > 0), 0, 1))
-SKIN = np.array([0.841, 0.698, 0.627], np.float32)        # (owner, Dec 2026, "match the skin": beside his front photograph in the game his skin read pink - green 4 % low against red, the photo's g/r 0.80 and b/r 0.74, the game's 0.76 and 0.72; green up 5 %, blue 2.5 %, all 2 % darker)
+SKIN = np.array([0.700, 0.503, 0.398], np.float32)      # (8 Dec 2026, a shade deeper (x0.92): beside his picture the in-game face still read pale and pink) (owner, 8 Dec 2026, his full picture in the desert shirt: olive-brown, G/R 0.70-0.72 and B/R 0.55-0.59 on his cheek and forearm - was 0.760 0.578 0.486 from the lit forehead, and before that 0.841 0.698 0.627)
+#        # (owner, Dec 2026, "match the skin": beside his front photograph in the game his skin read pink - green 4 % low against red, the photo's g/r 0.80 and b/r 0.74, the game's 0.76 and 0.72; green up 5 %, blue 2.5 %, all 2 % darker)
 # (owner, 7 Dec 2026, later: his new front photograph, forehead 205 162 149 - warmer and fuller in colour than the 0.870 0.722 0.648 taken from the first two (246 210 191); its hue at about the old brightness, a little darker; the 0.635 0.503 0.435 olive tan before those was too dark)
 #                 # his skin in the photos: light olive, warm, not red
 tint = base / np.maximum(lum0, 1e-3)[..., None]; tint_mean = mean_skin / mean_skin.mean()
@@ -197,9 +198,9 @@ lx = (A - ma) / 0.021; lxc = np.clip(lx, -1, 1)
 lup = 0.0060 * (1 - lxc ** 2) ** 0.8 * (1 - 0.14 * np.exp(-(lx / 0.13) ** 2)); llo = 0.0080 * (1 - lxc ** 2) ** 0.6
 lipm = blur((mouthzone & (np.abs(lx) < 1) & (Hh < mh + lup) & (Hh > mh - llo)).astype(np.float32), 1.5) * mouthzone
 print(f"[hero head] mouth {-mh * 1000:.0f} mm below the eyes, {ma_scan * 1000:+.0f} mm off the middle in the scan's red (painted on the middle); lips {int(lipm.sum())} texels")
-LIP = np.array([0.735, 0.455, 0.450], np.float32)        # (lighter with his skin)
+LIP = np.array([0.640, 0.395, 0.360], np.float32)        # (owner, 8 Dec 2026, his full desert picture: the lips a deeper rose-brown, G/R 0.62-0.65 B/R 0.52-0.60 - at 0.735 0.455 0.450 they read pale beside the olive skin)        # (lighter with his skin)
 #        # (rosier: beside clean-shaven skin the old colour did not read as lips at all)
-col = mix(col, LIP * (lum0 / np.maximum(lo, 1e-3)).clip(0.7, 1.2)[..., None], lipm * 0.86)
+col = mix(col, LIP * (lum0 / np.maximum(lo, 1e-3)).clip(0.7, 1.2)[..., None], lipm * 0.92)
 line = np.exp(-((Hh - mh) / 0.0010) ** 2) * sstep(0.023, 0.017, np.abs(A - ma)) * mouthzone          # the line between the lips
 col *= (1 - 0.58 * line)[..., None]
 
@@ -285,7 +286,8 @@ for ec in (e1, e2):
     ux = np.clip(x, -1, 1); up = 0.0049 * (1 - ux ** 2) ** 0.75 + 0.0003 * ux; lw = -0.0036 * (1 - ux ** 2) ** 0.9 + 0.0003 * ux
     inx = near & (np.abs(x) < 1.08)
     lash = np.exp(-((h - up - 0.0003) / 0.0008) ** 2) * inx; col *= (1 - 0.72 * lash)[..., None]
-    sock = np.exp(-(a / 0.019) ** 2 - ((h - 0.004) / 0.009) ** 2) * near * nb_; col *= (1 - 0.20 * sock * (1 - opn))[..., None]       # the socket's own soft shade
+    sock = np.exp(-(a / 0.019) ** 2 - ((h - 0.004) / 0.009) ** 2) * near * nb_; col *= (1 - 0.32 * sock * (1 - opn))[..., None]       # the socket's own soft shade (0.20 -> 0.32, 8 Dec 2026: in his full desert picture the lid is 60 % of his cheek's brightness - deep-set eyes)
+    under_e = np.exp(-(a / 0.017) ** 2 - ((h + 0.0085) / 0.0055) ** 2) * near * nb_ * (1 - opn); col *= (1 - 0.16 * under_e[..., None] * np.array([1.0, 1.04, 1.02], np.float32))       # and the skin under each eye a little darker and cooler (40 % of his cheek there in the picture, light and pigment together)
     lowl = np.exp(-((h - lw + 0.0002) / 0.0006) ** 2) * inx; col *= (1 - 0.30 * lowl)[..., None]
     fold = np.exp(-((h - up - 0.0036) / 0.0010) ** 2) * inx * sstep(1.05, 0.6, np.abs(x)); col *= (1 - 0.22 * fold)[..., None]
     eyes_w = np.maximum(eyes_w, opn)
@@ -324,7 +326,7 @@ sides = np.clip(sides, 0, 1)
 
 # the top swept back in long strands that catch the light; the sides cut short and faded: more scalp the lower it is
 topw = sstep(0.050, 0.075, Hh)
-hc *= (1 + 0.42 * topw * sstep(0.50, 0.85, strand))[..., None]        # (0.7: pale stripes on a dark top, a plastic wig)
+hc *= (1 + float(os.environ.get("HERO_TOPSHINE", "0.22")) * topw * sstep(0.50, 0.85, strand))[..., None]        # (0.7: pale stripes on a dark top, a plastic wig; 0.42 until 8 Dec 2026 - long swept strands catching the light, where his desert picture has a short even top)
 fadeS = sstep(0.050, 0.0, Hh) * sstep(0.0, -0.035, D)
         # (his sides are clipped nearly to the skin in the pictures)
 fadeN = backw * sstep(hN + 0.034, hN + 0.002, Hh)                 # the nape: clipped shorter and shorter down to the neck, the skin showing through - a taper, not the edge of a cap
@@ -334,10 +336,10 @@ temple = sstep(0.07, 0.02, Hh) * sstep(-0.07, 0.0, D) * sstep(0.045, 0.062, np.a
 gn = fbm(st * np.array([1.9, 1.9, 0.5]) + 31.0, 2)             # (long along the strand: grey hairs, not specks)
 temple0 = temple          # the temples themselves (owner, Dec 2026: "light grey strands at the temples" - they did not read in the game)
 temple = np.maximum(temple, 1.0 * sides)                          # (grey all round the sides, not only at the temples)
-grey = sstep(0.72 - 0.21 * temple, 0.80 - 0.21 * temple, gn)
+grey = sstep(0.62 - 0.21 * temple, 0.73 - 0.21 * temple, gn)          # (8 Dec 2026, his full desert picture: salt and pepper through the top too - 0.72/0.80 left 12 % of it grey)
 temple0 = np.maximum(temple0, sstep(0.080, 0.035, Hh) * sstep(-0.085, -0.02, D) * sstep(0.048, 0.060, np.abs(A - ma)))          # (the side of his head over and in front of the ear: where the hair is)
 grey = np.maximum(grey, sstep(0.52, 0.64, gn) * temple0)          # more of them at the temple, still in strands
-hc = mix(hc, np.array([0.40, 0.385, 0.37], np.float32) * (0.75 + 0.5 * fine)[..., None], grey * (0.50 + 0.22 * np.clip(sides, 0, 1) + 0.30 * temple0))
+hc = mix(hc, np.array([0.40, 0.385, 0.37], np.float32) * (0.75 + 0.5 * fine)[..., None], grey * (0.50 + 0.22 * np.clip(sides, 0, 1) + 0.45 * temple0))        # (temples 0.30 -> 0.45, 8 Dec 2026: the grey at his temples in the desert picture)
 # the hairline: thins out hair by hair
 hairS = hair  # blur(hair, 16.0): no - a wide blur runs across the texture's pieces and left skin triangles in his hair                                          # (the old picture's hairline is a saw edge: taken wide, then broken up by the strands)
 naped = 1 - 0.75 * backw * sstep(-0.030, -0.045, Hh)        # (at the nape the edge is a clean taper: no single hairs standing out of it)
@@ -347,11 +349,15 @@ hw = sstep(0.30, 0.70, hairS + (fine - 0.5) * 0.16 * sstep(0.05, 0.5, hairS) * s
 # the top of his ear, darkening evenly to the full hair four centimetres higher, lower round the back down to the nape.
 # A fade is even: the skin's own colour showing through a fine grain of clipped hair, not strands.
 tb = sstep(-0.080, -0.115, D)
-f_bot = -0.004 * (1 - tb) + (hN + 0.002) * tb; f_top = 0.048 * (1 - tb) + (hN + 0.046) * tb
+f_bot = -0.004 * (1 - tb) + (hN + 0.002) * tb; f_top = float(os.environ.get("HERO_FADETOP", "0.030")) * (1 - tb) + (hN + 0.046) * tb        # (0.048 until 8 Dec 2026)
 fadew = np.clip((f_top - Hh) / (f_top - f_bot), 0, 1)
 shortc = (CHEST * 1.25 + 0.035) * (0.86 + 0.28 * fbm(HS * 1500 + 3.0, 2))[..., None]
 hc = mix(hc, shortc, sstep(0.10, 0.55, fadew))
 cover = (1 - fadew) ** 1.25
+# (owner, 8 Dec 2026, his desert picture: the sides short and dark with grey in them, not cut to the skin - a band of
+# bare scalp over each ear read as a fashion fade. Round the sides the hair now keeps 45 % of its cover at the bottom
+# of the cut; the nape keeps its taper.)
+cover = np.maximum(cover, float(os.environ.get("HERO_SIDECOVER", "0.45")) * (1 - tb) * sstep(f_bot - 0.004, f_bot + 0.004, Hh))
 col = mix(col, hc, hw * cover)
 hw_full = hw; hw = hw * cover
 # The hair's edge on his forehead and temple (owner, Dec 2026: "no sharp artificial hair edges"): outside the cut line
@@ -612,6 +618,16 @@ if os.environ.get("HERO_RULER"):        # (a measuring picture, never installed:
     col = np.where((rz & alien)[..., None], col * np.array([1.0, 0.6, 0.6], np.float32), col)
     col = np.where((rz & ~alien & (sstep(-0.058, -0.074, Hh) * sstep(-0.045, -0.065, D) > 0.5))[..., None], col * np.array([0.7, 1.0, 0.7], np.float32), col)
     col = np.where((rz & tick)[..., None], col * 0.35, col)
+# the lips' tone, last (owner, 8 Dec 2026, his full desert picture: lips a deeper rose-brown than his skin; on him the
+# lower lip came out lighter than the skin round it - the scan's highlight on it, brought back by the steps above)
+lm = lipm > 0.5
+if lm.any():
+    ringm = ok & (lipm < 0.05) & (G(Hh - mh, 0.012) * G(A - ma, 0.030) > 0.4) & (hw < 0.1)
+    skinL = float(col[ringm].mean()) if ringm.any() else float(SKIN.mean())
+    lipL = col.mean(-1); lipL0 = float(lipL[lm].mean())
+    want = LIP / LIP.mean() * (0.82 * skinL) * np.clip(lipL / max(lipL0, 1e-3), 0.85, 1.10)[..., None]
+    print(f"[hero head] lips: {lipL0:.3f} against the skin round them {skinL:.3f} - now {0.82 * skinL:.3f}, rose-brown")
+    col = mix(col, want, np.clip(lipm, 0, 1) * 0.90)
 col = np.clip(col, 0, 1); col[~ok] = 0
 # texels outside the pieces take their neighbours' colour (no dark line where the GPU filters across an edge)
 fi = ndimage.distance_transform_edt(~ok, return_distances=False, return_indices=True); out = col[fi[0], fi[1]]      # (all of them: the small mip levels reach far past an edge)
@@ -619,7 +635,7 @@ fi = ndimage.distance_transform_edt(~ok, return_distances=False, return_indices=
 # the eyes wet; hair, brows and stubble dull
 pore = fbm(HS * 1400, 2)
 sm = 0.29 + 0.04 * (pore - 0.5) + 0.10 * sstep(0.02, 0.05, D) * sstep(-0.05, 0.02, Hh)        # (a little more on the nose, cheekbones and forehead)
-sm = sm * (1 - 0.35 * dens) + 0.16 * lipm
+sm = sm * (1 - 0.35 * dens) + 0.06 * lipm          # (0.16: a white glint along them in the light - in his picture they are soft, not wet)
 sm = sm * (1 - bw * 0.5); sm = sm * (1 - hw) + (0.20 + 0.16 * (fine - 0.5) + 0.10 * (strand - 0.5)) * hw
 sm = sm * (1 - eyes_w) + 0.82 * eyes_w
 sm = sm * (1 - 0.6 * blur(z_nost.astype(np.float32), 2))        # (dull under his nose: the scan's nostril pits caught the back light as blue specks)
@@ -716,12 +732,30 @@ forms5 = (0.0011 * G(Hh - 0.013, 0.0045) * G(aa - 0.020, 0.012)                 
           + 0.0018 * G(Hh + 0.104, 0.008) * G(A, 0.020) * sstep(-0.2, -0.6, NU)) * fw     # and its underside lower: the face a little longer
 print(f"[hero head] his face to his new photographs: nose tip at {ntH * 1000:.0f} mm under his eyes; brow, lid, nose and chin out by up to {forms5.max() * 1000:.2f} mm")
 geo = geo + forms5 * float(os.environ.get("HERO_MATCH", "1.0"))
+# (owner, 8 Dec 2026, his full desert picture: a lean face - the cheek falls in under the cheekbone toward the jaw's
+# corner; on him it ran full and round from the cheekbone to the jaw. A soft hollow there, nothing on the bone above or the jaw's edge below.)
+hollow = -0.0013 * G(Hh + 0.046, 0.011) * G(aa - 0.050, 0.011) * fw
+print(f"[hero head] the hollow under his cheekbones: to {hollow.min() * 1000:.2f} mm")
+geo = geo + hollow * float(os.environ.get("HERO_HOLLOW", "1.0"))
+# (owner, 8 Dec 2026, his full desert picture: full lips - the upper with its bow, the lower rounder and deeper - on him
+# they lay flat in the face; and the corner of his jaw square under the ear, where his ran round. Lips forward a
+# millimetre or so, nothing at their corners; the jaw's corner out to the side, nothing on the chin or under the ear.)
+lipx = G(A - ma, 0.015)
+lips = (0.0009 * G(Hh - (mh + 0.0030), 0.0028) + 0.0013 * G(Hh - (mh - 0.0045), 0.0032)) * lipx * fw
+jawc = 0.0011 * G(Hh + 0.090, 0.011) * G(aa - 0.058, 0.010) * sstep(0.25, 0.65, np.abs(NL)) * ok
+print(f"[hero head] lips forward to {lips.max() * 1000:.2f} mm, the corner of the jaw out to {jawc.max() * 1000:.2f} mm")
+geo = geo + lips * float(os.environ.get("HERO_LIPS", "1.0")) + jawc * float(os.environ.get("HERO_JAWC", "1.0"))
 geo = geo + (forms * 1.85 + forms2 + 0.5 * forms4) * float(os.environ.get("HERO_FORMS", "1.0"))          # (the bone under his face a quarter stronger, the folds of his age half again: at 1.5 he still read as a boy in the game)
 # his hair lies closer to his head (owner's pictures: a short cut, 1-2 cm on top; the scan's hair stood up as a tall block
 # with a quiff over his forehead): the top taken in, from nothing at the hairline, most at the front
 # (owner, Dec 2026, his two new photographs: the top is fuller than that - dense, standing a little, the sides faded
 # short. Taken in by nothing now, and the top raised a little instead, most over the crown's front.)
-geo = geo + float(os.environ.get("HERO_HAIRLIFT", "0.0035")) * sstep(hlF0 + 0.004, hlF0 + 0.030, Hh) * sstep(-0.10, -0.02, D) * hw * ok
+# (owner, 8 Dec 2026, his desert picture: a short neat cut. Measured from between his eyes the top of his head stands
+# 118 mm high, a man's skull and 1.5-2 cm of hair - not too tall; but the front of the hair rose straight up from the
+# hairline to 104 mm right over his eyes, a wall with a flat top: the quiff. The lift is taken off and that front
+# corner rounded back toward the skull, most at the corner, nothing at the hairline or over the crown.)
+geo = geo - float(os.environ.get("HERO_HAIRROUND", "0.0110")) * sstep(-0.050, -0.005, D) * sstep(hlF0 + 0.012, hlF0 + 0.040, Hh) * hw * ok
+geo = geo + float(os.environ.get("HERO_HAIRLIFT", "0.0")) * sstep(hlF0 + 0.004, hlF0 + 0.030, Hh) * sstep(-0.10, -0.02, D) * hw * ok
 geo = geo - float(os.environ.get("HERO_HAIRDROP", "0.0")) * sstep(hlF0 + 0.002, hlF0 + 0.030, Hh) * (0.65 + 0.35 * sstep(-0.09, 0.0, D)) * ok
 # The lump on the back of his neck (owner, Dec 2026; measured: between 95 and 130 mm under his eyes the scan stands 6-8
 # mm further back than the line from his skull to the collar - the scan's own collar, under which the neck was sewn

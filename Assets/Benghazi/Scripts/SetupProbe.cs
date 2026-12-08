@@ -104,6 +104,8 @@ public class SetupProbe : MonoBehaviour
         CharacterPreview.HoldYaw = float.NaN; CharacterPreview.Aim(0, 0);
         L("the man on show: " + CharacterPreview.Info);
         C($"his hands drawn in from the glove's padding: {SoldierUniform.SlimInfo}", SoldierUniform.SlimInfo.Contains("vertices drawn in"));
+        C($"his forearms a fit man's, wider than deep, tapering to the wrist (right, width x depth): {SoldierUniform.ForearmInfo}", SoldierUniform.ForearmInfo.Contains("points"));
+        C($"his upper arms a fit man's, biceps and triceps filled, deeper than high (right, front-back x up-down): {SoldierUniform.UpperArmInfo}", SoldierUniform.UpperArmInfo.Contains("points"));
         C($"his fingers a man's, not the glove's tubes (right hand, width x depth): {SoldierUniform.FingerInfo}", SoldierUniform.FingerInfo.Contains("I ") && SoldierUniform.FingerInfo.Contains("L "));
         // the page as the owner asked for it (8 Dec 2026): no role cards, one large viewport the player turns by hand, in to his face and back
         CharacterPreview.ResetView(); yield return null; yield return null;

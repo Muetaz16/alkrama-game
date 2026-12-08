@@ -391,6 +391,54 @@ public static class HeroHead
         Debug.Log("[hero head] pictures in " + OutDir);
     }
 
+    /// <summary>His arms and waist only, without the game (owner, 8 Dec 2026: "test the parts being changed by eye, not the
+    /// whole game"): the desert shirt long and rolled, from his side, front, three-quarters and back, chest to knee, under
+    /// a plain light: ../hero_head/arm_{long|rolled}_{view}.png and the forearm close up, arm_rolled_forearm.png.
+    /// Prints the arm's measures (the same pass as the game's: SoldierUniform.Dress).</summary>
+    [MenuItem("Tools/Hero: arm and waist pictures")]
+    public static void ArmShots()
+    {
+        Bind();
+        Directory.CreateDirectory(OutDir);
+        var camGo = new GameObject("cam"); var cam = camGo.AddComponent<Camera>(); cam.fieldOfView = 22; cam.nearClipPlane = 0.05f; cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = new Color(0.80f, 0.80f, 0.79f);
+        var lightGo = new GameObject("sun"); var lt = lightGo.AddComponent<Light>(); lt.type = LightType.Directional; lt.intensity = 1.2f; lt.color = Color.white; lt.shadows = LightShadows.Soft;
+        var amb = (RenderSettings.ambientMode, RenderSettings.ambientLight);
+        RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat; RenderSettings.ambientLight = new Color(0.60f, 0.60f, 0.61f);
+        foreach (bool rolled in new[] { false, true })
+        {
+            var inst = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(SoldierSetup.PrefabPath));
+            var anim = inst.GetComponentInChildren<Animator>();
+            foreach (var t in inst.GetComponentsInChildren<Transform>(true)) if (t.name == "Rifle" || t.name == "Sniper" || t.name == "Knife" || t.name == "Launcher" || t.name == "PKM") t.gameObject.SetActive(false);
+            SoldierUniform.Dress(anim.gameObject, SoldierUniform.Hero, rolled);
+            var chest = anim.GetBoneTransform(HumanBodyBones.Chest); var hips = anim.GetBoneTransform(HumanBodyBones.Hips);
+            // the arms let down to his sides, as he stands in the owner's picture (the prefab is in its bind pose, arms out;
+            // seen from his side the arm stood in front of the lens)
+            foreach (var (bone, s) in new[] { (HumanBodyBones.RightUpperArm, 1f), (HumanBodyBones.LeftUpperArm, -1f) })
+            {
+                var ua = anim.GetBoneTransform(bone); var la = anim.GetBoneTransform(bone == HumanBodyBones.RightUpperArm ? HumanBodyBones.RightLowerArm : HumanBodyBones.LeftLowerArm); if (!ua || !la) continue;
+                var now = (la.position - ua.position).normalized; var want = (inst.transform.right * s * 0.30f - Vector3.up * 0.95f + inst.transform.forward * 0.04f).normalized;
+                ua.rotation = Quaternion.FromToRotation(now, want) * ua.rotation;
+            }
+            var fa = anim.GetBoneTransform(HumanBodyBones.RightLowerArm);
+            Vector3 c = Vector3.Lerp(chest.position, hips.position, 0.55f), f = inst.transform.forward, r = inst.transform.right;
+            var views = new System.Collections.Generic.List<(string, Vector3, Vector3, float)> { ("side", r, c, 2.6f), ("front", f, c, 2.6f), ("three", (f + r).normalized, c, 2.6f), ("back", -f, c, 2.6f) };
+            if (fa) { var ua = anim.GetBoneTransform(HumanBodyBones.RightUpperArm); views.Add(("arm", (r + f * 0.25f).normalized, Vector3.Lerp(ua.position, anim.GetBoneTransform(HumanBodyBones.RightHand).position, 0.5f), 1.6f)); views.Add(("armfront", (f + r * 0.15f).normalized, Vector3.Lerp(ua.position, anim.GetBoneTransform(HumanBodyBones.RightHand).position, 0.5f), 1.6f)); }
+            foreach (var (name, dir, at, dist) in views)
+            {
+                cam.transform.position = at + dir * dist + Vector3.up * 0.05f; cam.transform.LookAt(at);
+                lightGo.transform.rotation = Quaternion.LookRotation(-(dir + Vector3.up * 0.5f + Vector3.Cross(Vector3.up, dir) * 0.4f).normalized);
+                var rt = new RenderTexture(900, 1100, 24) { antiAliasing = 4 }; cam.targetTexture = rt; cam.aspect = 900f / 1100f; cam.Render();
+                RenderTexture.active = rt; var tex = new Texture2D(900, 1100, TextureFormat.RGB24, false); tex.ReadPixels(new Rect(0, 0, 900, 1100), 0, 0); tex.Apply();
+                File.WriteAllBytes($"{OutDir}/arm_{(rolled ? "rolled" : "long")}_{name}.png", tex.EncodeToPNG());
+                RenderTexture.active = null; cam.targetTexture = null; Object.DestroyImmediate(rt); Object.DestroyImmediate(tex);
+            }
+            Object.DestroyImmediate(inst);
+        }
+        RenderSettings.ambientMode = amb.ambientMode; RenderSettings.ambientLight = amb.ambientLight;
+        Object.DestroyImmediate(camGo); Object.DestroyImmediate(lightGo);
+        Debug.Log($"[hero arms] forearm: {SoldierUniform.ForearmInfo} {SoldierUniform.ForearmSlices} | upper arm: {SoldierUniform.UpperArmInfo} | wrist: {SoldierUniform.WristInfo} | pictures in {OutDir}");
+    }
+
     /// <summary>The head's material on its own texture, once Tools/hero_head.py has painted it.</summary>
     [MenuItem("Tools/Hero head: use its texture")]
     public static void Bind()

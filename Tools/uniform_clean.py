@@ -16,7 +16,7 @@ from scipy import ndimage
 from scipy.spatial import cKDTree
 RAS = sys.argv[1]; TEX = "Assets/Benghazi/Characters/Soldier/Textures/"; OUT = "Assets/Benghazi/Resources/Uniform/"
 NECK_Y, V_HALF, V_LOW, V_TOP, HEM = -0.02, 50.0, 1.468, 1.553, 0.985          # as in hero_uniform.py
-SKIN = np.array([0.841, 0.698, 0.627], np.float32)          # (his face's colour, Tools/hero_head.py)
+SKIN = np.array([0.700, 0.503, 0.398], np.float32)          # (8 Dec 2026, a shade deeper (x0.92): beside his picture the in-game face still read pale and pink) (owner, 8 Dec 2026, his full picture in the desert shirt: olive-brown, G/R 0.70-0.72 and B/R 0.55-0.59 on his cheek and forearm - was 0.760 0.578 0.486 from the lit forehead, and before that 0.841 0.698 0.627)
 def load(path, n): return np.asarray(Image.open(path).convert("RGB").resize((n, n), Image.LANCZOS))[::-1].astype(np.float32) / 255      # row 0 = v 0
 def save(a, path): Image.fromarray((np.clip(a[::-1], 0, 1) * 255).astype(np.uint8)).save(path)
 

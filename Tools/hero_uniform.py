@@ -37,7 +37,8 @@ PAD_D, PAD, PAD_L = (hexc("#3B3A2B"), hexc("#7C7658"), hexc("#A39C7C")) if CAMO 
 SOLE = hexc("#2A251E"); SOLE_Z = 0.022
 HEM = 0.985          # the shirt's lower edge (bind pose, metres)
 NECK_Y = -0.02; V_HALF = 50.0; V_LOW = 1.468; V_TOP = 1.553      # the neck's middle (bind pose), and the collar's opening: its half angle, the top button, the top of the stand
-SKIN = np.array([0.841, 0.698, 0.627], np.float32)      # his face's own colour (warmed with it to his new front photograph, Dec 2026) (Tools/hero_head.py: fair since 7 Dec 2026, when it was matched to his photographs - the forearm had stayed at the old 0.635 0.503 0.435 and read a quarter darker than his neck; owner: "make it one with his face"). It was 0.81 of it ("a shade more sun"): beside the coyote carrier the forearm then read a third darker than his cheek in the game (measured in the set-up screen, Dec 2026)
+SKIN = np.array([0.700, 0.503, 0.398], np.float32)      # (8 Dec 2026, a shade deeper (x0.92): beside his picture the in-game face still read pale and pink) (owner, 8 Dec 2026, his full picture in the desert shirt: olive-brown, G/R 0.70-0.72 and B/R 0.55-0.59 on his cheek and forearm - was 0.760 0.578 0.486 from the lit forehead, and before that 0.841 0.698 0.627)
+#      # his face's own colour (warmed with it to his new front photograph, Dec 2026) (Tools/hero_head.py: fair since 7 Dec 2026, when it was matched to his photographs - the forearm had stayed at the old 0.635 0.503 0.435 and read a quarter darker than his neck; owner: "make it one with his face"). It was 0.81 of it ("a shade more sun"): beside the coyote carrier the forearm then read a third darker than his cheek in the game (measured in the set-up screen, Dec 2026)
 
 # 3-D value noise (a hashed lattice, smoothstep between), and its octaves
 rng = np.random.default_rng(1977); PERM = rng.permutation(256); PERM = np.concatenate([PERM, PERM]); VAL = rng.random(256).astype(np.float32)
@@ -133,7 +134,7 @@ for mat, name in ((0, "1001"), (1, "1002")):
         print(f"[hero uniform] {name}: cargo pockets {int((pocket > 0.5).sum())} texels, flaps {int((flap > 0.5).sum())}")
         if ROLLED:
             ax = np.abs(pos[..., 0])                              # the arms run out along x in the bind pose: elbow pad about 0.43, glove from 0.63
-            skinw = np.clip((ax - 0.395) / 0.006, 0, 1) * cl; cuff = np.clip((ax - 0.362) / 0.004, 0, 1) * np.clip((0.398 - ax) / 0.004, 0, 1) * cl      # (rolled above the elbow, as in his pictures: the pad sits on the bare arm; under it the roll was hidden)
+            skinw = np.clip((ax - 0.475) / 0.005, 0, 1) * cl; cuff = np.clip((ax - 0.415) / 0.004, 0, 1) * np.clip((0.478 - ax) / 0.004, 0, 1) * cl      # (8 Dec 2026, his full desert picture: the roll sits just above the elbow, a band as deep as a hand is wide - it ended halfway up his upper arm and read as a short sleeve; was skin from 0.395, cuff 0.362-0.398. Measured on him in the game against his forearm: the elbow's point is at 0.495 on this sheet, not 0.445 - the roll is set 2 cm above it)      # (rolled above the elbow, as in his pictures: the pad sits on the bare arm; under it the roll was hidden)
             pp = pos.reshape(-1, 3).astype(np.float64)
             mott = (1 + 0.05 * (fbm(pp * 60.0 + 3.0, 3) - 0.5) + 0.03 * (fbm(pp * 400.0, 2) - 0.5)).reshape(pos.shape[:2])
             under = 1 - 0.10 * np.clip(-(pos[..., 2] - 1.39) / 0.03, 0, 1)                             # the under-side of the forearm a little paler-shadowed
@@ -146,15 +147,25 @@ for mat, name in ((0, "1001"), (1, "1002")):
             tend = ((1 - np.abs(2 * fbm(pp * np.array([3.0, 70.0, 70.0]) + 77.0, 1) - 1)) ** 4).reshape(pos.shape[:2]) * np.clip((ax - 0.60) / 0.04, 0, 1)
             hairn = fbm(pp * np.array([55.0, 700.0, 700.0]) + 23.0, 2).reshape(pos.shape[:2])
             hair = np.clip((hairn - 0.60) / 0.08, 0, 1) * (0.35 + 0.65 * out_side) * along
-            elbow = np.exp(-((ax - 0.445) / 0.022) ** 2) * np.clip(-(pos[..., 2] + 0.035) / 0.03, 0, 1)
+            elbow = np.exp(-((ax - 0.495) / 0.022) ** 2) * np.clip(-(pos[..., 2] + 0.035) / 0.03, 0, 1)
             tone = mott * under * (1 + 0.05 * grain) * (1 - 0.05 * vein) * (1 - 0.16 * hair) * (1 - 0.08 * elbow)
             sk = SKIN[None, None, :] * tone[..., None]
-            sk = sk * (1 + (np.array([-0.020, 0.004, 0.030], np.float32) * vein[..., None]) + (np.array([0.035, -0.010, -0.025], np.float32) * elbow[..., None]))
-            SKINH = (0.00006 * grain + 0.00030 * vein + 0.00035 * tend + 0.00012 * elbow * (fbm(pp * 250.0, 2).reshape(pos.shape[:2]) - 0.5)).astype(np.float32) * skinw
+            sk = sk * (1 + (np.array([-0.030, 0.006, 0.045], np.float32) * vein[..., None]) + (np.array([0.035, -0.010, -0.025], np.float32) * elbow[..., None]))
+            SKINH = (0.00006 * grain + 0.00045 * vein + 0.00035 * tend + 0.00012 * elbow * (fbm(pp * 250.0, 2).reshape(pos.shape[:2]) - 0.5)).astype(np.float32) * skinw
             print(f"[hero uniform] {name}: forearm skin - veins over {(vein * skinw > 0.3).mean() * 100:.2f} % of the sheet, hair {(hair * skinw > 0.3).mean() * 100:.2f} %, elbow {(elbow * skinw > 0.3).mean() * 100:.2f} %")
             col = col * (1 - skinw[..., None]) + sk * skinw[..., None]
-            col = col * (1 - 0.38 * cuff[..., None] * (0.5 + 0.5 * np.sin(ax * 1400.0))[..., None])        # the cuff: the roll's turns, darker in their folds
-            ROLLMASK = skinw
+            # the cuff: the cloth turned inside out, so its print is pale and plain; three turns, each shaded where it folds
+            # under the next, the lowest edge throwing a shadow on the skin below (it read as a few dark lines on the print)
+            cm = cuff > 0.5; plain = (col[cm].mean(0) * 1.10 + 0.03) if cm.any() else col.mean((0, 1))
+            plain = plain.mean() * 0.35 + plain * 0.65
+            turn = 0.5 + 0.5 * np.cos((ax - 0.415) / 0.063 * 3 * 2 * np.pi)
+            col = col * (1 - 0.75 * cuff[..., None]) + (plain[None, None, :] * (mott * (0.86 + 0.14 * turn))[..., None]) * (0.75 * cuff[..., None])
+            col = col * (1 - 0.22 * cuff * np.clip(1 - turn, 0, 1) ** 3)[..., None]
+            below = np.clip((ax - 0.478) / 0.004, 0, 1) * np.clip((0.492 - ax) / 0.014, 0, 1) * cl
+            col = col * (1 - 0.25 * below)[..., None]
+            SKINH = SKINH + (0.0016 * cuff * (0.55 + 0.45 * turn)).astype(np.float32)
+            print(f"[hero uniform] {name}: rolled sleeve - skin from 0.475, the cuff 0.415-0.478 in {int(cm.sum())} texels")
+            ROLLMASK = np.maximum(skinw, cuff)          # (the cuff too: its own folds, not the sleeve's print relief, in the normal map)
         # the soldier's own neck and head under the scan: where a bit of it shows at the nape (behind the scan's
         # neck) it must read as the shadow under his hair, not as light camouflage
         nape = np.clip((pos[..., 2] - 1.555) / 0.03, 0, 1) * cl

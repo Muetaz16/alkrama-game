@@ -37,6 +37,9 @@ public class InfilProbe : MonoBehaviour
         dir = Path.GetFullPath(Path.Combine(Application.dataPath, "../../../unity_shots_urp")); Directory.CreateDirectory(dir);
         foreach (var f in Directory.GetFiles(dir, "infil_*.png")) File.Delete(f);
         log = new StreamWriter(Path.Combine(dir, "infilprobe.log"));
+        // (8 Dec 2026: runs ended part-way, cleanly and at different times - who asked: a script's Application.Quit shows
+        //  its caller here; a window closed from outside shows none)
+        Application.wantsToQuit += () => { try { L($"quitting at {Time.realtimeSinceStartup:F0} s; asked by: {System.Environment.StackTrace.Replace("\n", " | ").Substring(0, Mathf.Min(700, System.Environment.StackTrace.Length))}"); log?.Flush(); } catch { } return true; };
         int level = 0; var args = System.Environment.GetCommandLineArgs();
         for (int i = 0; i < args.Length - 1; i++) if (args[i] == "-level") int.TryParse(args[i + 1], out level);
 
@@ -226,7 +229,7 @@ public class InfilProbe : MonoBehaviour
                 PlayerBodyPose.GunTorsoClear = PlayerBodyPose.GunTorsoDeep = 9f; PlayerBodyPose.GunTorsoPushes = 0;
                 yield return new WaitForSeconds(1f);
                 float restClear = PlayerBodyPose.GunTorsoDeep; int restPush = PlayerBodyPose.GunTorsoPushes;
-                L($"third person, at rest at the ready: the rifle {(restClear < 8f ? (restClear * 100f).ToString("F1") + " cm" : "-")} clear of his trunk, pushed on {restPush} frames - {(restClear < 8f && restPush == 0 ? "PASS" : restClear >= 8f ? "NOT MEASURED" : "FAIL (pushed at rest: the trunk is drawn too big)")}");
+                L($"third person, at rest at the ready: the rifle {(restClear < 8f ? (restClear * 100f).ToString("F1") + " cm" : "-")} clear of his trunk, pushed on {restPush} frames (nearest at: {PlayerBodyPose.GunTorsoAt}) - {(restClear < 8f && restPush == 0 ? "PASS" : restClear >= 8f ? "NOT MEASURED" : "FAIL (pushed at rest: the trunk is drawn too big)")}");
                 PlayerBodyPose.GunTorsoClear = PlayerBodyPose.GunTorsoDeep = 9f; PlayerBodyPose.GunTorsoPushes = 0; float yawBase = rig.yaw;
                 for (float ts = 0; ts < 3f; ts += Time.deltaTime) { rig.yaw = yawBase + Mathf.Sin(ts * 2.4f) * 80f; if (phT && phT.Health < 60f) phT.Heal(100f); yield return null; }
                 rig.yaw = yawBase;

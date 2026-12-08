@@ -125,6 +125,39 @@ public static class HeroDiag
             Debug.Log("[elbow weights] " + sb);
         }
     }
+    /// The right wrist in the hand's own frame (along the hand, across the palm, through it; cm), every point from 14 cm
+    /// behind the wrist to 6 cm past it: its weights on the hand and the forearm, its welded shell and its uv
+    /// (batch: -executeMethod HeroDiag.WristShells -> ../hero_head/wrist_v.txt, wrist_t.txt).
+    public static void WristShells()
+    {
+        var inst = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(SoldierSetup.PrefabPath));
+        var an = inst.GetComponentInChildren<Animator>(); SkinnedMeshRenderer r = null;
+        foreach (var x in inst.GetComponentsInChildren<SkinnedMeshRenderer>(true)) if (x.sharedMesh && x.sharedMesh.name.StartsWith("PlayerBody")) { r = x; break; }
+        var mesh = r.sharedMesh; var bones = r.bones; var bind = mesh.bindposes; var v = mesh.vertices; var bw = mesh.boneWeights; var uv = mesh.uv;
+        int Ix(HumanBodyBones b) { var t = an.GetBoneTransform(b); return t ? System.Array.IndexOf(bones, t) : -1; }
+        int hi = Ix(HumanBodyBones.RightHand), mi = Ix(HumanBodyBones.RightMiddleProximal), ii = Ix(HumanBodyBones.RightIndexProximal), li = Ix(HumanBodyBones.RightLittleProximal), fi = Ix(HumanBodyBones.RightLowerArm);
+        var H = bind[hi]; Vector3 InHand(int bi) => H.MultiplyPoint3x4(bind[bi].inverse.MultiplyPoint3x4(Vector3.zero));
+        Vector3 pm = InHand(mi); float u = pm.magnitude / 0.095f; Vector3 Ax = pm.normalized, S = Vector3.ProjectOnPlane(InHand(ii) - InHand(li), Ax).normalized, Nn = Vector3.Cross(Ax, S);
+        var hand = new System.Collections.Generic.HashSet<int>(); for (int k = 0; k < bones.Length; k++) if (bones[k] && bones[k].IsChildOf(bones[hi])) hand.Add(k);
+        float Wset(BoneWeight w, System.Func<int, bool> f) => (f(w.boneIndex0) ? w.weight0 : 0) + (f(w.boneIndex1) ? w.weight1 : 0) + (f(w.boneIndex2) ? w.weight2 : 0) + (f(w.boneIndex3) ? w.weight3 : 0);
+        var ci = System.Globalization.CultureInfo.InvariantCulture; var map = new System.Collections.Generic.Dictionary<int, int>(); var sv = new StringBuilder(); var st = new StringBuilder();
+        var A = new Vector3[v.Length]; for (int k = 0; k < v.Length; k++) { var p = H.MultiplyPoint3x4(v[k]) / u; A[k] = new Vector3(Vector3.Dot(p, Ax), Vector3.Dot(p, S), Vector3.Dot(p, Nn)) * 100f; }
+        bool In(int k) => A[k].x > -14f && A[k].x < 6f && new Vector2(A[k].y, A[k].z).magnitude < 9f;
+        for (int sub = 0; sub < mesh.subMeshCount; sub++)
+        {
+            var tri = mesh.GetTriangles(sub);
+            for (int t = 0; t < tri.Length; t += 3)
+            {
+                if (!In(tri[t]) || !In(tri[t + 1]) || !In(tri[t + 2])) continue;
+                for (int e = 0; e < 3; e++) { int i = tri[t + e]; if (!map.ContainsKey(i)) { map[i] = map.Count; var w = bw[i]; sv.AppendLine(string.Format(ci, "{0:F3} {1:F3} {2:F3} {3:F3} {4:F3} {5:F5} {6:F5} {7}", A[i].x, A[i].y, A[i].z, Wset(w, b => hand.Contains(b)), Wset(w, b => b == fi), uv[i].x, uv[i].y, i)); } }
+                st.AppendLine(map[tri[t]] + " " + map[tri[t + 1]] + " " + map[tri[t + 2]] + " " + sub);
+            }
+        }
+        System.IO.File.WriteAllText("D:/Alkarama/hero_head/wrist_v.txt", sv.ToString()); System.IO.File.WriteAllText("D:/Alkarama/hero_head/wrist_t.txt", st.ToString());
+        Object.DestroyImmediate(inst);
+        Debug.Log($"[hero diag] wrist: {map.Count} points, unit {u:F4}");
+    }
+
     public static void ArmDump()
     {
         var mesh = AssetDatabase.LoadAssetAtPath<Mesh>("Assets/Benghazi/Characters/Player/PlayerBody.asset");

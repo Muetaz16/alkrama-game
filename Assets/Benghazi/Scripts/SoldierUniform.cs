@@ -195,6 +195,10 @@ public static class SoldierUniform
             }
             sb.Append($"{(L ? "left" : "right")}: wrist {wristW0 * 100:F1} x {wristT0 * 100:F1} cm -> {wristW1 * 100:F1} x {wristT1 * 100:F1}; ");
             moved += ShapeFingers(L, v, bw, bones, bind, H, u, Nn, Ix, sb, fingerMoved);
+            moved += ShapeForearm(L, v, bw, H, u, S, InHand(fi), fi, handB, sb, fingerMoved);
+            int ua = Ix(L ? HumanBodyBones.LeftUpperArm : HumanBodyBones.RightUpperArm);
+            if (ua >= 0) moved += ShapeUpperArm(L, v, bw, H, u, InHand(ua), InHand(fi), ua, sb, fingerMoved);
+            moved += LayWristBand(L, mesh, v, H, u, S, Nn, Ax, sb, fingerMoved);
         }
         if (moved == 0) { SlimInfo = "no hand found"; return null; }
         var nr = mesh.normals; if (nr.Length == v.Length) { FingerNormals(mesh, v, nr, fingerMoved); }
@@ -285,6 +289,238 @@ public static class SoldierUniform
         }
         sb.Append($"{(L ? "left" : "right")} fingers {line}");
         if (!L) FingerInfo = line.ToString();
+        return moved;
+    }
+
+    // HIS FOREARMS (owner, 8 Dec 2026, his picture in the desert shirt, sleeves rolled: "a muscular, balanced build,
+    // 184 cm / 85 kg, the forearm and upper arm brought out without bulk"). Measured on the mesh the forearm was round
+    // under the elbow (85 x 85 mm) and pinched to about 60 mm by its middle - a tube and then a wrist. A fit man's is
+    // wider than deep from the elbow down, fullest a fifth of the way along (the brachioradialis on the thumb's side,
+    // the flexors under it), then tapers steadily to a flat wrist. Each 5 % slice of the forearm, elbow to wrist, is
+    // drawn or eased about its own middle toward that profile (never more than 0.85..1.22 of itself), the thumb side's
+    // muscle a little fuller in the upper third and the flexors under the palm side; nothing above the elbow's turn and
+    // eased out before the wrist, where the hand's own pass (MakeSlim) takes over. Positions only.
+    static readonly float[] ArmT = { 0f, 0.2f, 0.4f, 0.6f, 0.8f, 1f };
+    static readonly float[] ArmWmm = { 96f, 100f, 90f, 78f, 66f, 62f }, ArmDmm = { 86f, 86f, 75f, 62f, 50f, 46f };      // (owner, 8 Dec 2026, beside his picture: the forearm read flat and thin - the depth under the elbow had been pressed from 87 to 75 mm; now as deep as it is, and fuller: a fit forearm 30 cm round under the elbow)
+    public static string ForearmInfo = "", ForearmSlices = "";
+    static int ShapeForearm(bool L, Vector3[] v, BoneWeight[] bw, Matrix4x4 H, float u, Vector3 S, Vector3 elbow, int fi,
+        System.Collections.Generic.HashSet<int> handB, System.Text.StringBuilder sb, bool[] flag)
+    {
+        float len = elbow.magnitude; if (len < 0.05f * u) return 0;
+        Vector3 ax = -elbow / len;                                  // elbow -> wrist (the wrist is the hand's origin)
+        Vector3 sf = Vector3.ProjectOnPlane(S, ax).normalized;      // across: from the little finger's side to the thumb's
+        Vector3 nf = Vector3.Cross(ax, sf);
+        if (Vector3.Dot(nf, H.MultiplyVector(Vector3.up)) < 0) nf = -nf;      // the back of the forearm (palms down in the bind pose)
+        var Hi = H.inverse;
+        var ks = new System.Collections.Generic.List<int>(); var ts = new System.Collections.Generic.List<float>(); var rs = new System.Collections.Generic.List<Vector2>();
+        for (int k = 0; k < v.Length; k++)
+        {
+            var w = bw[k]; float wf = (w.boneIndex0 == fi ? w.weight0 : 0) + (w.boneIndex1 == fi ? w.weight1 : 0) + (w.boneIndex2 == fi ? w.weight2 : 0) + (w.boneIndex3 == fi ? w.weight3 : 0);
+            if (wf < 0.5f) continue;
+            var p = H.MultiplyPoint3x4(v[k]) - elbow; float t = Vector3.Dot(p, ax) / len;
+            if (t < -0.05f || t > 0.95f) continue;
+            var r = Vector3.ProjectOnPlane(p, ax); if (r.magnitude > 0.09f * u) continue;
+            ks.Add(k); ts.Add(t); rs.Add(new Vector2(Vector3.Dot(r, sf), Vector3.Dot(r, nf)));
+        }
+        if (ks.Count < 30) return 0;
+        const int N = 20; var lo = new Vector2[N]; var hi = new Vector2[N]; var cnt = new int[N];
+        for (int b = 0; b < N; b++) { lo[b] = new Vector2(9, 9); hi[b] = new Vector2(-9, -9); }
+        int Bn(float t) => Mathf.Clamp(Mathf.FloorToInt((t + 0.05f) / 1.0f * N), 0, N - 1);
+        for (int q = 0; q < ks.Count; q++) { int b = Bn(ts[q]); lo[b] = Vector2.Min(lo[b], rs[q]); hi[b] = Vector2.Max(hi[b], rs[q]); cnt[b]++; }
+        // the slices' sizes smoothed along the arm (a coarse mesh: a slice may catch only one side of the arm)
+        var size = new Vector2[N]; var mid = new Vector2[N];
+        for (int b = 0; b < N; b++)
+        {
+            Vector2 acc = Vector2.zero, cm = Vector2.zero; float wsum = 0;
+            for (int d = -1; d <= 1; d++) { int c = b + d; if (c < 0 || c >= N || cnt[c] < 4) continue; float ww = d == 0 ? 2f : 1f; acc += (hi[c] - lo[c]) * ww; cm += (hi[c] + lo[c]) * 0.5f * ww; wsum += ww; }
+            size[b] = wsum > 0 ? acc / wsum : Vector2.zero; mid[b] = wsum > 0 ? cm / wsum : Vector2.zero;
+        }
+        float Prof(float[] arr, float t) { t = Mathf.Clamp01(t); int i = Mathf.Min((int)(t / 0.2f), 4); return Mathf.Lerp(arr[i], arr[i + 1], (t - ArmT[i]) / 0.2f); }
+        int moved = 0; var line = new System.Text.StringBuilder();
+        float[] at = { 0.2f, 0.5f, 0.8f }; var before = new Vector2[3]; var after = new Vector2[3];
+        for (int q = 0; q < ks.Count; q++)
+        {
+            float t = ts[q]; int b = Bn(t); var sz = size[b] / u * 1000f; if (sz.x < 20 || sz.y < 20) continue;
+            float fw = Mathf.Clamp(Prof(ArmWmm, t) / sz.x, 0.85f, 1.30f), fd = Mathf.Clamp(Prof(ArmDmm, t) / sz.y, 0.85f, 1.24f);          // (0.85 below: the mesh's own bump 40-45 % down, 82 mm deep between 79 and 77, is drawn down to the line)
+            float ease = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(-0.05f, 0.08f, t)) * (1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.84f, 0.98f, t)));          // (on to the wrist, 8 Dec 2026: eased out from 68 %, the last third stayed 48 x 39 mm, thinner than the cuff of the hand under it - a ring with an edge round his wrist)
+            var c = mid[b]; var r = rs[q]; var rel = r - c;
+            // the muscle bellies: the thumb side's (brachioradialis, over the top) and the flexors under the palm side
+            float belly = Mathf.Exp(-Mathf.Pow((t - 0.22f) / 0.16f, 2));
+            float ang = Mathf.Atan2(rel.y, rel.x);                  // 0 = thumb side, +90 = back, -90 = palm side
+            float br = Mathf.Max(0, Mathf.Cos(ang - 0.6f)), fl = Mathf.Max(0, Mathf.Cos(ang + 1.9f));
+            float kx = Mathf.Lerp(1, fw, ease) * (1 + 0.08f * belly * br * ease), ky = Mathf.Lerp(1, fd, ease) * (1 + 0.06f * belly * fl * ease);
+            var r2 = c + new Vector2(rel.x * kx, rel.y * ky);
+            if ((r2 - r).sqrMagnitude < 1e-12f) continue;
+            v[ks[q]] = Hi.MultiplyPoint3x4(H.MultiplyPoint3x4(v[ks[q]]) + sf * (r2.x - r.x) + nf * (r2.y - r.y)); flag[ks[q]] = true; moved++;
+            for (int j = 0; j < 3; j++) if (b == Bn(at[j])) { before[j] = sz; after[j] = new Vector2(sz.x * kx, sz.y * ky); }
+        }
+        for (int j = 0; j < 3; j++) line.Append($"{at[j] * 100:F0}%: {before[j].x:F0}x{before[j].y:F0}->{after[j].x:F0}x{after[j].y:F0} mm; ");
+        if (!L) { var sl = new System.Text.StringBuilder(" slices"); for (int b = 0; b < N; b++) { var z = size[b] / u * 1000f; sl.Append($" {b * 5 - 5}:{z.x:F0}x{z.y:F0}({cnt[b]})"); } ForearmSlices = sl.ToString(); }
+        sb.Append($"{(L ? "left" : "right")} forearm {line}");
+        if (!L) ForearmInfo = $"{moved} points, " + line;
+        return moved;
+    }
+
+    // HIS WRIST (owner, 8 Dec 2026, beside his picture with the sleeves rolled: a bare wrist; "yes, the wrist"). The wrist
+    // is three pieces of the model that do not join: the forearm, open 1.5 cm behind the wrist; the hand, open 0.6 cm past
+    // it; and between them a band 4 cm long (the glove's cuff) that overlaps both and stood out of both - a ring with an
+    // edge round his wrist, wider than the arm above it and the hand below. Measured on the mesh (HeroDiag.WristShells).
+    // The band is found as its own piece (its points joined by its triangles, where they meet in place) and laid, round
+    // him at every angle, onto a line from the forearm's end to the hand's start: flush with them across the gap, its two
+    // ends tucked 1 mm under the forearm and the hand so neither edge shows. Positions only (its normals are made again
+    // from its moved surface with the fingers').
+    public static string WristInfo = "";
+    static int LayWristBand(bool L, Mesh mesh, Vector3[] v, Matrix4x4 H, float u, Vector3 S, Vector3 Nn, Vector3 Ax, System.Text.StringBuilder sb, bool[] flag)
+    {
+        // the points round the wrist, in the hand's frame (metres): along the hand, across the palm, through it
+        var at = new System.Collections.Generic.Dictionary<int, Vector3>();
+        for (int k = 0; k < v.Length; k++)
+        {
+            var p = H.MultiplyPoint3x4(v[k]) / u; var q = new Vector3(Vector3.Dot(p, Ax), Vector3.Dot(p, S), Vector3.Dot(p, Nn));
+            if (q.x < -0.14f || q.x > 0.06f || new Vector2(q.y, q.z).magnitude > 0.09f) continue;
+            at[k] = q;
+        }
+        if (at.Count < 50) return 0;
+        // its pieces: joined by triangles, and where two points lie in one place (a seam of the layout)
+        var par = new System.Collections.Generic.Dictionary<int, int>(); foreach (var k in at.Keys) par[k] = k;
+        int Root(int a) { while (par[a] != a) { par[a] = par[par[a]]; a = par[a]; } return a; }
+        void Join(int a, int b) { int ra = Root(a), rb = Root(b); if (ra != rb) par[ra] = rb; }
+        var place = new System.Collections.Generic.Dictionary<Vector3Int, int>();
+        foreach (var k in at.Keys) { var key = Vector3Int.RoundToInt(v[k] * 5000f); if (place.TryGetValue(key, out int o)) Join(k, o); else place[key] = k; }
+        for (int sm = 0; sm < mesh.subMeshCount; sm++)
+        {
+            var tri = mesh.GetTriangles(sm);
+            for (int t = 0; t < tri.Length; t += 3)
+            {
+                int a = tri[t], b = tri[t + 1], c = tri[t + 2];
+                if (at.ContainsKey(a) && at.ContainsKey(b) && at.ContainsKey(c)) { Join(a, b); Join(b, c); }
+            }
+        }
+        int Most(float a0, float a1)
+        {
+            var n = new System.Collections.Generic.Dictionary<int, int>();
+            foreach (var kv in at) if (kv.Value.x >= a0 && kv.Value.x <= a1) { int r = Root(kv.Key); n.TryGetValue(r, out int c); n[r] = c + 1; }
+            int best = -1, bn = 0; foreach (var kv in n) if (kv.Value > bn) { bn = kv.Value; best = kv.Key; }
+            return best;
+        }
+        int band = Most(-0.012f, 0.002f), fore = Most(-0.06f, -0.04f), hand = Most(0.02f, 0.04f);
+        if (band < 0 || fore < 0 || hand < 0 || band == fore || band == hand) { sb.Append($"{(L ? "left" : "right")} wrist: no band of its own; "); return 0; }
+        // the forearm's end and the hand's start: their middles, and how far out they stand at each of 12 angles
+        const int Ang = 12; const float F0 = -0.035f, F1 = -0.015f, H0 = 0.006f, H1 = 0.020f;
+        Vector2 Mid(int piece, float a0, float a1) { Vector2 m = Vector2.zero; int n = 0; foreach (var kv in at) if (Root(kv.Key) == piece && kv.Value.x >= a0 && kv.Value.x <= a1) { m += new Vector2(kv.Value.y, kv.Value.z); n++; } return n > 0 ? m / n : Vector2.zero; }
+        Vector2 cf = Mid(fore, F0, F1), ch = Mid(hand, H0, H1);
+        float Angle(Vector2 d) { float g = Mathf.Atan2(d.y, d.x) / (2 * Mathf.PI) * Ang; return g < 0 ? g + Ang : g; }
+        float[] Out(int piece, float a0, float a1, Vector2 c)
+        {
+            var r = new float[Ang]; for (int g = 0; g < Ang; g++) r[g] = -1;
+            foreach (var kv in at) if (Root(kv.Key) == piece && kv.Value.x >= a0 && kv.Value.x <= a1) { var d = new Vector2(kv.Value.y, kv.Value.z) - c; int g = Mathf.RoundToInt(Angle(d)) % Ang; r[g] = Mathf.Max(r[g], d.magnitude); }
+            for (int pass = 0; pass < Ang; pass++) for (int g = 0; g < Ang; g++) if (r[g] < 0) { float a = r[(g + 1) % Ang], b = r[(g + Ang - 1) % Ang]; if (a > 0 || b > 0) r[g] = a > 0 && b > 0 ? (a + b) / 2 : Mathf.Max(a, b); }
+            return r;
+        }
+        // the line: from the forearm's end to the hand's start, each as it is (the hand's own start brought onto a line to
+        // the hand further on was tried the same day: the palm is 88 mm across 3.5 cm past the wrist, and its start crumpled)
+        const float HE = H0; Vector2 ch2 = ch;
+        float[] rf = Out(fore, F0, F1, cf), rh = Out(hand, H0, H1, ch);
+        float At(float[] r, float g) { int g0 = Mathf.FloorToInt(g) % Ang, g1 = (g0 + 1) % Ang; return Mathf.Lerp(r[g0], r[g1], g - Mathf.Floor(g)); }
+        int moved = 0; float worst = 0, before = 0, after = 0;
+        foreach (var (piece, upTo) in new[] { (band, 1f) })
+        {
+            var pts = new System.Collections.Generic.List<int>(); foreach (var kv in at) if (Root(kv.Key) == piece && kv.Value.x <= upTo) pts.Add(kv.Key);
+            var rel = new Vector2[pts.Count]; var tt = new float[pts.Count]; var gg = new float[pts.Count];
+            for (int q = 0; q < pts.Count; q++)
+            {
+                var p = at[pts[q]]; float t = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(F1, HE, p.x)); tt[q] = t;
+                rel[q] = new Vector2(p.y, p.z) - Vector2.Lerp(cf, ch2, t); gg[q] = Angle(rel[q]);
+            }
+            for (int q = 0; q < pts.Count; q++)
+            {
+                var p = at[pts[q]]; float env = 0;          // its outer face here: the farthest of the piece's points near it (each has an inner face too)
+                for (int o = 0; o < pts.Count; o++)
+                {
+                    if (Mathf.Abs(at[pts[o]].x - p.x) > 0.006f) continue;
+                    float dg = Mathf.Abs(gg[o] - gg[q]); dg = Mathf.Min(dg, Ang - dg); if (dg > 0.75f) continue;
+                    env = Mathf.Max(env, rel[o].magnitude);
+                }
+                if (env < 0.005f) continue;
+                // the band 1 mm under the forearm's end and under the hand's start where it runs beneath them
+                float tuck = piece != band ? 0f : 0.001f * (1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(-0.017f, -0.012f, p.x))) + 0.001f * Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.003f, 0.007f, p.x));
+                float want = Mathf.Lerp(At(rf, gg[q]), At(rh, gg[q]), tt[q]) - tuck; if (want <= 0.005f) continue;
+                float k = Mathf.Clamp(want / env, 0.6f, 1.3f);
+                if (piece == hand) k = Mathf.Lerp(k, 1f, Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.015f, HE, p.x)));
+                var c = Vector2.Lerp(cf, ch2, tt[q]); var n2 = c + rel[q] * k; var cur = c + rel[q];
+                var hp = H.MultiplyPoint3x4(v[pts[q]]);
+                v[pts[q]] = H.inverse.MultiplyPoint3x4(hp + (S * (n2.x - cur.x) + Nn * (n2.y - cur.y)) * u); flag[pts[q]] = true; moved++;
+                worst = Mathf.Max(worst, Mathf.Abs(k - 1)); if (piece == band && rel[q].magnitude >= env - 1e-5f) { before = Mathf.Max(before, env); after = Mathf.Max(after, env * k); }
+            }
+        }
+        var bandN = 0; foreach (var k in at.Keys) if (Root(k) == band) bandN++;
+        var rh0 = Out(hand, H0, H1, ch);
+        float mf = 0, mh = 0, mh0 = 0; for (int g = 0; g < Ang; g++) { mf = Mathf.Max(mf, rf[g]); mh = Mathf.Max(mh, rh[g]); mh0 = Mathf.Max(mh0, rh0[g]); }
+        string line = $"band {bandN} points laid ({moved} moved, at most {worst * 100:F0} %); widest {before * 2000:F0} -> {after * 2000:F0} mm across; forearm's end {mf * 2000:F0}, hand's start {mh0 * 2000:F0}";
+        sb.Append($"{(L ? "left" : "right")} wrist {line}; "); if (!L) WristInfo = line;
+        return moved;
+    }
+
+    // HIS UPPER ARMS (owner, 8 Dec 2026, beside his picture in the desert shirt: "fill the biceps and triceps - taut and
+    // balanced, strength and agility at 184 cm / 85 kg, no bulk"). A fit man's upper arm is about 36 cm round in a shirt:
+    // deeper front to back (the biceps in front, the triceps behind) than it is high, fullest a little past the middle
+    // (the biceps' belly at 60 % of the way to the elbow, the triceps' long head higher, at 40 %), narrowing to the
+    // elbow. Each 5 % slice from the shoulder to the elbow is filled about its own middle toward that profile - never
+    // less than it was, never more than 1.24 of itself front to back (1.15 up and down) - and eased out toward the shoulder's turn and the elbow's,
+    // where the joints bend. Positions only: no weight, UV or bone is touched.
+    static readonly float[] UpT = { 0f, 0.25f, 0.5f, 0.75f, 1f };
+    static readonly float[] UpDmm = { 112f, 118f, 120f, 110f, 96f }, UpHmm = { 110f, 106f, 102f, 96f, 88f };
+    public static string UpperArmInfo = "";
+    static int ShapeUpperArm(bool L, Vector3[] v, BoneWeight[] bw, Matrix4x4 H, float u, Vector3 shoulder, Vector3 elbow, int ua, System.Text.StringBuilder sb, bool[] flag)
+    {
+        var axv = elbow - shoulder; float len = axv.magnitude; if (len < 0.10f * u) return 0;
+        Vector3 ax = axv / len;
+        Vector3 fw = Vector3.ProjectOnPlane(H.MultiplyVector(Vector3.forward), ax).normalized;      // his front (the biceps' side)
+        Vector3 upv = Vector3.Cross(fw, ax); if (Vector3.Dot(upv, H.MultiplyVector(Vector3.up)) < 0) upv = -upv;
+        var Hi = H.inverse;
+        var ks = new System.Collections.Generic.List<int>(); var ts = new System.Collections.Generic.List<float>(); var rs = new System.Collections.Generic.List<Vector2>();
+        for (int k = 0; k < v.Length; k++)
+        {
+            var w = bw[k]; float wu = (w.boneIndex0 == ua ? w.weight0 : 0) + (w.boneIndex1 == ua ? w.weight1 : 0) + (w.boneIndex2 == ua ? w.weight2 : 0) + (w.boneIndex3 == ua ? w.weight3 : 0);
+            if (wu < 0.5f) continue;
+            var p = H.MultiplyPoint3x4(v[k]) - shoulder; float t = Vector3.Dot(p, ax) / len;
+            if (t < 0.05f || t > 0.95f) continue;
+            var r = Vector3.ProjectOnPlane(p, ax); if (r.magnitude > 0.10f * u) continue;
+            ks.Add(k); ts.Add(t); rs.Add(new Vector2(Vector3.Dot(r, fw), Vector3.Dot(r, upv)));
+        }
+        if (ks.Count < 30) { sb.Append($"{(L ? "left" : "right")} upper arm: {ks.Count} points only; "); return 0; }
+        const int N = 20; var lo = new Vector2[N]; var hi = new Vector2[N]; var cnt = new int[N];
+        for (int b = 0; b < N; b++) { lo[b] = new Vector2(9, 9); hi[b] = new Vector2(-9, -9); }
+        int Bn(float t) => Mathf.Clamp(Mathf.FloorToInt(t * N), 0, N - 1);
+        for (int q = 0; q < ks.Count; q++) { int b = Bn(ts[q]); lo[b] = Vector2.Min(lo[b], rs[q]); hi[b] = Vector2.Max(hi[b], rs[q]); cnt[b]++; }
+        var size = new Vector2[N]; var mid = new Vector2[N];
+        for (int b = 0; b < N; b++)
+        {
+            Vector2 acc = Vector2.zero, cm = Vector2.zero; float wsum = 0;
+            for (int d = -1; d <= 1; d++) { int c = b + d; if (c < 0 || c >= N || cnt[c] < 4) continue; float ww = d == 0 ? 2f : 1f; acc += (hi[c] - lo[c]) * ww; cm += (hi[c] + lo[c]) * 0.5f * ww; wsum += ww; }
+            size[b] = wsum > 0 ? acc / wsum : Vector2.zero; mid[b] = wsum > 0 ? cm / wsum : Vector2.zero;
+        }
+        float Prof(float[] arr, float t) { t = Mathf.Clamp01(t); int i = Mathf.Min((int)(t / 0.25f), 3); return Mathf.Lerp(arr[i], arr[i + 1], (t - UpT[i]) / 0.25f); }
+        int moved = 0; var line = new System.Text.StringBuilder();
+        float[] at = { 0.3f, 0.5f, 0.7f }; var before = new Vector2[3]; var after = new Vector2[3];
+        for (int q = 0; q < ks.Count; q++)
+        {
+            float t = ts[q]; int b = Bn(t); var sz = size[b] / u * 1000f; if (sz.x < 30 || sz.y < 30) continue;
+            float fd = Mathf.Clamp(Prof(UpDmm, t) / sz.x, 1f, 1.24f), fh = Mathf.Clamp(Prof(UpHmm, t) / sz.y, 1f, 1.15f);      // (front to back up to 1.24: at 1.15 the arm stopped 18 mm short of the profile toward the elbow, 8 Dec 2026)
+            float ease = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.08f, 0.25f, t)) * (1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.78f, 0.93f, t)));
+            var c = mid[b]; var r = rs[q]; var rel = r - c;
+            float ang = Mathf.Atan2(rel.y, rel.x);                   // 0 = his front, 180 = his back
+            float bic = Mathf.Max(0, Mathf.Cos(ang)) * Mathf.Exp(-Mathf.Pow((t - 0.60f) / 0.18f, 2));
+            float tri = Mathf.Max(0, -Mathf.Cos(ang)) * Mathf.Exp(-Mathf.Pow((t - 0.40f) / 0.20f, 2));
+            float kx = Mathf.Lerp(1, fd, ease) * (1 + 0.07f * (bic + tri) * ease), ky = Mathf.Lerp(1, fh, ease);
+            var r2 = c + new Vector2(rel.x * kx, rel.y * ky);
+            if ((r2 - r).sqrMagnitude < 1e-12f) continue;
+            v[ks[q]] = Hi.MultiplyPoint3x4(H.MultiplyPoint3x4(v[ks[q]]) + fw * (r2.x - r.x) + upv * (r2.y - r.y)); flag[ks[q]] = true; moved++;
+            for (int j = 0; j < 3; j++) if (b == Bn(at[j])) { before[j] = sz; after[j] = new Vector2(sz.x * kx, sz.y * ky); }
+        }
+        for (int j = 0; j < 3; j++) line.Append($"{at[j] * 100:F0}%: {before[j].x:F0}x{before[j].y:F0}->{after[j].x:F0}x{after[j].y:F0} mm; ");
+        sb.Append($"{(L ? "left" : "right")} upper arm {line}");
+        if (!L) UpperArmInfo = $"{moved} points, " + line;
         return moved;
     }
 

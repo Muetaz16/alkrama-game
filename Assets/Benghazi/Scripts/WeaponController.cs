@@ -51,6 +51,11 @@ public class WeaponController : MonoBehaviour
     Transform rifle, sniper, knife, launcher, chest;
     readonly Transform[] handGun = new Transform[5]; Transform pkm; int shownOptic = -1;
     float nextShot, reloadEnd, hitMarker, defaultFov, baseDistance;
+    // through his own eyes (owner, 8 Dec 2026, beside four pictures of a modern shooter: "the same size of the men beside
+    // him"): 52 degrees top to bottom - the frame of those pictures, about 81 across on a wide screen. At 68 (100 across)
+    // a man 30 m off stood 4.5 % of the screen and the gun in his hands looked small and far. The sights' zoom on each gun
+    // keeps its ratio to it (below); the scopes' own fields (6-7 degrees) are the optic's and stay.
+    public const float FirstPersonFov = 52f;
     bool reloading, hitKill; int quickFrom = -1; float quickBack;
     // Call of Duty target-aware reticle: White (neutral) -> Red (enemy under crosshair, even behind glass!) -> Green (SWAT ally)
     enum ReticleTarget { Neutral, Enemy, Friendly }
@@ -296,7 +301,7 @@ public class WeaponController : MonoBehaviour
     public void SetView(bool fp)
     {
         camRig.firstPerson = fp;
-        defaultFov = fp ? 68f : 62f;
+        defaultFov = fp ? FirstPersonFov : 62f;
         foreach (var r in GetComponentsInChildren<Renderer>(true))
             r.shadowCastingMode = fp ? UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly : UnityEngine.Rendering.ShadowCastingMode.On;
         vm.visible = fp;
@@ -349,7 +354,8 @@ public class WeaponController : MonoBehaviour
         camRig.baseFov = defaultFov;
         camRig.aimingFov = aimT > 0.001f;
         float zoom = W.scope ? (aimT > 0.88f ? 1 : aimT * 0.25f) : Mathf.SmoothStep(0, 1, aimT);
-        if (camRig.aimingFov) cam.fieldOfView = Mathf.Lerp(defaultFov, W.melee ? defaultFov : AimFov, zoom);
+        float aimFov = AimFov; if (camRig.firstPerson && aimFov > 20f) aimFov *= FirstPersonFov / 68f;          // (the open sights' zoom as it was against 68)
+        if (camRig.aimingFov) cam.fieldOfView = Mathf.Lerp(defaultFov, W.melee ? defaultFov : aimFov, zoom);
         if (!camRig.firstPerson) camRig.distance = Mathf.Lerp(camRig.distance, Aiming ? (W.scope ? 0.6f : 1.9f) : baseDistance, 1 - Mathf.Exp(-12 * Time.deltaTime));
 
         // scope sway; Shift holds the breath
@@ -810,9 +816,13 @@ public class WeaponController : MonoBehaviour
         shells.Enqueue(sh);
         var ct = cam.transform;
         var at = camRig.firstPerson ? vm.EjectPos(w) : (handGun[w] ? (GunFactory.Find(handGun[w], "Eject")?.position ?? Muzzle()) : Muzzle());
+        // (8 Dec 2026) in first person the port is a hand's breadth from the eye: a case seen there fills a quarter of the
+        // screen. It is let out where it has already flown clear of the port - out to the side and a little ahead (at 2-3 m/s
+        // that is the first 60 ms of its flight, which a real eye does not catch either)
+        if (camRig.firstPerson) at += ct.right * 0.13f * (w == ViewModel.PKM && builtMg == 0 ? -1f : 1f) + ct.forward * 0.12f - ct.up * 0.02f;
         sh.gameObject.SetActive(true);
         sh.transform.SetPositionAndRotation(at, ct.rotation * Quaternion.Euler(0, 90 + Random.Range(-20, 20), 0));
-        sh.Init(cc.velocity + ct.right * Random.Range(1.6f, 2.6f) * (w == ViewModel.PKM && builtMg == 0 ? -1f : 1f) + ct.up * Random.Range(1.1f, 1.8f) - ct.forward * Random.Range(0.1f, 0.5f),
+        sh.Init(cc.velocity + ct.right * Random.Range(1.6f, 2.6f) * (w == ViewModel.PKM && builtMg == 0 ? -1f : 1f) + ct.up * Random.Range(0.7f, 1.2f) + ct.forward * Random.Range(0.25f, 0.6f),      // (8 Dec 2026: out to the side and a little forward, away from the lens - thrown up and back it crossed close in front of the eye and looked huge)
                 Random.insideUnitSphere * 720f, 0f, transform); // 0f lifetime = pooled, never destroyed
         CombatFx.ShellSmoke(sh.transform);
         CombatAudio.ShellDrop(at, transform.position.y, w == 1);

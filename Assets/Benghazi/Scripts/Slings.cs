@@ -266,13 +266,28 @@ public class Slings : MonoBehaviour
         // looked away from his spine, so over the corner of his shoulder it stood on edge - a slab 3 cm proud of his back
         // that folded over itself at the top, the 'arc' behind his right shoulder)
         Vector3 mid = chest.position; if (where != BodyGear.InHand && st.pts.Count > 2) { mid = Vector3.zero; for (int k = 1; k < st.pts.Count - 1; k++) mid += st.pts[k]; mid /= st.pts.Count - 2; }
+        Vector3 prevW = Vector3.zero;
         for (int i = 0; i < n; i++)
         {
             var tan = (path[Mathf.Min(n - 1, i + 1)] - path[Mathf.Max(0, i - 1)]).normalized;
             Vector3 outw;
             if (where == BodyGear.InHand) outw = -g.right;
             else { var q = Vector3.Lerp(ClosestOnSegment(axisA, axisB, path[i]), mid, 0.85f); outw = path[i] - q; if (outw.sqrMagnitude < 1e-6f) outw = transform.forward; }
-            var w = Vector3.Cross(tan, outw).normalized; if (w.sqrMagnitude < 0.5f) w = Vector3.Cross(tan, Vector3.up).normalized;
+            // the width across the strap carried on from the point before: where the strap turns round his hip and runs
+            // almost straight out from the middle of its loop, the cross of the two swung over and the webbing folded
+            // into a point standing off his left hip (owner, 8 Dec 2026). Kept on the same side as the last one, and
+            // where the cross is short (the two nearly in line) the last one is carried on, turned square to the strap
+            var c = Vector3.Cross(tan, outw); float cl = c.magnitude;
+            Vector3 w = cl > 1e-4f ? c / cl : Vector3.Cross(tan, Vector3.up).normalized;
+            if (i > 0)
+            {
+                if (Vector3.Dot(w, prevW) < 0) w = -w;
+                var carried = (prevW - tan * Vector3.Dot(prevW, tan)).normalized;
+                float trust = Mathf.Clamp01((cl / Mathf.Max(1e-4f, outw.magnitude) - 0.2f) / 0.5f);   // sine of the angle between them: below 0.2 all carried, above 0.7 all its own
+                if (carried.sqrMagnitude > 0.5f) w = Vector3.Slerp(carried, w, trust).normalized;
+            }
+            if (w.sqrMagnitude < 0.5f) w = Vector3.Cross(tan, Vector3.up).normalized;
+            prevW = w;
             var nn = Vector3.Cross(w, tan).normalized;
             if (Vector3.Dot(nn, outw) < 0) nn = -nn;
             var a = transform.InverseTransformPoint(path[i] - w * Width * 0.5f); var b = transform.InverseTransformPoint(path[i] + w * Width * 0.5f);
@@ -429,6 +444,9 @@ public class Slings : MonoBehaviour
     Vector3 Front(float r, float u, float extra) => new(r, u, gFront.At(r, u, 0.17f) + Margin + extra);
     Vector3 Back(float r, float u, float extra) => new(r, u, -(gBack.At(r, u, 0.15f) + Margin + extra));
     Vector3 Top(float r, float f, float extra) => new(r, gTop.Out(r, f, 0.2f, 0.02f) + Margin + extra, f);
+    // half way round the front corner of his hip, from the point on his front to the one on his side: out on the arc
+    // between them (owner, 8 Dec 2026: with nothing there the strap turned square round his hip, a corner standing off it)
+    static Vector3 Corner(Vector3 front, Vector3 side) => new(side.x * 0.85f, (front.y + side.y) * 0.5f, front.z * 0.70f);
     Vector3 Side(float s, float u, float f, float extra) => new(s * ((s > 0 ? gRight : gLeft).At(u, f, 0.18f) + Margin + extra), u, f);
 
     // the gun on his back, muzzle over the shoulder on side s: the strap over that shoulder, across the carrier to the
@@ -443,17 +461,25 @@ public class Slings : MonoBehaviour
             Back(0.16f * s, 0.12f, extra),
             Top(0.20f * s, -0.03f, extra),
             Front(0.15f * s, 0.09f, extra),
-            Front(0.0f, -0.06f, extra),
-            Front(-0.10f * s, -0.15f, extra),           // (owner, Dec 2026: round his hip above the pocket on his thigh, which stands 14 cm out from the bone and came up into the strap at every stride)
-            Side(-s, -0.21f, 0.02f, extra),
+            // across the plate carrier and round its lower edge, not across his shirt and belt (owner, 8 Dec 2026: "nothing
+            // on the waist" - as in his picture, the shirt from the carrier down to the belt clear; before, the strap
+            // crossed the shirt to the other hip, 15-21 cm under the chest)
+            // (+2 cm off the carrier's lower edge: with the knife drawn he leans into it and that edge, on his hips, came
+            // 2.1 cm through the strap laid on the chest's measure)
+            Front(0.0f, -0.035f, extra + 0.02f),
+            Front(-0.11f * s, -0.055f, extra + 0.02f),
+            Corner(Front(-0.11f * s, -0.055f, extra + 0.02f), Side(-s, -0.075f, 0.0f, extra)),
+            Side(-s, -0.075f, 0.0f, extra),
             Back(-0.13f * s, -0.30f, extra),
         };
-        // the knife on the left of the carrier and the grenade pouches on the right stand out of it: over them
+        // the grenade pouches on his belt stood out of it: over them - only while they are drawn (owner, 8 Dec 2026: no
+        // grenades on the waist; held 21.5 cm out over pouches no longer there, the strap stood off his right hip as a
+        // pointed flap). (The knife that stood on the left of the carrier is now upright on his right breast, above
+        // the strap's way down: nothing to go over there.)
         for (int i = 0; i < pts.Count; i++)
         {
             var q = pts[i];
-            if (q.z > 0 && q.x < -0.03f && q.x > -0.18f && q.y < 0.0f && q.y > -0.28f) q.z = Mathf.Max(q.z, 0.225f + extra);
-            if (q.z > 0 && q.x > -0.05f && q.x < 0.27f && q.y < -0.13f && q.y > -0.27f) q.z = Mathf.Max(q.z, 0.215f + extra);
+            if (BodyGear.BeltGrenades && q.z > 0 && q.x > -0.05f && q.x < 0.27f && q.y < -0.13f && q.y > -0.27f) q.z = Mathf.Max(q.z, 0.215f + extra);
             pts[i] = q;
         }
         return pts.ConvertAll(Pin).ToArray();

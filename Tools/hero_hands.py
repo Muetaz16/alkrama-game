@@ -21,7 +21,8 @@ from scipy import ndimage
 from scipy.spatial import cKDTree
 RAS = sys.argv[1]; TEX = "Assets/Benghazi/Characters/Soldier/Textures/"; OUT = "Assets/Benghazi/Resources/Uniform/"
 GLOVE, CLOTH = 1, 3
-SKIN = np.array([0.841, 0.698, 0.627], np.float32)      # his face's colour (Tools/hero_head.py)
+SKIN = np.array([0.700, 0.503, 0.398], np.float32)      # (8 Dec 2026, a shade deeper (x0.92): beside his picture the in-game face still read pale and pink) (owner, 8 Dec 2026, his full picture in the desert shirt: olive-brown, G/R 0.70-0.72 and B/R 0.55-0.59 on his cheek and forearm - was 0.760 0.578 0.486 from the lit forehead, and before that 0.841 0.698 0.627)
+#      # his face's colour (Tools/hero_head.py)
 WRIST = 0.692                                            # |x| in the bind pose where the sleeve's cuff ends and the hand begins
 N = 2048
 rng = np.random.default_rng(11)

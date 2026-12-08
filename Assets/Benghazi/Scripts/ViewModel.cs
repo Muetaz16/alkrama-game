@@ -16,6 +16,11 @@ public class ViewModel : MonoBehaviour
     // wall, a roof between him and the sun - is looked for toward the sun a few times a second and darkens them instead
     Material[] armM; Color[] armBase;
     float armShade = 1f, armShadeWant = 1f, armShadeSet = -1f, nextShadeCheck;
+    // (8 Dec 2026, the owner's reference pictures: there the gun in the hands reads as metal - a soft key from above and
+    //  ahead of it picks out the top of the receiver, the sights and the edges; ours stood as a black shape against the
+    //  bright street, its lit side turned away from the eye. The guns in the hands get their own layer and their own
+    //  key, as the arms do: nothing else in the world is lit by it)
+    public const int GunLayer = 28; Light gunKey; const float GunKeyDist = 1.2f, GunKeyGain = 1.2f * 1.2f / (0.45f * 0.45f) * 0.7f;
     Light armFill; public const float ArmFillShare = 1.3f; const float FillDist = 1.4f, FillGain = 1.4f * 1.4f / (0.45f * 0.45f) * 0.65f;
     int armRenderers;
     public string ArmMatInfo { get { if (!arms) return "no arms"; var sb = new System.Text.StringBuilder();
@@ -65,6 +70,19 @@ public class ViewModel : MonoBehaviour
             // on the same layer, standing where the player stands - and bleached him white, p78)
             armFill.enabled = !GameStart.MenuOpen;
             armFill.color = sun ? Color.Lerp(sun.color, new Color(1f, 0.93f, 0.84f), 0.7f) : Color.white;
+        }
+        if (gunKey)
+        {
+            var sun = RenderSettings.sun; var ct = cam.transform;
+            float power = Mathf.Min(sun ? sun.intensity : 1f, 0.20f); if (TimeOfDay.Name == "MIDNIGHT") power *= 0.6f;
+            // above the gun, ahead of it and out to the side the eye looks down on: the light comes back off the top and
+            // the near side of the receiver toward the eye at a glancing angle - an edge, not a glare on the lens
+            var gm = model[Shown] ? model[Shown].position : ct.position + ct.forward * 0.4f;
+            var dir = (ct.up * 0.8f + ct.forward * 0.55f + ct.right * 0.45f * WorkSide).normalized;
+            gunKey.transform.position = gm + dir * GunKeyDist;
+            gunKey.intensity = power * armShade * GunKeyGain * (1f - 0.6f * aimT);      // (on the sights the rear sight is a hand from the eye: full, it threw bright pin-points beside the aim)
+            gunKey.enabled = !GameStart.MenuOpen;
+            gunKey.color = sun ? Color.Lerp(sun.color, new Color(1f, 0.95f, 0.88f), 0.6f) : Color.white;
         }
         if (Mathf.Abs(armShade - armShadeSet) < 0.005f) return;
         armShadeSet = armShade;
@@ -139,6 +157,13 @@ public class ViewModel : MonoBehaviour
     void BuildSlot(int i)
     {
         model[i] = i == PKM ? GunFactory.MG(holder[i], mgKind) : i == Launcher ? RpgModel.Build(holder[i], true) : i == AK ? GunFactory.AK(holder[i]) : i == Sniper ? GunFactory.Sniper(holder[i]) : GunFactory.Knife(holder[i]);
+        foreach (var t in holder[i].GetComponentsInChildren<Transform>(true)) t.gameObject.layer = GunLayer;      // (its own key: see GunLayer)
+        if (!gunKey && !System.Environment.CommandLine.Contains("-nogunkey"))
+        {
+            var lg = new GameObject("FP gun key"); lg.transform.SetParent(root, false);
+            gunKey = lg.AddComponent<Light>(); gunKey.type = LightType.Point; gunKey.range = GunKeyDist + 1.0f; gunKey.shadows = LightShadows.None;
+            gunKey.cullingMask = 1 << GunLayer; gunKey.renderMode = LightRenderMode.ForcePixel; gunKey.intensity = 0f;
+        }
         mag[i] = GunFactory.Find(model[i], "Magazine"); bolt[i] = GunFactory.Find(model[i], "Bolt");
         handle[i] = bolt[i] ? GunFactory.Find(bolt[i], "handle") : null;
         muzzle[i] = GunFactory.Find(model[i], "Muzzle"); eject[i] = GunFactory.Find(model[i], "Eject");
@@ -1115,6 +1140,25 @@ public class ViewModel : MonoBehaviour
     // Fire, aim, reload, sprint or a weapon change stops it: the rifle comes straight back to the ready (0.2 s).
     public const float InspectTime = 4.2f;
     public bool Inspecting => Playing(inspectAnim);
+    /// <summary>For the probe: what of each arm is drawn, and where the gun stands on the screen.</summary>
+    // the ready pose: where the rear sight stands in front of the eye (camera space, m) and how the gun is turned
+    // (Euler: x + muzzle down, y - muzzle to the left, z + top to the left)
+    static readonly Vector3[] ReadySight = { new(0.095f, 0.010f, 0.06f), new(0.13f, -0.075f, 0.20f), Vector3.zero, new(0.10f, -0.018f, 0.05f), new(0.11f, 0.004f, 0.08f) };          // (p fp01: the rifle's rear sight came 80 % across and 32 % up; his pictures have it at 73 and 45)
+    static readonly Vector3[] ReadyTurn = { new(-2f, -8f, 3f), new(-1.5f, -8f, 3f), Vector3.zero, new(-1.5f, -6f, 2f), new(-1.5f, -7f, 2.5f) };
+    (Vector3, Vector3) CodReady(int w)
+    {
+        var at = ReadySight[w]; at.z += AdsDistance(w);
+        var rot = ReadyTurn[w];
+        return (at - Quaternion.Euler(rot) * sight[w], rot);
+    }
+    public string FramingDebug()
+    {
+        if (!cam || model == null) return "-";
+        int w = Shown; var m = model[w]; string at = "-";
+        if (m) { var sp = cam.WorldToViewportPoint(m.position); at = $"gun at {sp.x * 100:F0}% across, {sp.y * 100:F0}% up"; }
+        string Arm(int i) => arm[i] != null && arm[i][0] ? (arm[i][0].localScale.x < 0.01f ? "hidden" : "shown") : "none";
+        return $"{at}; right arm {Arm(0)}, left arm {Arm(1)}, shoulder side {shoulderT:F2}";
+    }
     public string InspectDebug() => $"hand {lhA}/{lhB} k {lhK:F2}, top round {(topRound ? (topRound.gameObject.activeInHierarchy ? "shown" : "hidden") : "none")}, pad left {padMiss[1]:F3} right {padMiss[0]:F3}, wrist off its mark left {wristMiss[1] * 1000:F0} mm, stretch {SupportStretch:F2}, knuckle off {knuckleMiss[1] * 1000:F0} mm, left hand cam-local {(arm[1][2] ? cam.transform.InverseTransformPoint(arm[1][2].position) : Vector3.zero):F3} elbow {(arm[1][1] ? cam.transform.InverseTransformPoint(arm[1][1].position) : Vector3.zero):F3}";
     float inspFade, inspStopU; int inspHand;
     static readonly float[] InspEv = { 0.19f, 0.58f, 0.705f, 0.74f };
@@ -1408,8 +1452,14 @@ public class ViewModel : MonoBehaviour
         // from the side. The firing hand is under the stock, almost out of sight.
         // the machine gun is carried lower and further to the side than a rifle, its butt in the shoulder: you see its
         // top cover, the sight on it and the belt going in
-        var ready = w == Knife ? HipPos[w] : w == PKM ? new Vector3(0.074f, -0.172f, 0.5f) : adsPos + (w == Launcher ? new Vector3(0.014f, -0.032f, 0.04f) : new Vector3(0.055f, -0.068f, 0.335f));   // owner, Dec 2026: a little to the firing side and out in front, the rifle lying forward on the threat (pulled in low and close it stood up on the screen like a stick in the fist)        // far enough out to see the whole receiver cover and the first of the wooden stock behind it       // the eye a hand's breadth behind the receiver cover: its back end and the comb of the stock fill the bottom of the view
+        var ready = w == Knife ? HipPos[w] : w == PKM ? new Vector3(0.074f, -0.172f, 0.5f) : adsPos + (w == Launcher ? new Vector3(0.014f, -0.032f, 0.04f) : new Vector3(0.055f, -0.068f, 0.335f));
         var readyRot = w == Knife ? HipRot[w] : w == PKM ? new Vector3(1.5f, -3.2f, 3f) : w == Launcher ? new Vector3(0.4f, -0.6f, 1.2f) : new Vector3(0.8f, -2.4f, 2.2f);
+        // AT THE READY AS IN A MODERN SHOOTER (owner, 8 Dec 2026, beside four pictures of one: "the same camera"): the gun
+        // big and near, coming in from the bottom right corner, its rear sight about 72 % across and 42 % up the screen
+        // and its muzzle turned in toward the middle; only the support hand under the handguard in sight, the hand on
+        // the grip and trigger out of the picture (see Arms). The rear sight is put at that place on the screen and the
+        // gun turned about it, so each gun - whatever its length - is framed alike. Mirrored from the left shoulder below.
+        if (w != Knife) { var (rp, rr) = CodReady(w); ready = rp; readyRot = rr; }   // owner, Dec 2026: a little to the firing side and out in front, the rifle lying forward on the threat (pulled in low and close it stood up on the screen like a stick in the fist)        // far enough out to see the whole receiver cover and the first of the wooden stock behind it       // the eye a hand's breadth behind the receiver cover: its back end and the comb of the stock fill the bottom of the view
         var pos = Vector3.Lerp(ready, adsPos, a);
         var rot = Vector3.Lerp(readyRot, Vector3.zero, a);
 
@@ -2268,12 +2318,20 @@ public class ViewModel : MonoBehaviour
                 // On the sights the eye is right behind the rifle: fingers pointing up and forward rise over the receiver
                 // into the sight picture (owner, Dec 2026). So with the aim the hand lies flatter, along under the wood.
                 {
-                    float am = Mathf.SmoothStep(0, 1, aimT);
+                    // (8 Dec 2026, the new first-person framing: the rifle comes in big from the bottom right and the eye looks
+                    //  down along its right side - fingers up the far side and the thumb over the top showed over the receiver
+                    //  at the ready too. The owner's pictures: the hand under the wood, only the thumb and part of the palm in
+                    //  sight. So the low hold is the one at the ready as well as on the sights.)
+                    float am = 1f;
                     var mcAim = rs * HG(11, 0.6f) + u * HG(12, 0.2f) + f * HG(13, 0.75f);
                     mc = Vector3.Lerp(mc.normalized, mcAim.normalized, am);
                     float kaA = HG(10, 290f) * Mathf.Deg2Rad;      // the knuckles under the far bottom corner: the fingers curl only half way up the far side, below the sight line
                     var kAim = hc + rs * (Mathf.Cos(kaA) * axr) + u * (Mathf.Sin(kaA) * eyr);
                     wr.knuckle = Vector3.Lerp(wr.knuckle, kAim, am);
+                    // the thumb along the near side, below the top edge of the wood, pointing forward: not over the top
+                    var tjA = hc - rs * (hx + 0.0075f) + u * (hy * 0.15f) + f * 0.03f;
+                    wr.thumbJoint = Vector3.Lerp(wr.thumbJoint, tjA, am);
+                    wr.thumbTip = Vector3.Lerp(wr.thumbTip, tjA + f * 0.03f + u * 0.003f + rs * 0.002f, am);
                 }      // the hand straight on from the forearm, pointing forward along the wood, the palm up under it (owner's two photos, Dec 2026: "straight, not tilted" - wrist bent 4/2 deg, palm 1 mm on the wood; across it bent 57/60 deg)
                 g.pole = -ct.up - ct.right * HG(7, 0.1f) * s + ct.forward * HG(8, -0.4f);
             }
@@ -2377,13 +2435,19 @@ public class ViewModel : MonoBehaviour
             shoulderGap = Vector3.Distance(plate, pocket + shift);
         }
 
-        if (player.SwimBlend > 0.5f) { arm[1][0].localScale = Vector3.one; SwimArms(); return; }
+        if (player.SwimBlend > 0.5f) { arm[0][0].localScale = arm[1][0].localScale = Vector3.one; SwimArms(); return; }
         // finger on the trigger only when the rifle is on a target or firing
         bool onTarget = aimT > 0.6f || Time.time - lastFireT < 0.45f;
         trigT = Mathf.MoveTowards(trigT, onTarget && !Playing(reloadAnim) && !switching ? 1 : 0, dt / 0.09f);
 
         var gm = model[w];
         arm[1][0].localScale = w == Knife ? Vector3.one * 0.001f : Vector3.one;      // the knife is a one-hand job
+        arm[0][0].localScale = Vector3.one;
+        // the hand on the grip and the trigger is out of the picture with a gun in his hands, at the ready and on the sights
+        // (owner, 8 Dec 2026: "in every case the hand on the grip and the trigger group does not show while shooting");
+        // it comes into sight only when it carries the gun alone - the sprint - and with the knife. From the left shoulder
+        // it is the left hand that is hidden.
+        if (w != Knife && sprintT < 0.35f && deadT <= 0) arm[WorkSide > 0 ? 0 : 1][0].localScale = Vector3.one * 0.001f;
         if (w == Knife)
         {
             // the knife: a closed fist placed where the knife animation puts the knife; then the knife is put

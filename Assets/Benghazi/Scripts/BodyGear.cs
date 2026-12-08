@@ -29,6 +29,7 @@ public class BodyGear : MonoBehaviour
     public const float SeatBelowHips = 0.24f, ButtAcross = 0.12f, MuzzleOut = 0.30f;
 
     WeaponController wc; TacticalMechanics tm; Transform chest, hips;
+    public const bool BeltGrenades = false;
     public const float BeltUp = 0.045f, BeltHalfWidth = 0.172f, BeltHalfDepth = 0.128f, BeltNear = 32f, BeltFar = 62f;      // the belt line over the hip joint, his pelvis as an ellipse, the pouches' places round it from straight ahead
     Quaternion hipsRest = Quaternion.identity; float scale = 1f;
     class Home { public Vector3 lp; public Quaternion lr; public Vector3 centre, size; public bool away; }
@@ -178,7 +179,10 @@ public class BodyGear : MonoBehaviour
         {
             int kind = HeroRoster.Unrestricted ? 0 : Mathf.Clamp(HeroRoster.Grenade, 0, 2);
             if (kind != nadeKind) Nades(kind);
-            int show = Mathf.Clamp(tm.CarriedLeft - (wc.GrenadeInHand ? 1 : 0), 0, nades.Count);
+            // (owner, 8 Dec 2026, beside his picture in the desert shirt: "remove the grenade belt and everything on his
+            //  waist" - his waist is clean in it, the shirt hanging over the trousers. The grenades he carries are still
+            //  counted and thrown; they are no longer drawn on him. BeltGrenades brings them back on the belt.)
+            int show = BeltGrenades ? Mathf.Clamp(tm.CarriedLeft - (wc.GrenadeInHand ? 1 : 0), 0, nades.Count) : 0;
             for (int i = 0; i < nades.Count; i++)
             {
                 if (!nades[i]) continue;

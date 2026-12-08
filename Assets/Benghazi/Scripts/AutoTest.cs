@@ -493,6 +493,36 @@ public class AutoTest : MonoBehaviour
         { var body = player.GetComponentInChildren<Animator>(); string onBody = body ? SoldierUniform.Worn(body.gameObject) : "?";
           log.WriteLine($"first-person sleeves and gloves: {ViewModel.ArmsWear}; on his body: {onBody}; uniform {SoldierUniform.PlayerKind} - {(ViewModel.ArmsWear == onBody && onBody.Length > 0 ? "PASS" : "FAIL")}"); }
 
+        if (System.Environment.CommandLine.Contains("-fpframe"))
+        {
+            // the first-person framing (owner, 8 Dec 2026, beside four pictures of a modern shooter): each gun at the ready and
+            // on its sights, from the right shoulder and the left, with the field of view and how tall a man 1.8 m tall
+            // stands on the screen at the target's distance
+            var camC = Camera.main; float dist = Vector3.Distance(near.transform.position, player.transform.position);
+            foreach (int slot in new[] { 0, 1, 3, 4 })
+            {
+                if (slot >= gun.weapons.Length) continue;
+                gun.SelectSlot(slot); gun.supportShoulder = false; yield return new WaitForSeconds(1.6f);
+                foreach (bool left in new[] { false, true })
+                {
+                    gun.supportShoulder = left; yield return new WaitForSeconds(0.8f);
+                    LookAt(near.transform.position + Vector3.up * 0.55f); yield return new WaitForSeconds(0.3f);
+                    string tag = $"fp_frame_{slot}{(left ? "_left" : "")}";
+                    yield return Shot(tag + "_ready.png");
+                    var feet = camC.WorldToScreenPoint(near.transform.position); var head = camC.WorldToScreenPoint(near.transform.position + Vector3.up * 1.8f);
+                    log.WriteLine($"[fpframe] {tag} ready: fov {camC.fieldOfView:F1} (vertical), a man 1.8 m at {dist:F1} m stands {(head.y - feet.y) / Screen.height * 100f:F1} % of the screen; {gun.View.FramingDebug()}");
+                    gun.aimHeld = true; yield return new WaitForSeconds(0.7f);
+                    LookAt(near.transform.position + Vector3.up * 0.55f); yield return new WaitForSeconds(0.2f);
+                    yield return Shot(tag + "_ads.png");
+                    log.WriteLine($"[fpframe] {tag} aimed: fov {camC.fieldOfView:F1}; {gun.View.FramingDebug()}");
+                    gun.fireHeld = true; yield return new WaitForSeconds(0.12f); yield return Shot(tag + "_fire.png"); gun.fireHeld = false;
+                    gun.aimHeld = false; yield return new WaitForSeconds(0.5f);
+                }
+                gun.supportShoulder = false;
+            }
+            log.WriteLine("[fpframe] done"); log.Close(); Application.Quit(); yield break;
+        }
+
         if (System.Environment.CommandLine.Contains("-griponly"))
         {
             // the choice changed on the set-up screen and put on as the mission starts (GameStart.Deploy -> DressPlayer): each uniform, on body and arms alike, and his own back on

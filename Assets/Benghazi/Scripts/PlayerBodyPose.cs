@@ -190,6 +190,8 @@ public class PlayerBodyPose : MonoBehaviour
     /// <summary>For the probe: the least room between the rifle and his trunk since it was last reset (negative: it went
     /// in, and was pushed out by that much), and how many frames it had to be pushed.</summary>
     public static float GunTorsoClear = 9f, GunTorsoDeep = 9f; public static int GunTorsoPushes;
+    /// <summary>For the probe: how he stood on the frame the rifle came nearest his trunk (the view's pitch and turn from his body, the sights, the carry and the shoulder's weight).</summary>
+    public static string GunTorsoAt = "";
     static void SegClosest(Vector3 p1, Vector3 q1, Vector3 p2, Vector3 q2, out Vector3 c1, out Vector3 c2)
     {
         Vector3 d1 = q1 - p1, d2 = q2 - p2, r = p1 - p2; float a = Vector3.Dot(d1, d1), e = Vector3.Dot(d2, d2), f = Vector3.Dot(d2, r);
@@ -335,7 +337,9 @@ public class PlayerBodyPose : MonoBehaviour
             Vector3 t0 = spine[0].position - up * 0.10f + fwd * 0.06f, t1 = spine[spine.Length - 1].position + up * 0.12f + fwd * 0.06f;
             Vector3 g0 = gunPos + rot * Vector3.Scale(plateLocal, gun.lossyScale) + dir * 0.30f, g1 = g0 + dir * 0.55f;
             SegClosest(t0, t1, g0, g1, out var pt, out var pg);
-            float clear = Vector3.Distance(pt, pg) - TrunkRadius; GunTorsoDeep = Mathf.Min(GunTorsoDeep, clear);
+            float clear = Vector3.Distance(pt, pg) - TrunkRadius;
+            if (clear < GunTorsoDeep) GunTorsoAt = $"pitch {(rig ? rig.pitch : 0f):F0} deg, view {Vector3.SignedAngle(fwd, Vector3.ProjectOnPlane(dir, up), up):+0;-0} deg off his chest, sights {sights:F2}, carry {carry:F2}, shoulder {w:F2}, frame {Time.frameCount}";
+            GunTorsoDeep = Mathf.Min(GunTorsoDeep, clear);
             if (clear < -0.02f)
             {
                 var outw = Vector3.ProjectOnPlane(pg - pt, up); if (outw.sqrMagnitude < 1e-6f) outw = right; outw.Normalize();
