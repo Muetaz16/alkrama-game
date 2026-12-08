@@ -20,7 +20,7 @@ public class ViewModel : MonoBehaviour
     //  ahead of it picks out the top of the receiver, the sights and the edges; ours stood as a black shape against the
     //  bright street, its lit side turned away from the eye. The guns in the hands get their own layer and their own
     //  key, as the arms do: nothing else in the world is lit by it)
-    public const int GunLayer = 28; Light gunKey; const float GunKeyDist = 1.2f, GunKeyGain = 1.2f * 1.2f / (0.45f * 0.45f) * 0.7f;
+    public const int GunLayer = 28; Light gunKey; public static bool GunKeyOff;      const float GunKeyDist = 1.2f, GunKeyGain = 1.2f * 1.2f / (0.45f * 0.45f) * 0.7f;      // (GunKeyOff: the probe's measure of what the light costs)
     Light armFill; public const float ArmFillShare = 1.3f; const float FillDist = 1.4f, FillGain = 1.4f * 1.4f / (0.45f * 0.45f) * 0.65f;
     int armRenderers;
     public string ArmMatInfo { get { if (!arms) return "no arms"; var sb = new System.Text.StringBuilder();
@@ -79,9 +79,13 @@ public class ViewModel : MonoBehaviour
             // the near side of the receiver toward the eye at a glancing angle - an edge, not a glare on the lens
             var gm = model[Shown] ? model[Shown].position : ct.position + ct.forward * 0.4f;
             var dir = (ct.up * 0.8f + ct.forward * 0.55f + ct.right * 0.45f * WorkSide).normalized;
+            // (9 Dec 2026, the owner's shots on the sights beside the modern shooter's: from ahead the light never reaches the
+            //  back of the receiver and the rear sight - the faces turned to the eye - and they read as a black block. On the
+            //  sights it comes from above and a little behind the eye, onto those faces)
+            dir = Vector3.Slerp(dir, (ct.up * 0.9f - ct.forward * 0.4f + ct.right * 0.25f * WorkSide).normalized, aimT);
             gunKey.transform.position = gm + dir * GunKeyDist;
-            gunKey.intensity = power * armShade * GunKeyGain * (1f - 0.6f * aimT);      // (on the sights the rear sight is a hand from the eye: full, it threw bright pin-points beside the aim)
-            gunKey.enabled = !GameStart.MenuOpen;
+            gunKey.intensity = power * armShade * GunKeyGain * (1f - 0.15f * aimT);      // (on the sights the rear sight is a hand from the eye: full, it threw bright pin-points beside the aim)
+            gunKey.enabled = !GameStart.MenuOpen && !GunKeyOff;
             gunKey.color = sun ? Color.Lerp(sun.color, new Color(1f, 0.95f, 0.88f), 0.6f) : Color.white;
         }
         if (Mathf.Abs(armShade - armShadeSet) < 0.005f) return;
@@ -110,7 +114,7 @@ public class ViewModel : MonoBehaviour
     static readonly Vector3[] HipRot = { new(0.5f, -0.8f, 1f), new(0.5f, -0.8f, 1f), new(-24f, -12f, -18f), new(0.5f, -0.8f, 1f), new(0.5f, -0.8f, 1f) };
     static readonly float[] AdsDist = { 0.27f, 0.05f, 0f, 0.17f, 0.2f };
     Renderer[] asideR; string asideKey;
-    float AdsDistance(int w) => w == PKM ? (pkmOptic == 0 ? 0.19f : pkmOptic == 1 ? 0.21f : 0.2f) : w == AK && rifleOptic > 0 ? (rifleOptic == 1 ? 0.21f : 0.2f) : w == AK && GunFactory.RealAK ? (GunFactory.G36 ? 0.185f : 0.21f) : AdsDist[w];      // (an optic on the rifle: as on the machine gun)      // iron sights sit closer to the eye than a red dot
+    float AdsDistance(int w) => w == PKM ? (pkmOptic == 0 ? (mgKind == 1 ? HG(25, 0.16f) : 0.19f) : pkmOptic == 1 ? 0.21f : 0.2f) : w == AK && rifleOptic > 0 ? (rifleOptic == 1 ? 0.21f : 0.2f) : w == AK && GunFactory.RealAK ? (GunFactory.G36 ? 0.185f : 0.21f) : AdsDist[w];      // (an optic on the rifle: as on the machine gun)      // iron sights sit closer to the eye than a red dot
     Vector3 Hip(int w) => w == AK && GunFactory.RealAK ? new Vector3(0.076f, -0.152f, 0.34f) : HipPos[w];   // the real AK's stock is long: hold it further out
 
     public int Shown { get; private set; }
@@ -2337,7 +2341,7 @@ public class ViewModel : MonoBehaviour
             //  hand is further out along the handguard and the forearm runs in from the lower left, seen from its side. rd: how
             //  much of the ready there is (none on the sights, where the hold stays as the owner set it)
             float rd = GunFactory.Fal ? 0f : 1f - Mathf.SmoothStep(0, 1, aimT);
-            var hc = gm.TransformPoint(new Vector3(0, GunFactory.Fal ? 0.0715f : 0.053f, gripL[w].z + (GunFactory.Fal ? 0f : HG(9, -0.04f) + HG(14, 0.05f) * rd)));      // (a little back toward the magazine: the elbow bends and the forearm comes up from below, the picture)
+            var hc = gm.TransformPoint(new Vector3(0, GunFactory.Fal ? 0.0715f : 0.053f, gripL[w].z + (GunFactory.Fal ? 0f : HG(9, 0.06f) + HG(14, 0f) * rd)));      // (a little back toward the magazine: the elbow bends and the forearm comes up from below, the picture)
             var wr = new Wrap
             {
                 c = hc, axis = f, ex = rs, ax = hx + 0.0072f, ey = hy + 0.0072f,
@@ -2390,7 +2394,11 @@ public class ViewModel : MonoBehaviour
                     wr.thumbJoint = Vector3.Lerp(wr.thumbJoint, tjA, am);
                     wr.thumbTip = Vector3.Lerp(wr.thumbTip, tjA + f * 0.03f + u * 0.003f + rs * 0.002f, am);
                 }      // the hand straight on from the forearm, pointing forward along the wood, the palm up under it (owner's two photos, Dec 2026: "straight, not tilted" - wrist bent 4/2 deg, palm 1 mm on the wood; across it bent 57/60 deg)
-                g.pole = -ct.up - ct.right * Mathf.Lerp(HG(7, 0.1f), HG(15, 0.9f), rd) * s + ct.forward * Mathf.Lerp(HG(8, -0.4f), HG(16, -0.1f), rd);
+                // (9 Dec 2026, the owner's shot beside the modern shooter's: the forearm run in slant from the lower left bent the
+                //  wrist round (his red mark). As in those pictures the elbow is down under the rifle and a little back, the
+                //  forearm comes up from the bottom edge with the sleeve, the wrist straight; the hand 6 cm further out along
+                //  the wood, on the sights as well - there smaller, and more of it behind the receiver)
+                g.pole = -ct.up - ct.right * Mathf.Lerp(HG(7, 0.1f), HG(15, 0f), rd) * s + ct.forward * Mathf.Lerp(HG(8, -0.4f), HG(16, -0.7f), rd);
                 // (the hand turned across the wood as well was tried: its fingers went up the far side and over the top of
                 //  the receiver again. It stays pointing along the wood; only the elbow goes out)
                 // and at the ready the fingers curl only half way up the far side: the eye looks down that side, and a fingertip
@@ -2510,6 +2518,10 @@ public class ViewModel : MonoBehaviour
         // it comes into sight only when it carries the gun alone - the sprint - and with the knife. From the left shoulder
         // it is the left hand that is hidden.
         if (w != Knife && sprintT < 0.35f && deadT <= 0) arm[WorkSide > 0 ? 0 : 1][0].localScale = Vector3.one * 0.001f;
+        // (9 Dec 2026: on the rifle's sights the eye is right over the bore and the fingers round the far side of the wood
+        //  stand out beside the receiver however they lie; the owner's picture of the sights has no hand in it. Once well on
+        //  the sights the support arm goes out of the picture as well - back on the ready, before the gun is half way down)
+        if (w == AK && aimT > 0.9f && sprintT < 0.35f && deadT <= 0 && !Playing(reloadAnim) && !Playing(inspectAnim)) arm[WorkSide > 0 ? 1 : 0][0].localScale = Vector3.one * 0.001f;
         if (w == Knife)
         {
             // the knife: a closed fist placed where the knife animation puts the knife; then the knife is put

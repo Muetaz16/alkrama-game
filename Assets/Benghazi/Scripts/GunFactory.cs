@@ -357,7 +357,7 @@ public static partial class GunFactory
         mEdge = null;
         var et = new Texture2D(256, 32, TextureFormat.RGBA32, true) { name = "GunEdgeWear", wrapModeU = TextureWrapMode.Repeat, wrapModeV = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear, anisoLevel = 4 };
         et.SetPixels32(EdgeData(256, 32)); et.Apply(true, true);
-        mEdge = Rp.Cutout("GunEdgeWear", new Color(0.66f, 0.66f, 0.67f), 1f, 0.55f, et, 0.5f);       // rubbed edges: steel grey, not white
+        mEdge = Rp.Cutout("GunEdgeWear", new Color(0.66f, 0.66f, 0.67f), 1f, 0.3f, et, 0.5f);       // rubbed edges: steel grey, not white
         mBore = Lit(new Color(0.012f, 0.012f, 0.012f), 0f, 0.05f, null, "GunBore");
 
         MakePlans();

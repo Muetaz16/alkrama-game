@@ -499,15 +499,17 @@ public class AutoTest : MonoBehaviour
             // on its sights, from the right shoulder and the left, with the field of view and how tall a man 1.8 m tall
             // stands on the screen at the target's distance
             var camC = Camera.main; float dist = Vector3.Distance(near.transform.position, player.transform.position);
-            foreach (int slot in new[] { 0, 1, 3, 4 })
+            int mgWas = HeroRoster.MachineGun;
+            foreach (int slotM in new[] { 0, 1, 3, -3, 4 })      // -3: the machine-gun slot again with the M249 in it
             {
-                if (slot >= gun.weapons.Length) continue;
+                int slot = slotM < 0 ? -slotM : slotM; if (slot >= gun.weapons.Length) continue;
+                if (slot == 3) { HeroRoster.MachineGun = slotM < 0 ? 1 : 0; gun.ApplyLoadout(); }      // as the armory does it: the gun, its name and its numbers
                 gun.SelectSlot(slot); gun.supportShoulder = false; yield return new WaitForSeconds(1.6f);
                 foreach (bool left in new[] { false, true })
                 {
                     gun.supportShoulder = left; yield return new WaitForSeconds(0.8f);
                     LookAt(near.transform.position + Vector3.up * 0.55f); yield return new WaitForSeconds(0.3f);
-                    string tag = $"fp_frame_{slot}{(left ? "_left" : "")}";
+                    string tag = $"fp_frame_{slot}{(slotM < 0 ? "m" : "")}{(left ? "_left" : "")}";
                     yield return Shot(tag + "_ready.png");
                     var feet = camC.WorldToScreenPoint(near.transform.position); var head = camC.WorldToScreenPoint(near.transform.position + Vector3.up * 1.8f);
                     log.WriteLine($"[fpframe] {tag} ready: fov {camC.fieldOfView:F1} (vertical), a man 1.8 m at {dist:F1} m stands {(head.y - feet.y) / Screen.height * 100f:F1} % of the screen; {gun.View.FramingDebug()}");
@@ -519,6 +521,22 @@ public class AutoTest : MonoBehaviour
                     gun.aimHeld = false; yield return new WaitForSeconds(0.5f);
                 }
                 gun.supportShoulder = false;
+            }
+            HeroRoster.MachineGun = mgWas; gun.ApplyLoadout();
+            // what the first-person gun light costs: the mean frame on the rifle at the ready with it and without it
+            {
+                gun.SelectSlot(0); yield return new WaitForSeconds(1.2f); LookAt(near.transform.position + Vector3.up * 0.55f);
+                int vs = QualitySettings.vSyncCount, tf = Application.targetFrameRate; QualitySettings.vSyncCount = 0; Application.targetFrameRate = -1;
+                float[] ms = new float[4];
+                for (int pass = 0; pass < 4; pass++)
+                {
+                    ViewModel.GunKeyOff = pass % 2 == 1; yield return new WaitForSeconds(0.5f);
+                    float sum = 0; for (int k = 0; k < 240; k++) { yield return null; sum += Time.unscaledDeltaTime; }
+                    ms[pass] = sum / 240f * 1000f;
+                }
+                ViewModel.GunKeyOff = false; QualitySettings.vSyncCount = vs; Application.targetFrameRate = tf;
+                float on = (ms[0] + ms[2]) * 0.5f, off = (ms[1] + ms[3]) * 0.5f;
+                log.WriteLine($"[fpframe] cost: frame {on:F2} ms with the gun light, {off:F2} ms without, the light {on - off:F2} ms ({ms[0]:F2}/{ms[1]:F2}/{ms[2]:F2}/{ms[3]:F2})");
             }
             log.WriteLine("[fpframe] done"); log.Close(); Application.Quit(); yield break;
         }
