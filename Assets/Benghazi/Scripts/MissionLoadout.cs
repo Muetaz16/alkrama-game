@@ -73,7 +73,7 @@ public static class MissionLoadout
         };
     }
 
-    static string SheetOf(int uniform) => uniform == SoldierUniform.Hero ? "hero_" : uniform == SoldierUniform.Woodland ? "wood_" : uniform == SoldierUniform.Olive ? "desert_" : "Ch15_";
+    static string SheetOf(int uniform) => uniform == SoldierUniform.Hero ? "hero_" : uniform == SoldierUniform.Woodland ? "wood_" : uniform == SoldierUniform.Forest ? "forest_" : uniform == SoldierUniform.Olive ? "desert_" : "Ch15_";
     /// <summary>The sheets a uniform is drawn from, as SoldierUniform.Worn names them.</summary>
     public static bool Wears(string worn, int uniform, int sleeves)
     {

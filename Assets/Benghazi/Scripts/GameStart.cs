@@ -717,7 +717,7 @@ public class GameStart : MonoBehaviour
             TryLaunch();
     }
 
-    static string UniformName(int k) => k == SoldierUniform.Woodland ? Tx("غابة رباعية · عتاد كويوت", "WOODLAND · COYOTE KIT") : k == SoldierUniform.Olive ? Tx("زيتية · بدلة الجيش", "OLIVE · ARMY FIELD") : k == SoldierUniform.Urban ? Tx("رمادية حضرية · قفاز أسود", "URBAN GREY · BLACK GLOVES") : Tx("صحراوية ثلاثية · قفاز رملي", "THREE-COLOUR DESERT · TAN GLOVES");
+    static string UniformName(int k) => k == SoldierUniform.Woodland ? Tx("غابة رباعية · درع زيتي", "WOODLAND · OLIVE CARRIER") : k == SoldierUniform.Forest ? Tx("غابات بنّية · درع مموّه", "FOREST WOODLAND · CAMO CARRIER") : k == SoldierUniform.Olive ? Tx("زيتية · بدلة الجيش", "OLIVE · ARMY FIELD") : k == SoldierUniform.Urban ? Tx("رمادية حضرية · قفاز أسود", "URBAN GREY · BLACK GLOVES") : Tx("صحراوية ثلاثية · درع كويوت", "THREE-COLOUR DESERT · COYOTE CARRIER");
 
     // ---- SCREEN 2b: THE ARMOURY ----
     // One page for the weapon alone. Down the leading side, everything he can set out with - the PKM in its three
@@ -1677,7 +1677,7 @@ public class GameStart : MonoBehaviour
         float u = UiKit.U, pw = Mathf.Min(w * 0.90f, h * 1.56f), px = (w - pw) * 0.5f;
         DrawTopBar(px, h * 0.028f, pw, h * 0.078f, Tx("الشخصية واللباس", "CHARACTER AND UNIFORM"), backTarget: BackOf(MissionLoadout.Character));
         DrawSteps(w, h, MissionLoadout.Character);
-        Color[] uc = { new Color(0.78f, 0.71f, 0.58f), new Color(0.47f, 0.53f, 0.33f), new Color(0.56f, 0.60f, 0.64f), new Color(0.30f, 0.40f, 0.24f) };
+        Color[] uc = { new Color(0.78f, 0.71f, 0.58f), new Color(0.47f, 0.53f, 0.33f), new Color(0.56f, 0.60f, 0.64f), new Color(0.30f, 0.40f, 0.24f), new Color(0.46f, 0.44f, 0.30f) };
 
         // the man himself on one side, in what is chosen; the six roles and the uniforms beside him
         float cy = h * 0.128f, headH = h * 0.040f, gp = h * 0.014f, pvw = pw * 0.235f, fullX = px;
@@ -1707,30 +1707,27 @@ public class GameStart : MonoBehaviour
         // what the one chosen wears (kept for him)
         float uy = gy + 2 * (chh + gp) + h * 0.012f; var cur = CharacterRoster.Current;
         UiKit.Section(new Rect(px, uy, pw, headH), Disp(Loc.IsArabic ? $"لباس {cur.callAr}  —  الكمّ والقفاز في منظور الشخص الأول يتبعانه" : $"{cur.callEn}'S UNIFORM  —  SLEEVES AND GLOVES IN FIRST PERSON FOLLOW IT"));
-        float by = uy + headH + h * 0.010f, g5 = h * 0.012f, bw5 = (pw - g5 * 4f) / 5f, bh5 = h * 0.062f;
-        for (int i = 0; i < SoldierUniform.Kinds; i++)
+        // the hero's three uniforms (owner's pictures, 8 Dec 2026) and the sleeves; the carrier comes with the uniform
+        var kinds = SoldierUniform.HeroKinds; int nk = kinds.Length;
+        float by = uy + headH + h * 0.010f, g5 = h * 0.012f, bw5 = (pw - g5 * nk) / (nk + 1), bh5 = h * 0.062f;
+        for (int j = 0; j < nk; j++)
         {
-            float rx = Loc.IsArabic ? px + (4 - i) * (bw5 + g5) : px + i * (bw5 + g5);
+            int i = kinds[j];
+            float rx = Loc.IsArabic ? px + (nk - j) * (bw5 + g5) : px + j * (bw5 + g5);
             if (SimpleBtn(new Rect(rx, by, bw5, bh5), UniformName(i), HeroRoster.Uniform == i, uc[i])) CharacterRoster.Wear(i, HeroRoster.Sleeves);
         }
         {
-            float sx = Loc.IsArabic ? px : px + 4 * (bw5 + g5); bool can = SoldierUniform.CanRoll(HeroRoster.Uniform);
+            float sx = Loc.IsArabic ? px : px + nk * (bw5 + g5); bool can = SoldierUniform.CanRoll(HeroRoster.Uniform);
             if (SimpleBtn(new Rect(sx, by, bw5, bh5), !can ? Tx("أكمام طويلة فقط", "SLEEVES DOWN ONLY") : HeroRoster.Sleeves == 1 ? Tx("أكمام مطويّة", "SLEEVES ROLLED") : Tx("أكمام طويلة", "SLEEVES DOWN"), HeroRoster.Sleeves == 1, new Color(0.62f, 0.50f, 0.42f)) && can)
                 CharacterRoster.Wear(HeroRoster.Uniform, 1 - HeroRoster.Sleeves);
         }
-        // his plate carrier (owner, Dec 2026: his two pictures - coyote tan and woodland): a label and two buttons on one line
+        // his plate carrier comes with the uniform (owner, 8 Dec 2026): coyote with the desert, olive with the woodland, the forest print with the forest
         var note = new Rect(px, by + bh5 + h * 0.016f, pw, h * 0.074f);
         UiKit.DrawGlassPanel(note, UiKit.ObsidianDeep, UiKit.BorderDim);
-        {
-            float vb = (pw - g5 * 4f) / 5f, vh = note.height - 12 * u, vy = note.y + 6 * u;
-            UiKit.LabelShadow(new Rect(Loc.IsArabic ? note.xMax - vb * 1.6f - 24 * u : note.x + 24 * u, note.y, vb * 1.6f, note.height), Tx("الدرع (الفشلك)", "PLATE CARRIER"), UiKit.StBtnSmall, UiKit.Gold);
-            for (int v = 0; v < 2; v++)
-            {
-                float vx = Loc.IsArabic ? note.x + 6 * u + (1 - v) * (vb + g5) : note.xMax - 6 * u - (2 - v) * (vb + g5) + g5;
-                if (SimpleBtn(new Rect(vx, vy, vb, vh), v == 0 ? Tx("درع كويوت رملي", "COYOTE TAN") : Tx("درع غابة مموّه", "WOODLAND CAMO"), HeroRoster.Vest == v, v == 0 ? new Color(0.62f, 0.53f, 0.38f) : new Color(0.30f, 0.38f, 0.24f)))
-                { HeroRoster.Vest = v; SoldierUniform.DressPlayer(); }
-            }
-        }
+        UiKit.LabelShadow(new Rect(note.x + 24 * u, note.y, note.width - 48 * u, note.height),
+            HeroRoster.Uniform == SoldierUniform.Woodland ? Tx("الدرع (الفشلك): زيتي مع بدلة الغابة", "PLATE CARRIER: OLIVE, WITH THE WOODLAND")
+            : HeroRoster.Uniform == SoldierUniform.Forest ? Tx("الدرع (الفشلك): مموّه غابات مع البدلة", "PLATE CARRIER: FOREST CAMO, WITH THE UNIFORM")
+            : Tx("الدرع (الفشلك): كويوت رملي مع البدلة الصحراوية", "PLATE CARRIER: COYOTE TAN, WITH THE DESERT"), UiKit.StBtnSmall, UiKit.Gold);
         {
             var pv = new Rect(Loc.IsArabic ? fullX : fullX + aw + gp, cy, pvw, note.yMax - cy);
             UiKit.DrawGlassPanel(pv, UiKit.ObsidianDeep, UiKit.GoldSoft, UiKit.Gold);

@@ -127,7 +127,7 @@ public class HeroProbe : MonoBehaviour
         {
             int wasU = HeroRoster.Uniform, wasS = HeroRoster.Sleeves; var body = pc.GetComponentInChildren<Animator>(); var me = pc.transform;
             var seen = new System.Collections.Generic.HashSet<string>(); bool all = true; string names = "";
-            foreach (var (u, s, tag) in new[] { (SoldierUniform.Hero, 0, "desert"), (SoldierUniform.Hero, 1, "desert_rolled"), (SoldierUniform.Woodland, 0, "wood"), (SoldierUniform.Woodland, 1, "wood_rolled"), (SoldierUniform.Olive, 0, "olive") })
+            foreach (var (u, s, tag) in new[] { (SoldierUniform.Hero, 0, "desert"), (SoldierUniform.Hero, 1, "desert_rolled"), (SoldierUniform.Woodland, 0, "wood"), (SoldierUniform.Woodland, 1, "wood_rolled"), (SoldierUniform.Forest, 0, "forest"), (SoldierUniform.Forest, 1, "forest_rolled") })
             {
                 HeroRoster.Uniform = u; HeroRoster.Sleeves = s; SoldierUniform.DressPlayer(); if (wc) wc.SetView(false); yield return new WaitForSeconds(0.5f);      // (third person each time: in one run the view had gone back to first person for two of the five, and the picture was of his arms alone)
                 string worn = body ? SoldierUniform.Worn(body.gameObject) : "?"; bool ok = worn.Length > 0 && seen.Add(worn) && worn == ViewModel.ArmsWear; all &= ok; names += $" {tag}={worn}{(ok ? "" : "(!)")}";

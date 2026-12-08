@@ -9,7 +9,7 @@ using UnityEngine;
 public static class SoldierUniform
 {
     public static readonly bool Desert = !System.Environment.CommandLine.Contains("-urbancamo");
-    static Texture2D d1001, d1002, h1001, h1002, w1001, w1002, hr1001, wr1001, rolledN;
+    static Texture2D d1001, d1002, h1001, h1002, w1001, w1002, f1001, f1002, hr1001, wr1001, fr1001, rolledN;
 
     /// <summary>'hero': the player's own (owner, Dec 2026) - three-colour desert camouflage on the cloth, coyote brown on
     /// the plate carrier, chest rig and pouches, desert-tan boots, black gloves (Resources/Uniform/hero_*.png, made by
@@ -19,14 +19,17 @@ public static class SoldierUniform
 
     /// <summary>The uniforms a man can wear: the hero's three-colour desert with sand-tan gloves, the army's olive, the
     /// model's own urban grey. The player's is HeroRoster.Uniform, chosen before the stage; PlayerKind is what he has on.</summary>
-    public const int Hero = 0, Olive = 1, Urban = 2, Woodland = 3, Kinds = 4;
+    public const int Hero = 0, Olive = 1, Urban = 2, Woodland = 3, Forest = 4, Kinds = 5;
+    /// <summary>The uniforms the hero is offered (owner, 8 Dec 2026, his seven pictures): the three-colour desert, the green
+    /// four-colour woodland, the brown forest woodland. The olive and the urban grey stay for the squad and old saves.</summary>
+    public static readonly int[] HeroKinds = { Hero, Woodland, Forest };
     /// <summary>ONE MAN, OUTFITS THAT CHANGE ON HIM (owner, Dec 2026). The man is the same in every one - his head, his
     /// body, his rig and its weights are never touched; an outfit is only which sheets his cloth and kit are drawn from:
     /// the camouflage (three-colour desert, four-colour woodland, the army's olive, urban grey) and, for the first two,
     /// the sleeves down or rolled above the elbow (the forearm bare: skin on the sleeve's own texels and the cloth's
     /// folds taken out of its normal map there). Nothing is added to or taken off the mesh, so no outfit can put cloth
     /// through an arm, a thigh or a gun that another does not.</summary>
-    public static bool CanRoll(int kind) => kind == Hero || kind == Woodland;
+    public static bool CanRoll(int kind) => kind == Hero || kind == Woodland || kind == Forest;
     public static bool PlayerRolled => HeroRoster.Sleeves == 1 && CanRoll(PlayerKind);
     static Texture2D oc1001, oc1002, uc1001, uc1002; static bool ownTried;
     static Texture2D cleanN1, cleanN2; static bool cleanTried; static Texture n1002;
@@ -46,9 +49,11 @@ public static class SoldierUniform
         if (kind == Hero && !(h1001 && h1002)) kind = Olive;
         if (kind == Woodland && !w1001) { w1001 = Resources.Load<Texture2D>("Uniform/wood_1001"); w1002 = Resources.Load<Texture2D>("Uniform/wood_1002"); }
         if (kind == Woodland && !(w1001 && w1002)) kind = Olive;
+        if (kind == Forest && !f1001) { f1001 = Resources.Load<Texture2D>("Uniform/forest_1001"); f1002 = Resources.Load<Texture2D>("Uniform/forest_1002"); }
+        if (kind == Forest && !(f1001 && f1002)) kind = Woodland;
         rolled &= CanRoll(kind);
-        if (rolled && !rolledN) { hr1001 = Resources.Load<Texture2D>("Uniform/hero_r_1001"); wr1001 = Resources.Load<Texture2D>("Uniform/wood_r_1001"); rolledN = Resources.Load<Texture2D>("Uniform/rolled_1001_normal"); }
-        if (rolled && !(hr1001 && wr1001 && rolledN)) rolled = false;
+        if (rolled && !rolledN) { hr1001 = Resources.Load<Texture2D>("Uniform/hero_r_1001"); wr1001 = Resources.Load<Texture2D>("Uniform/wood_r_1001"); fr1001 = Resources.Load<Texture2D>("Uniform/forest_r_1001"); rolledN = Resources.Load<Texture2D>("Uniform/rolled_1001_normal"); }
+        if (rolled && !(hr1001 && wr1001 && fr1001 && rolledN)) rolled = false;
         if (kind == Olive && !(d1001 && d1002)) kind = Urban;
         bool hero = Collar(root);          // the player's own body (the hero's mesh): the kit is off it, so every outfit on it is drawn from sheets with the kit's marks cleaned out
         if (hero && !ownTried) { ownTried = true; oc1001 = Resources.Load<Texture2D>("Uniform/desert_c_1001"); oc1002 = Resources.Load<Texture2D>("Uniform/desert_c_1002"); uc1001 = Resources.Load<Texture2D>("Uniform/urban_1001"); uc1002 = Resources.Load<Texture2D>("Uniform/urban_1002"); }
@@ -61,10 +66,10 @@ public static class SoldierUniform
                 int which = Sheet(t);
                 if (which == 1 && t.name.StartsWith("Ch15_") && !u1001) u1001 = t;
                 if (which == 2 && t.name.StartsWith("Ch15_") && !u1002) u1002 = t;
-                Texture to = which == 1 ? (kind == Hero ? (rolled ? hr1001 : h1001) : kind == Woodland ? (rolled ? wr1001 : w1001) : kind == Olive ? (hero && oc1001 ? oc1001 : d1001) : hero && uc1001 ? uc1001 : u1001) : which == 2 ? (kind == Hero ? h1002 : kind == Woodland ? w1002 : kind == Olive ? (hero && oc1002 ? oc1002 : d1002) : hero && uc1002 ? uc1002 : u1002) : null;
+                Texture to = which == 1 ? (kind == Hero ? (rolled ? hr1001 : h1001) : kind == Woodland ? (rolled ? wr1001 : w1001) : kind == Forest ? (rolled ? fr1001 : f1001) : kind == Olive ? (hero && oc1001 ? oc1001 : d1001) : hero && uc1001 ? uc1001 : u1001) : which == 2 ? (kind == Hero ? h1002 : kind == Woodland ? w1002 : kind == Forest ? f1002 : kind == Olive ? (hero && oc1002 ? oc1002 : d1002) : hero && uc1002 ? uc1002 : u1002) : null;
                 // the hero's two outfits have normal maps of their own: the print of the kit taken off him (the belt, the
                 // harness, the arm bands, the spine unit) smoothed out, his throat and the collar's stand smooth (Tools/hero_uniform.py)
-                bool own = kind == Hero || kind == Woodland || hero;
+                bool own = kind == Hero || kind == Woodland || kind == Forest || hero;
                 if (own && !cleanTried) { cleanTried = true; cleanN1 = Resources.Load<Texture2D>("Uniform/clean_1001_normal"); cleanN2 = Resources.Load<Texture2D>("Uniform/clean_1002_normal"); }
                 if (which == 1 && m.HasProperty("_BumpMap"))
                 {
@@ -122,7 +127,7 @@ public static class SoldierUniform
     // which of the soldier's two texture sheets this is (1 cloth, 2 kit, gloves and boots), whatever uniform is on it; 0 neither
     static int Sheet(Texture t)
     {
-        var n = t.name; bool ours = n.StartsWith("Ch15_") || n.StartsWith("desert_") || n.StartsWith("hero_") || n.StartsWith("wood_") || n.StartsWith("urban_");
+        var n = t.name; bool ours = n.StartsWith("Ch15_") || n.StartsWith("desert_") || n.StartsWith("hero_") || n.StartsWith("wood_") || n.StartsWith("forest_") || n.StartsWith("urban_");
         return !ours ? 0 : n.Contains("1001") ? 1 : n.Contains("1002") ? 2 : 0;
     }
 

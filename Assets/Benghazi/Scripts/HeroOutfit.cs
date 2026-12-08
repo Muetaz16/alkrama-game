@@ -1,16 +1,17 @@
 using UnityEngine;
 
-// The uniforms and the two plate carriers on the hero's Meshy body (owner, 8 Dec 2026: "make the clothes work" - and
-// his two pictures of the carrier, coyote tan and woodland). Tools/blender/hero_outfits.py baked one sheet of his body
-// per uniform (Resources/HeroOutfits/body_*), the cloth in that print and, with the sleeves down, the forearms too;
-// the woodland with sleeves rolled is the Meshy sheet itself. Editor/HeroMeshy.cs gave the body three parts: 0 the
-// body, 1 the gloves, 2 the carrier. Called from SoldierUniform.Dress, so the body, and the man on the character
-// screen, change with the choice; the first-person arms (the old body: FirstPersonBody) take the same uniform there
-// and their gloves' colour here.
+// The hero's outfits on his Meshy body (owner, 8 Dec 2026: the new main character, three-colour desert with the
+// sleeves rolled and the coyote plate carrier, "and use these as clothes" - his seven pictures: the three-colour desert,
+// the green woodland and the brown forest woodland, each with the sleeves rolled or down, the carrier matching the
+// uniform - coyote, plain olive, the forest print - so there is no choice of carrier any more: "it comes with the
+// clothes"). Tools/blender/hero_outfits.py baked one sheet of his body per outfit (Resources/HeroOutfits/body_*); the
+// desert with the sleeves rolled is the Meshy sheet itself. His own olive fingerless gloves are on every one.
+// Called from SoldierUniform.Dress, so the body and the man on the character screen change with the choice; the
+// first-person arms (the old body: FirstPersonBody) take the same uniform there and their gloves' olive here.
 public static class HeroOutfit
 {
     public const string MeshName = "PlayerBodyHero";
-    static Texture own, ownVest; static readonly System.Collections.Generic.Dictionary<string, Texture> sheets = new();
+    static Texture own; static readonly System.Collections.Generic.Dictionary<string, Texture> sheets = new();
 
     static Texture Sheet(string name)
     {
@@ -18,13 +19,13 @@ public static class HeroOutfit
         return t;
     }
 
-    /// <summary>The gloves of each uniform: sand-tan with the desert, olive with the olive, black with the urban grey,
-    /// coyote with the woodland (as the uniform's names on the character screen say).</summary>
-    public static Color Glove(int kind) => kind == SoldierUniform.Olive ? new Color(0.20f, 0.21f, 0.13f) : kind == SoldierUniform.Urban ? new Color(0.045f, 0.045f, 0.045f)
-        : kind == SoldierUniform.Woodland ? new Color(0.36f, 0.29f, 0.19f) : new Color(0.50f, 0.42f, 0.29f);
+    /// <summary>The olive of his gloves in the pictures (the first-person arms' gloves, on every uniform).</summary>
+    public static readonly Color Glove = new Color(0.26f, 0.27f, 0.18f);
 
-    public static string BodySheet(int kind, bool rolled) => kind == SoldierUniform.Olive ? "body_olive_long" : kind == SoldierUniform.Urban ? "body_urban_long"
-        : kind == SoldierUniform.Woodland ? (rolled ? null : "body_wood_long") : rolled ? "body_desert_rolled" : "body_desert_long";
+    public static string BodySheet(int kind, bool rolled) =>
+        kind == SoldierUniform.Woodland ? (rolled ? "body_m81_rolled" : "body_m81_long")
+        : kind == SoldierUniform.Forest ? (rolled ? "body_forest_rolled" : "body_forest_long")
+        : rolled ? null : "body_desert_long";
 
     public static void Apply(GameObject root, int kind, bool rolled)
     {
@@ -41,18 +42,11 @@ public static class HeroOutfit
                     var name = BodySheet(kind, rolled); var t = name != null ? Sheet(name) : null;
                     mats[0].SetTexture("_BaseMap", t ? t : own);
                 }
-                if (mats.Length > 1 && mats[1].HasProperty("_BaseColor")) mats[1].SetColor("_BaseColor", Glove(kind));
-                if (mats.Length > 2 && mats[2].HasProperty("_BaseMap"))
-                {
-                    if (!ownVest) ownVest = mats[2].GetTexture("_BaseMap");
-                    var v = HeroRoster.Vest == 1 ? Sheet("vest_wood") : null;
-                    mats[2].SetTexture("_BaseMap", v ? v : ownVest);
-                }
                 r.materials = mats;
             }
             else
                 foreach (var m in r.materials)        // the first-person arms' gloves (HeroMeshy put them on the old body)
-                    if (m && m.name.StartsWith("PlayerBodyFPGlove") && m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", Glove(kind));
+                    if (m && m.name.StartsWith("PlayerBodyFPGlove") && m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", Glove);
         }
     }
 }

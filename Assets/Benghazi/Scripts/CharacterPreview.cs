@@ -9,7 +9,7 @@ using UnityEngine;
 public static class CharacterPreview
 {
     static Transform root, pivot; static Camera cam; static RenderTexture rt; static Keeper keeper; static GameObject man; static Animator anim;
-    static int kindOn = -1, rolledOn = -1, vestOn = -1;
+    static int kindOn = -1, rolledOn = -1;
     static readonly Vector3 Home = new(60f, 1500f, 0);
     const float Fov = 15f;
     /// <summary>For the tests: what the copy is made of, and the sheets it has on.</summary>
@@ -222,7 +222,7 @@ public static class CharacterPreview
     {
         if (!Ensure()) return null;
         int r = rolled ? 1 : 0;
-        if (kind != kindOn || r != rolledOn || HeroRoster.Vest != vestOn) { SoldierUniform.Dress(man, kind, rolled); kindOn = kind; rolledOn = r; vestOn = HeroRoster.Vest; Worn = SoldierUniform.Worn(man); }
+        if (kind != kindOn || r != rolledOn) { SoldierUniform.Dress(man, kind, rolled); kindOn = kind; rolledOn = r; Worn = SoldierUniform.Worn(man); }
         keeper.lastAsked = Time.frameCount; cam.enabled = true;
         return rt;
     }

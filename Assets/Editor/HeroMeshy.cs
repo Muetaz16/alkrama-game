@@ -1,6 +1,6 @@
-// The main character from the owner's Meshy model (owner, 8 Dec 2026: "this is the new design of the main character" -
-// a soldier in woodland camouflage, sleeves rolled, a tan plate carrier with three magazine pouches, knee pads, boots,
-// his own face). Tools/blender/enemy_body.py stands it in the soldier's bind pose (Characters/Player/HeroSoldier.glb);
+// The main character from the owner's Meshy model (owner, 8 Dec 2026: "this is the main character, the new one" - his
+// "Desert Sentinel": three-colour desert, sleeves rolled, a coyote plate carrier, olive fingerless gloves, knee pads, his own face).
+// Tools/blender/enemy_body.py stands it in the soldier's bind pose, hero_outfits.py bakes his outfits (Characters/Player/HeroSoldier.glb);
 // here it is skinned to the soldier's skeleton the same way as the enemies' characters (EnemyBodies.Build) and put on
 // the player in place of the old body (the scanned head on the soldier's uniform). The first-person arms are a copy of
 // whatever body he wears; with this one they wear the old body (FirstPersonBody), whose hands can close on a grip.
@@ -24,55 +24,10 @@ public static class HeroMeshy
         AssetDatabase.SaveAssets();
         var mat = AssetDatabase.LoadAssetAtPath<Material>(OutMat);
         mat.SetFloat("_Smoothness", 0.22f); EditorUtility.SetDirty(mat); AssetDatabase.SaveAssets();
-        var glove = Gloves(AssetDatabase.LoadAssetAtPath<Mesh>(OutMesh), mat);
-        var vest = Vest(AssetDatabase.LoadAssetAtPath<Mesh>(OutMesh), mat);
-        Put(AssetDatabase.LoadAssetAtPath<Mesh>(OutMesh), new[] { mat, glove, vest }, true);
+        // (owner, 8 Dec 2026: the "Desert Sentinel" - his own fingerless gloves with fingers that close; the outfits are baked
+        // sheets with the carrier in them, HeroOutfit: one part, one material)
+        Put(AssetDatabase.LoadAssetAtPath<Mesh>(OutMesh), new[] { mat }, true);
         Debug.Log("[hero meshy] done");
-    }
-
-    // Gloves (owner, 8 Dec 2026: "make him wear gloves if the hand does not look good"): the Meshy hands are mittens,
-    // the fingers one piece. Everything past the wrist (the soldier's wrist joint is at 0.69 m out; the cuff starts a
-    // little up the forearm) goes on a second submesh in dark nylon, the model's own folds (normal map) kept.
-    const float GloveX = 0.665f;
-    static Material Gloves(Mesh mesh, Material skin)
-    {
-        var v = mesh.vertices; var tri = mesh.GetTriangles(0);
-        bool G(int i) => Mathf.Abs(v[i].x) > GloveX && v[i].y > 1.2f;
-        var body = new System.Collections.Generic.List<int>(); var hand = new System.Collections.Generic.List<int>();
-        for (int t = 0; t < tri.Length; t += 3)
-            ((G(tri[t]) && G(tri[t + 1]) && G(tri[t + 2])) ? hand : body).AddRange(new[] { tri[t], tri[t + 1], tri[t + 2] });
-        mesh.subMeshCount = 2; mesh.SetTriangles(body, 0); mesh.SetTriangles(hand, 1);
-        EditorUtility.SetDirty(mesh);
-        var path = Dir + "/PlayerBodyHeroGlove.mat";
-        var g = AssetDatabase.LoadAssetAtPath<Material>(path);
-        if (!g) { g = new Material(skin); AssetDatabase.CreateAsset(g, path); } else g.CopyPropertiesFromMaterial(skin);
-        g.name = "PlayerBodyHeroGlove";
-        g.SetTexture("_BaseMap", null); g.SetColor("_BaseColor", new Color(0.075f, 0.075f, 0.065f));
-        g.SetFloat("_Smoothness", 0.28f); g.SetFloat("_Metallic", 0f);
-        EditorUtility.SetDirty(g); AssetDatabase.SaveAssets();
-        Debug.Log($"[hero meshy] gloves: {hand.Count / 3} triangles past {GloveX} m");
-        return g;
-    }
-
-    // The plate carrier on a part of its own (submesh 2), so the coyote and the woodland carriers can be changed on him
-    // (HeroOutfit): Tools/blender/hero_outfits.py sorted the Meshy sheet's pieces and wrote the sort into the glb as a
-    // vertex colour (red 0.5: the carrier). EnemyBodies keeps the glb's points in their order, so the colours line up.
-    static Material Vest(Mesh mesh, Material skin)
-    {
-        var go = AssetDatabase.LoadAssetAtPath<GameObject>(Glb);
-        var col = go.GetComponentsInChildren<MeshFilter>(true).First().sharedMesh.colors;
-        if (col == null || col.Length != mesh.vertexCount) { Debug.LogError($"[hero meshy] no part colours in {Glb} ({col?.Length} for {mesh.vertexCount} points)"); return skin; }
-        bool V(int i) => Mathf.Abs(col[i].r - 0.5f) < 0.1f;
-        var tri = mesh.GetTriangles(0); var body = new System.Collections.Generic.List<int>(); var vest = new System.Collections.Generic.List<int>();
-        for (int t = 0; t < tri.Length; t += 3) ((V(tri[t]) && V(tri[t + 1]) && V(tri[t + 2])) ? vest : body).AddRange(new[] { tri[t], tri[t + 1], tri[t + 2] });
-        mesh.subMeshCount = 3; mesh.SetTriangles(body, 0); mesh.SetTriangles(vest, 2);
-        EditorUtility.SetDirty(mesh);
-        var path = Dir + "/PlayerBodyHeroVest.mat";
-        var g = AssetDatabase.LoadAssetAtPath<Material>(path);
-        if (!g) { g = new Material(skin); AssetDatabase.CreateAsset(g, path); } else g.CopyPropertiesFromMaterial(skin);
-        g.name = "PlayerBodyHeroVest"; EditorUtility.SetDirty(g); AssetDatabase.SaveAssets();
-        Debug.Log($"[hero meshy] carrier: {vest.Count / 3} triangles");
-        return g;
     }
 
     // The first-person arms (the old body) gloved too: every triangle the hand and finger bones hold any real part of (the cuff of the glove reaches up over the wrist, where the old body was bare skin under a long sleeve)
@@ -99,7 +54,7 @@ public static class HeroMeshy
         var g = AssetDatabase.LoadAssetAtPath<Material>(path);
         if (!g) { g = new Material(Shader.Find("Universal Render Pipeline/Lit")); AssetDatabase.CreateAsset(g, path); }
         g.name = "PlayerBodyFPGlove";
-        g.SetColor("_BaseColor", glove3p ? glove3p.GetColor("_BaseColor") : new Color(0.075f, 0.075f, 0.065f));
+        g.SetColor("_BaseColor", glove3p ? glove3p.GetColor("_BaseColor") : HeroOutfit.Glove);
         g.SetFloat("_Smoothness", 0.28f); g.SetFloat("_Metallic", 0f);
         EditorUtility.SetDirty(g); AssetDatabase.SaveAssets();
         Debug.Log($"[hero meshy] first-person gloves: {hand.Count / 3} triangles");
