@@ -25,36 +25,41 @@ public class ViewModel : MonoBehaviour
     //  (0.85). At 0.7-0.5 they spread into white lines along the edges; only a matt steel has none. So the rifle in his
     //  hands - its own copy of the steel, not the asset nor anyone else's rifle - goes matt as it comes onto the sights
     //  and back as it comes off.)
-    Transform glossFor; Material[] glossMats; float[] glossWas; float glossSet = -1f;
-    void SightGloss()
+    // (9 Dec 2026: the machine gun's too - two pin-points stood on the ends of its rear sight's base, a hand from the eye.
+    //  Its steels, not its brass belt nor a sight's glass.)
+    readonly Transform[] glossFor = new Transform[2]; readonly Material[][] glossMats = new Material[2][]; readonly float[][] glossWas = new float[2][]; readonly float[] glossSet = { -1f, -1f };
+    void SightGloss() { SightGloss(AK, 0); SightGloss(PKM, 1); }
+    void SightGloss(int w, int gi)
     {
-        var m = model != null && model.Length > AK ? model[AK] : null;
+        var m = model != null && model.Length > w ? model[w] : null;
         if (!m) return;
-        if (glossFor != m)
+        if (glossFor[gi] != m)
         {
-            glossFor = m; glossSet = -1f;
+            glossFor[gi] = m; glossSet[gi] = -1f;
             var copies = new System.Collections.Generic.Dictionary<Material, Material>();
             foreach (var r in m.GetComponentsInChildren<Renderer>(true))
             {
                 var ms = r.sharedMaterials; bool ch = false;
                 for (int i = 0; i < ms.Length; i++)
                 {
-                    if (!ms[i] || !ms[i].name.StartsWith("ak_stein") || !ms[i].HasProperty("_Smoothness")) continue;
+                    if (!ms[i] || !ms[i].HasProperty("_Smoothness")) continue;
+                    string nm = ms[i].name;
+                    if (w == AK ? !nm.StartsWith("ak_stein") : nm.Contains("Brass") || nm.Contains("Copper") || nm.Contains("Glass") || nm.Contains("paint")) continue;
                     if (!copies.TryGetValue(ms[i], out var c)) { c = new Material(ms[i]) { name = ms[i].name + " (in his hands)" }; copies[ms[i]] = c; }
                     ms[i] = c; ch = true;
                 }
                 if (ch) r.sharedMaterials = ms;
             }
-            glossMats = new Material[copies.Count]; copies.Values.CopyTo(glossMats, 0);
-            glossWas = new float[glossMats.Length]; for (int i = 0; i < glossMats.Length; i++) glossWas[i] = glossMats[i].GetFloat("_Smoothness");
+            glossMats[gi] = new Material[copies.Count]; copies.Values.CopyTo(glossMats[gi], 0);
+            glossWas[gi] = new float[copies.Count]; for (int i = 0; i < copies.Count; i++) glossWas[gi][i] = glossMats[gi][i].GetFloat("_Smoothness");
         }
-        float k = Shown == AK ? Mathf.SmoothStep(0f, 1f, aimT) : 0f;
-        if (Mathf.Abs(k - glossSet) < 0.02f) return;
-        glossSet = k;
-        for (int i = 0; i < glossMats.Length; i++)
+        float k = Shown == w ? Mathf.SmoothStep(0f, 1f, aimT) : 0f;
+        if (Mathf.Abs(k - glossSet[gi]) < 0.02f) return;
+        glossSet[gi] = k;
+        for (int i = 0; i < glossMats[gi].Length; i++)
         {
-            float g = glossWas[i] * (1f - k);
-            glossMats[i].SetFloat("_Smoothness", g); if (glossMats[i].HasProperty("_GlossMapScale")) glossMats[i].SetFloat("_GlossMapScale", g);
+            float g = glossWas[gi][i] * (1f - k); var gm = glossMats[gi][i];
+            gm.SetFloat("_Smoothness", g); if (gm.HasProperty("_GlossMapScale")) gm.SetFloat("_GlossMapScale", g);
         }
     }
     public const int GunLayer = 28; Light gunKey; public static bool GunKeyOff;      const float GunKeyDist = 1.2f, GunKeyGain = 1.2f * 1.2f / (0.45f * 0.45f) * 0.7f;      // (GunKeyOff: the probe's measure of what the light costs)
