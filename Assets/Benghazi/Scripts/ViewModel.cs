@@ -20,6 +20,43 @@ public class ViewModel : MonoBehaviour
     //  ahead of it picks out the top of the receiver, the sights and the edges; ours stood as a black shape against the
     //  bright street, its lit side turned away from the eye. The guns in the hands get their own layer and their own
     //  key, as the arms do: nothing else in the world is lit by it)
+    // (9 Dec 2026, the owner: two bright points on the rifle's rear sight on the sights. The probe (-fpframe -glint): not the
+    //  rubbed edges and not the gun light - the sun off the small bevels of the rear sight in the rifle's own steel, glossy
+    //  (0.85). At 0.7-0.5 they spread into white lines along the edges; only a matt steel has none. So the rifle in his
+    //  hands - its own copy of the steel, not the asset nor anyone else's rifle - goes matt as it comes onto the sights
+    //  and back as it comes off.)
+    Transform glossFor; Material[] glossMats; float[] glossWas; float glossSet = -1f;
+    void SightGloss()
+    {
+        var m = model != null && model.Length > AK ? model[AK] : null;
+        if (!m) return;
+        if (glossFor != m)
+        {
+            glossFor = m; glossSet = -1f;
+            var copies = new System.Collections.Generic.Dictionary<Material, Material>();
+            foreach (var r in m.GetComponentsInChildren<Renderer>(true))
+            {
+                var ms = r.sharedMaterials; bool ch = false;
+                for (int i = 0; i < ms.Length; i++)
+                {
+                    if (!ms[i] || !ms[i].name.StartsWith("ak_stein") || !ms[i].HasProperty("_Smoothness")) continue;
+                    if (!copies.TryGetValue(ms[i], out var c)) { c = new Material(ms[i]) { name = ms[i].name + " (in his hands)" }; copies[ms[i]] = c; }
+                    ms[i] = c; ch = true;
+                }
+                if (ch) r.sharedMaterials = ms;
+            }
+            glossMats = new Material[copies.Count]; copies.Values.CopyTo(glossMats, 0);
+            glossWas = new float[glossMats.Length]; for (int i = 0; i < glossMats.Length; i++) glossWas[i] = glossMats[i].GetFloat("_Smoothness");
+        }
+        float k = Shown == AK ? Mathf.SmoothStep(0f, 1f, aimT) : 0f;
+        if (Mathf.Abs(k - glossSet) < 0.02f) return;
+        glossSet = k;
+        for (int i = 0; i < glossMats.Length; i++)
+        {
+            float g = glossWas[i] * (1f - k);
+            glossMats[i].SetFloat("_Smoothness", g); if (glossMats[i].HasProperty("_GlossMapScale")) glossMats[i].SetFloat("_GlossMapScale", g);
+        }
+    }
     public const int GunLayer = 28; Light gunKey; public static bool GunKeyOff;      const float GunKeyDist = 1.2f, GunKeyGain = 1.2f * 1.2f / (0.45f * 0.45f) * 0.7f;      // (GunKeyOff: the probe's measure of what the light costs)
     Light armFill; public const float ArmFillShare = 1.3f; const float FillDist = 1.4f, FillGain = 1.4f * 1.4f / (0.45f * 0.45f) * 0.65f;
     int armRenderers;
@@ -71,6 +108,7 @@ public class ViewModel : MonoBehaviour
             armFill.enabled = !GameStart.MenuOpen;
             armFill.color = sun ? Color.Lerp(sun.color, new Color(1f, 0.93f, 0.84f), 0.7f) : Color.white;
         }
+        SightGloss();
         if (gunKey)
         {
             var sun = RenderSettings.sun; var ct = cam.transform;

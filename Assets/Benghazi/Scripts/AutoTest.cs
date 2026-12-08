@@ -516,6 +516,23 @@ public class AutoTest : MonoBehaviour
                     gun.aimHeld = true; yield return new WaitForSeconds(0.7f);
                     LookAt(near.transform.position + Vector3.up * 0.55f); yield return new WaitForSeconds(0.2f);
                     yield return Shot(tag + "_ads.png");
+                    if (slotM == 0 && !left && System.Environment.CommandLine.Contains("-glint"))
+                    {
+                        // where the bright points on the sights come from: the rubbed edges dull, then every finish of the gun dull
+                        var mats = new System.Collections.Generic.List<Material>();
+                        foreach (var r in FindObjectsByType<Renderer>(FindObjectsSortMode.None)) if (r.gameObject.layer == ViewModel.GunLayer) foreach (var m in r.sharedMaterials) if (m && m.HasProperty("_Smoothness") && !mats.Contains(m)) mats.Add(m);
+                        var was = new float[mats.Count]; for (int i = 0; i < mats.Count; i++) was[i] = mats[i].GetFloat("_Smoothness");
+                        foreach (var m in mats) if (m.name.Contains("EdgeWear")) m.SetFloat("_Smoothness", 0f);
+                        yield return Shot(tag + "_ads_noedge.png");
+                        foreach (float g in new[] { 0.7f, 0.6f, 0.5f })
+                        {
+                            foreach (var m in mats) if (!m.name.Contains("EdgeWear")) { m.SetFloat("_Smoothness", g); if (m.HasProperty("_GlossMapScale")) m.SetFloat("_GlossMapScale", g); }
+                            yield return Shot(tag + $"_ads_g{g * 100:F0}.png");
+                        }
+                        foreach (var m in mats) m.SetFloat("_Smoothness", 0f);
+                        yield return Shot(tag + "_ads_matt.png");
+                        for (int i = 0; i < mats.Count; i++) { log.WriteLine($"[glint] {mats[i].name} smoothness {was[i]:F2}"); mats[i].SetFloat("_Smoothness", was[i]); }
+                    }
                     log.WriteLine($"[fpframe] {tag} aimed: fov {camC.fieldOfView:F1}; {gun.View.FramingDebug()}");
                     gun.fireHeld = true; yield return new WaitForSeconds(0.12f); yield return Shot(tag + "_fire.png"); gun.fireHeld = false;
                     gun.aimHeld = false; yield return new WaitForSeconds(0.5f);
