@@ -511,6 +511,7 @@ public class AutoTest : MonoBehaviour
                     LookAt(near.transform.position + Vector3.up * 0.55f); yield return new WaitForSeconds(0.3f);
                     string tag = $"fp_frame_{slot}{(slotM < 0 ? "m" : "")}{(left ? "_left" : "")}";
                     yield return Shot(tag + "_ready.png");
+                    if (!left) log.WriteLine($"[fpframe] {tag} {gun.View.CoverEndDebug(slot == 0 ? 0 : slot == 1 ? 1 : slot == 3 ? 4 : 3)}");
                     var feet = camC.WorldToScreenPoint(near.transform.position); var head = camC.WorldToScreenPoint(near.transform.position + Vector3.up * 1.8f);
                     log.WriteLine($"[fpframe] {tag} ready: fov {camC.fieldOfView:F1} (vertical), a man 1.8 m at {dist:F1} m stands {(head.y - feet.y) / Screen.height * 100f:F1} % of the screen; {gun.View.FramingDebug()}");
                     gun.aimHeld = true; yield return new WaitForSeconds(0.7f);
@@ -534,26 +535,55 @@ public class AutoTest : MonoBehaviour
                         for (int i = 0; i < mats.Count; i++) { log.WriteLine($"[glint] {mats[i].name} smoothness {was[i]:F2}"); mats[i].SetFloat("_Smoothness", was[i]); }
                     }
                     log.WriteLine($"[fpframe] {tag} aimed: fov {camC.fieldOfView:F1}; {gun.View.FramingDebug()}");
+                    if (!left) { string sc = gun.View.SightCheck(slot == 0 ? 0 : slot == 1 ? 1 : slot == 3 ? 4 : 3, camC.fieldOfView, camC.aspect, out bool sok); log.WriteLine($"[fpframe] {tag} sights: {sc} - {(sok ? "PASS" : "FAIL")}"); }
                     gun.fireHeld = true; yield return new WaitForSeconds(0.12f); yield return Shot(tag + "_fire.png"); gun.fireHeld = false;
                     gun.aimHeld = false; yield return new WaitForSeconds(0.5f);
                 }
                 gun.supportShoulder = false;
             }
             HeroRoster.MachineGun = mgWas; gun.ApplyLoadout();
+            // the armory's other rifles at the ready: each one's own cover end, off its own top line
+            int rifleWas = HeroRoster.Rifle;
+            for (int rk = 0; rk < GunFactory.RifleCount; rk++)
+            {
+                if (!GunFactory.RifleInstalled(rk)) { log.WriteLine($"[fpframe] rifle {rk} not installed"); continue; }
+                HeroRoster.Rifle = rk; gun.ApplyLoadout(); gun.SelectSlot(0); yield return new WaitForSeconds(1.6f);
+                LookAt(near.transform.position + Vector3.up * 0.55f); yield return new WaitForSeconds(0.3f);
+                yield return Shot($"fp_frame_0r{rk}_ready.png");
+                log.WriteLine($"[fpframe] rifle {rk}: {gun.View.CoverEndDebug(0)}; {gun.View.FramingDebug()}"); log.WriteLine($"[fpframe] rifle {rk} profile: {gun.View.ProfileDebug(0)}");
+                if (rk == 0)
+                {
+                    // the move up to the sights caught in its middle: the arc (a little lift and cant) is there only between the two ends
+                    gun.aimHeld = true; for (int k = 0; k < 120 && gun.View.aimT < 0.4f; k++) yield return null;
+                    float at0 = gun.View.aimT; yield return Shot("fp_frame_arc.png"); log.WriteLine($"[fpframe] arc: shot begun with the aim at {at0:F2}, ended at {gun.View.aimT:F2}");
+                    gun.aimHeld = false; yield return new WaitForSeconds(0.6f);
+                }
+                gun.aimHeld = true; yield return new WaitForSeconds(0.7f); yield return Shot($"fp_frame_0r{rk}_ads.png");
+                { string sc = gun.View.SightCheck(0, camC.fieldOfView, camC.aspect, out bool sok); log.WriteLine($"[fpframe] rifle {rk} sights: fov {camC.fieldOfView:F1}; {sc} - {(sok ? "PASS" : "FAIL")}"); }
+                gun.aimHeld = false; yield return new WaitForSeconds(0.5f);
+                gun.supportShoulder = true; yield return new WaitForSeconds(1.6f); yield return Shot($"fp_frame_0r{rk}_left_ready.png"); gun.supportShoulder = false; yield return new WaitForSeconds(1.0f);      // (each rifle from the left shoulder too)
+            }
+            HeroRoster.Rifle = rifleWas; gun.ApplyLoadout();
+            log.WriteLine($"[fpframe] svd: {gun.View.CoverEndDebug(1)}; mg: {gun.View.CoverEndDebug(4)}");
             // what the first-person gun light costs: the mean frame on the rifle at the ready with it and without it
             {
                 gun.SelectSlot(0); yield return new WaitForSeconds(1.2f); LookAt(near.transform.position + Vector3.up * 0.55f);
                 int vs = QualitySettings.vSyncCount, tf = Application.targetFrameRate; QualitySettings.vSyncCount = 0; Application.targetFrameRate = -1;
-                float[] ms = new float[4];
-                for (int pass = 0; pass < 4; pass++)
+                // (two pairs of 240 frames gave 0.26 ms one run and 0.58 the next: the first pass carried the weapon change. Now a
+                //  pass thrown away, then eight pairs of short passes turn about, each pass its MEDIAN frame, and the middle of the
+                //  eight differences - with the spread, so the number says how far it is to be trusted)
+                const int pairs = 8, fr = 120; var d = new float[pairs]; var buf = new float[fr]; float onSum = 0, offSum = 0;
+                for (int k = 0; k < 200; k++) yield return null;
+                for (int pass = 0; pass < pairs * 2; pass++)
                 {
-                    ViewModel.GunKeyOff = pass % 2 == 1; yield return new WaitForSeconds(0.5f);
-                    float sum = 0; for (int k = 0; k < 240; k++) { yield return null; sum += Time.unscaledDeltaTime; }
-                    ms[pass] = sum / 240f * 1000f;
+                    ViewModel.GunKeyOff = pass % 2 == 1; for (int k = 0; k < 20; k++) yield return null;
+                    for (int k = 0; k < fr; k++) { yield return null; buf[k] = Time.unscaledDeltaTime * 1000f; }
+                    System.Array.Sort(buf); float med = buf[fr / 2];
+                    if (pass % 2 == 0) { d[pass / 2] = med; onSum += med; } else { d[pass / 2] -= med; offSum += med; }
                 }
                 ViewModel.GunKeyOff = false; QualitySettings.vSyncCount = vs; Application.targetFrameRate = tf;
-                float on = (ms[0] + ms[2]) * 0.5f, off = (ms[1] + ms[3]) * 0.5f;
-                log.WriteLine($"[fpframe] cost: frame {on:F2} ms with the gun light, {off:F2} ms without, the light {on - off:F2} ms ({ms[0]:F2}/{ms[1]:F2}/{ms[2]:F2}/{ms[3]:F2})");
+                System.Array.Sort(d); float on = onSum / pairs, off = offSum / pairs;
+                log.WriteLine($"[fpframe] cost: frame {on:F2} ms with the gun light, {off:F2} ms without; the light {(d[3] + d[4]) * 0.5f:F2} ms (middle of 8 pairs, from {d[0]:F2} to {d[7]:F2})");
             }
             log.WriteLine("[fpframe] done"); log.Close(); Application.Quit(); yield break;
         }

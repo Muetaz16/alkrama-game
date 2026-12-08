@@ -482,7 +482,7 @@ public class WeaponController : MonoBehaviour
             float target = RayNotSelf(ray.origin, ray.direction, 300f, out var h) ? h.distance : 300f;
             focusDist = Mathf.Lerp(focusDist, target, 1 - Mathf.Exp(-8 * Time.deltaTime));
             dof.mode.Override(DepthOfFieldMode.Bokeh);
-            dof.focalLength.Override(32f); dof.aperture.Override(20f);
+            dof.focalLength.Override(22f); dof.aperture.Override(20f);      // (22 mm, from 32: with the rear sight brought to a hand from the eye - 9 Dec 2026 - it had gone to a smear; now a little sharper than it was at the old distance)
             dof.focusDistance.Override(Mathf.Max(1f, focusDist));
         }
         else if (dof.mode.value != DepthOfFieldMode.Off) dof.mode.Override(DepthOfFieldMode.Off);
