@@ -18,10 +18,12 @@ import bpy, bmesh, sys, os, math, numpy as np, colorsys
 a = sys.argv[sys.argv.index("--") + 1:]
 SRC, OUT, DIR = a[0], a[1], a[2]; PREV = a[3] if len(a) > 3 else None
 os.makedirs(DIR, exist_ok=True)
-TEX = 2048
+TEX = int(os.environ.get("BODY_TEX", "2048"))      # the outfit sheets' size (the newest hero: 4096)
 REST, CLOTH, VEST, FORE, CUFF, KNEE = 0, 1, 2, 3, 4, 5
 HAND_X = 0.755            # past this he is glove and fingers (the glove's cuff is at ~0.77 m out)
 CUFF_X = (0.41, 0.53)     # the rolled sleeve's band above the elbow (its outer edge ragged: skin from 0.46 m out)
+NECK_X = 0.11            # half the neck's width at the collar
+WEB_Z = 1.02             # the carrier's lower edge (the newest body: ~1.05 m)
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=SRC)
@@ -44,6 +46,19 @@ def hsv(c): return colorsys.rgb_to_hsv(*np.clip(c, 0, 1))
 def skinlike(c): r, g, b = c; return r > g * 1.16 and r > b * 1.25 and max(c) > 0.40 and hsv(c)[1] > 0.22
 def vestlike(c):          # coyote and khaki webbing (yellower and stronger than the pinkish sand of the cloth), olive pouches
     h, s, v = hsv(c); return (0.097 <= h < 0.17 and s >= 0.25) or (0.17 <= h < 0.40 and s >= 0.10)
+# where his glove begins, read off the model itself (owner, 9 Dec 2026: on the newest body the fixed 0.755 m left the
+# glove's cuff and the back of his hand inside the long sleeve's print - the hand looked a sleeve's end, no glove):
+# out along the arms, the first 5 mm band where most faces are no longer skin
+bands = {}
+for f in bm.faces:
+    p = f.calc_center_median(); ax = abs(p.x)
+    if p.z > 1.2 and 0.58 < ax < 0.82:
+        uvs = [l[uvl].uv for l in f.loops]; cu = sum(uvs, uvs[0] * 0) / len(uvs)
+        b = int((ax - 0.58) / 0.005); n, k = bands.get(b, (0, 0)); bands[b] = (n + 1, k + (1 if skinlike(sample(cu)) else 0))
+for b in sorted(bands):
+    n, k = bands[b]
+    if n >= 6 and k / n < 0.5: HAND_X = 0.58 + b * 0.005 - 0.004; break
+print(f"[outfits] the glove begins {HAND_X:.3f} m out")
 cls = np.zeros(nf, int); pos = np.zeros((nf, 3))
 for f in bm.faces:
     uvs = [l[uvl].uv for l in f.loops]; cu = sum(uvs, uvs[0] * 0) / len(uvs)
@@ -57,9 +72,9 @@ for f in bm.faces:
     if z > 1.60 or z < 0.10 or ax > HAND_X: k = REST                            # head and hair; soles and toes; hands and gloves (the boots above take the print, as in the pictures)
     elif z > 1.2 and (ax >= CUFF_X[1] or (ax > 0.46 and nskin >= 3)): k = FORE           # bare forearms
     elif CUFF_X[0] < ax < CUFF_X[1] and z > 1.25: k = CUFF
-    elif z > 1.45 and nskin >= 3: k = REST                                       # the neck
+    elif z > 1.45 and nskin >= 3 and ax < NECK_X: k = REST                       # the neck (only as wide as a neck: the newest body's warm sand on the shoulders reads as skin)
     elif front_box or back_box: k = VEST                                          # the carrier's plates and cummerbund
-    elif nvest >= 3 and 0.88 < z < 1.62 and ax < 0.36: k = VEST                  # its straps and webbing
+    elif nvest >= 3 and WEB_Z < z < 1.62 and ax < 0.36: k = VEST                 # its straps and webbing (not the shirt below the carrier)
     elif nvest >= 1 and 0.42 < z < 0.57 and y < -0.02 and 0.09 < ax < 0.22: k = KNEE
     else: k = CLOTH
     cls[f.index] = k
@@ -157,7 +172,12 @@ def nodes_for(kind, down):
         col = mix(isk(CLOTH), col, cloth)
         vest = keep_shade(srgb((96, 100, 66)), 0.13) if kind == 'm81' else keep_shade(print_, 0.17)
         col = mix(M('MULTIPLY', isk(VEST), M('SUBTRACT', 1.0, green)), col, vest)
-    if down: col = mix(anyk(CUFF, FORE), col, cloth)
+    if down:
+        col = mix(anyk(CUFF, FORE), col, cloth)
+        # (owner, 9 Dec 2026: the sleeve down is cloth now - HeroMeshy.SleevesDown lets the rolled cuff down in the
+        # mesh - so the cuff's own shade, the dark crease under its roll in the occlusion, would paint a band round a
+        # sleeve that has no roll: there the print is lit evenly)
+        col = mix(isk(CUFF), col, mix(1.0, print_, (0.86, 0.86, 0.86), 'MULTIPLY'))
     elif kind != 'desert': col = mix(isk(CUFF), col, keep_shade(srgb((168, 156, 124)) if kind == 'm81' else srgb((176, 160, 128)), 0.36))
     L.new(col, em.inputs['Color'])
     return m
@@ -165,6 +185,64 @@ def nodes_for(kind, down):
 sc = bpy.context.scene; sc.render.engine = 'CYCLES'; sc.cycles.device = 'CPU'
 for o in sc.objects: o.select_set(o == ob)
 bpy.context.view_layer.objects.active = ob
+# ---- 1b. his jaw clean-shaven (owner, 9 Dec 2026: "the skin's darkness" - the sculpt's sheet has a grey-olive stubble
+# over the jaw, chin and upper lip that every light left dark): below the eyes, on his skin (the sort's REST, so not the
+# collar), the low tones of that band are pulled to his cheeks' colour under the eyes and its grain kept; the lips (redder
+# than the cheek), the nostrils and the hair (much darker) keep their own. Every sheet is baked from this one, and the
+# desert sheet with sleeves rolled is it.
+if not os.environ.get("PARTS_ONLY"):
+    mm = bpy.data.materials.new("bake_jaw"); mm.use_nodes = True; N = mm.node_tree.nodes; L = mm.node_tree.links; N.clear()
+    o_ = N.new('ShaderNodeOutputMaterial'); e_ = N.new('ShaderNodeEmission'); L.new(e_.outputs[0], o_.inputs['Surface'])
+    tc_ = N.new('ShaderNodeTexCoord'); xyz = N.new('ShaderNodeSeparateXYZ'); L.new(tc_.outputs['Object'], xyz.inputs[0])
+    va = N.new('ShaderNodeVertexColor'); va.layer_name = "Part"; vs = N.new('ShaderNodeSeparateColor'); L.new(va.outputs['Color'], vs.inputs[0])
+    def Mx(op, x, y=None):
+        nd = N.new('ShaderNodeMath'); nd.operation = op
+        for i, v in enumerate((x, y)):
+            if v is None: continue
+            if isinstance(v, (int, float)): nd.inputs[i].default_value = v
+            else: L.new(v, nd.inputs[i])
+        return nd.outputs[0]
+    def ramp_(v, a0, a1):      # 0 below a0, 1 above a1
+        return Mx('MINIMUM', Mx('MAXIMUM', Mx('DIVIDE', Mx('SUBTRACT', v, a0), a1 - a0), 0.0), 1.0)
+    X, Y, Z = xyz.outputs[0], xyz.outputs[1], xyz.outputs[2]; ax_ = Mx('ABSOLUTE', X)
+    rest = Mx('LESS_THAN', vs.outputs[0], 0.08)
+    jaw = Mx('MULTIPLY', Mx('MULTIPLY', ramp_(Z, 1.545, 1.575), Mx('SUBTRACT', 1.0, ramp_(Z, 1.655, 1.705))),
+             Mx('MULTIPLY', Mx('SUBTRACT', 1.0, ramp_(ax_, 0.085, 0.10)), Mx('SUBTRACT', 1.0, ramp_(Y, 0.03, 0.07))))
+    jaw = Mx('MULTIPLY', jaw, rest)
+    cheek = Mx('MULTIPLY', Mx('MULTIPLY', Mx('GREATER_THAN', Z, 1.745), Mx('LESS_THAN', Z, 1.775)),     # (the forehead: the band under the eyes caught the sockets' shade)
+               Mx('MULTIPLY', Mx('LESS_THAN', ax_, 0.035), Mx('LESS_THAN', Y, -0.03)))
+    cc = N.new('ShaderNodeCombineColor'); L.new(jaw, cc.inputs[0]); L.new(Mx('MULTIPLY', cheek, rest), cc.inputs[1]); L.new(cc.outputs[0], e_.inputs['Color'])
+    mimg = bpy.data.images.new("jaw_mask", W, H, alpha=False, float_buffer=True); mimg.colorspace_settings.name = 'Non-Color'
+    t_ = N.new('ShaderNodeTexImage'); t_.image = mimg; N.active = t_
+    sc.render.bake.margin = 4; sc.cycles.samples = 1
+    me.materials.clear(); me.materials.append(mm); bpy.ops.object.bake(type='EMIT'); me.materials.clear(); me.materials.append(mat)
+    mk = np.array(mimg.pixels[:], np.float32).reshape(H, W, 4)
+    jm, ck = mk[:, :, 0], mk[:, :, 1] > 0.5
+    full = np.array(base.pixels[:], np.float32).reshape(H, W, 4); rgb = full[:, :, :3]
+    def blur(a, r):            # a box blur twice, by running sums
+        for _ in range(2):
+            for ax in (0, 1):
+                c = np.cumsum(np.pad(a, [(r + 1, r) if i == ax else (0, 0) for i in range(a.ndim)], mode='edge'), axis=ax)
+                a = (np.take(c, range(2 * r + 1, c.shape[ax]), axis=ax) - np.take(c, range(0, c.shape[ax] - 2 * r - 1), axis=ax)) / (2 * r + 1)
+        return a
+    r_ = max(2, W // 700)
+    inb = (jm > 0.01).astype(np.float32)
+    B = blur(rgb * inb[:, :, None], r_) / np.maximum(blur(inb, r_), 1e-4)[:, :, None]
+    T = np.median(rgb[ck], axis=0) if ck.sum() > 50 else None
+    if T is not None:
+        lum = lambda c: c[..., 0] * 0.3 + c[..., 1] * 0.59 + c[..., 2] * 0.11
+        sat = lambda c: (c.max(-1) - c.min(-1)) / np.maximum(c.max(-1), 1e-4)
+        sT, lT = sat(T[None])[0], lum(T[None])[0]
+        # the stubble is the grain itself (grey dots on the skin), so the band is pulled to his forehead's colour and its grain
+        # kept at under half; the lips (redder than the cheek), nostrils and hair (under half its light) keep their own
+        red = (B[..., 0] - B[..., 1]) / np.maximum(B[..., 0], 1e-4); rT = (T[0] - T[1]) / T[0]
+        stub = np.clip((rT * 1.25 - red) / (rT * 0.25), 0, 1) * np.clip((lum(B) / lT - 0.45) / 0.2, 0, 1)
+        w_ = (jm * stub * 0.85)[:, :, None]
+        rgb[:] = np.clip(rgb + w_ * ((T[None, None, :] - B) - 0.55 * (rgb - B)), 0, 1)
+        full[:, :, :3] = rgb; base.pixels[:] = full.ravel(); base.update()
+        px[:] = rgb
+        print("[outfits] jaw clean-shaven: %d texels, the cheek's colour %s, mean lift %.3f" % (int((jm > 0.01).sum()), np.round(T, 3).tolist(), float((w_[:, :, 0] * (lum(T[None, None, :]) - lum(B)))[jm > 0.01].mean())))
+    else: print("[outfits] jaw: the cheeks under the eyes not found, left as it was")
 # ambient occlusion, once (the folds and the shade under the carrier, for the new prints)
 ao_img = bpy.data.images.new("ao", TEX, TEX, alpha=False)
 it = mat.node_tree.nodes.new('ShaderNodeTexImage'); it.image = ao_img; mat.node_tree.nodes.active = it
@@ -182,6 +260,46 @@ for name, kind, down in ([] if os.environ.get("PARTS_ONLY") else jobs):
     img.filepath_raw = os.path.join(DIR, name + ".png"); img.file_format = 'PNG'; img.save()
     print("[outfits] baked", name)
 me.materials.clear(); me.materials.append(mat)
+
+# ---- 3. the folds of the sleeves down (owner, 9 Dec 2026: "the arms like an alien's - sculpt them as a real fighter's"):
+# the sheets above change only the colour; the fold map stays the sculpt's, whose forearm is bare skin with its hair, so
+# a sleeve down was a smooth painted tube. One fold map for every outfit with the sleeves down: on the forearm the skin's
+# hair is taken out and the cloth's folds put in - creases across the arm, bunched toward the wrist - and everywhere
+# else the sculpt's own map, as it was (Resources/HeroOutfits/normal_long).
+nimg = next((nd.image for nd in mat.node_tree.nodes if nd.type == 'TEX_IMAGE' and nd.image and nd.image != base and nd.image.colorspace_settings.name == 'Non-Color'), None)
+if nimg and not os.environ.get("PARTS_ONLY"):
+    m = bpy.data.materials.new("bake_folds"); m.use_nodes = True; nt = m.node_tree; N = nt.nodes; L = nt.links
+    bsdf = N["Principled BSDF"]
+    nt_ = N.new('ShaderNodeTexImage'); nt_.image = nimg; nm = N.new('ShaderNodeNormalMap'); L.new(nt_.outputs['Color'], nm.inputs['Color'])
+    attr = N.new('ShaderNodeVertexColor'); attr.layer_name = "Part"; sep = N.new('ShaderNodeSeparateColor'); L.new(attr.outputs['Color'], sep.inputs[0])
+    d = N.new('ShaderNodeMath'); d.operation = 'SUBTRACT'; L.new(sep.outputs[0], d.inputs[0]); d.inputs[1].default_value = FORE * 0.2
+    ab = N.new('ShaderNodeMath'); ab.operation = 'ABSOLUTE'; L.new(d.outputs[0], ab.inputs[0])
+    fore0 = N.new('ShaderNodeMath'); fore0.operation = 'LESS_THAN'; L.new(ab.outputs[0], fore0.inputs[0]); fore0.inputs[1].default_value = 0.08
+    # the rolled cuff too (its roll's folds would stand out on a sleeve let down)
+    dc = N.new('ShaderNodeMath'); dc.operation = 'SUBTRACT'; L.new(sep.outputs[0], dc.inputs[0]); dc.inputs[1].default_value = CUFF * 0.2
+    abc = N.new('ShaderNodeMath'); abc.operation = 'ABSOLUTE'; L.new(dc.outputs[0], abc.inputs[0])
+    cuffm = N.new('ShaderNodeMath'); cuffm.operation = 'LESS_THAN'; L.new(abc.outputs[0], cuffm.inputs[0]); cuffm.inputs[1].default_value = 0.08
+    fore = N.new('ShaderNodeMath'); fore.operation = 'MAXIMUM'; L.new(fore0.outputs[0], fore.inputs[0]); L.new(cuffm.outputs[0], fore.inputs[1])
+    geo = N.new('ShaderNodeNewGeometry')
+    mx = N.new('ShaderNodeMix'); mx.data_type = 'VECTOR'; L.new(fore.outputs[0], mx.inputs[0]); L.new(nm.outputs['Normal'], mx.inputs[4]); L.new(geo.outputs['Normal'], mx.inputs[5])
+    # the creases: soft and uneven, mostly across the arm (his arms lie along x) - drawn even and deep they were a ribbed hose
+    tc = N.new('ShaderNodeTexCoord'); mp = N.new('ShaderNodeMapping'); L.new(tc.outputs['Object'], mp.inputs['Vector']); mp.inputs['Scale'].default_value = (13.0, 5.0, 5.0)
+    wv = N.new('ShaderNodeTexWave'); wv.wave_type = 'BANDS'; wv.bands_direction = 'X'; wv.wave_profile = 'SIN'
+    wv.inputs['Scale'].default_value = 1.0; wv.inputs['Distortion'].default_value = 14.0; wv.inputs['Detail'].default_value = 3.0; wv.inputs['Detail Scale'].default_value = 1.5
+    L.new(mp.outputs['Vector'], wv.inputs['Vector'])
+    nz = N.new('ShaderNodeTexNoise'); nz.inputs['Scale'].default_value = 18.0; nz.inputs['Detail'].default_value = 4.0; L.new(tc.outputs['Object'], nz.inputs['Vector'])
+    h = N.new('ShaderNodeMath'); h.operation = 'ADD'; L.new(wv.outputs['Fac'], h.inputs[0]); h2 = N.new('ShaderNodeMath'); h2.operation = 'MULTIPLY'; L.new(nz.outputs['Fac'], h2.inputs[0]); h2.inputs[1].default_value = 0.9; L.new(h2.outputs[0], h.inputs[1])
+    hm = N.new('ShaderNodeMath'); hm.operation = 'MULTIPLY'; L.new(h.outputs[0], hm.inputs[0]); L.new(fore.outputs[0], hm.inputs[1])
+    bump = N.new('ShaderNodeBump'); bump.inputs['Strength'].default_value = 0.22; bump.inputs['Distance'].default_value = 0.004
+    L.new(hm.outputs[0], bump.inputs['Height']); L.new(mx.outputs[1], bump.inputs['Normal']); L.new(bump.outputs['Normal'], bsdf.inputs['Normal'])
+    img = bpy.data.images.new("normal_long", TEX, TEX, alpha=False); img.colorspace_settings.name = 'Non-Color'
+    t = N.new('ShaderNodeTexImage'); t.image = img; N.active = t
+    me.materials.clear(); me.materials.append(m)
+    sc.render.bake.normal_space = 'TANGENT'; bpy.ops.object.bake(type='NORMAL')
+    img.filepath_raw = os.path.join(DIR, "normal_long.png"); img.file_format = 'PNG'; img.save()
+    print("[outfits] baked normal_long (the sleeves' folds on the forearms)")
+    me.materials.clear(); me.materials.append(mat)
+else: print("[outfits] no fold map found on the sculpt: normal_long not made")
 
 sc.render.engine = 'BLENDER_EEVEE' if 'BLENDER_EEVEE' in [e.identifier for e in bpy.types.RenderSettings.bl_rna.properties['engine'].enum_items] else 'BLENDER_EEVEE_NEXT'
 if PREV:

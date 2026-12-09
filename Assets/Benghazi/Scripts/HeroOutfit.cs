@@ -11,7 +11,7 @@ using UnityEngine;
 public static class HeroOutfit
 {
     public const string MeshName = "PlayerBodyHero";
-    static Texture own; static readonly System.Collections.Generic.Dictionary<string, Texture> sheets = new();
+    static Texture own, ownN, longN; static readonly System.Collections.Generic.Dictionary<string, Texture> sheets = new();
 
     static Texture Sheet(string name)
     {
@@ -33,7 +33,7 @@ public static class HeroOutfit
         foreach (var r in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
         {
             var mesh = r.sharedMesh; if (!mesh) continue;
-            if (mesh.name == MeshName)
+            if (mesh.name.StartsWith(MeshName))          // (SoldierUniform.SlimHands renames his mesh "... slim hands": an exact match never found it, he wore the desert in every outfit)
             {
                 var mats = r.materials;
                 if (mats.Length > 0 && mats[0].HasProperty("_BaseMap"))
@@ -41,8 +41,17 @@ public static class HeroOutfit
                     if (!own) own = mats[0].GetTexture("_BaseMap");
                     var name = BodySheet(kind, rolled); var t = name != null ? Sheet(name) : null;
                     mats[0].SetTexture("_BaseMap", t ? t : own);
+                    // the sleeves down: the forearms' fold map is the cloth's, not the bare skin's (hero_outfits.py, normal_long)
+                    if (mats[0].HasProperty("_BumpMap"))
+                    {
+                        if (!ownN) ownN = mats[0].GetTexture("_BumpMap");
+                        if (!longN) longN = Sheet("normal_long");
+                        mats[0].SetTexture("_BumpMap", !rolled && longN ? longN : ownN);
+                    }
                 }
                 r.materials = mats;
+                // the sleeves down are cloth, not paint (HeroMeshy.SleevesDown): the rolled cuff let down, the forearm in a sleeve
+                int bs = mesh.GetBlendShapeIndex("SleevesDown"); if (bs >= 0) r.SetBlendShapeWeight(bs, rolled ? 0f : 100f);
             }
             else
                 foreach (var m in r.materials)        // the first-person arms' gloves (HeroMeshy put them on the old body)

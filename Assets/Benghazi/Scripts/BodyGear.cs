@@ -34,7 +34,7 @@ public class BodyGear : MonoBehaviour
     Quaternion hipsRest = Quaternion.identity; float scale = 1f;
     class Home { public Vector3 lp; public Quaternion lr; public Vector3 centre, size; public bool away; }
     readonly Dictionary<Transform, Home> home = new();
-    Transform kit; readonly List<Transform> nades = new(); int nadeKind = -1; Transform holster, sheath, mags;
+    Transform kit; readonly List<Transform> nades = new(); int nadeKind = -1; Transform holster, sheath, mags; bool meshyCarrier;
 
     /// <summary>Slot of the third-person guns (0 rifle, 1 SVD, 2 knife, 3 launcher, 4 machine gun) to the weapon number.</summary>
     public static int WeaponOf(int slot) => slot == 3 ? 4 : slot == 4 ? 3 : slot;
@@ -49,6 +49,11 @@ public class BodyGear : MonoBehaviour
         if (!chest) return;
         kit = new GameObject("Vest kit").transform; kit.SetParent(chest, false);
         kit.localScale = Vector3.one / Mathf.Max(0.01f, chest.lossyScale.x);
+        // the Meshy hero's carrier has all of it in the sculpt - the holster with its pistol, the knife, the magazine
+        // pouches: the boxes below stood over them (owner, 9 Dec 2026: four pale rectangles and two black boxes on his
+        // chest). On him only the guns on his back and the grenades are added; the stowed knife is not drawn.
+        foreach (var smr in GetComponentsInChildren<SkinnedMeshRenderer>(true)) if (smr.sharedMesh && smr.sharedMesh.name.StartsWith(HeroOutfit.MeshName)) meshyCarrier = true;
+        if (meshyCarrier) { gameObject.AddComponent<Slings>().Init(this, w, chest); return; }
         // the pistol's holster: an open-topped shell of dark nylon with the pistol in it, its grip and the back of its
         // slide standing out (local: +z out of the carrier, +y along the pistol from muzzle to grip)
         var nylon = Rp.Lit("Vest nylon", new Color(0.13f, 0.14f, 0.12f), 0f, 0.12f);
@@ -165,7 +170,7 @@ public class BodyGear : MonoBehaviour
         if (sheath) { sheath.SetPositionAndRotation(sheathAt + F * 0.013f, Quaternion.LookRotation(F, U)); var sr = sheath.GetComponent<Renderer>(); if (sr) sr.shadowCastingMode = cast; }
         if (knife)
         {
-            if (knifeAway && !fpv)
+            if (knifeAway && !fpv && !meshyCarrier)
             {
                 if (!knife.gameObject.activeSelf) knife.gameObject.SetActive(true);
                 var k = Keep(knife);          // the blade in the sheath, the handle standing out of its top

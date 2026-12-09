@@ -15,7 +15,7 @@ using UnityEngine;
 public static class EnemyBodies
 {
     const string Src = "Assets/Benghazi/Characters/Enemies", Out = "Assets/Benghazi/Resources/EnemyBodies";
-    const string SoldierFbx = "Assets/Benghazi/Characters/Soldier/Soldier.fbx";
+    public const string SoldierFbx = "Assets/Benghazi/Characters/Soldier/Soldier.fbx";
     const int K = 6;
 
     public static void Run()
@@ -41,6 +41,9 @@ public static class EnemyBodies
 
     /// <summary>Skins one body to the soldier's skeleton; by default into Resources/EnemyBodies/&lt;name&gt; (HeroMeshy
     /// passes the player's own paths and mesh name).</summary>
+    /// <summary>Set by HeroMeshy for one Build: the body's points (and their UVs) moved before the skinning.</summary>
+    public static System.Func<Vector3[], Vector2[], Vector3[]> Reshape;
+
     public static bool Build(string glb, string meshPath, string matPath, string meshName)
     {
         string name = meshName ?? Path.GetFileNameWithoutExtension(glb);
@@ -54,6 +57,13 @@ public static class EnemyBodies
         var toRoot = go.transform.worldToLocalMatrix * mf.transform.localToWorldMatrix;
         var v = src.vertices.Select(p => toRoot.MultiplyPoint3x4(p)).ToArray();
         var nrm = src.normals.Select(q => toRoot.MultiplyVector(q).normalized).ToArray();
+        if (Reshape != null)
+        {
+            v = Reshape(v, src.uv);          // (HeroMeshy: his arms fitted to the soldier's joints before he is skinned)
+            // the normals follow the new shape (owner, 9 Dec 2026: the arms sculpted - with the model's own normals the new
+            // muscle caught no light of its own and read flat)
+            var tm = new Mesh { indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 }; tm.vertices = v; tm.SetTriangles(src.triangles, 0); tm.RecalculateNormals(); nrm = tm.normals; Object.DestroyImmediate(tm);
+        }
 
         var soldier = AssetDatabase.LoadAssetAtPath<GameObject>(SoldierFbx).GetComponentsInChildren<SkinnedMeshRenderer>(true).First(r => r.name == "Ch15");
         var sm = soldier.sharedMesh; var sv = sm.vertices; var sw = sm.boneWeights; var bones = soldier.bones;
@@ -129,7 +139,7 @@ public static class EnemyBodies
 
         var mesh = new Mesh { name = name, indexFormat = v.Length > 65000 ? UnityEngine.Rendering.IndexFormat.UInt32 : UnityEngine.Rendering.IndexFormat.UInt16 };
         mesh.vertices = v; mesh.normals = nrm; mesh.uv = src.uv;
-        if (src.tangents != null && src.tangents.Length == v.Length) mesh.tangents = src.tangents;
+        if (Reshape == null && src.tangents != null && src.tangents.Length == v.Length) mesh.tangents = src.tangents;
         mesh.subMeshCount = 1; mesh.SetTriangles(src.triangles, 0);
         if (mesh.tangents == null || mesh.tangents.Length != v.Length) mesh.RecalculateTangents();
         mesh.boneWeights = weights; mesh.bindposes = bp;

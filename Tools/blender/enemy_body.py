@@ -12,6 +12,7 @@ import bpy, sys, os, math, numpy as np
 a = sys.argv[sys.argv.index("--") + 1:]
 SRC, OUT, PREV = a[0], a[1], a[2]; BUDGET = int(a[3]) if len(a) > 3 else 30000
 HEIGHT = 1.80
+TEXMAX = int(os.environ.get("BODY_TEX", "2048"))      # the hero: BODY_TEX=4096 (his Meshy sheet is 8192; 2048 took his face's detail)
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=SRC)
@@ -105,7 +106,7 @@ m = ob.modifiers.new("dec", 'DECIMATE'); m.ratio = min(1.0, BUDGET / tris0); m.u
 bpy.ops.object.modifier_apply(modifier=m.name)
 print(f"[enemy] {tris0} -> {sum(len(p.vertices) - 2 for p in me.polygons)} triangles, {len(me.vertices)} vertices")
 for img in bpy.data.images:
-    if img.size[0] > 2048: img.scale(2048, 2048); print(f"[enemy] texture {img.name} -> 2048")
+    if img.size[0] > TEXMAX: img.scale(TEXMAX, TEXMAX); print(f"[enemy] texture {img.name} -> {TEXMAX}")
 ob.name = os.path.splitext(os.path.basename(OUT))[0]
 
 # ---- 3. previews and the export

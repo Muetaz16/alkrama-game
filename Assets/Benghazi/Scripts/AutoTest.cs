@@ -152,6 +152,7 @@ public class AutoTest : MonoBehaviour
         yield return new WaitForSeconds(0.5f);
     }
 
+    IEnumerator KeepCombat(WeaponController g) { while (g) { if (g.View) g.View.combatAt = Time.time; yield return null; } }
     IEnumerator Shot(string file)
     {
         yield return new WaitForEndOfFrame();
@@ -172,10 +173,13 @@ public class AutoTest : MonoBehaviour
         {
             var main = Camera.main; var mt = main.transform;
             go = new GameObject("Inspect camera"); var c = go.AddComponent<Camera>();
-            c.CopyFrom(main); c.fieldOfView = 36f; c.nearClipPlane = 0.02f; c.enabled = false;
+            c.CopyFrom(main); c.fieldOfView = 36f; c.nearClipPlane = 0.02f; c.enabled = false; c.cullingMask |= (1 << ViewModel.GunLayer) | (1 << ViewModel.ArmsLayer);      // (the gun and the arms are on the gun camera's layers now)
             go.transform.position = mt.TransformPoint(from);
             go.transform.rotation = Quaternion.LookRotation(mt.TransformPoint(at) - go.transform.position, mt.up);
-            rt = new RenderTexture(1280, 720, 24); c.targetTexture = rt; c.Render();
+            // a lamp at the lens for the close looks: the hands' own key is on the far side of the gun from here, and the hand came out as a black shape
+            var lamp = new GameObject("inspect lamp").AddComponent<Light>(); lamp.type = LightType.Point; lamp.range = 1.4f; lamp.intensity = 0.3f; lamp.shadows = LightShadows.None;
+            lamp.cullingMask = (1 << ViewModel.GunLayer) | (1 << ViewModel.ArmsLayer); lamp.transform.position = go.transform.position + mt.up * 0.15f;
+            rt = new RenderTexture(1280, 720, 24); c.targetTexture = rt; c.Render(); Destroy(lamp.gameObject);
             RenderTexture.active = rt; tex = new Texture2D(1280, 720, TextureFormat.RGB24, false);
             tex.ReadPixels(new Rect(0, 0, 1280, 720), 0, 0); tex.Apply(); RenderTexture.active = null;
             File.WriteAllBytes(Path.Combine(outDir, file), tex.EncodeToPNG());
@@ -471,7 +475,25 @@ public class AutoTest : MonoBehaviour
         log.WriteLine($"knife combinations (+ forehand, - backhand, L large, s short): {seq}; hits {comboHits}");
     }
 
+    // THE SUPPORT WRIST CLOSE UP (owner, 9 Dec 2026, third look): at the ready, the hand on the gun from the near side (the
+    // forearm, the cuff of the glove and the back of the hand in one line or not), from under it (the palm on the wood) and
+    // from the far side (the fingers' ends); then the same from the left shoulder
+    IEnumerator SupportMacros(WeaponController gun, Camera camC, Damageable near, string name)
+    {
+        foreach (bool lft in new[] { false, true })
+        {
+            gun.supportShoulder = lft; gun.aimHeld = false; yield return new WaitForSeconds(lft ? 1.6f : 0.6f); LookAt(near.transform.position + Vector3.up * 0.55f); yield return new WaitForSeconds(0.3f);
+            var sl = camC.transform.InverseTransformPoint(gun.View.SupportGripWorld()); float ns = lft ? 1 : -1;      // the near side: the support hand's own
+            string tg = $"fp_wrist_{name}{(lft ? "_left" : "")}";
+            yield return Inspect(tg + "_near.png", sl + new Vector3(0.30f * ns, 0.03f, -0.10f), sl + new Vector3(0, -0.02f, -0.05f));
+            if (!lft) yield return Inspect(tg + "_under.png", sl + new Vector3(0.10f * ns, -0.30f, -0.06f), sl + new Vector3(0, 0, -0.04f));
+            if (!lft) yield return Inspect(tg + "_far.png", sl + new Vector3(-0.30f * ns, 0.04f, 0.02f), sl);
+            log.WriteLine($"[fpframe] wrist {name}{(lft ? " left" : "")}: {gun.View.WristDebug()}; {gun.View.TwistDebug()}; {gun.View.ArmsDebug().Split(';')[0]}");
+        }
+        gun.supportShoulder = false; yield return new WaitForSeconds(0.8f);
+    }
     bool rackShot;
+    bool quitting;          // (a branch of Shooting closed the log and asked to quit)
     IEnumerator Shooting()
     {
         var gun = player.GetComponent<WeaponController>();
@@ -499,21 +521,87 @@ public class AutoTest : MonoBehaviour
             // on its sights, from the right shoulder and the left, with the field of view and how tall a man 1.8 m tall
             // stands on the screen at the target's distance
             var camC = Camera.main; float dist = Vector3.Distance(near.transform.position, player.transform.position);
+            bool quick = System.Environment.CommandLine.Contains("-fpq"), macro = System.Environment.CommandLine.Contains("-fpmacro"), qLeft = System.Environment.CommandLine.Contains("-fpql");      // (-fpq: the ready shots and their numbers only, for tuning; -fpmacro: with the support wrist's close looks)
             int mgWas = HeroRoster.MachineGun;
+            // (the pictures and the cover figures as in a fight: a threat about all the time, so the gun is up at the ready - left
+            //  calm for 2.5 s it dips a little, and the same gun measured 20 % calm and 24.5 % in the fight)
+            StartCoroutine(KeepCombat(gun));
+            log.WriteLine($"[fpframe] hand bones: {gun.View.HandBonesDebug()}");
+            if (System.Environment.CommandLine.Contains("-fpcq"))
+            {
+                // (owner, 9 Dec 2026, from play: the gun huge and the support hand turned over - beside rocks, leaning with Q.
+                //  Each gun, each shoulder and the Q lean, with nothing in front and with a wall 1.0 / 0.7 m off)
+                var cam0 = Camera.main.transform; var wall = GameObject.CreatePrimitive(PrimitiveType.Cube); wall.name = "cq test wall";
+                wall.transform.localScale = new Vector3(3f, 3f, 0.2f); wall.SetActive(false);
+                int rw = HeroRoster.Rifle;
+                foreach (var (name, slot, rifle) in new[] { ("ak47", 0, 0), ("pkm", 3, -1), ("svd", 1, -1), ("g36", 0, 3) })
+                {
+                    if (slot >= gun.weapons.Length) continue;
+                    if (rifle >= 0 && GunFactory.RifleInstalled(rifle)) { HeroRoster.Rifle = rifle; gun.ApplyLoadout(); }
+                    gun.SelectSlot(slot); yield return new WaitForSeconds(0.8f);
+                    foreach (int side in new[] { 0, 1, 2 })        // right, X left, Q lean
+                        foreach (float dw in new[] { 0f, 1.0f, 0.7f })
+                        {
+                            gun.supportShoulder = side == 1; player.leanInput = side == 2 ? -1f : 0f;
+                            LookAt(near.transform.position + Vector3.up * 0.55f); yield return null;
+                            wall.SetActive(dw > 0);
+                            if (dw > 0) { wall.transform.position = cam0.position + cam0.forward * (dw + 0.1f); wall.transform.rotation = Quaternion.LookRotation(cam0.forward); }
+                            yield return new WaitForSeconds(1.4f);
+                            string tag = $"fp_cq_{name}_{(side == 0 ? "r" : side == 1 ? "x" : "q")}_{(dw > 0 ? (dw * 10).ToString("F0") : "open")}";
+                            yield return Shot(tag + ".png");
+                            yield return new WaitForEndOfFrame(); log.WriteLine($"[fpframe] {tag}: block {gun.View.BlockNow:F2} close {gun.View.CloseNow:F2} side {gun.View.ShoulderSide:F2}; world fov {Camera.main.fieldOfView:F1} gun fov {gun.View.ViewFovNow:F1}; {gun.View.CoverDebug()}; {gun.View.FramingDebug()}; {gun.View.PoseDebug()}");
+                        }
+                }
+                wall.SetActive(false); Object.Destroy(wall); player.leanInput = 0; gun.supportShoulder = false;
+                HeroRoster.Rifle = rw; gun.ApplyLoadout(); gun.SelectSlot(0); yield return new WaitForSeconds(1.0f);
+            }
+            if (System.Environment.CommandLine.Contains("-fpls"))
+            {
+                // (owner, 9 Dec 2026: "changing the weapon on the left shoulder, the support hand shows turned over". The shoulder
+                //  goes left FIRST, then each weapon is taken up in turn - caught as it comes up and once it has settled)
+                gun.SelectSlot(0); gun.supportShoulder = true; yield return new WaitForSeconds(1.6f);
+                int rw = HeroRoster.Rifle, mw = HeroRoster.MachineGun;
+                var seq = new System.Collections.Generic.List<(string name, int slot, int rifle, int mg)> { ("ak47", 0, 0, -1), ("svd", 1, -1, -1), ("pkm", 3, -1, 0), ("m249", 3, -1, 1), ("rpg", 4, -1, -1), ("ak74", 0, 1, -1), ("fal", 0, 2, -1), ("g36", 0, 3, -1), ("ak47b", 0, 0, -1) };
+                foreach (var (name, slot, rifle, mg) in seq)
+                {
+                    if (slot >= gun.weapons.Length) continue;
+                    if (rifle >= 0 && GunFactory.RifleInstalled(rifle)) { HeroRoster.Rifle = rifle; gun.ApplyLoadout(); }
+                    if (mg >= 0) { HeroRoster.MachineGun = mg; gun.ApplyLoadout(); }
+                    gun.SelectSlot(slot == 0 ? 1 : 0); yield return new WaitForSeconds(0.6f);      // (from another weapon, as a player changes)
+                    gun.SelectSlot(slot); LookAt(near.transform.position + Vector3.up * 0.55f);
+                    yield return new WaitForSeconds(0.35f); yield return Shot($"fp_ls_{name}_a.png");
+                    yield return new WaitForSeconds(1.4f); yield return Shot($"fp_ls_{name}_b.png");
+                    log.WriteLine($"[fpframe] left shoulder, {name} taken up: side {gun.View.ShoulderSide:F2}; {gun.View.PoseDebug()}; {gun.View.WristDebug()}; {gun.View.TwistDebug()}");
+                }
+                HeroRoster.Rifle = rw; HeroRoster.MachineGun = mw; gun.ApplyLoadout(); gun.supportShoulder = false; yield return new WaitForSeconds(1.0f);
+                // (and the same from outside him, the V view: each shoulder, rifle and machine gun)
+                gun.SetView(false); yield return new WaitForSeconds(1.0f);
+                foreach (int vs in new[] { 0, 3 })
+                    foreach (bool lf in new[] { false, true })
+                    {
+                        gun.SelectSlot(vs); gun.supportShoulder = lf; yield return new WaitForSeconds(1.6f);
+                        yield return Shot($"fp_ls_tp_{vs}{(lf ? "_left" : "")}.png");
+                        gun.aimHeld = true; yield return new WaitForSeconds(0.8f); yield return Shot($"fp_ls_tp_{vs}{(lf ? "_left" : "")}_ads.png"); gun.aimHeld = false;
+                    }
+                gun.supportShoulder = false; gun.SetView(true); yield return new WaitForSeconds(1.0f); gun.SelectSlot(0); yield return new WaitForSeconds(1.0f);
+            }
             foreach (int slotM in new[] { 0, 1, 3, -3, 4 })      // -3: the machine-gun slot again with the M249 in it
             {
                 int slot = slotM < 0 ? -slotM : slotM; if (slot >= gun.weapons.Length) continue;
                 if (slot == 3) { HeroRoster.MachineGun = slotM < 0 ? 1 : 0; gun.ApplyLoadout(); }      // as the armory does it: the gun, its name and its numbers
                 gun.SelectSlot(slot); gun.supportShoulder = false; yield return new WaitForSeconds(1.6f);
-                foreach (bool left in new[] { false, true })
+                foreach (bool left in quick && !qLeft ? new[] { false } : new[] { false, true })
                 {
                     gun.supportShoulder = left; yield return new WaitForSeconds(0.8f);
-                    LookAt(near.transform.position + Vector3.up * 0.55f); yield return new WaitForSeconds(0.3f);
+                    LookAt(near.transform.position + Vector3.up * 0.55f); yield return new WaitForSeconds(0.9f);
                     string tag = $"fp_frame_{slot}{(slotM < 0 ? "m" : "")}{(left ? "_left" : "")}";
                     yield return Shot(tag + "_ready.png");
                     if (!left) log.WriteLine($"[fpframe] {tag} {gun.View.CoverEndDebug(slot == 0 ? 0 : slot == 1 ? 1 : slot == 3 ? 4 : 3)}");
                     var feet = camC.WorldToScreenPoint(near.transform.position); var head = camC.WorldToScreenPoint(near.transform.position + Vector3.up * 1.8f);
-                    log.WriteLine($"[fpframe] {tag} ready: fov {camC.fieldOfView:F1} (vertical), a man 1.8 m at {dist:F1} m stands {(head.y - feet.y) / Screen.height * 100f:F1} % of the screen; {gun.View.FramingDebug()}");
+                    log.WriteLine($"[fpframe] {tag} ready: world fov {camC.fieldOfView:F1} (vertical), gun fov {gun.View.ViewFovNow:F1}, a man 1.8 m at {dist:F1} m stands {(head.y - feet.y) / Screen.height * 100f:F1} % of the screen; {gun.View.FramingDebug()}");
+                    log.WriteLine($"[fpframe] {tag} ready pose: {gun.View.PoseDebug()}; {gun.View.WristDebug()}; {gun.View.ArmsDebug().Split(';')[0]}");
+                    yield return new WaitForEndOfFrame(); log.WriteLine($"[fpframe] {tag} ready hold: {gun.View.CoverDebug()}; {gun.View.TwistDebug()}");
+                    if (quick) continue;
                     gun.aimHeld = true; yield return new WaitForSeconds(0.7f);
                     LookAt(near.transform.position + Vector3.up * 0.55f); yield return new WaitForSeconds(0.2f);
                     yield return Shot(tag + "_ads.png");
@@ -534,8 +622,9 @@ public class AutoTest : MonoBehaviour
                         yield return Shot(tag + "_ads_matt.png");
                         for (int i = 0; i < mats.Count; i++) { log.WriteLine($"[glint] {mats[i].name} smoothness {was[i]:F2}"); mats[i].SetFloat("_Smoothness", was[i]); }
                     }
-                    log.WriteLine($"[fpframe] {tag} aimed: fov {camC.fieldOfView:F1}; {gun.View.FramingDebug()}");
-                    if (!left) { string sc = gun.View.SightCheck(slot == 0 ? 0 : slot == 1 ? 1 : slot == 3 ? 4 : 3, camC.fieldOfView, camC.aspect, out bool sok); log.WriteLine($"[fpframe] {tag} sights: {sc} - {(sok ? "PASS" : "FAIL")}"); }
+                    log.WriteLine($"[fpframe] {tag} aimed: world fov {camC.fieldOfView:F1}, gun fov {gun.View.ViewFovNow:F1}; {gun.View.FramingDebug()}");
+                    { string fo = gun.View.FingersOverSights(out bool fclean); log.WriteLine($"[fpframe] {tag} aimed pose: {gun.View.PoseDebug()}; {gun.View.WristDebug()}; {gun.View.TriggerDebug()}; {fo} - {(fclean ? "PASS" : "FAIL")}"); log.WriteLine($"[fpframe] {tag} aimed hands: {gun.View.HandPointsDebug()}"); }
+                    if (!left) { string sc = gun.View.SightCheck(slot == 0 ? 0 : slot == 1 ? 1 : slot == 3 ? 4 : 3, gun.View.ViewFovNow, camC.aspect, out bool sok); log.WriteLine($"[fpframe] {tag} sights: {sc} - {(sok ? "PASS" : "FAIL")}"); }
                     gun.fireHeld = true; yield return new WaitForSeconds(0.12f); yield return Shot(tag + "_fire.png"); gun.fireHeld = false;
                     gun.aimHeld = false; yield return new WaitForSeconds(0.5f);
                 }
@@ -551,6 +640,32 @@ public class AutoTest : MonoBehaviour
                 LookAt(near.transform.position + Vector3.up * 0.55f); yield return new WaitForSeconds(0.3f);
                 yield return Shot($"fp_frame_0r{rk}_ready.png");
                 log.WriteLine($"[fpframe] rifle {rk}: {gun.View.CoverEndDebug(0)}; {gun.View.FramingDebug()}"); log.WriteLine($"[fpframe] rifle {rk} profile: {gun.View.ProfileDebug(0)}");
+                log.WriteLine($"[fpframe] fp_frame_0r{rk} ready pose: {gun.View.PoseDebug()}; {gun.View.WristDebug()}; {gun.View.ArmsDebug().Split(';')[0]}");
+                yield return new WaitForEndOfFrame(); log.WriteLine($"[fpframe] fp_frame_0r{rk} ready hold: {gun.View.CoverDebug()}; {gun.View.TwistDebug()}");
+                if (macro) yield return SupportMacros(gun, camC, near, new[] { "ak47", "ak74", "fal", "g36" }[Mathf.Min(rk, 3)]);
+                if (quick && qLeft)
+                {
+                    // (-fpql: the left shoulder's ready hold too, for tuning the mirror)
+                    gun.supportShoulder = true; yield return new WaitForSeconds(1.6f); yield return Shot($"fp_frame_0r{rk}_left_ready.png");
+                    log.WriteLine($"[fpframe] fp_frame_0r{rk}_left ready pose: {gun.View.PoseDebug()}; {gun.View.WristDebug()}; {gun.View.ArmsDebug().Split(';')[0]}");
+                    yield return new WaitForEndOfFrame(); log.WriteLine($"[fpframe] fp_frame_0r{rk}_left ready hold: {gun.View.CoverDebug()}; {gun.View.TwistDebug()}");
+                    log.WriteLine($"[fpframe] fp_frame_0r{rk}_left wrap: {ViewModel.WrapDebug} || {gun.View.SettleStepsDebug(0)}");
+                    gun.supportShoulder = false; yield return new WaitForSeconds(1.0f);
+                    log.WriteLine($"[fpframe] fp_frame_0r{rk} wrap: {ViewModel.WrapDebug} || {gun.View.SettleStepsDebug(1)}");
+                }
+                if (quick && System.Environment.CommandLine.Contains("-fpqa"))
+                {
+                    // (-fpqa: on the sights from both shoulders, the fingers' check only - for tuning the hold there)
+                    foreach (bool lf in new[] { false, true })
+                    {
+                        gun.supportShoulder = lf; yield return new WaitForSeconds(lf ? 1.6f : 0.2f);
+                        gun.aimHeld = true; yield return new WaitForSeconds(0.7f); yield return Shot($"fp_frame_0r{rk}{(lf ? "_left" : "")}_ads.png");
+                        string fo = gun.View.FingersOverSights(out bool fclean); log.WriteLine($"[fpframe] rifle {rk}{(lf ? " left" : "")} quick aim: {fo} - {(fclean ? "PASS" : "FAIL")}");
+                        gun.aimHeld = false; yield return new WaitForSeconds(0.5f);
+                    }
+                    gun.supportShoulder = false; yield return new WaitForSeconds(1.0f);
+                }
+                if (quick) continue;
                 if (rk == 0)
                 {
                     // the move up to the sights caught in its middle: the arc (a little lift and cant) is there only between the two ends
@@ -559,11 +674,72 @@ public class AutoTest : MonoBehaviour
                     gun.aimHeld = false; yield return new WaitForSeconds(0.6f);
                 }
                 gun.aimHeld = true; yield return new WaitForSeconds(0.7f); yield return Shot($"fp_frame_0r{rk}_ads.png");
-                { string sc = gun.View.SightCheck(0, camC.fieldOfView, camC.aspect, out bool sok); log.WriteLine($"[fpframe] rifle {rk} sights: fov {camC.fieldOfView:F1}; {sc} - {(sok ? "PASS" : "FAIL")}"); }
+                { string sc = gun.View.SightCheck(0, gun.View.ViewFovNow, camC.aspect, out bool sok); string fo = gun.View.FingersOverSights(out bool fclean); log.WriteLine($"[fpframe] rifle {rk} sights: gun fov {gun.View.ViewFovNow:F1}; {sc} - {(sok ? "PASS" : "FAIL")}; {fo} - {(fclean ? "PASS" : "FAIL")}; {gun.View.WristDebug()}"); log.WriteLine($"[fpframe] rifle {rk} aimed hands: {gun.View.HandPointsDebug()}"); }
                 gun.aimHeld = false; yield return new WaitForSeconds(0.5f);
-                gun.supportShoulder = true; yield return new WaitForSeconds(1.6f); yield return Shot($"fp_frame_0r{rk}_left_ready.png"); gun.supportShoulder = false; yield return new WaitForSeconds(1.0f);      // (each rifle from the left shoulder too)
+                gun.supportShoulder = true; yield return new WaitForSeconds(1.6f); yield return Shot($"fp_frame_0r{rk}_left_ready.png");
+                log.WriteLine($"[fpframe] fp_frame_0r{rk}_left ready pose: {gun.View.PoseDebug()}; {gun.View.WristDebug()}; {gun.View.ArmsDebug().Split(';')[0]}");
+                yield return new WaitForEndOfFrame(); log.WriteLine($"[fpframe] fp_frame_0r{rk}_left ready hold: {gun.View.CoverDebug()}; {gun.View.TwistDebug()}");
+                // (and on the sights from the left shoulder: no finger beside the sights there either)
+                gun.aimHeld = true; yield return new WaitForSeconds(0.7f); yield return Shot($"fp_frame_0r{rk}_left_ads.png");
+                { string fo = gun.View.FingersOverSights(out bool fclean); log.WriteLine($"[fpframe] fp_frame_0r{rk}_left aimed pose: {gun.View.PoseDebug()}; {fo} - {(fclean ? "PASS" : "FAIL")}"); }
+                gun.aimHeld = false; yield return new WaitForSeconds(0.5f);
+                gun.supportShoulder = false; yield return new WaitForSeconds(1.0f);      // (each rifle from the left shoulder too)
             }
             HeroRoster.Rifle = rifleWas; gun.ApplyLoadout();
+            {
+                // (V5: the cost of a frame at the ready, and of the arms and gun alone)
+                gun.SelectSlot(0); yield return new WaitForSeconds(1.2f);
+                float sum = 0, worst = 0; int fr = 0; ViewModel.CostMs = 0;
+                ViewModel.Prof.Clear(); ViewModel.Profiling = System.Environment.CommandLine.Contains("-fpprof");
+                ViewModel.CostN = 0; ViewModel.CostCount = true; PlayerBodyPose.CostN = 0; PlayerBodyPose.CostCount = true;
+                for (; fr < 300; fr++) { yield return null; float d = Time.unscaledDeltaTime * 1000f; sum += d; if (d > worst) worst = d; }
+                ViewModel.Profiling = false; ViewModel.CostCount = false; PlayerBodyPose.CostCount = false;
+                // (the median of each frame's own time, and its spread: the mean of the old meter took the machine's stalls in)
+                string Med(float[] a, int n) { if (n == 0) return "-"; var b = a.Take(n).OrderBy(x => x).ToArray(); return $"{b[n / 2]:F3} ms (p10 {b[n / 10]:F3}, p90 {b[n * 9 / 10]:F3}, {n} frames)"; }
+                log.WriteLine($"[fpframe] cost: {sum / fr:F1} ms a frame (worst {worst:F1}), arms and gun {ViewModel.CostMs:F2} ms");
+                log.WriteLine($"[fpframe] cost median: arms and gun {Med(ViewModel.CostSamples, ViewModel.CostN)}; body pose {Med(PlayerBodyPose.CostSamples, PlayerBodyPose.CostN)}");
+                foreach (var kv in ViewModel.Prof) log.WriteLine($"[fpframe] cost part: {kv.Key} {kv.Value / fr:F3} ms a frame");
+            }
+            if (macro)
+            {
+                // the support wrist close up on the guns that are not rifles: SVD, PKM, M249
+                foreach (var ms in new[] { (slot: 1, mg: -1, name: "svd"), (slot: 3, mg: 0, name: "pkm"), (slot: 3, mg: 1, name: "m249") })
+                {
+                    if (ms.mg >= 0) { HeroRoster.MachineGun = ms.mg; gun.ApplyLoadout(); }
+                    gun.SelectSlot(ms.slot); gun.supportShoulder = false; yield return new WaitForSeconds(1.6f);
+                    yield return SupportMacros(gun, camC, near, ms.name);
+                }
+                HeroRoster.MachineGun = mgWas; gun.ApplyLoadout();
+            }
+            if (quick) { log.WriteLine("[fpframe] done (quick)"); log.Close(); quitting = true; Application.Quit(); yield break; }
+            // THE HANDS CLOSE UP (owner, 9 Dec 2026): the firing hand and the trigger finger from the side, on the sights, with the
+            // finger off the trigger (0), on its way round the guard (0.45) and on the blade (1): SVD, AK-47, G36, PKM
+            foreach (var hs in new[] { (slot: 1, rifle: -1, name: "svd"), (slot: 0, rifle: 0, name: "ak47"), (slot: 0, rifle: 2, name: "fal"), (slot: 0, rifle: 3, name: "g36"), (slot: 3, rifle: -1, name: "pkm") })
+            {
+                if (hs.rifle >= 0) { if (!GunFactory.RifleInstalled(hs.rifle)) continue; HeroRoster.Rifle = hs.rifle; gun.ApplyLoadout(); }
+                if (hs.slot == 3) { HeroRoster.MachineGun = 0; gun.ApplyLoadout(); }
+                gun.SelectSlot(hs.slot); gun.supportShoulder = false; yield return new WaitForSeconds(1.4f);
+                LookAt(near.transform.position + Vector3.up * 0.55f); yield return new WaitForSeconds(0.8f);      // (at the ready: on the sights the SVD shows its scope's picture and no gun at all)
+                foreach (float tf in new[] { 0f, 0.45f, 1f })
+                {
+                    ViewModel.TrigForce = tf; yield return new WaitForSeconds(0.35f);
+                    var gw = gun.View.FiringGripWorld(); var mt = camC.transform; var gl = mt.InverseTransformPoint(gw);
+                    yield return Inspect($"fp_hand_{hs.name}_t{tf * 100:F0}.png", gl + new Vector3(0.26f, 0.06f, 0.10f), gl + new Vector3(0, 0.0f, 0.0f));
+                    yield return Inspect($"fp_hand_{hs.name}_t{tf * 100:F0}_front.png", gl + new Vector3(0.10f, -0.02f, 0.30f), gl);
+                    log.WriteLine($"[fpframe] hand {hs.name} trigger {tf:F2}: {gun.View.TriggerDebug()}; {gun.View.WristDebug()}");
+                }
+                ViewModel.TrigForce = -1f;
+                // the support hand on the sights from the far side, and from the right shoulder and the left
+                foreach (bool lft in new[] { false, true })
+                {
+                    gun.supportShoulder = lft; gun.aimHeld = hs.slot != 1; yield return new WaitForSeconds(0.8f); LookAt(near.transform.position + Vector3.up * 0.55f); yield return new WaitForSeconds(0.2f);
+                    var sw = gun.View.SupportGripWorld(); var mt2 = camC.transform; var sl = mt2.InverseTransformPoint(sw); float farS = lft ? -1 : 1;
+                    yield return Inspect($"fp_hand_sup_{hs.name}{(lft ? "_left" : "")}.png", sl + new Vector3(0.30f * farS, 0.04f, 0.02f), sl);
+                    log.WriteLine($"[fpframe] support hand {hs.name}{(lft ? " left" : "")}: {gun.View.WristDebug()}; {gun.View.ArmsDebug().Split(';')[0]}; {gun.View.HandPointsDebug()}");
+                }
+                gun.supportShoulder = false; gun.aimHeld = false; yield return new WaitForSeconds(0.4f);
+            }
+            HeroRoster.Rifle = rifleWas; HeroRoster.MachineGun = mgWas; gun.ApplyLoadout();
             log.WriteLine($"[fpframe] svd: {gun.View.CoverEndDebug(1)}; mg: {gun.View.CoverEndDebug(4)}");
             // what the first-person gun light costs: the mean frame on the rifle at the ready with it and without it
             {
@@ -585,7 +761,7 @@ public class AutoTest : MonoBehaviour
                 System.Array.Sort(d); float on = onSum / pairs, off = offSum / pairs;
                 log.WriteLine($"[fpframe] cost: frame {on:F2} ms with the gun light, {off:F2} ms without; the light {(d[3] + d[4]) * 0.5f:F2} ms (middle of 8 pairs, from {d[0]:F2} to {d[7]:F2})");
             }
-            log.WriteLine("[fpframe] done"); log.Close(); Application.Quit(); yield break;
+            log.WriteLine("[fpframe] done"); log.Close(); quitting = true; Application.Quit(); yield break;      // (Quit lands at the end of the frame: Run must not go on into Combat with the log closed)
         }
 
         if (System.Environment.CommandLine.Contains("-griponly"))
@@ -2296,7 +2472,7 @@ public class AutoTest : MonoBehaviour
             Application.Quit(); yield break;
         }
         yield return SeafrontShots();
-        yield return Shooting();
+        yield return Shooting(); if (quitting) yield break;
         yield return Combat();
         yield return EnemyMovement();
         yield return EnemyWatch();

@@ -134,7 +134,7 @@ public static class SoldierUniform
         foreach (var r in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
         {
             var mesh = r.sharedMesh;
-            if (!mesh || !mesh.name.StartsWith("PlayerBody") || mesh.name.Contains("slim hands") || mesh.name.Contains("arms only")) continue;
+            if (!mesh || !mesh.name.StartsWith("PlayerBody") || mesh.name.StartsWith(HeroOutfit.MeshName) || mesh.name.Contains("slim hands") || mesh.name.Contains("arms only")) continue;          // (not the Meshy hero: his hands are his own, a hand's size in a fingerless glove - slimmed they came out crushed)
             if (!slimOf.TryGetValue(mesh, out var sm)) { sm = MakeSlim(r, an); slimOf[mesh] = sm; }
             if (sm) r.sharedMesh = sm;
         }

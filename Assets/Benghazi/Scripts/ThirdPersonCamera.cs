@@ -25,6 +25,34 @@ public class ThirdPersonCamera : MonoBehaviour
     public bool firstPerson = true;              // Call of Duty view: only the gun; V switches to over-the-shoulder
     public float eyeHeight = 1.62f, crouchEye = 1.08f, proneEye = 0.34f;
     float sprintFov, roll, startLean, eye = 1.62f, leanOff, leanRoll, turnRoll;
+
+    // ---------- over the shoulder (owner, Dec 2026, the third-person brief) ----------
+    // One rig, eased between states each frame: looking round (the hero large, cut at the hips, two thirds of the
+    // picture open on the far side), on the sights (in close over the firing shoulder: the gun side, the cheek on
+    // the stock, the barrel to the reticle), crouched or at cover (the pivot down at his eyes), prone, running.
+    // (not serialized: the scene saved by the build would keep the first numbers and never take a change here)
+    [System.NonSerialized] public float exploreDist = 1.10f, exploreFov = 54f, exploreSide = 0.45f, exploreHeight = 1.33f;     // (owner's picture 2: head at 16 % from the top, cut at the hips, in the side third)
+    [System.NonSerialized] public float aimDist = 0.85f, aimFov = 45f, aimSide = 0.55f, aimHeight = 1.52f;
+    [System.NonSerialized] public float crouchHeight = 1.06f, crouchAimHeight = 1.00f, crouchAimSide = 0.62f, crouchAimDist = 1.30f, proneHeight = 0.46f, proneDist = 1.35f, sprintDist = 2.10f, sprintFovAdd = 6f;
+    /// <summary>Set by the weapon each frame: how far on the sights (0..1), a scope on the gun, the gun on his left shoulder.</summary>
+    [HideInInspector] public float tpAim; [HideInInspector] public bool tpScope, tpLeft;
+    float tDist = 1.45f, tSide = 0.52f, tHeight = 1.35f, sideK = 1f, tpLeanOff, chestRoom = 1f; bool faded; Renderer[] fadeR;
+    /// <summary>For the probe: the state the rig is easing to, and whether his head and kit are faded out (camera too close).</summary>
+    public string TpState { get; private set; } = "";
+    public bool Faded => faded;
+    /// <summary>On the sights the pack on his back is faded out (it still casts its shadow): in over the shoulder it stood
+    /// between the camera and the gun. Off for the probe's comparison.</summary>
+    // (Dec 2026, swept with the probe: at 1.00 m, 0.46 out, his shoulder and the pack stood between the camera and the gun; at
+    // 0.85 m, 0.55 out, 1.52 up the receiver, the cheek on the stock, the firing hand and the barrel to the target are seen)
+    [System.NonSerialized] public bool fadePackOnSights = true;
+    bool packFaded; Renderer[] packR;
+    bool swapForWall; float swapCheckAt;
+    // is there a wall close on that side of his chest (1 right, -1 left)?
+    bool WallOn(Vector3 chest, float sideSign, Quaternion flat)
+    {
+        var p = chest + flat * new Vector3(sideSign * exploreSide, 0f, 0f);
+        return Physics.SphereCast(chest, 0.15f, p - chest, out var h, Vector3.Distance(chest, p), collideWith, QueryTriggerInteraction.Ignore) && !h.collider.transform.IsChildOf(target.transform);
+    }
     Vector3 followPos; float followVy; bool followSet;
 
     void Start()
@@ -111,7 +139,7 @@ public class ThirdPersonCamera : MonoBehaviour
         float bobK = Mathf.Clamp01(sp / PlayerController.JogSpeed) * (aimingFov ? 0.15f : 1f);
         float ph = target.StepPhase * 2f;                                  // two steps per locomotion cycle
         var bob = new Vector3(Mathf.Sin(ph) * (0.025f + 0.02f * runK), -Mathf.Abs(Mathf.Sin(ph)) * (0.03f + 0.05f * runK), 0) * bobK;
-        sprintFov = Mathf.Lerp(sprintFov, target.Sprinting ? (target.Tactical ? 14f : 8f) : 0f, 1 - Mathf.Exp(-6 * dt));
+        sprintFov = Mathf.Lerp(sprintFov, target.Sprinting ? (!firstPerson ? sprintFovAdd : target.Tactical ? 14f : 8f) : 0f, 1 - Mathf.Exp(-6 * dt));
         var cam = GetComponent<Camera>();
         if (cam && !aimingFov) cam.fieldOfView = baseFov + sprintFov;
         roll = Mathf.Lerp(roll, -target.Strafe * 2.2f, 1 - Mathf.Exp(-6 * dt));
@@ -137,22 +165,89 @@ public class ThirdPersonCamera : MonoBehaviour
             eyePos += side * leanOff + Vector3.down * Mathf.Abs(leanOff) * 0.18f;
             transform.SetPositionAndRotation(eyePos, rot);
             if (cam) cam.nearClipPlane = 0.02f;
+            faded = false; packFaded = false;
             return;
         }
-        if (cam) cam.nearClipPlane = 0.2f;
+        if (cam) cam.nearClipPlane = 0.08f;
         // Over the shoulder the camera does NOT bob with the steps: the soldier's own body already runs, and a
-        // camera bouncing 8 cm a step 3 m behind him made the whole picture shake on every stride. It follows
-        // him steadily instead - the height eased a little so kerbs and step-ups do not jolt the view.
+        // camera bouncing 8 cm a step behind him made the whole picture shake on every stride. It follows him
+        // steadily instead - the height eased a little so kerbs and step-ups do not jolt the view.
         var at = target.transform.position;
         if (!followSet || (at - followPos).sqrMagnitude > 4f) { followPos = at; followSet = true; }
         followPos = new Vector3(at.x, Mathf.SmoothDamp(followPos.y, at.y, ref followVy, 0.07f, Mathf.Infinity, dt), at.z);
-        rot = Quaternion.Euler(pitch + startLean * 0.3f, yaw, roll * 0.5f + leanRoll + swimRoll);
-        var pivot = followPos + Vector3.up * target.LandDip + Quaternion.Euler(0, yaw, 0) * shoulder;
-        var want = pivot - rot * Vector3.forward * distance;
-        // keep the camera out of walls
-        if (Physics.SphereCast(pivot, 0.2f, want - pivot, out var hit, distance, collideWith, QueryTriggerInteraction.Ignore)
+        // the state: what the rig eases to
+        float aimK = Mathf.SmoothStep(0, 1, tpAim), scoped = tpScope ? Mathf.InverseLerp(0.75f, 1f, tpAim) : 0f;
+        float wantDist = Mathf.Lerp(exploreDist, aimDist, aimK), wantSide = Mathf.Lerp(exploreSide, aimSide, aimK), wantH = Mathf.Lerp(exploreHeight, aimHeight, aimK);
+        string st = aimK > 0.5f ? "aim" : "explore";
+        if (target.Sprinting) { wantDist = sprintDist; wantSide = exploreSide; st = "sprint"; }
+        if (target.prone) { wantH = proneHeight; wantDist = Mathf.Lerp(proneDist, aimDist + 0.15f, aimK); wantSide = Mathf.Lerp(0.40f, aimSide, aimK); st = "prone"; }
+        else if (EyeOverride > 0f) { wantH = EyeOverride - 0.06f; st = "cover"; }
+        else if (target.crouch) { wantH = Mathf.Lerp(crouchHeight, crouchAimHeight, aimK); st = st == "aim" ? "crouch aim" : "crouch"; }
+        // aiming down behind cover (owner's picture 3): the camera at the height of the sights and further out to the side, so the
+        // gun's side, his cheek on the stock and both hands are seen past his head - above the sight line it looked down on his
+        // back and head and the gun was hidden behind them
+        if (!target.prone && (target.crouch || EyeOverride > 0f)) { wantSide = Mathf.Lerp(wantSide, crouchAimSide, aimK); wantDist = Mathf.Lerp(wantDist, crouchAimDist, aimK); }
+        if (target.Swimming) { wantH = PlayerController.FloatDepth + 0.55f; wantDist = exploreDist + 0.4f; st = "swim"; }
+        // the scope: the camera goes in to his eye and the body is faded - the glass fills the picture
+        wantDist = Mathf.Lerp(wantDist, 0.12f, scoped); wantSide = Mathf.Lerp(wantSide, 0.035f, scoped); wantH = Mathf.Lerp(wantH, wantH + 0.08f, scoped);
+        if (scoped > 0.5f) st = "scope";
+        // looking up the camera comes in under him (it would go into the ground), looking down it rises and stands off
+        float up01 = Mathf.InverseLerp(0f, minPitch, pitch), down01 = Mathf.InverseLerp(15f, maxPitch, pitch);
+        wantDist *= 1f - 0.30f * up01 + 0.18f * down01; wantH += 0.16f * down01 - 0.10f * up01;
+        TpState = st;
+        float ease = 1 - Mathf.Exp(-(aimK > 0.01f && aimK < 0.99f ? 16f : 9f) * dt);
+        tDist = Mathf.Lerp(tDist, wantDist, ease); tSide = Mathf.Lerp(tSide, wantSide, ease);
+        tHeight = Mathf.Lerp(tHeight, wantH, 1 - Mathf.Exp(-(target.prone ? 5.5f : 9f) * dt));
+        // the side: over his left shoulder when the gun is on it (X, or leaning out to the left), in ~0.25 s
+        // and over the other shoulder for as long as a wall close on this side has no room for the camera
+        // (Dec 2026: a wall half a metre to his right took the pivot into his back, and he covered the reticle)
+        bool camLeft = tpLeft != swapForWall;
+        sideK = Mathf.MoveTowards(sideK, camLeft ? -1f : 1f, dt * 2f / PlayerBodyPose.ShoulderSwapTime);      // (over with the rifle, in the time the change of shoulder takes)
+        float sideOff = tSide * Mathf.SmoothStep(-1f, 1f, sideK * 0.5f + 0.5f);
+        // leaning (Q / E): the camera goes out with his head
+        tpLeanOff = Mathf.Lerp(tpLeanOff, target.Lean * 0.30f, 1 - Mathf.Exp(-12 * dt));
+        rot = Quaternion.Euler(pitch + startLean * 0.3f, yaw, roll * 0.5f + leanRoll * 0.6f + swimRoll);
+        var flat = Quaternion.Euler(0, yaw, 0);
+        // 1) from his chest out to the shoulder pivot: a wall close at his side takes the pivot in towards him
+        var chest = followPos + Vector3.up * (target.LandDip + Mathf.Min(tHeight, 1.30f));
+        var pivot = followPos + Vector3.up * (target.LandDip + tHeight) + flat * new Vector3(sideOff + tpLeanOff, 0f, 0f);
+        float roomWant = 1f;
+        if (Physics.SphereCast(chest, 0.15f, pivot - chest, out var ph1, Vector3.Distance(chest, pivot), collideWith, QueryTriggerInteraction.Ignore) && !ph1.collider.transform.IsChildOf(target.transform))
+            roomWant = Mathf.Clamp01((ph1.distance - 0.03f) / Mathf.Max(0.01f, Vector3.Distance(chest, pivot)));
+        chestRoom = roomWant < chestRoom ? roomWant : Mathf.Lerp(chestRoom, roomWant, 1 - Mathf.Exp(-6 * dt));      // in at once, out eased
+        if (Mathf.Abs(sideK) > 0.95f)
+        {
+            var other = followPos + Vector3.up * (target.LandDip + tHeight) + flat * new Vector3(-(sideOff + tpLeanOff), 0f, 0f);
+            bool otherFree = !Physics.SphereCast(chest, 0.15f, other - chest, out var ph2, Vector3.Distance(chest, other), collideWith, QueryTriggerInteraction.Ignore) || ph2.collider.transform.IsChildOf(target.transform);
+            if (roomWant < 0.55f && otherFree) swapForWall = !swapForWall;
+            else if (swapForWall && roomWant > 0.95f && Time.time > swapCheckAt) { swapCheckAt = Time.time + 0.5f; if (!WallOn(chest, tpLeft ? -1f : 1f, flat)) swapForWall = false; }
+        }
+        pivot = Vector3.Lerp(chest, pivot, chestRoom);
+        // 2) from the pivot back to where the camera wants to be
+        var want = pivot - rot * Vector3.forward * tDist;
+        if (Physics.SphereCast(pivot, 0.16f, want - pivot, out var hit, tDist, collideWith, QueryTriggerInteraction.Ignore)
             && !hit.collider.transform.IsChildOf(target.transform))
-            want = pivot + (want - pivot).normalized * Mathf.Max(0.3f, hit.distance - 0.1f);
+            want = pivot + (want - pivot).normalized * Mathf.Max(0.12f, hit.distance - 0.04f);
         transform.SetPositionAndRotation(want, rot);
+        DistNow = Vector3.Distance(want, pivot); PivotH = pivot.y - at.y;
+        // on the sights the pack on his back goes (it hid the gun's side from the camera over his shoulder)
+        var wcp = target.GetComponent<WeaponController>(); var pk = wcp ? wcp.RocketPack : null;
+        bool packOff = fadePackOnSights && aimK > 0.5f && !faded && pk;
+        if (packOff != packFaded && pk)
+        {
+            packFaded = packOff; packR = pk.GetComponentsInChildren<Renderer>(true);
+            foreach (var r in packR) if (r) r.shadowCastingMode = packOff ? UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly : UnityEngine.Rendering.ShadowCastingMode.On;
+        }
+        // in very close (a wall behind him, the scope) his head and kit are faded out, not cut by the near plane
+        var headB = target.Head;
+        bool fade = scoped > 0.5f || (headB && Vector3.Distance(want, headB.position) < 0.52f);
+        if (fade != faded)
+        {
+            faded = fade; packFaded = false;        // (the pack's own fade is laid again over whatever this sets)
+            if (fade || fadeR == null) fadeR = target.GetComponentsInChildren<Renderer>();
+            foreach (var r in fadeR) if (r && !(r is ParticleSystemRenderer)) r.shadowCastingMode = fade ? UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly : UnityEngine.Rendering.ShadowCastingMode.On;
+        }
     }
+    /// <summary>For the probe: the camera's distance from its pivot and the pivot's height over his feet (third person).</summary>
+    public float DistNow, PivotH;
 }

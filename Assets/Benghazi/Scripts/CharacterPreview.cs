@@ -1,4 +1,6 @@
 using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 
 // The man on show on the "character and uniform" screen (owner, Dec 2026): ONE MAN, six roles and the uniforms that
 // change on him - so the player sees what he is putting on before the stage, not a line of text.
@@ -29,13 +31,13 @@ public static class CharacterPreview
     static WeaponController srcWc; static readonly System.Collections.Generic.Dictionary<Transform, Transform> map = new();
     static readonly Transform[][] arm = { new Transform[4], new Transform[4] };              // shoulder, upper arm, forearm, hand; left then right
     static readonly Transform[][,] finger = { new Transform[5, 3], new Transform[5, 3] };
-    static readonly System.Collections.Generic.List<(Transform t, Quaternion rest)> chain = new();
+    static readonly System.Collections.Generic.List<(Transform t, Quaternion rest)> chain = new(), trunk = new();
     static readonly System.Collections.Generic.List<Transform> loose = new(); static Vector3[] loosePos; static Quaternion[] looseRot;
     public static string EaseInfo = "";
 
     static void BuildEase(Animator src)
     {
-        chain.Clear(); loose.Clear(); EaseInfo = "not built";
+        chain.Clear(); trunk.Clear(); loose.Clear(); EaseInfo = "not built";
         var smr = man.GetComponentInChildren<SkinnedMeshRenderer>(true); if (!smr || !smr.sharedMesh) return;
         var bones = smr.bones; var bind = smr.sharedMesh.bindposes; if (bones.Length != bind.Length) return;
         var idx = new System.Collections.Generic.Dictionary<Transform, int>(); for (int i = 0; i < bones.Length; i++) if (bones[i]) idx[bones[i]] = i;
@@ -46,7 +48,13 @@ public static class CharacterPreview
             arm[s][2] = B(s == 0 ? HumanBodyBones.LeftLowerArm : HumanBodyBones.RightLowerArm); arm[s][3] = B(s == 0 ? HumanBodyBones.LeftHand : HumanBodyBones.RightHand);
             int f0 = (int)(s == 0 ? HumanBodyBones.LeftThumbProximal : HumanBodyBones.RightThumbProximal);
             for (int f = 0; f < 5; f++) for (int j = 0; j < 3; j++) finger[s][f, j] = B((HumanBodyBones)(f0 + f * 3 + j));
-            if (!arm[s][1] || !arm[s][2] || !arm[s][3]) { chain.Clear(); loose.Clear(); return; }
+            if (!arm[s][1] || !arm[s][2] || !arm[s][3]) { chain.Clear(); trunk.Clear(); loose.Clear(); return; }
+            // (owner, 9 Dec 2026: "shrunk, the shoulders pressed in, the arms stuck to the trunk" - the copy took the player's
+            // collarbones and chest as he holds a rifle in the stage, rolled forward, and only the arm below was stood at
+            // ease. The collarbones and the chest go back to the rest pose too, and are then squared: see AtEase)
+            if (arm[s][0] && idx.TryGetValue(arm[s][0], out int ci) && arm[s][0].parent && idx.TryGetValue(arm[s][0].parent, out int cpi)) trunk.Add((arm[s][0], (bind[cpi] * bind[ci].inverse).rotation));
+            if (s == 0) foreach (var hb in new[] { HumanBodyBones.Chest, HumanBodyBones.UpperChest })
+            { var tb = B(hb); if (tb && idx.TryGetValue(tb, out int ti) && tb.parent && idx.TryGetValue(tb.parent, out int tpi)) trunk.Add((tb, (bind[tpi] * bind[ti].inverse).rotation)); }
             foreach (var t in arm[s][1].GetComponentsInChildren<Transform>(true))
             {
                 if (idx.TryGetValue(t, out int bi)) { if (t.parent && idx.TryGetValue(t.parent, out int pi)) chain.Add((t, (bind[pi] * bind[bi].inverse).rotation)); }
@@ -54,7 +62,7 @@ public static class CharacterPreview
             }
         }
         loosePos = new Vector3[loose.Count]; looseRot = new Quaternion[loose.Count];
-        EaseInfo = $"{chain.Count} arm joints from their rest pose, {loose.Count} things hanging from them kept in place";
+        EaseInfo = $"{chain.Count} arm joints and {trunk.Count} of the chest and collarbones from their rest pose, {loose.Count} things hanging from them kept in place";
     }
 
     static void Aim(Transform bone, Transform child, Vector3 dir) { if (bone && child) bone.rotation = Quaternion.FromToRotation(child.position - bone.position, dir) * bone.rotation; }
@@ -63,29 +71,45 @@ public static class CharacterPreview
     {
         if (chain.Count == 0) return;
         for (int i = 0; i < loose.Count; i++) if (loose[i]) loose[i].GetPositionAndRotation(out loosePos[i], out looseRot[i]);
+        foreach (var (t, rest) in trunk) if (t) t.localRotation = rest;
         foreach (var (t, rest) in chain) if (t) t.localRotation = rest;
         Vector3 R = man.transform.right, U = man.transform.up, F = man.transform.forward;
         for (int s = 0; s < 2; s++)
         {
             float side = s == 0 ? -1f : 1f; var a = arm[s];
-            // (hanging at the trouser seam, a little behind the knife on the front of his right thigh: with the forearm further forward the hand lay on its handle)
-            Aim(a[1], a[2], -U + R * side * 0.17f - F * 0.12f);
-            Aim(a[2], a[3], -U + R * side * 0.07f + F * 0.08f);
+            // THE STANCE (owner, 9 Dec 2026, his picture: a fighter standing easy - shoulders broad and a little back, the
+            // arms hanging clear of the trunk, the elbow a touch bent, the hand by the trouser seam with its palm to the
+            // thigh and the thumb forward). The collarbone squared: up 8 deg and back 6 from its rest, so the shoulder
+            // does not slope and the chest opens. The upper arm 15 deg out from the vertical - air between the arm and
+            // the carrier's side - and a shade back; the forearm back in toward the thigh and forward, the elbow bent.
+            if (a[0]) { var cd = (a[1].position - a[0].position).normalized; Aim(a[0], a[1], (cd + U * 0.14f - F * 0.10f).normalized); }
+            Aim(a[1], a[2], -U + R * side * 0.26f - F * 0.04f);
+            Aim(a[2], a[3], -U + R * side * 0.06f + F * 0.15f);
             var fg = finger[s]; var hand = a[3]; var idxK = fg[1, 0]; var litK = fg[4, 0]; var midK = fg[2, 0];
             if (!idxK || !litK || !midK) continue;
             Vector3 axis = (idxK.position - litK.position).normalized, along = (midK.position - hand.position).normalized;
             var palm = Vector3.Cross(along, axis).normalized;
             // (which of the two it is: the thumb's root is on the palm's side of the hand's plane or level with it; at his side the palm faces his thigh)
             if (Vector3.Dot(palm, -R * side) < 0) palm = -palm;
+            // the wrist's turn set outright (it was left to fall where the arm's turns put it, and the back of the hand came
+            // round to the lens, the fingers behind the glove): the palm to the thigh and a little forward, the turn shared
+            // between the forearm and the hand so neither twists like a wrung cloth
+            Vector3 fa = (a[3].position - a[2].position).normalized, want = (-R * side + F * 0.35f).normalized;
+            float roll = Vector3.SignedAngle(Vector3.ProjectOnPlane(palm, fa), Vector3.ProjectOnPlane(want, fa), fa); roll = Mathf.Clamp(roll, -40f, 40f);
+            a[2].rotation = Quaternion.AngleAxis(roll * 0.5f, fa) * a[2].rotation; a[3].rotation = Quaternion.AngleAxis(roll * 0.5f, fa) * a[3].rotation;
+            axis = (idxK.position - litK.position).normalized; along = (midK.position - hand.position).normalized; palm = Vector3.Cross(along, axis).normalized;
+            if (Vector3.Dot(palm, -R * side) < 0) palm = -palm;
+            // the fingers all but straight - a hand at rest, each finger whole out of the glove (owner, 9 Dec 2026, his close
+            // pictures of the glove): the thumb as it is, the others curled 10, 14 and 7 degrees, the little finger most
             for (int f = 1; f < 5; f++)
             {
                 var p0 = fg[f, 0]; if (!p0) continue; var tip = fg[f, 2] ? fg[f, 2] : fg[f, 1] ? fg[f, 1] : p0; if (tip == p0) continue;
-                float c = 0.75f + 0.13f * f;
+                float c = 0.85f + 0.08f * f;
                 var before = p0.rotation; p0.rotation = Quaternion.AngleAxis(30f, axis) * before;
                 float plus = Vector3.Dot(tip.position - p0.position, palm); p0.rotation = Quaternion.AngleAxis(-30f, axis) * before;
                 float minus = Vector3.Dot(tip.position - p0.position, palm); p0.rotation = before;
                 float sgn = plus >= minus ? 1f : -1f;
-                for (int j = 0; j < 3; j++) if (fg[f, j]) fg[f, j].rotation = Quaternion.AngleAxis((j == 0 ? 20f : j == 1 ? 30f : 16f) * c * sgn, axis) * fg[f, j].rotation;
+                for (int j = 0; j < 3; j++) if (fg[f, j]) fg[f, j].rotation = Quaternion.AngleAxis((j == 0 ? 10f : j == 1 ? 14f : 7f) * c * sgn, axis) * fg[f, j].rotation;
             }
         }
         for (int i = 0; i < loose.Count; i++) if (loose[i]) loose[i].SetPositionAndRotation(loosePos[i], looseRot[i]);
@@ -117,6 +141,7 @@ public static class CharacterPreview
                 for (int i = 0; i < rFrom.Length; i++) if (rFrom[i] && rTo[i] && rTo[i].enabled != rFrom[i].enabled) rTo[i].enabled = rFrom[i].enabled;
                 AtEase();
             }
+            if (pending.Count > 0) MakeThumb();
             else if (anim && anim.enabled) { anim.SetBool("Grounded", true); anim.SetBool("Crouch", false); anim.SetBool("Prone", false); anim.SetFloat("VelX", 0f); anim.SetFloat("VelZ", 0f); anim.SetFloat("AnimSpeed", 1f); }
             curYaw = !float.IsNaN(HoldYaw) ? HoldYaw : !float.IsNaN(userYaw) ? userYaw : 14f + Mathf.Sin(Time.unscaledTime * 0.45f) * 36f;
             if (pivot) pivot.localRotation = Quaternion.Euler(0, curYaw, 0);
@@ -135,17 +160,48 @@ public static class CharacterPreview
         cam.fieldOfView = Fov; cam.nearClipPlane = 0.5f; cam.farClipPlane = 16f;
         cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = new Color(0.030f, 0.034f, 0.040f, 1f);
         cam.allowHDR = false; cam.depth = -51; cam.enabled = false;
-        float half = 1.16f, dist = half / Mathf.Tan(Fov * 0.5f * Mathf.Deg2Rad);
-        cg.transform.localPosition = new Vector3(0, 1.12f, dist); cg.transform.LookAt(root.position + Vector3.up * 1.06f);
+        float half = WholeHalf, dist = half / Mathf.Tan(Fov * 0.5f * Mathf.Deg2Rad);
+        cg.transform.localPosition = new Vector3(0, WholeHeight + 0.06f, dist); cg.transform.LookAt(root.position + Vector3.up * WholeHeight);
         if (rt) rt.Release();
         rt = new RenderTexture(800, 1280, 24, RenderTextureFormat.ARGB32) { name = "Character preview", antiAliasing = 4 };
         cam.targetTexture = rt;
+        // drawn without the stage's ambient occlusion (owner, 9 Dec 2026: the sides of his jaw dark whatever the lamps): its
+        // reach (0.9 m, made for streets and rooms) is four heads wide, so on a man seen this close everything that turns
+        // away from the lens - his cheeks, his jaw - went dark in hard wedges. The pipeline's second renderer is the
+        // first without it (Settings/URP_Renderer_Preview); the stage keeps its own
+        cam.GetUniversalAdditionalCameraData().SetRenderer(1);
+        // the stage's sun stays out of his light (owner, 9 Dec 2026: the sides of his jaw dark however the lamps were set):
+        // the stand hangs over the city in full sun, and the sun - from in front and above, far stronger than the lamps -
+        // lit the middle of his face and left its sides in its own terminator. Off for this camera's frame only, on again after.
+        if (!sunHooked) { sunHooked = true; RenderPipelineManager.beginCameraRendering += SunOff; RenderPipelineManager.endCameraRendering += SunOn; }
         // a warm key over the lens, a cold rim from behind that draws his outline, a low fill on the far side
-        Lamp(new Vector3(1.9f, 2.4f, 2.8f), new Color(1f, 0.955f, 0.90f), 7.2f, true);          // (owner, 7 Dec 2026: lit as a film would light a fighter's face - the key warmer and more from the side, the fills held down so his face has a lit side and a shaded one)
-        Lamp(new Vector3(-1.6f, 2.1f, -2.3f), new Color(0.70f, 0.82f, 1f), 6.4f);
-        Lamp(new Vector3(-1.9f, 0.8f, 2.3f), new Color(0.78f, 0.84f, 0.97f), 0.55f);
-        Lamp(new Vector3(0.2f, 1.3f, 3.6f), new Color(1f, 0.97f, 0.92f), 0.35f);          // (the three lamps in front together had filled every shadow on his face: it read flat. Held down, the rim up)
-        Lamp(new Vector3(0f, 0.75f, 2.4f), new Color(1f, 0.93f, 0.86f), 0.7f);          // from low in front: under his chin and in the collar's opening, where the lamps overhead do not reach
+        // (owner, 9 Dec 2026: "light his face better, take the black off his skin": the key came from far to the side with a
+        // hard shadow and the fills were held down, so half his face went near black. The key now more in front, its
+        // shadow softer, and a broad warm fill from the lens's side)
+        Lamp(new Vector3(1.2f, 2.3f, 3.0f), new Color(1f, 0.955f, 0.90f), 4.6f, true);          // (owner, 7 Dec 2026: lit as a film would light a fighter's face - the key warmer and more from the side, the fills held down so his face has a lit side and a shaded one)
+        Lamp(new Vector3(-1.6f, 2.1f, -2.3f), new Color(0.70f, 0.82f, 1f), 5.0f);
+        // (owner, 9 Dec 2026: the sides of his cheeks and jaw stayed dark - the fills were in the middle, in front, and
+        // URP lights a body with 4 lamps besides the sun, so of the five here the weakest was dropped anyway. Now two
+        // fills from either side in front, at his jaw's height and a little under it - each lights its own side of the
+        // jaw, together they fill the front and under the chin; the side away from the key a little stronger)
+        // (the dark wedges on his jaw were the stage's ambient occlusion, not the lamps - see Stand: with it gone, the lamps
+        // that had been pushed up against it washed him out flat; all back down, the key over the fills as a film lights a face)
+        Lamp(new Vector3(-1.8f, 1.4f, 1.9f), new Color(1f, 0.95f, 0.88f), 2.4f);
+        Lamp(new Vector3(1.8f, 1.4f, 1.9f), new Color(1f, 0.94f, 0.87f), 1.4f);
+    }
+
+    static bool sunHooked; static Light sunHeld;
+    static void SunOff(ScriptableRenderContext ctx, Camera c)
+    {
+        if (c != cam) return;
+        var sun = RenderSettings.sun;
+        if (!sun) foreach (var l in Object.FindObjectsByType<Light>(FindObjectsSortMode.None)) if (l.type == LightType.Directional && l.isActiveAndEnabled) { sun = l; break; }
+        if (sun && sun.enabled) { sun.enabled = false; sunHeld = sun; }
+    }
+    static void SunOn(ScriptableRenderContext ctx, Camera c)
+    {
+        if (c != cam || !sunHeld) return;
+        sunHeld.enabled = true; sunHeld = null;
     }
 
     static void Lamp(Vector3 at, Color c, float power, bool key = false)
@@ -154,7 +210,7 @@ public static class CharacterPreview
         var l = g.AddComponent<Light>(); l.type = LightType.Point; l.range = 7f; l.color = c; l.intensity = power; l.shadows = LightShadows.None;
         // the key throws a shadow (owner, Dec 2026: "flat"): with none, his brow, nose and chin shaded nothing below them and
         // the face had no depth whatever the lamps' strengths. A cone on his head and chest, soft, not full black.
-        if (key) { l.type = LightType.Spot; l.spotAngle = 46f; l.innerSpotAngle = 30f; g.transform.LookAt(root.TransformPoint(new Vector3(0, 1.35f, 0))); l.shadows = LightShadows.Soft; l.shadowStrength = 0.72f; l.shadowBias = 0.02f; l.shadowNormalBias = 0.25f; l.shadowNearPlane = 0.3f; }
+        if (key) { l.type = LightType.Spot; l.spotAngle = 46f; l.innerSpotAngle = 30f; g.transform.LookAt(root.TransformPoint(new Vector3(0, 1.35f, 0))); l.shadows = LightShadows.Soft; l.shadowStrength = 0.45f; l.shadowBias = 0.02f; l.shadowNormalBias = 0.25f; l.shadowNearPlane = 0.3f; }
     }
 
     static bool Ensure()
@@ -203,7 +259,7 @@ public static class CharacterPreview
     // drags him round (any angle), tilts the lens a little up or down, and brings it in from head to boot to his face.
     // The lens moves on an orbit about the point it looks at; the lamps stay where they are, as a studio's would.
     public const float Aspect = 0.625f;                                   // the picture: 800 x 1280
-    const float FaceHeight = 1.56f, FaceHalf = 0.19f, WholeHeight = 1.06f, WholeHalf = 1.16f;
+    const float FaceHeight = 1.62f, FaceHalf = 0.19f, WholeHeight = 0.965f, WholeHalf = 1.0f;          // (owner, 9 Dec 2026: "the fighter bigger": head to boot with a hand's room, no more)
     static float userYaw = float.NaN, pitch, zoom, curYaw; static bool aimed;
     /// <summary>Where the lens is going: 0 the whole man, 1 his face.</summary>
     public static float ZoomTarget { get; private set; }
@@ -241,11 +297,11 @@ public static class CharacterPreview
     /// <summary>For the probes: the man in the picture.</summary>
     public static GameObject Man => man;
     /// <summary>For the probes: the lens on a part of him - its middle this high off his feet, this much of him above and below it (0: the whole man again).</summary>
-    public static void Aim(float height, float half)
+    public static void Aim(float height, float half, float across = 0f)
     {
-        if (!cam) return; bool whole = half <= 0f; aimed = !whole; if (whole) { half = 1.16f; height = 1.06f; }
+        if (!cam) return; bool whole = half <= 0f; aimed = !whole; if (whole) { half = WholeHalf; height = WholeHeight; across = 0f; }
         float dist = half / Mathf.Tan(Fov * 0.5f * Mathf.Deg2Rad);
-        cam.transform.localPosition = new Vector3(0, height + (whole ? 0.06f : half * 0.25f), dist); cam.transform.LookAt(root.position + Vector3.up * height);
+        cam.transform.localPosition = new Vector3(across, height + (whole ? 0.06f : half * 0.25f), dist); cam.transform.LookAt(root.position + Vector3.up * height + root.right * across);
     }
     /// <summary>For the probes: the picture as it is now, written to a file.</summary>
     public static void Save(string path)
@@ -255,6 +311,36 @@ public static class CharacterPreview
         t.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0); t.Apply(); RenderTexture.active = was;
         System.IO.File.WriteAllBytes(path, t.EncodeToPNG()); Object.Destroy(t);
     }
+    // EVERY OUTFIT AT ONCE (owner, 9 Dec 2026: "the page shows all the suits"): a small picture of him in each, made once
+    // with the same lens and lamps, then the man put back in what is chosen.
+    static readonly System.Collections.Generic.Dictionary<int, RenderTexture> thumbs = new();
+    public static Texture Thumb(int kind, bool rolled)
+    {
+        int key = kind * 2 + (rolled ? 1 : 0);
+        if (thumbs.TryGetValue(key, out var t) && t) return t;
+        if (!Ensure() || !cam) return null;
+        if (!pending.Contains(key)) pending.Add(key);
+        if (keeper) keeper.lastAsked = Time.frameCount;
+        return null;
+    }
+    static readonly System.Collections.Generic.List<int> pending = new();
+    // (in LateUpdate, after his pose: one picture a frame)
+    static void MakeThumb()
+    {
+        if (pending.Count == 0 || !cam || !man) return;
+        int key = pending[0]; pending.RemoveAt(0); int kind = key / 2; bool rolled = (key & 1) == 1;
+        var t = new RenderTexture(320, 512, 24, RenderTextureFormat.ARGB32) { name = "Outfit " + key, antiAliasing = 4 };
+        SoldierUniform.Dress(man, kind, rolled); kindOn = -1;
+        if (Mirrors) AtEase();
+        var keepPos = cam.transform.localPosition; var keepRot = cam.transform.localRotation; var keepYaw = pivot ? pivot.localRotation : Quaternion.identity;
+        if (pivot) pivot.localRotation = Quaternion.Euler(0, 12f, 0);
+        float dist = WholeHalf / Mathf.Tan(Fov * 0.5f * Mathf.Deg2Rad);
+        cam.transform.localPosition = new Vector3(0, WholeHeight + 0.06f, dist); cam.transform.LookAt(root.position + Vector3.up * WholeHeight);
+        cam.targetTexture = t; cam.Render(); cam.targetTexture = rt;
+        cam.transform.localPosition = keepPos; cam.transform.localRotation = keepRot; if (pivot) pivot.localRotation = keepYaw;
+        thumbs[key] = t;
+    }
+
     /// <summary>The picture of the man in uniform 'kind', sleeves rolled or down. Call it every frame the picture is on
     /// the screen; null when there is no player to copy.</summary>
     public static Texture Picture(int kind, bool rolled)

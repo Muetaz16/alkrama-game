@@ -12,7 +12,7 @@ public class PlayerController : MonoBehaviour
     // clip speeds (m/s) the blend tree is laid out with
     public const float WalkSpeed = 1.92f, RunSpeed = 4.8f, SprintSpeed = 7.2f, CrouchSpeed = 2.04f;
     // movement speeds (from the web game)
-    public const float JogSpeed = 4.2f, SprintMove = 7.0f, TacticalMove = 9.5f, AimMove = 2.4f, CrouchMove = 2.04f, CrouchAimMove = 1.6f, ProneMove = 1.0f, ProneAimMove = 0.45f;
+    public const float JogSpeed = 4.2f, SprintMove = 7.0f, TacticalMove = 9.5f, AimMove = 1.8f, CombatMove = 2.2f, CrouchMove = 2.04f, CrouchAimMove = 1.6f, ProneMove = 1.0f, ProneAimMove = 0.45f;
     public float accel = 11f, decel = 14f, airControl = 1.5f, jumpHeight = 1.1f, gravity = -22f, turnSpeed = 900f;
 
     [HideInInspector] public float yaw;          // look direction, set by the camera
@@ -22,6 +22,9 @@ public class PlayerController : MonoBehaviour
     public float Unsteady => prone ? 0.4f : crouch ? 0.7f : 1f;
     [HideInInspector] public float leanInput;      // -1 left (Q) .. +1 right (E): peek round a corner
     public float Lean { get; private set; }
+    /// <summary>His head bone (the camera fades him out when it comes in this close).</summary>
+    public Transform Head { get { if (!headBone) { var an = GetComponentInChildren<Animator>(); if (an && an.isHuman) headBone = an.GetBoneTransform(HumanBodyBones.Head); } return headBone; } }
+    Transform headBone;
     public bool externalInput;                   // AutoTest / touch controls drive the inputs
     [HideInInspector] public bool frozen;        // dead: no moving until the respawn
     [HideInInspector] public float combatUntil;  // kept for the weapon (sprint-to-fire)
@@ -281,7 +284,7 @@ public class PlayerController : MonoBehaviour
 
         // lean out from cover: not while sprinting; slower feet while leaning
         Lean = Mathf.MoveTowards(Lean, sprinting || prone ? 0 : Mathf.Clamp(leanInput, -1, 1), dt / 0.18f);
-        float top = prone ? (aiming ? ProneAimMove : ProneMove) : crouch ? (aiming ? CrouchAimMove : CrouchMove) : aiming ? AimMove : tactical ? TacticalMove : sprinting ? SprintMove : walk ? WalkSpeed : JogSpeed;
+        float top = prone ? (aiming ? ProneAimMove : ProneMove) : crouch ? (aiming ? CrouchAimMove : CrouchMove) : aiming ? AimMove : tactical ? TacticalMove : sprinting ? SprintMove : walk ? WalkSpeed : CombatMove;      // owner, Dec 2026: short of running he goes at a steady, careful walk (it was a 4.2 m/s jog), slower still on the sights
         top *= 1f - 0.35f * Mathf.Abs(Lean);
         top *= KitSpeed;                                   // the load he carries
         if (StanceBusy > 0) top *= 0.2f;                   // on the way down or up

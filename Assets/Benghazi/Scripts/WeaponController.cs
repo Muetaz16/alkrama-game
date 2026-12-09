@@ -50,7 +50,7 @@ public class WeaponController : MonoBehaviour
     PlayerController player; ThirdPersonCamera camRig; Camera cam; Animator anim; ViewModel vm; CharacterController cc;
     Transform rifle, sniper, knife, launcher, chest;
     readonly Transform[] handGun = new Transform[5]; Transform pkm; int shownOptic = -1;
-    float nextShot, reloadEnd, hitMarker, defaultFov, baseDistance;
+    float nextShot, reloadEnd, hitMarker, defaultFov, baseDistance; bool scopeFp;
     // through his own eyes (owner, 8 Dec 2026, beside four pictures of a modern shooter: "the same size of the men beside
     // him"): 52 degrees top to bottom - the frame of those pictures, about 81 across on a wide screen. At 68 (100 across)
     // a man 30 m off stood 4.5 % of the screen and the gun in his hands looked small and far. The sights' zoom on each gun
@@ -215,6 +215,10 @@ public class WeaponController : MonoBehaviour
     BodyGear gear;
     public BodyGear Gear => gear;
     public int HeldSlot => VmSlot(current);
+    /// <summary>The gun on his left shoulder (X, or the lean to the left): the view in his hands and his body both follow it.</summary>
+    public bool LeftShoulderNow => vm && vm.leftShoulder;
+    /// <summary>The rocket pack on his back (the camera fades it when it comes in close on the sights).</summary>
+    public Transform RocketPack => pack;
     public Transform GunFor(int slot) => slot == 0 ? rifle : slot == 1 ? sniper : slot == 2 ? knife : slot == 3 ? launcher : pkm;
     public bool PackShown => pack && pack.gameObject.activeSelf;
     public bool FirstPersonBody => camRig && camRig.firstPerson;
@@ -301,7 +305,7 @@ public class WeaponController : MonoBehaviour
     public void SetView(bool fp)
     {
         camRig.firstPerson = fp;
-        defaultFov = fp ? FirstPersonFov : 62f;
+        defaultFov = fp ? FirstPersonFov : camRig.exploreFov;
         foreach (var r in GetComponentsInChildren<Renderer>(true))
             r.shadowCastingMode = fp ? UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly : UnityEngine.Rendering.ShadowCastingMode.On;
         vm.visible = fp;
@@ -324,7 +328,7 @@ public class WeaponController : MonoBehaviour
         }
         if (Time.unscaledTime - GameStart.MenuClosedUnscaledAt < 0.22f) fireHeld = false;
         if (frozen || player.Swimming) { fireHeld = aimHeld = reloadPressed = quickKnife = false; switchTo = -1; }      // both hands are busy in the water
-        if (toggleView) { SetView(!camRig.firstPerson); toggleView = false; }
+        if (toggleView) { if (scopeFp) scopeFp = false; else SetView(!camRig.firstPerson); toggleView = false; }
         // I: look the rifle over (first person, the rifle, nothing going on); anything that needs the rifle stops it
         if (inspectPressed && current == 0 && camRig.firstPerson && !reloading && !vm.Busy && !player.Sprinting && !aimHeld && !fireHeld) vm.Inspect();
         else if (vm.Inspecting && (fireHeld || aimHeld || reloadPressed || switchTo >= 0 || quickKnife || player.Sprinting || current != 0)) vm.StopInspect();
@@ -355,8 +359,15 @@ public class WeaponController : MonoBehaviour
         camRig.aimingFov = aimT > 0.001f;
         float zoom = W.scope ? (aimT > 0.88f ? 1 : aimT * 0.25f) : Mathf.SmoothStep(0, 1, aimT);
         float aimFov = AimFov; if (camRig.firstPerson && aimFov > 20f) aimFov *= FirstPersonFov / 68f;          // (the open sights' zoom as it was against 68)
+        else if (!camRig.firstPerson && !W.scope && !W.melee) aimFov = camRig.aimFov;                       // over the shoulder: in close, 45 deg
         if (camRig.aimingFov) cam.fieldOfView = Mathf.Lerp(defaultFov, W.melee ? defaultFov : aimFov, zoom);
-        if (!camRig.firstPerson) camRig.distance = Mathf.Lerp(camRig.distance, Aiming ? (W.scope ? 0.6f : 1.9f) : baseDistance, 1 - Mathf.Exp(-12 * Time.deltaTime));
+        // over the shoulder the camera rig eases its own states (ThirdPersonCamera); it is told how far on the sights he is,
+        // whether through a scope, and on which shoulder the gun is
+        camRig.tpAim = aimT; camRig.tpScope = W.scope && !W.melee; camRig.tpLeft = vm.leftShoulder;
+        // The SVD's PSO-1 from over the shoulder: the camera has gone in to his eye (ThirdPersonCamera); as the scope comes
+        // to the eye the view is handed to first person, where the glass and its reticle are drawn, and back when he lets go
+        if (!camRig.firstPerson && Aiming && W.scope && aimT > 0.97f) { SetView(true); scopeFp = true; }
+        else if (scopeFp && !(Aiming && W.scope)) { scopeFp = false; SetView(false); }
 
         // scope sway; Shift holds the breath
         if (Aiming && W.scope && aimT > 0.88f)
@@ -409,7 +420,7 @@ public class WeaponController : MonoBehaviour
             if ((fireHeld || aimHeld) && !vm.KnifeBusy && Time.time >= nextShot && quickFrom < 0) Knife(aimHeld && !fireHeld);
             fireHeld = false;
         }
-        else if (fireHeld && ready)
+        else if (fireHeld && ready && !(PlayerBodyPose.ShoulderChanging && !camRig.firstPerson))      // (no shot while the rifle is between the shoulders)
         {
             if (W.mag <= 0) { CombatAudio.DryFire(); nextShot = Time.time + 0.3f; if (W.reserve > 0) StartReload(); }
             else { Fire(); nextShot = Time.time + 60f / W.rpm; }
@@ -607,6 +618,17 @@ public class WeaponController : MonoBehaviour
         float v = W.muzzleVelocity > 0 ? W.muzzleVelocity : 715f, zero = W.scope ? 200f : 100f;
         var start = origin - ct.up * 0.065f;
         var dir = ((origin + aimDir * zero) - start).normalized;
+        // over the shoulder the round leaves the muzzle, not the camera a metre behind him (that camera saw over an edge the
+        // rifle was still behind), and meets the reticle's line where it hits, never nearer than 3.5 m past the muzzle
+        if (!camRig.firstPerson)
+        {
+            var mz = Muzzle(); var body = transform.position + Vector3.up * 1.35f;
+            float far = RayNotSelf(origin, aimDir, W.range, out var th) ? th.distance : zero;
+            float conv = Mathf.Max(far, Vector3.Dot(mz - origin, aimDir) + 3.5f);
+            start = mz; dir = ((origin + aimDir * conv) - mz).normalized;
+            // the muzzle through a wall he stands against: the round meets the wall
+            if (RayNotSelf(body, mz - body, Vector3.Distance(body, mz), out var wh)) start = wh.point - (mz - body).normalized * 0.03f;
+        }
         float tz = zero / v; float lift = Mathf.Atan2(0.5f * 9.81f * tz * tz, zero) * Mathf.Rad2Deg;
         dir = Quaternion.AngleAxis(-lift, ct.right) * dir;
         // spread: a still, aimed first round goes where the sights are; moving, firing long bursts, a racing
@@ -638,6 +660,7 @@ public class WeaponController : MonoBehaviour
 
         bool heavyRound = W.scope || (current == 3 && builtMg == 0); // Sniper & PKM 7.62x54R punch harder through glass & car interiors
         var muzzle = Muzzle();
+        if (camRig.firstPerson && vm) muzzle = vm.AsWorldSees(muzzle);      // (the gun is drawn by its own camera: the tracer and the flame start where the muzzle is SEEN)
         bool hit = Ballistic(start, dir * v, out var h);
 
         if (!(W.scope && Aiming)) CombatFx.Tracer(muzzle, hit ? h.point : origin + dir * 200, true, heavyRound);
@@ -819,7 +842,7 @@ public class WeaponController : MonoBehaviour
         // (8 Dec 2026) in first person the port is a hand's breadth from the eye: a case seen there fills a quarter of the
         // screen. It is let out where it has already flown clear of the port - out to the side and a little ahead (at 2-3 m/s
         // that is the first 60 ms of its flight, which a real eye does not catch either)
-        if (camRig.firstPerson) at += ct.right * 0.13f * (w == ViewModel.PKM && builtMg == 0 ? -1f : 1f) + ct.forward * 0.12f - ct.up * 0.02f;
+        if (camRig.firstPerson) at = vm.AsWorldSees(at) + ct.right * 0.13f * (w == ViewModel.PKM && builtMg == 0 ? -1f : 1f) + ct.forward * 0.12f - ct.up * 0.02f;
         sh.gameObject.SetActive(true);
         sh.transform.SetPositionAndRotation(at, ct.rotation * Quaternion.Euler(0, 90 + Random.Range(-20, 20), 0));
         sh.Init(cc.velocity + ct.right * Random.Range(1.6f, 2.6f) * (w == ViewModel.PKM && builtMg == 0 ? -1f : 1f) + ct.up * Random.Range(0.7f, 1.2f) + ct.forward * Random.Range(0.25f, 0.6f),      // (8 Dec 2026: out to the side and a little forward, away from the lens - thrown up and back it crossed close in front of the eye and looked huge)
@@ -870,7 +893,7 @@ public class WeaponController : MonoBehaviour
         holes.Enqueue(q);
     }
 
-    Vector3 Muzzle()
+    public Vector3 Muzzle()
     {
         if (camRig.firstPerson) return vm.MuzzlePos;
         var g = handGun[VmSlot(current)]; var m = g ? GunFactory.Find(g, "Muzzle") : null;

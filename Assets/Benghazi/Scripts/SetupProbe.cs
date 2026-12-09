@@ -120,6 +120,18 @@ public class SetupProbe : MonoBehaviour
         C($"his upper arms a fit man's, biceps and triceps filled, deeper than high (right, front-back x up-down): {SoldierUniform.UpperArmInfo}", SoldierUniform.UpperArmInfo.Contains("points"));
         C($"his fingers a man's, not the glove's tubes (right hand, width x depth): {SoldierUniform.FingerInfo}", SoldierUniform.FingerInfo.Contains("I ") && SoldierUniform.FingerInfo.Contains("L "));
         // the page as the owner asked for it (8 Dec 2026): no role cards, one large viewport the player turns by hand, in to his face and back
+        // his stance from every side, and his hands and arms close (owner, 9 Dec 2026: the stance, the arms, the fingers out of the glove)
+        foreach (var (tag, yaw) in new[] { ("front", 0f), ("quarter", 45f), ("side", 90f), ("back", 180f) })
+        {
+            CharacterPreview.ResetView(); yield return null; CharacterPreview.Turn(Mathf.DeltaAngle(CharacterPreview.Yaw, yaw), 0f);
+            yield return new WaitForSecondsRealtime(0.4f); yield return Shot($"setup_3_pose_{tag}.png");
+        }
+        CharacterPreview.ResetView(); CharacterPreview.HoldYaw = 0f; CharacterPreview.Aim(0.80f, 0.14f, -0.27f); yield return null; yield return null; yield return Shot("setup_3_pose_hand_r.png");
+        CharacterPreview.Aim(0.80f, 0.14f, 0.27f); yield return null; yield return null; yield return Shot("setup_3_pose_hand_l.png");
+        CharacterPreview.HoldYaw = 0f; CharacterPreview.Aim(1.10f, 0.42f, -0.30f); yield return null; yield return null; yield return Shot("setup_3_pose_arm.png");
+        CharacterPreview.HoldYaw = 90f; CharacterPreview.Aim(1.10f, 0.42f, 0f); yield return null; yield return null; yield return Shot("setup_3_pose_arm_side.png");
+        CharacterPreview.HoldYaw = 180f; CharacterPreview.Aim(1.10f, 0.42f, 0.30f); yield return null; yield return null; yield return Shot("setup_3_pose_arm_back.png");
+        CharacterPreview.HoldYaw = float.NaN; CharacterPreview.Aim(0, 0);
         CharacterPreview.ResetView(); yield return null; yield return null;
         C("viewport: he turns by himself until the player takes him", CharacterPreview.Spinning);
         float y0 = CharacterPreview.Yaw; CharacterPreview.Turn(150f, 12f); yield return null; yield return null;
