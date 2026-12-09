@@ -2200,6 +2200,44 @@ public class AutoTest : MonoBehaviour
             log.WriteLine("film done"); log.Close();
             Application.Quit(); yield break;
         }
+        if (System.Environment.CommandLine.Contains("-enemylook"))
+        {
+            // the enemy characters (EnemyLook): three men in front of you - standing, walking, crouched - photographed
+            // from in front, then filmed walking (owner, Dec 2026: "one character for the enemies")
+            foreach (var en in EnemyAI.All.ToArray()) if (en) Destroy(en.gameObject);
+            var spl = FindFirstObjectByType<EnemySpawner>(); if (spl) spl.enabled = false;
+            var wl = player.GetComponent<WeaponController>(); if (wl) wl.SetView(false);
+            cam.pitch = 2f; yield return new WaitForSeconds(0.5f);
+            log.WriteLine($"enemy look: {EnemyLook.Count} characters");
+            var ct0 = Camera.main.transform; var fw = Vector3.ProjectOnPlane(ct0.forward, Vector3.up).normalized; var rt0 = Vector3.Cross(Vector3.up, fw);
+            var men = new System.Collections.Generic.List<EnemyAI>();
+            int menN = Mathf.Clamp(EnemyLook.Count, 3, 9);          // one of each character (they come in turn)
+            float gap = menN > 5 ? 0.85f : 1.1f, first = menN > 3 ? -gap * (menN - 1) * 0.5f + 0.4f : 0.6f;
+            for (int i = 0; i < menN; i++)
+            {
+                var at = player.transform.position + fw * (menN > 3 ? 5.6f : 4.2f) + rt0 * (first + i * gap);
+                if (Physics.Raycast(at + Vector3.up * 3f, Vector3.down, out var gh, 6f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) at = gh.point;
+                var e = Instantiate(spl.enemyPrefab, at, Quaternion.LookRotation(-fw)).GetComponent<EnemyAI>(); men.Add(e);
+            }
+            yield return null; yield return null;
+            for (int i = 0; i < men.Count; i++)
+            {
+                var e = men[i]; e.enabled = false; var an = e.GetComponentInChildren<Animator>();
+                string rs = string.Join(", ", e.GetComponentsInChildren<Renderer>().Where(r => r.enabled && r.gameObject.activeInHierarchy).Select(r => $"{r.name}({(r as SkinnedMeshRenderer)?.sharedMesh?.name ?? r.GetType().Name})"));
+                log.WriteLine($"enemy {i}: renderers on: {rs}");
+                if (i % 3 == 1) an.SetFloat("VelZ", 1.9f); if (i % 3 == 2) an.SetBool("Crouch", true);
+            }
+            yield return new WaitForSeconds(1.5f);
+            yield return Shot("enemy_look_front.png");
+            yield return Inspect("enemy_look_close.png", new Vector3(0.9f, -0.15f, 2.6f), new Vector3(1.0f, -0.35f, 5.6f));
+            Time.captureFramerate = 30;
+            for (int f = 0; f < 60; f++) { yield return new WaitForEndOfFrame(); var shot = ScreenCapture.CaptureScreenshotAsTexture(); File.WriteAllBytes(Path.Combine(outDir, $"film_enemy_{f:000}.png"), shot.EncodeToPNG()); Destroy(shot); yield return null; }
+            Time.captureFramerate = 0;
+            foreach (var e in men) { var an = e.GetComponentInChildren<Animator>(); an.transform.root.rotation = Quaternion.LookRotation(rt0); }
+            yield return new WaitForSeconds(0.3f); yield return Shot("enemy_look_side.png");
+            log.WriteLine("done"); log.Close();
+            Application.Quit(); yield break;
+        }
         if (System.Environment.CommandLine.Contains("-strafefilm"))
         {
             // (owner, Dec 2026: "moving sideways and back does not feel good, only forward") third person, at a jog with

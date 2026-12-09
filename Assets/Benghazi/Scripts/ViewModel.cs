@@ -2266,7 +2266,7 @@ public class ViewModel : MonoBehaviour
     }
 
     /// <summary>The first-person arms put into the uniform he has on now (SoldierUniform.DressPlayer).</summary>
-    public void Redress() { if (!arms) return; SoldierUniform.Dress(arms.gameObject, SoldierUniform.PlayerKind, SoldierUniform.PlayerRolled); ArmsWear = SoldierUniform.Worn(arms.gameObject); }
+    public void Redress() { if (!arms) return; FirstPersonBody.Dress(arms.gameObject); ArmsWear = SoldierUniform.Worn(arms.gameObject); }
 
     public void BuildArms(Animator src)
     {
@@ -2275,7 +2275,9 @@ public class ViewModel : MonoBehaviour
         var go = Instantiate(src.gameObject, root, true); go.name = "FP Arms";
         // the sleeves and gloves in his hands are his body's (owner, Dec 2026: the copy was made before the body was
         // dressed, so first person showed the model's urban-grey sleeves and black gloves on a man in desert camouflage)
-        SoldierUniform.Dress(go, SoldierUniform.PlayerKind, SoldierUniform.PlayerRolled); ArmsWear = SoldierUniform.Worn(go);
+        // (the hero in his Meshy body: these arms wear the old body, whose hands can hold a gun - FirstPersonBody)
+        FirstPersonBody.Apply(go);
+        FirstPersonBody.Dress(go); ArmsWear = SoldierUniform.Worn(go);
         foreach (var t in go.GetComponentsInChildren<Transform>(true))
             if (t && (t.name == "Rifle" || t.name == "Sniper" || t.name == "Knife" || t.name == "Launcher" || t.name == "PKM" || t.name == "RPG pack" || t.name == "Vest kit" || t.name == "Collar")) { t.gameObject.SetActive(false); Destroy(t.gameObject); }
         foreach (var c in go.GetComponentsInChildren<Collider>(true)) Destroy(c);

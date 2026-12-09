@@ -719,7 +719,7 @@ public class GameStart : MonoBehaviour
             TryLaunch();
     }
 
-    static string UniformName(int k) => k == SoldierUniform.Woodland ? Tx("غابة رباعية · عتاد كويوت", "WOODLAND · COYOTE KIT") : k == SoldierUniform.Olive ? Tx("زيتية · بدلة الجيش", "OLIVE · ARMY FIELD") : k == SoldierUniform.Urban ? Tx("رمادية حضرية · قفاز أسود", "URBAN GREY · BLACK GLOVES") : Tx("صحراوية ثلاثية · يدان عاريتان", "THREE-COLOUR DESERT · BARE HANDS");
+    static string UniformName(int k) => k == SoldierUniform.Woodland ? Tx("غابة رباعية · درع زيتي", "WOODLAND · OLIVE CARRIER") : k == SoldierUniform.Forest ? Tx("غابات بنّية · درع مموّه", "FOREST WOODLAND · CAMO CARRIER") : k == SoldierUniform.Olive ? Tx("زيتية · بدلة الجيش", "OLIVE · ARMY FIELD") : k == SoldierUniform.Urban ? Tx("رمادية حضرية · قفاز أسود", "URBAN GREY · BLACK GLOVES") : Tx("صحراوية ثلاثية · درع كويوت", "THREE-COLOUR DESERT · COYOTE CARRIER");
 
     // ---- SCREEN 2b: THE ARMOURY ----
     // One page for the weapon alone. Down the leading side, everything he can set out with - the PKM in its three
@@ -1680,91 +1680,77 @@ public class GameStart : MonoBehaviour
     // SoldierUniform.Dress, as in the stage (the body and the first-person sleeves and hands follow it).
     static GUIStyle stPvHint;
     static bool pvDragging;
+    static GUIStyle stPvCap;
     void DrawCharacter(float w, float h)
     {
         float u = UiKit.U, pw = Mathf.Min(w * 0.90f, h * 1.56f), px = (w - pw) * 0.5f;
         DrawTopBar(px, h * 0.028f, pw, h * 0.078f, Tx("الشخصية واللباس", "CHARACTER AND UNIFORM"), backTarget: BackOf(MissionLoadout.Character));
         DrawSteps(w, h, MissionLoadout.Character);
-        Color[] uc = { new Color(0.78f, 0.71f, 0.58f), new Color(0.47f, 0.53f, 0.33f), new Color(0.56f, 0.60f, 0.64f), new Color(0.30f, 0.40f, 0.24f) };
+        Color[] uc = { new Color(0.78f, 0.71f, 0.58f), new Color(0.47f, 0.53f, 0.33f), new Color(0.56f, 0.60f, 0.64f), new Color(0.30f, 0.40f, 0.24f), new Color(0.46f, 0.44f, 0.30f) };
 
-        float cy = h * 0.128f, gp = h * 0.018f, bottom = h * 0.872f, sideW = pw * 0.34f, vw = pw - sideW - gp;
-        // the viewport: the leading side of the page (right in Arabic), the choices beside it
-        var pv = new Rect(Loc.IsArabic ? px + sideW + gp : px, cy, vw, bottom - cy);
-        float sx = Loc.IsArabic ? px : px + vw + gp;
-        DrawPreviewViewport(pv, u, h);
-
-        // who he is: fixed, not chosen
-        float headH = h * 0.040f, y = cy;
-        UiKit.Section(new Rect(sx, y, sideW, headH), Tx("المقاتل", "THE FIGHTER")); y += headH + h * 0.008f;
-        var who = new Rect(sx, y, sideW, h * 0.118f);
-        UiKit.DrawGlassPanel(who, UiKit.Obsidian, UiKit.BorderDim, UiKit.Gold);
-        UiKit.LabelShadow(new Rect(who.x + 20 * u, who.y + who.height * 0.06f, who.width - 40 * u, who.height * 0.46f),
-            Tx("ضابط قوات خاصة", "SPECIAL FORCES OFFICER"), UiKit.StBtnLead, Color.white);
-        UiKit.LabelShadow(new Rect(who.x + 20 * u, who.y + who.height * 0.50f, who.width - 40 * u, who.height * 0.42f),
-            Tx("منتصف الثلاثينات  ·  184 سم  ·  85 كغ  ·  حليق", "MID-THIRTIES  ·  184 CM  ·  85 KG  ·  CLEAN-SHAVEN"), UiKit.StSmallLead, UiKit.TextMuted);
-        y = who.yMax + gp;
-
-        // what he wears
-        UiKit.Section(new Rect(sx, y, sideW, headH), Tx("اللباس  —  الكمّ واليدان في منظور الشخص الأول يتبعانه", "UNIFORM  —  FIRST-PERSON SLEEVES AND HANDS FOLLOW IT")); y += headH + h * 0.008f;
-        float bh = h * 0.058f, g = h * 0.010f;
-        for (int i = 0; i < SoldierUniform.Kinds; i++)
+        // the man himself on one side, in what is chosen; the six roles and the uniforms beside him
+        float cy = h * 0.128f, headH = h * 0.040f, gp = h * 0.014f, pvw = pw * 0.235f, fullX = px;
+        float aw = pw - pvw - gp, ax = Loc.IsArabic ? px + pvw + gp : px;
+        UiKit.Section(new Rect(ax, cy, aw, headH), Tx("اختر دورك (رجل واحد، ستة أدوار وألبسة)", "CHOOSE YOUR ROLE (ONE MAN, SIX ROLES AND OUTFITS)"));
+        px = ax; pw = aw;
+        float gy = cy + headH + h * 0.010f, cw = (pw - gp * 2) / 3f, chh = h * 0.150f;
+        for (int i = 0; i < CharacterRoster.Count; i++)
         {
-            if (SimpleBtn(new Rect(sx, y, sideW, bh), UniformName(i), HeroRoster.Uniform == i, uc[i])) CharacterRoster.Wear(i, HeroRoster.Sleeves);
-            y += bh + g;
+            var c = CharacterRoster.All[i]; int col = i % 3, row = i / 3; bool sel = CharacterRoster.Selected == i; int un = CharacterRoster.UniformOf(i);
+            var r = new Rect(Loc.IsArabic ? px + (2 - col) * (cw + gp) : px + col * (cw + gp), gy + row * (chh + gp), cw, chh);
+            bool hov = r.Contains(Event.current.mousePosition);
+            UiKit.DrawGlassPanel(r, sel ? UiKit.ActiveFill : hov ? UiKit.HoverFill : UiKit.Obsidian, sel ? UiKit.Gold : UiKit.BorderDim, sel ? UiKit.Gold : uc[un], brackets: sel, borderThick: sel ? 2f : 1f);
+            float pd = 26 * u, sw = chh * 0.30f;
+            // the colour of what he has on, at the far end
+            var swr = new Rect(Loc.IsArabic ? r.x + pd * 0.7f : r.xMax - pd * 0.7f - sw, r.y + (chh - sw) * 0.5f, sw, sw);
+            UiKit.Fill(swr, uc[un], sw * 0.5f); UiKit.Stroke(swr, new Color(1, 1, 1, 0.35f), Mathf.Max(1f, u), sw * 0.5f);
+            UiKit.LabelShadow(swr, (i + 1).ToString(), new GUIStyle(UiKit.StBtnSmall) { font = UiKit.EnFont, fontStyle = FontStyle.Bold }, Color.black);
+            var tr = new Rect(Loc.IsArabic ? r.x + pd + sw : r.x + pd, r.y, r.width - pd * 2 - sw, chh);
+            UiKit.LabelShadow(new Rect(tr.x, tr.y + chh * 0.08f, tr.width, chh * 0.34f), Disp(Loc.IsArabic ? c.callAr : c.callEn), UiKit.StBtnLead, sel ? Color.white : UiKit.TextMain);
+            UiKit.LabelShadow(new Rect(tr.x, tr.y + chh * 0.40f, tr.width, chh * 0.26f), Disp(Loc.IsArabic ? c.roleAr : c.roleEn), UiKit.StSmallLead, sel ? UiKit.Gold : UiKit.TextMuted);
+            UiKit.LabelShadow(new Rect(tr.x, tr.y + chh * 0.64f, tr.width, chh * 0.28f), Disp(Loc.IsArabic ? c.noteAr : c.noteEn), UiKit.StSmallLead, UiKit.TextMuted);
+            GUI.color = Color.white;
+            if (GUI.Button(r, GUIContent.none, GUIStyle.none)) CharacterRoster.Select(i);
+        }
+
+        // what the one chosen wears (kept for him)
+        float uy = gy + 2 * (chh + gp) + h * 0.012f; var cur = CharacterRoster.Current;
+        UiKit.Section(new Rect(px, uy, pw, headH), Disp(Loc.IsArabic ? $"لباس {cur.callAr}  —  الكمّ والقفاز في منظور الشخص الأول يتبعانه" : $"{cur.callEn}'S UNIFORM  —  SLEEVES AND GLOVES IN FIRST PERSON FOLLOW IT"));
+        // the hero's three uniforms (owner's pictures, 8 Dec 2026) and the sleeves; the carrier comes with the uniform
+        var kinds = SoldierUniform.HeroKinds; int nk = kinds.Length;
+        float by = uy + headH + h * 0.010f, g5 = h * 0.012f, bw5 = (pw - g5 * nk) / (nk + 1), bh5 = h * 0.062f;
+        for (int j = 0; j < nk; j++)
+        {
+            int i = kinds[j];
+            float rx = Loc.IsArabic ? px + (nk - j) * (bw5 + g5) : px + j * (bw5 + g5);
+            if (SimpleBtn(new Rect(rx, by, bw5, bh5), UniformName(i), HeroRoster.Uniform == i, uc[i])) CharacterRoster.Wear(i, HeroRoster.Sleeves);
         }
         {
-            bool can = SoldierUniform.CanRoll(HeroRoster.Uniform);
-            if (SimpleBtn(new Rect(sx, y, sideW, bh), !can ? Tx("أكمام طويلة فقط", "SLEEVES DOWN ONLY") : HeroRoster.Sleeves == 1 ? Tx("أكمام مطويّة", "SLEEVES ROLLED") : Tx("أكمام طويلة", "SLEEVES DOWN"), HeroRoster.Sleeves == 1, new Color(0.62f, 0.50f, 0.42f)) && can)
+            float sx = Loc.IsArabic ? px : px + nk * (bw5 + g5); bool can = SoldierUniform.CanRoll(HeroRoster.Uniform);
+            if (SimpleBtn(new Rect(sx, by, bw5, bh5), !can ? Tx("أكمام طويلة فقط", "SLEEVES DOWN ONLY") : HeroRoster.Sleeves == 1 ? Tx("أكمام مطويّة", "SLEEVES ROLLED") : Tx("أكمام طويلة", "SLEEVES DOWN"), HeroRoster.Sleeves == 1, new Color(0.62f, 0.50f, 0.42f)) && can)
                 CharacterRoster.Wear(HeroRoster.Uniform, 1 - HeroRoster.Sleeves);
-            y += bh + gp;
         }
-        var note = new Rect(sx, y, sideW, Mathf.Max(h * 0.06f, bottom - y));
+        // his plate carrier comes with the uniform (owner, 8 Dec 2026): coyote with the desert, olive with the woodland, the forest print with the forest
+        var note = new Rect(px, by + bh5 + h * 0.016f, pw, h * 0.074f);
         UiKit.DrawGlassPanel(note, UiKit.ObsidianDeep, UiKit.BorderDim);
-        UiKit.LabelShadow(new Rect(note.x + 20 * u, note.y, note.width - 40 * u, note.height),
-            Tx("تتبدّل الخامات على الجسد نفسه: الواقيات وحزام القنابل والأسلحة في أماكنها.",
-               "Only the cloth changes on the same body: pads, grenade belt and weapons stay put."), UiKit.StSmallLead, UiKit.TextMuted);
+        UiKit.LabelShadow(new Rect(note.x + 24 * u, note.y, note.width - 48 * u, note.height),
+            HeroRoster.Uniform == SoldierUniform.Woodland ? Tx("الدرع (الفشلك): زيتي مع بدلة الغابة", "PLATE CARRIER: OLIVE, WITH THE WOODLAND")
+            : HeroRoster.Uniform == SoldierUniform.Forest ? Tx("الدرع (الفشلك): مموّه غابات مع البدلة", "PLATE CARRIER: FOREST CAMO, WITH THE UNIFORM")
+            : Tx("الدرع (الفشلك): كويوت رملي مع البدلة الصحراوية", "PLATE CARRIER: COYOTE TAN, WITH THE DESERT"), UiKit.StBtnSmall, UiKit.Gold);
+        {
+            var pv = new Rect(Loc.IsArabic ? fullX : fullX + aw + gp, cy, pvw, note.yMax - cy);
+            UiKit.DrawGlassPanel(pv, UiKit.ObsidianDeep, UiKit.GoldSoft, UiKit.Gold);
+            var pic = CharacterPreview.Picture(HeroRoster.Uniform, HeroRoster.Sleeves == 1 && SoldierUniform.CanRoll(HeroRoster.Uniform));
+            float m = 6 * u, capH = h * 0.074f, ih = pv.height - m * 2 - capH, iw = Mathf.Min(pv.width - m * 2, ih * 0.625f); ih = Mathf.Min(ih, iw / 0.625f);
+            if (pic) { GUI.color = Color.white; UiKit.Fill(new Rect(pv.x + (pv.width - iw) * 0.5f, pv.y + m + (pv.height - m * 2 - capH - ih) * 0.5f, iw, ih), Color.white, 10f * u, pic); }
+            UiKit.LabelShadow(new Rect(pv.x, pv.yMax - capH - m * 0.5f, pv.width, capH * 0.52f), Disp(Loc.IsArabic ? cur.callAr : cur.callEn) + "  ·  " + Disp(Loc.IsArabic ? cur.roleAr : cur.roleEn), UiKit.StBtnSmall, UiKit.Gold);
+            UiKit.LabelShadow(new Rect(pv.x, pv.yMax - capH * 0.50f - m * 0.5f, pv.width, capH * 0.46f), UniformName(HeroRoster.Uniform), stPvCap ??= new GUIStyle(UiKit.StSmallLead) { alignment = TextAnchor.MiddleCenter }, UiKit.TextMuted);
+            GUI.color = Color.white;
+        }
 
         float lh = h * 0.058f, ly = h * 0.890f, lw = Mathf.Min(pw * 0.36f, w * 0.34f);
-        if (CtaBtn(new Rect((w - lw) * 0.5f, ly, lw, lh), StepLabel(MissionLoadout.Character, Tx("تأكيد اللباس", "CONFIRM UNIFORM")), UiKit.Crimson, UiKit.CrimsonHover))
+        if (CtaBtn(new Rect((w - lw) * 0.5f, ly, lw, lh), StepLabel(MissionLoadout.Character, Tx("تأكيد الشخصية واللباس", "CONFIRM CHARACTER & UNIFORM")), UiKit.Crimson, UiKit.CrimsonHover))
             StepDone(MissionLoadout.Character);
-    }
-
-    // The large picture of him: drag to turn him (and tilt the view), the wheel to come in, two buttons for his face and the whole man.
-    void DrawPreviewViewport(Rect pv, float u, float h)
-    {
-        UiKit.DrawGlassPanel(pv, UiKit.ObsidianDeep, UiKit.GoldSoft, UiKit.Gold);
-        float m = 6 * u, barH = h * 0.052f;
-        var area = new Rect(pv.x + m, pv.y + m, pv.width - m * 2, pv.height - m * 3 - barH);
-        // the picture is taller than wide (5:8); the viewport is shown whole in the area, centred
-        float ih = area.height, iw = Mathf.Min(area.width, ih * CharacterPreview.Aspect); ih = iw / CharacterPreview.Aspect;
-        var img = new Rect(area.x + (area.width - iw) * 0.5f, area.y + (area.height - ih) * 0.5f, iw, ih);
-        var pic = CharacterPreview.Picture(HeroRoster.Uniform, HeroRoster.Sleeves == 1 && SoldierUniform.CanRoll(HeroRoster.Uniform));
-        if (pic) { GUI.color = Color.white; UiKit.Fill(img, Color.white, 10f * u, pic); }
-
-        var e = Event.current;
-        if (e.type == EventType.MouseDown && e.button == 0 && area.Contains(e.mousePosition)) { pvDragging = true; e.Use(); }
-        else if (e.type == EventType.MouseUp && pvDragging) { pvDragging = false; e.Use(); }
-        else if (e.type == EventType.MouseDrag && pvDragging) { CharacterPreview.Turn(e.delta.x * 0.45f, -e.delta.y * 0.20f); e.Use(); }
-        else if (e.type == EventType.ScrollWheel && area.Contains(e.mousePosition)) { CharacterPreview.ZoomBy(-e.delta.y * 0.06f); e.Use(); }
-
-        // under the picture: a hint, and the three lens buttons
-        var bar = new Rect(pv.x + m, pv.yMax - m - barH, pv.width - m * 2, barH);
-        float bw = Mathf.Min(bar.width * 0.17f, 200 * u), bg = 8 * u;
-        string[] lab = { Tx("الوجه", "FACE"), Tx("كامل", "FULL"), Tx("دوران", "AUTO-TURN") };
-        for (int i = 0; i < 3; i++)
-        {
-            var r = new Rect(Loc.IsArabic ? bar.x + i * (bw + bg) : bar.xMax - (i + 1) * bw - i * bg, bar.y, bw, bar.height);
-            bool on = i == 0 ? CharacterPreview.ZoomTarget > 0.99f : i == 1 ? CharacterPreview.ZoomTarget < 0.01f : CharacterPreview.Spinning;
-            if (SimpleBtn(r, lab[i], on, UiKit.Gold))
-            {
-                if (i == 0) CharacterPreview.FocusFace(); else if (i == 1) CharacterPreview.FocusWhole(); else CharacterPreview.ResetView();
-            }
-        }
-        var hr = new Rect(Loc.IsArabic ? bar.x + 3 * (bw + bg) : bar.x, bar.y, bar.width - 3 * (bw + bg), bar.height);
-        UiKit.LabelShadow(new Rect(hr.x + 12 * u, hr.y, hr.width - 24 * u, hr.height),
-            Tx("اسحب لتدويره ٣٦٠°  ·  العجلة للتقريب", "DRAG TO TURN 360°  ·  WHEEL TO ZOOM"),
-            stPvHint ??= new GUIStyle(UiKit.StSmallLead) { alignment = TextAnchor.MiddleCenter }, UiKit.TextMuted);
-        GUI.color = Color.white;
     }
 
     void DrawTopBar(float x, float y, float w, float h, string title, ScreenState backTarget = ScreenState.MainMenu)

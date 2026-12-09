@@ -22,8 +22,8 @@ public static class CharacterRoster
         new Character { id = 1, callAr = "الجبل", callEn = "MOUNTAIN", roleAr = "رامي الرشاش", roleEn = "MACHINE GUNNER", noteAr = "يثبّت المحور بالنيران المتواصلة.", noteEn = "Holds the axis with sustained fire.", uniform = SoldierUniform.Hero, sleeves = 1 },
         new Character { id = 2, callAr = "الرعد", callEn = "THUNDER", roleAr = "مقتحم", roleEn = "BREACHER", noteAr = "أول الداخلين إلى المبنى.", noteEn = "First man through the door.", uniform = SoldierUniform.Woodland, sleeves = 1 },
         new Character { id = 3, callAr = "الظل", callEn = "SHADOW", roleAr = "قنّاص ورصد", roleEn = "MARKSMAN", noteAr = "يرصد الأسطح ويؤمّن التقدّم.", noteEn = "Watches the roofs and covers the advance.", uniform = SoldierUniform.Woodland, sleeves = 0 },
-        new Character { id = 4, callAr = "البرق", callEn = "LIGHTNING", roleAr = "مهندس اقتحام", roleEn = "ASSAULT ENGINEER", noteAr = "يفتح الممرات ويزيل العوائق.", noteEn = "Opens the way and clears obstacles.", uniform = SoldierUniform.Olive, sleeves = 0 },
-        new Character { id = 5, callAr = "الأمين", callEn = "GUARDIAN", roleAr = "مسعف ميداني", roleEn = "FIELD MEDIC", noteAr = "يبقي الفريق واقفاً تحت النار.", noteEn = "Keeps the team on its feet under fire.", uniform = SoldierUniform.Urban, sleeves = 0 },
+        new Character { id = 4, callAr = "البرق", callEn = "LIGHTNING", roleAr = "مهندس اقتحام", roleEn = "ASSAULT ENGINEER", noteAr = "يفتح الممرات ويزيل العوائق.", noteEn = "Opens the way and clears obstacles.", uniform = SoldierUniform.Forest, sleeves = 1 },
+        new Character { id = 5, callAr = "الأمين", callEn = "GUARDIAN", roleAr = "مسعف ميداني", roleEn = "FIELD MEDIC", noteAr = "يبقي الفريق واقفاً تحت النار.", noteEn = "Keeps the team on its feet under fire.", uniform = SoldierUniform.Forest, sleeves = 0 },
     };
 
     static readonly int[] uniformOf = new int[Count], sleevesOf = new int[Count];
@@ -57,7 +57,7 @@ public static class CharacterRoster
         uniformOf[Selected] = uniform; sleevesOf[Selected] = sleeves; HeroRoster.Uniform = uniform; HeroRoster.Sleeves = sleeves;
     }
     /// <summary>From a save: the man, and what he had on (a save from before the six: the first of them).</summary>
-    public static void Restore(int character, int uniform, int sleeves) { Selected = Mathf.Clamp(character, 0, Count - 1); Wear(uniform, sleeves); }
+    public static void Restore(int character, int uniform, int sleeves) { Selected = Mathf.Clamp(character, 0, Count - 1); Wear(System.Array.IndexOf(SoldierUniform.HeroKinds, uniform) >= 0 ? uniform : SoldierUniform.Hero, sleeves); }          // (an olive or urban grey from an older save: the desert)
     public static int UniformOf(int i) => uniformOf[Mathf.Clamp(i, 0, Count - 1)];
     public static int SleevesOf(int i) => sleevesOf[Mathf.Clamp(i, 0, Count - 1)];
 }
