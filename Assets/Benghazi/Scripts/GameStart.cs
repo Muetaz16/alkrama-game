@@ -1737,12 +1737,19 @@ public class GameStart : MonoBehaviour
             HeroRoster.Uniform == SoldierUniform.Woodland ? Tx("الدرع (الفشلك): زيتي مع بدلة الغابة", "PLATE CARRIER: OLIVE, WITH THE WOODLAND")
             : HeroRoster.Uniform == SoldierUniform.Forest ? Tx("الدرع (الفشلك): مموّه غابات مع البدلة", "PLATE CARRIER: FOREST CAMO, WITH THE UNIFORM")
             : Tx("الدرع (الفشلك): كويوت رملي مع البدلة الصحراوية", "PLATE CARRIER: COYOTE TAN, WITH THE DESERT"), UiKit.StBtnSmall, UiKit.Gold);
+        // who he is: the one man in every role, fixed, not chosen (put back after the merge of 9 Dec 2026)
+        var who = new Rect(px, note.yMax + h * 0.014f, pw, h * 0.084f);
+        UiKit.DrawGlassPanel(who, UiKit.Obsidian, UiKit.BorderDim, UiKit.Gold);
+        UiKit.LabelShadow(new Rect(who.x + 24 * u, who.y + who.height * 0.06f, who.width - 48 * u, who.height * 0.46f),
+            Tx("المقاتل  ·  ضابط قوات خاصة", "THE FIGHTER  ·  SPECIAL FORCES OFFICER"), UiKit.StBtnLead, Color.white);
+        UiKit.LabelShadow(new Rect(who.x + 24 * u, who.y + who.height * 0.52f, who.width - 48 * u, who.height * 0.42f),
+            Tx("منتصف الثلاثينات  ·  184 سم  ·  85 كغ  ·  حليق", "MID-THIRTIES  ·  184 CM  ·  85 KG  ·  CLEAN-SHAVEN"), UiKit.StSmallLead, UiKit.TextMuted);
         {
-            var pv = new Rect(Loc.IsArabic ? fullX : fullX + aw + gp, cy, pvw, note.yMax - cy);
+            var pv = new Rect(Loc.IsArabic ? fullX : fullX + aw + gp, cy, pvw, who.yMax - cy);
             UiKit.DrawGlassPanel(pv, UiKit.ObsidianDeep, UiKit.GoldSoft, UiKit.Gold);
-            var pic = CharacterPreview.Picture(HeroRoster.Uniform, HeroRoster.Sleeves == 1 && SoldierUniform.CanRoll(HeroRoster.Uniform));
-            float m = 6 * u, capH = h * 0.074f, ih = pv.height - m * 2 - capH, iw = Mathf.Min(pv.width - m * 2, ih * 0.625f); ih = Mathf.Min(ih, iw / 0.625f);
-            if (pic) { GUI.color = Color.white; UiKit.Fill(new Rect(pv.x + (pv.width - iw) * 0.5f, pv.y + m + (pv.height - m * 2 - capH - ih) * 0.5f, iw, ih), Color.white, 10f * u, pic); }
+            float m = 6 * u, capH = h * 0.074f;
+            // the man himself, to be turned and looked at (drag, wheel, face / whole / turning): put back after the merge
+            DrawPreviewViewport(new Rect(pv.x, pv.y, pv.width, pv.height - capH - m), u, h);
             UiKit.LabelShadow(new Rect(pv.x, pv.yMax - capH - m * 0.5f, pv.width, capH * 0.52f), Disp(Loc.IsArabic ? cur.callAr : cur.callEn) + "  ·  " + Disp(Loc.IsArabic ? cur.roleAr : cur.roleEn), UiKit.StBtnSmall, UiKit.Gold);
             UiKit.LabelShadow(new Rect(pv.x, pv.yMax - capH * 0.50f - m * 0.5f, pv.width, capH * 0.46f), UniformName(HeroRoster.Uniform), stPvCap ??= new GUIStyle(UiKit.StSmallLead) { alignment = TextAnchor.MiddleCenter }, UiKit.TextMuted);
             GUI.color = Color.white;
@@ -1753,6 +1760,47 @@ public class GameStart : MonoBehaviour
             StepDone(MissionLoadout.Character);
     }
 
+    // The large picture of him: drag to turn him (and tilt the view), the wheel to come in, two buttons for his face and the whole man.
+    void DrawPreviewViewport(Rect pv, float u, float h)
+    {
+        UiKit.DrawGlassPanel(pv, UiKit.ObsidianDeep, UiKit.GoldSoft, UiKit.Gold);
+        float m = 6 * u, barH = h * 0.052f;
+        var area = new Rect(pv.x + m, pv.y + m, pv.width - m * 2, pv.height - m * 3 - barH);
+        // the picture is taller than wide (5:8); the viewport is shown whole in the area, centred
+        float ih = area.height, iw = Mathf.Min(area.width, ih * CharacterPreview.Aspect); ih = iw / CharacterPreview.Aspect;
+        var img = new Rect(area.x + (area.width - iw) * 0.5f, area.y + (area.height - ih) * 0.5f, iw, ih);
+        var pic = CharacterPreview.Picture(HeroRoster.Uniform, HeroRoster.Sleeves == 1 && SoldierUniform.CanRoll(HeroRoster.Uniform));
+        if (pic) { GUI.color = Color.white; UiKit.Fill(img, Color.white, 10f * u, pic); }
+
+        var e = Event.current;
+        if (e.type == EventType.MouseDown && e.button == 0 && area.Contains(e.mousePosition)) { pvDragging = true; e.Use(); }
+        else if (e.type == EventType.MouseUp && pvDragging) { pvDragging = false; e.Use(); }
+        else if (e.type == EventType.MouseDrag && pvDragging) { CharacterPreview.Turn(e.delta.x * 0.45f, -e.delta.y * 0.20f); e.Use(); }
+        else if (e.type == EventType.ScrollWheel && area.Contains(e.mousePosition)) { CharacterPreview.ZoomBy(-e.delta.y * 0.06f); e.Use(); }
+
+        // under the picture: a hint, and the three lens buttons
+        var bar = new Rect(pv.x + m, pv.yMax - m - barH, pv.width - m * 2, barH);
+        float bg = 8 * u; bool narrow = bar.width < 560 * u; float bw = narrow ? (bar.width - bg * 2) / 3f : Mathf.Min(bar.width * 0.17f, 200 * u);      // (in the narrow column beside the six roles - 9 Dec 2026 - the three buttons share the width and the hint goes)
+        string[] lab = { Tx("الوجه", "FACE"), Tx("كامل", "FULL"), Tx("دوران", "AUTO-TURN") };
+        for (int i = 0; i < 3; i++)
+        {
+            var r = new Rect(Loc.IsArabic ? bar.x + i * (bw + bg) : bar.xMax - (i + 1) * bw - i * bg, bar.y, bw, bar.height);
+            bool on = i == 0 ? CharacterPreview.ZoomTarget > 0.99f : i == 1 ? CharacterPreview.ZoomTarget < 0.01f : CharacterPreview.Spinning;
+            if (SimpleBtn(r, lab[i], on, UiKit.Gold))
+            {
+                if (i == 0) CharacterPreview.FocusFace(); else if (i == 1) CharacterPreview.FocusWhole(); else CharacterPreview.ResetView();
+            }
+        }
+        if (!narrow)
+        {
+            var hr = new Rect(Loc.IsArabic ? bar.x + 3 * (bw + bg) : bar.x, bar.y, bar.width - 3 * (bw + bg), bar.height);
+            UiKit.LabelShadow(new Rect(hr.x + 12 * u, hr.y, hr.width - 24 * u, hr.height),
+                Tx("اسحب لتدويره ٣٦٠°  ·  العجلة للتقريب", "DRAG TO TURN 360°  ·  WHEEL TO ZOOM"),
+                stPvHint ??= new GUIStyle(UiKit.StSmallLead) { alignment = TextAnchor.MiddleCenter }, UiKit.TextMuted);
+        }
+        GUI.color = Color.white;
+    }
+
     void DrawTopBar(float x, float y, float w, float h, string title, ScreenState backTarget = ScreenState.MainMenu)
     {
         UiKit.DrawGlassPanel(new Rect(x, y, w, h), UiKit.ObsidianDeep, UiKit.GoldSoft, UiKit.Gold);

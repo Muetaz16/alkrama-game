@@ -9,7 +9,7 @@ using UnityEngine;
 public static class SoldierUniform
 {
     public static readonly bool Desert = !System.Environment.CommandLine.Contains("-urbancamo");
-    static Texture2D d1001, d1002, h1001, h1002, w1001, w1002, f1001, f1002, hr1001, wr1001, fr1001, rolledN;
+    static Texture2D d1001, d1002, h1001, h1002, w1001, w1002, f1001, f1002, hr1001, wr1001, fr1001, hr1002, wr1002, rolledN;
 
     /// <summary>'hero': the player's own (owner, Dec 2026) - three-colour desert camouflage on the cloth, coyote brown on
     /// the plate carrier, chest rig and pouches, desert-tan boots, black gloves (Resources/Uniform/hero_*.png, made by
@@ -52,7 +52,7 @@ public static class SoldierUniform
         if (kind == Forest && !f1001) { f1001 = Resources.Load<Texture2D>("Uniform/forest_1001"); f1002 = Resources.Load<Texture2D>("Uniform/forest_1002"); }
         if (kind == Forest && !(f1001 && f1002)) kind = Woodland;
         rolled &= CanRoll(kind);
-        if (rolled && !rolledN) { hr1001 = Resources.Load<Texture2D>("Uniform/hero_r_1001"); wr1001 = Resources.Load<Texture2D>("Uniform/wood_r_1001"); fr1001 = Resources.Load<Texture2D>("Uniform/forest_r_1001"); rolledN = Resources.Load<Texture2D>("Uniform/rolled_1001_normal"); }
+        if (rolled && !rolledN) { hr1001 = Resources.Load<Texture2D>("Uniform/hero_r_1001"); wr1001 = Resources.Load<Texture2D>("Uniform/wood_r_1001"); fr1001 = Resources.Load<Texture2D>("Uniform/forest_r_1001"); rolledN = Resources.Load<Texture2D>("Uniform/rolled_1001_normal"); hr1002 = Resources.Load<Texture2D>("Uniform/hero_r_1002"); wr1002 = Resources.Load<Texture2D>("Uniform/wood_r_1002"); }          // (the _r_1002 sheets: the sleeve's cuff at the wrist is his skin when the sleeves are rolled - Tools/hero_hands.py; lost in the merge of 9 Dec 2026, put back. The forest has none: its own 1002)
         if (rolled && !(hr1001 && wr1001 && fr1001 && rolledN)) rolled = false;
         if (kind == Olive && !(d1001 && d1002)) kind = Urban;
         bool hero = Collar(root);          // the player's own body (the hero's mesh): the kit is off it, so every outfit on it is drawn from sheets with the kit's marks cleaned out
@@ -67,7 +67,7 @@ public static class SoldierUniform
                 int which = Sheet(t);
                 if (which == 1 && t.name.StartsWith("Ch15_") && !u1001) u1001 = t;
                 if (which == 2 && t.name.StartsWith("Ch15_") && !u1002) u1002 = t;
-                Texture to = which == 1 ? (kind == Hero ? (rolled ? hr1001 : h1001) : kind == Woodland ? (rolled ? wr1001 : w1001) : kind == Forest ? (rolled ? fr1001 : f1001) : kind == Olive ? (hero && oc1001 ? oc1001 : d1001) : hero && uc1001 ? uc1001 : u1001) : which == 2 ? (kind == Hero ? h1002 : kind == Woodland ? w1002 : kind == Forest ? f1002 : kind == Olive ? (hero && oc1002 ? oc1002 : d1002) : hero && uc1002 ? uc1002 : u1002) : null;
+                Texture to = which == 1 ? (kind == Hero ? (rolled ? hr1001 : h1001) : kind == Woodland ? (rolled ? wr1001 : w1001) : kind == Forest ? (rolled ? fr1001 : f1001) : kind == Olive ? (hero && oc1001 ? oc1001 : d1001) : hero && uc1001 ? uc1001 : u1001) : which == 2 ? (kind == Hero ? (rolled && hr1002 ? hr1002 : h1002) : kind == Woodland ? (rolled && wr1002 ? wr1002 : w1002) : kind == Forest ? f1002 : kind == Olive ? (hero && oc1002 ? oc1002 : d1002) : hero && uc1002 ? uc1002 : u1002) : null;
                 // the hero's two outfits have normal maps of their own: the print of the kit taken off him (the belt, the
                 // harness, the arm bands, the spine unit) smoothed out, his throat and the collar's stand smooth (Tools/hero_uniform.py)
                 bool own = kind == Hero || kind == Woodland || kind == Forest || hero;
