@@ -22,7 +22,7 @@ public class EnemyThreats : MonoBehaviour
     public static EnemyThreats Instance { get; private set; }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetStatics() { StageCarBombs = 0; AlleyStreetTime = 0; CalledTechnicals = CalledRiders = 0; FightAt = -1; MachineGunners = Snipers = RpgMen = RocketsFired = MinesLaid = MinesCalled = MinesBlown = AlleyWaves = AlleyWaveMen = AlleyWaveHeld = AlleyWaveNoRoom = CarBombsSent = CarBombsBlown = CarBombsStopped = TechnicalsSent = TechnicalsDestroyed = TechnicalRounds = TechnicalPauses = GunnersKilled = Garrisoned = Pushed = TechnicalsTaken = 0; Instance = null; clips = null; }
+    static void ResetStatics() { StageCarBombs = 0; AlleyStreetTime = 0; CalledTechnicals = CalledRiders = 0; FightAt = -1; MachineGunners = Snipers = RpgMen = RocketsFired = MinesLaid = MinesCalled = MinesBlown = AlleyWaves = AlleyWaveMen = AlleyWaveHeld = AlleyWaveNoRoom = CarBombsSent = CarBombsBlown = CarBombsStopped = TechnicalsSent = TechnicalsDestroyed = TechnicalRounds = TechnicalPauses = GunnersKilled = Garrisoned = Pushed = TechnicalsTaken = 0; Instance = null; clips = null; kindBag.Clear(); lastKind = null; ForceKind = null; sportPrefab = null; }
 
     EnemySpawner sp; Transform player; PlayerHealth ph; PlayerController pc;
     readonly Dictionary<EnemyAI, Role> roles = new();
@@ -266,7 +266,7 @@ public class EnemyThreats : MonoBehaviour
     // a blast: hurts you, your squad and anyone of theirs who is too close; marks the cars round it
     public static void Blast(Vector3 p, float radius, float atCentre, float atEdge, Transform spare = null)
     {
-        CombatFx.Explosion(p); CombatAudio.Explosion(p);
+        CombatFx.Explosion(p, Mathf.Clamp(radius / 6f, 0.9f, 2.8f)); CombatAudio.Explosion(p);     // a 6 m blast is a grenade, 16 m a bomb
         Boom(p, radius);
         var inst = Instance; var pl = inst ? inst.player : null;
         if (pl)
@@ -288,7 +288,7 @@ public class EnemyThreats : MonoBehaviour
         {
             var e = EnemyAI.All[i]; if (!e || e.IsDead || (spare && e.transform == spare)) continue;
             float d = Vector3.Distance(e.transform.position, p);
-            if (d < radius * 0.8f) e.Hit(Mathf.Lerp(atCentre * 1.5f, atEdge, d / (radius * 0.8f)), e.transform.position + Vector3.up, (e.transform.position - p).normalized);
+            if (d < radius * 0.8f) e.HitByBlast(Mathf.Lerp(atCentre * 1.5f, atEdge, d / (radius * 0.8f)), p);
         }
         foreach (var col in Physics.OverlapSphere(p, radius * 0.7f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
             if (col.name == "Body collider" || col.name.StartsWith("Pane "))
@@ -503,20 +503,53 @@ public class EnemyThreats : MonoBehaviour
     }
 
     // ---------- car bombs ----------
+    // Two of them now: the old saloon (GunFactory.Saloon) and the owner's dusty sports coupe (Resources/Vehicles/
+    // CarBombSport, CarBombSportAssets) with a man at its wheel. Which one comes is drawn from a bag of the two, and the
+    // next bag never starts with the one that came last: over a mission they come by turns - never three saloons running
+    // as a plain random pick of two gives one mission in four (the owner: "false variety").
+    public enum CarBombKind { Saloon, Sport }
+    public static CarBombKind? ForceKind;                // the probe and tests: this kind every time
+    static readonly List<CarBombKind> kindBag = new(); static CarBombKind? lastKind; static GameObject sportPrefab;
+    public static GameObject SportPrefab => sportPrefab ? sportPrefab : (sportPrefab = Resources.Load<GameObject>("Vehicles/CarBombSport"));
+    public static CarBombKind NextKind()
+    {
+        if (ForceKind.HasValue) return ForceKind.Value;
+        if (kindBag.Count == 0)
+        {
+            kindBag.Add(CarBombKind.Saloon); kindBag.Add(CarBombKind.Sport);
+            if (Random.value < 0.5f) kindBag.Reverse();
+            if (lastKind.HasValue && kindBag[0] == lastKind.Value) kindBag.Reverse();
+        }
+        var k = kindBag[0]; kindBag.RemoveAt(0); lastKind = k; return k;
+    }
+
     public bool SendCarBomb()
     {
         if (CarBombsSent >= MaxCarBombs) { StartWhy = $"the mission's {MaxCarBombs} car bombs have all been sent"; return false; }
         // one of the cars of this street, started up out of your sight and driven at you
         var cars = FindObjectsByType<LODGroup>(FindObjectsInactive.Exclude).Where(l => l.transform.parent && l.transform.parent.name == "Cars" && !l.name.Contains("burnt") && !l.GetComponent<CarBomb>()).ToList();
-        if ((cars.Count == 0 && !GunFactory.SaloonReady) || sp.spots == null) return false;
+        if ((cars.Count == 0 && !GunFactory.SaloonReady && !SportPrefab) || sp.spots == null) return false;
         if (!StartPoint(55f, 130f, out var at)) return false;
         {
             var nh = new NavMeshHit { position = at };
             var carrier = new GameObject("Car bomb"); carrier.transform.position = nh.position;
             carrier.transform.rotation = Quaternion.LookRotation(Vector3.ProjectOnPlane(player.position - nh.position, Vector3.up).normalized);
-            // the old saloon (GunFactorySaloon), in one of the city's paints - or, without it, one of this street's cars
-            GameObject body = GunFactory.SaloonReady ? GunFactory.Saloon(carrier.transform, GunFactory.SaloonState.Clean, 4 + Random.Range(0, 6), Random.Range(0, 1000)) : null;
-            if (body) body.name = "saloon car bomb";
+            // the sports coupe or the old saloon (GunFactorySaloon) in one of the city's paints, by turns - or, without
+            // either, one of this street's cars
+            var kind = NextKind(); GameObject body = null;
+            if (kind == CarBombKind.Sport && SportPrefab)
+            {
+                body = Instantiate(SportPrefab, carrier.transform); body.name = "sport car bomb";
+                body.transform.localPosition = Vector3.zero; body.transform.localRotation = Quaternion.identity;
+            }
+            if (!body) body = GunFactory.SaloonReady ? GunFactory.Saloon(carrier.transform, GunFactory.SaloonState.Clean, 4 + Random.Range(0, 6), Random.Range(0, 1000)) : null;
+            if (body && body.name == "saloon") body.name = "saloon car bomb";
+            if (!body && SportPrefab)
+            {
+                body = Instantiate(SportPrefab, carrier.transform); body.name = "sport car bomb";
+                body.transform.localPosition = Vector3.zero; body.transform.localRotation = Quaternion.identity;
+            }
+            if (body) Debug.Log($"[threats] car bomb {CarBombsSent + 1}: {body.name} (drawn {kind})");
             else
             {
                 var src = cars[Random.Range(0, cars.Count)];
@@ -764,12 +797,18 @@ public class EnemyRocket : MonoBehaviour
 // straight, and goes off when it reaches him - or when enough rounds have gone into it, wherever it then is.
 public class CarBomb : MonoBehaviour
 {
-    EnemyThreats owner; Transform player; NavMeshAgent agent; Damageable hp; float nextPath, born; bool done, warned; GameObject body; Transform[] wheels;
+    EnemyThreats owner; Transform player; NavMeshAgent agent; Damageable hp; float nextPath, born, driverDownAt = -1; bool done, warned; GameObject body; Transform[] wheels;
+    SeatedCrew driver;
+    public bool Sport => body && body.name.StartsWith("sport");
+    public SeatedCrew Driver => driver;
+    public GameObject Body => body;
+    public static int DriversKilled;
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)] static void ResetStatics() { DriversKilled = 0; }
 
     public void Init(EnemyThreats o, Transform p, GameObject body, float speed)
     {
         owner = o; player = p; born = Time.time; this.body = body;
-        wheels = body.name.StartsWith("saloon") ? GunFactory.SaloonWheels(body) : new Transform[0];
+        wheels = body.name.StartsWith("saloon") || body.name.StartsWith("sport") ? GunFactory.SaloonWheels(body) : new Transform[0];
         var fire = body.GetComponent<CarFire>(); if (fire) Destroy(fire);
         agent = gameObject.AddComponent<NavMeshAgent>();
         agent.radius = 1.0f; agent.height = 1.6f; agent.speed = speed; agent.acceleration = 7f; agent.angularSpeed = 110f; agent.stoppingDistance = 0f; agent.autoBraking = false;
@@ -778,11 +817,24 @@ public class CarBomb : MonoBehaviour
         VehicleWheels.Attach(gameObject, body.transform, wheels, 0.12f, 36f);              // the saloon's wheels: rolling, steering, on the road
         hp = gameObject.AddComponent<Damageable>(); hp.health = 260f; hp.fallsOver = false; hp.onHit = _ => { if (hp.health <= 0) Blow(true); };
         VehicleEngine.Attach(gameObject, VehicleEngine.Kind.CarBomb, agent, player);       // heard coming: a flat-out old engine, nothing else
+        // the coupe has a man at the wheel, seen through its glass: shot, the car runs on a little with no foot on it and
+        // stops, and the charge goes off where it stands (on his dead man's switch) - away from the player
+        if (Sport)
+        {
+            Transform P(string n) => body.transform.Find("driver " + n);
+            var seat = P("seat");
+            if (seat)
+            {
+                driver = SeatedCrew.Place("Car bomb driver", seat, P("hand L"), P("hand R"), P("foot L"), P("foot R"), true, 60f);
+                driver.onDeath = _ => { if (done) return; DriversKilled++; driverDownAt = Time.time; if (agent) { agent.speed = 0f; agent.acceleration = 5f; } };
+            }
+        }
     }
 
     void Update()
     {
         if (done || !player) return;
+        if (driverDownAt >= 0) { if (Time.time - driverDownAt > 2.6f) Blow(true); return; }
         if (Time.time >= nextPath && agent.isOnNavMesh) { nextPath = Time.time + 0.3f; agent.SetDestination(player.position); }
         var d = player.position - transform.position; d.y = 0;
         if (!warned && d.magnitude < 60f) { warned = true; if (owner) owner.CarBombClose(transform.position, d.magnitude); }
@@ -807,6 +859,16 @@ public class CarBomb : MonoBehaviour
             // the saloon as the fire leaves it: black and rust, no glass, no tyres, the seat frames
             wreck = GunFactory.Saloon(transform, GunFactory.SaloonState.Burnt, 4, Random.Range(0, 1000));
             if (wreck) { wreck.name = "saloon car bomb burnt"; Destroy(body); body = wreck; }
+        }
+        if (!wreck && Sport)
+        {
+            // the coupe as the fire leaves it: the glass gone, the man at the wheel with it, the paint charred to a matte
+            // soot (TechnicalModel.Burn), sat down on its burnt tyres
+            foreach (var t in body.GetComponentsInChildren<Transform>(true)) if (t.name.StartsWith("Pane ")) t.gameObject.SetActive(false);
+            if (driver) Destroy(driver.gameObject);
+            TechnicalModel.Burn(body.transform);
+            body.transform.localPosition += Vector3.down * 0.07f;
+            wreck = body;
         }
         if (!wreck)
         {

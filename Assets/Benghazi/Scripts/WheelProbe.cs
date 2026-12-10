@@ -94,7 +94,7 @@ public class WheelProbe : MonoBehaviour
         Cross("cross slope", 33f, 45f, 0.2f, 3.2f, 0.28f);
         yield return new WaitForSeconds(0.5f);
 
-        var kinds = new[] { "btr", "technical", "saloon" };
+        var kinds = new[] { "btr", "technical", "technical zu", "saloon" };
         foreach (var k in kinds) yield return Drive(k);
 
         L($"cost: {VehicleWheels.Ms / System.Math.Max(1, VehicleWheels.Frames):F3} ms a vehicle a frame (over {VehicleWheels.Frames} vehicle-frames)");
@@ -110,7 +110,7 @@ public class WheelProbe : MonoBehaviour
         car.transform.localPosition = new Vector3(-6f, 0, 0); car.transform.localRotation = Quaternion.Euler(0, 90f, 0);
         VehicleWheels vw = null;
         if (kind == "btr") { var b = GunFactory.Btr(car.transform); vw = VehicleWheels.Attach(car, b.root, b.wheels, 0.18f, 26f); }
-        else if (kind == "technical") { var m = TechnicalModel.Build(car.transform, false); vw = VehicleWheels.Attach(car, m.body, m.wheels, 0.15f, 34f); }
+        else if (kind.StartsWith("technical")) { var m = TechnicalModel.Build(car.transform, kind.EndsWith("zu")); vw = VehicleWheels.Attach(car, m.body, m.wheels, 0.15f, 34f); }
         else
         {
             var body = GunFactory.Saloon(car.transform, GunFactory.SaloonState.Clean, 6, 321);

@@ -17,6 +17,9 @@ public static class EnemyLook
     }
 
     public static int Count { get { Load(); return bodies.Length; } }
+    /// <summary>The next man put on gets character k (a probe's lineup: one of each).</summary>
+    public static void ForceNext(int k) { Load(); if (bodies.Length > 0) next = k % bodies.Length + bodies.Length * 100; }
+    public static string NameOf(int k) { Load(); return bodies.Length > 0 ? bodies[k % bodies.Length].name : ""; }
 
     /// <summary>Puts a character on him; returns his body's renderer (null: none to put on, he keeps the old look).</summary>
     public static SkinnedMeshRenderer Apply(GameObject man)

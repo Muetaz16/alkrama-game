@@ -35,12 +35,14 @@ public static class CarColliders
         for (int i = holder.childCount - 1; i >= 0; i--)
         {
             var c = holder.GetChild(i); var d = c.position - lh; d.y = 0;
+            if (c.name.StartsWith("pack ")) continue;        // the street pack's wrecks: CityDetail.StreetPack places and shapes them
             if (d.magnitude < 22f) { Object.DestroyImmediate(c.gameObject); buried++; }
         }
         Debug.Log($"[cars] {buried} car(s) removed from the lighthouse grounds (within 22 m of {lh})");
         int done = 0, tris = 0;
         foreach (Transform car in holder)
         {
+            if (car.name.StartsWith("pack ") || !car.gameObject.activeSelf) continue;   // the pack's wrecks carry their own; a car one stands in for is off
             // RealCars leaves the mesh a round should meet on the car itself (the whole shell, glass and all, or
             // what is left of a wreck); the drawn shell is in pieces
             var lod0 = car.Find("LOD0"); var mf = car.GetComponent<MeshFilter>(); if (!mf || !mf.sharedMesh) mf = lod0 ? lod0.GetComponent<MeshFilter>() : null;

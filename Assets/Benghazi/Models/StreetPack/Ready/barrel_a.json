@@ -1,0 +1,35 @@
+{
+ "name": "barrel_a",
+ "cat": "barrels",
+ "src": "barrel_a",
+ "raw_tris": 314768,
+ "ground_faces_cut": 0,
+ "loose_dropped": 0,
+ "floaters_dropped": 0,
+ "hard_edges": 416,
+ "scale": [
+  0.4722,
+  0.4719,
+  0.4674
+ ],
+ "size": [
+  0.58,
+  0.58,
+  0.89
+ ],
+ "body": [
+  0.58,
+  0.58,
+  0.89
+ ],
+ "tris": [
+  1000,
+  350,
+  150
+ ],
+ "cover": 0.888,
+ "peak": 0.89,
+ "tex": 1024,
+ "baked": true,
+ "uv_fill": 0.502
+}

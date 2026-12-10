@@ -1,0 +1,35 @@
+{
+ "name": "container_rusty",
+ "cat": "containers",
+ "src": "container_rusty",
+ "raw_tris": 5032936,
+ "ground_faces_cut": 0,
+ "loose_dropped": 0,
+ "floaters_dropped": 0,
+ "hard_edges": 1770,
+ "scale": [
+  2.438,
+  3.191,
+  2.2015
+ ],
+ "size": [
+  2.44,
+  6.06,
+  2.59
+ ],
+ "body": [
+  2.44,
+  6.06,
+  2.59
+ ],
+ "tris": [
+  5500,
+  1922,
+  550
+ ],
+ "cover": 2.58,
+ "peak": 2.59,
+ "tex": 2048,
+ "baked": true,
+ "uv_fill": 0.701
+}

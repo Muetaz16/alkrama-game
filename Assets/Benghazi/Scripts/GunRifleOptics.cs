@@ -24,7 +24,7 @@ public static partial class GunFactory
     public static int RifleOpt => Mathf.Clamp(HeroRoster.RifleOptic, 0, RifleOpticCount - 1);
 
     // where each rifle's rail goes: its top (the lugs' top), its middle along the gun, its length
-    static (float top, float zc, float len) RailFor(int rk) => rk == RifleFal ? (0.112f, 0.13f, 0.16f) : rk == RifleG36 ? (0.160f, 0.13f, 0.17f) : (0.120f, 0.075f, 0.11f);
+    static (float top, float zc, float len) RailFor(int rk) => rk == RifleFal ? (0.112f, 0.13f, 0.16f) : rk == RifleG36 ? (0.160f, 0.13f, 0.17f) : (0.112f, 0.075f, 0.11f);      // (Round 4, 10 Dec 2026: the AK's rail 120 -> 112 mm, its bridge 4 mm over the dust cover's top at 94, not 9: a low side mount)
 
     /// <summary>The mount and the three optics on a rifle (all off); RifleSetOptic puts one on.</summary>
     static void RifleOptics(Transform rifle, int rk)
@@ -58,10 +58,11 @@ public static partial class GunFactory
                 // the side mount: the dovetail rail on the receiver's left, the clamp body on it, its lever, and the
                 // bridge over the dust cover carrying the rail
                 s.Box(V3(-0.0207f, 0.064f, zc + 0.01f), V3(0.0040f, 0.018f, 0.12f), 0.0010f);
-                s.Box(V3(-0.0305f, 0.0830f, zc), V3(0.0150f, 0.050f, len * 0.9f), 0.0020f);
-                s.Box(V3(-0.0090f, top - 0.0125f, zc), V3(0.0450f, 0.0090f, len * 0.9f), 0.0015f);
-                s.Cyl(V3(-0.038f, 0.070f, zc + 0.015f), V3(-0.044f, 0.070f, zc + 0.015f), 0.0055f, 0.0008f, 12);
-                s.Box(V3(-0.0455f, 0.064f, zc - 0.005f), V3(0.0040f, 0.008f, 0.045f), 0.0012f);
+                // (Round 4: slim and low - the clamp body 10 mm thick and 40 tall, not 15 x 50; the bridge 6 mm)
+                s.Box(V3(-0.0285f, 0.0800f, zc), V3(0.0100f, 0.040f, len * 0.9f), 0.0016f);
+                s.Box(V3(-0.0100f, top - 0.0110f, zc), V3(0.0430f, 0.0060f, len * 0.9f), 0.0012f);
+                s.Cyl(V3(-0.0335f, 0.070f, zc + 0.015f), V3(-0.0395f, 0.070f, zc + 0.015f), 0.0045f, 0.0008f, 12);
+                s.Box(V3(-0.0405f, 0.064f, zc - 0.005f), V3(0.0035f, 0.007f, 0.040f), 0.0010f);
             }
         });
         // the machine guns' optics, made in their own space (the rail's top at y 0.036, the optic's middle at z -0.16)

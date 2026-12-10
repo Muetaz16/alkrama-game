@@ -1,0 +1,35 @@
+{
+ "name": "van_old",
+ "cat": "wreck_cars",
+ "src": "van_old",
+ "raw_tris": 1980540,
+ "ground_faces_cut": 0,
+ "loose_dropped": 0,
+ "floaters_dropped": 0,
+ "hard_edges": 10404,
+ "scale": [
+  2.6189,
+  2.6189,
+  2.6189
+ ],
+ "size": [
+  1.7,
+  5.0,
+  1.82
+ ],
+ "body": [
+  1.7,
+  5.0,
+  1.82
+ ],
+ "tris": [
+  11999,
+  4197,
+  1280
+ ],
+ "cover": 1.736,
+ "peak": 1.82,
+ "tex": 2048,
+ "baked": true,
+ "uv_fill": 0.298
+}

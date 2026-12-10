@@ -43,6 +43,7 @@ public static class CityCars
             foreach (var c in cars)
             {
                 if (c.name.StartsWith("saloon") || c.name.Contains("burning") || !InPlay(c.position)) continue;
+                if (c.name.StartsWith("pack ") || !c.gameObject.activeSelf) continue;     // the street pack's wrecks, and the cars they stand in for
                 uint h = Hash(c.position); bool burnt = c.name.Contains("burnt"); bool shot = c.name.Contains("shot");
                 if (burnt ? h % 5 > 1 : h % 4 != 0) continue;                       // 2 burnt in 5, 1 sound car in 4
                 var state = !burnt ? ((h >> 6) % 3 == 0 ? GunFactory.SaloonState.Crashed : shot ? GunFactory.SaloonState.Shot : GunFactory.SaloonState.Clean)   // one sound car in three left crashed

@@ -77,8 +77,92 @@ public class Atmosphere : MonoBehaviour
         }
     }
 
+    // the volumetric columns (VolumetricFx): their materials, whose fire glow follows the time of day
+    readonly System.Collections.Generic.List<Material> emberMats = new(); readonly System.Collections.Generic.List<float> emberBase = new(); int emberAt = -1;
+
+    void Update()
+    {
+        if (emberMats.Count == 0 || TimeOfDay.Current == emberAt) return;
+        emberAt = TimeOfDay.Current; float k = VolumetricFx.EmberForTime();
+        for (int i = 0; i < emberMats.Count; i++) emberMats[i].SetFloat("_EmberStrength", emberBase[i] * k);
+    }
+    Material EmberMat(Material m, float strength) { emberMats.Add(m); emberBase.Add(strength); m.SetFloat("_EmberStrength", strength * VolumetricFx.EmberForTime()); return m; }
+
+    // A burning ruin, volumetric (Round 4 VFX): an oily black core rising from the fire with curl turbulence, lit from
+    // inside at its foot, bending off the sea with the wind and spreading out as it reaches 35-60 m; thinner grey wisps
+    // round it; a fire at its foot (an HDR flipbook the bloom catches) and embers going up.
+    void VolumetricColumn(Vector3 top)
+    {
+        var w = wind;
+        var core = Make("Smoke column", null, 90);
+        core.transform.position = top;
+        var m = core.main; m.startLifetime = new ParticleSystem.MinMaxCurve(20f, 27f); m.startSpeed = 0f;
+        m.startSize = new ParticleSystem.MinMaxCurve(7.5f, 10.5f);
+        m.startColor = new ParticleSystem.MinMaxGradient(new Color(0.85f, 0.85f, 0.85f, 1f), new Color(1.1f, 1.08f, 1.05f, 1f));
+        var em = core.emission; em.enabled = true; em.rateOverTime = 3.2f;
+        var sh = core.shape; sh.enabled = true; sh.shapeType = ParticleSystemShapeType.Sphere; sh.radius = 1.8f;
+        var vel = core.velocityOverLifetime; vel.enabled = true; vel.space = ParticleSystemSimulationSpace.World;
+        // up fast while hot, slower as it cools; the wind takes it more the higher it goes (it leans, then flattens)
+        vel.x = new ParticleSystem.MinMaxCurve(w.x * 2.2f, AnimationCurve.EaseInOut(0, 0.15f, 1, 1f));
+        vel.y = new ParticleSystem.MinMaxCurve(3.2f, new AnimationCurve(new Keyframe(0, 1f), new Keyframe(0.45f, 0.55f), new Keyframe(1, 0.12f)));
+        vel.z = new ParticleSystem.MinMaxCurve(w.z * 2.2f, AnimationCurve.EaseInOut(0, 0.15f, 1, 1f));
+        var nz = core.noise; nz.enabled = true; nz.strength = new ParticleSystem.MinMaxCurve(1.4f, AnimationCurve.Linear(0, 0.4f, 1, 1f));
+        nz.frequency = 0.06f; nz.scrollSpeed = 0.08f; nz.octaveCount = 2; nz.quality = ParticleSystemNoiseQuality.Medium; nz.damping = true;
+        var size = core.sizeOverLifetime; size.enabled = true; size.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0, 0.55f, 0, 1.6f), new Keyframe(0.5f, 1.7f), new Keyframe(1, 3.4f, 1.4f, 0)));
+        var rot = core.rotationOverLifetime; rot.enabled = true; rot.z = new ParticleSystem.MinMaxCurve(-0.06f, 0.06f);
+        var col = core.colorOverLifetime; col.enabled = true;
+        var grad = new Gradient();
+        grad.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 0.5f), new GradientColorKey(new Color(1.6f, 1.55f, 1.5f), 1f) },
+                     new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, 0.04f), new GradientAlphaKey(0.85f, 0.5f), new GradientAlphaKey(0f, 1f) });
+        col.color = grad;
+        VolumetricFx.Setup(core, EmberMat(VolumetricFx.Smoke(new Color(0.085f, 0.078f, 0.072f), 2.5f, 1.05f, 2.5f), 2.5f), VolumetricFx.EmberFade(1f, 0.07f), 0.1f, 0.8f, 1.6f);
+        core.GetComponent<ParticleSystemRenderer>().sortMode = ParticleSystemSortMode.YoungestInFront;
+        core.Simulate(26f, true, true); core.Play();
+
+        // the wisps: thinner, greyer, round the core and off its edges
+        var wisps = Make("Smoke column wisps", null, 26);
+        wisps.transform.position = top + Vector3.up * 3f;
+        var wm = wisps.main; wm.startLifetime = new ParticleSystem.MinMaxCurve(12f, 18f); wm.startSpeed = new ParticleSystem.MinMaxCurve(0.2f, 0.8f);
+        wm.startSize = new ParticleSystem.MinMaxCurve(9f, 13f); wm.startColor = new Color(1.6f, 1.55f, 1.5f, 0.2f);
+        var we = wisps.emission; we.enabled = true; we.rateOverTime = 0.8f;
+        var ws = wisps.shape; ws.enabled = true; ws.shapeType = ParticleSystemShapeType.Sphere; ws.radius = 2.5f;
+        var wv = wisps.velocityOverLifetime; wv.enabled = true; wv.space = ParticleSystemSimulationSpace.World;
+        var one = AnimationCurve.Constant(0, 1, 1f);      // all three the same kind of curve, or Unity complains every frame
+        wv.x = new ParticleSystem.MinMaxCurve(w.x * 2.6f, one); wv.y = new ParticleSystem.MinMaxCurve(2.4f, AnimationCurve.Linear(0, 1f, 1, 0.3f)); wv.z = new ParticleSystem.MinMaxCurve(w.z * 2.6f, one);
+        var wn = wisps.noise; wn.enabled = true; wn.strength = 1.8f; wn.frequency = 0.1f; wn.scrollSpeed = 0.1f; wn.octaveCount = 1; wn.quality = ParticleSystemNoiseQuality.Low;
+        var wz = wisps.sizeOverLifetime; wz.enabled = true; wz.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0, 0.7f, 1, 2.6f));
+        var wc = wisps.colorOverLifetime; wc.enabled = true; wc.color = Fade(Color.white, 0.12f, 0.45f);
+        VolumetricFx.Setup(wisps, VolumetricFx.Smoke(new Color(0.11f, 0.104f, 0.098f), 0f, 0.7f, 2.5f), null, -1f, -0.5f, 1.2f);
+        wisps.Simulate(18f, true, true); wisps.Play();
+
+        // the fire at its foot: a few big flipbook flames, licking up into the smoke
+        var fire = Make("Fire glow", null, 14);
+        fire.transform.position = top + Vector3.down * 0.6f;
+        var fm = fire.main; fm.startLifetime = new ParticleSystem.MinMaxCurve(0.9f, 1.5f); fm.startSpeed = new ParticleSystem.MinMaxCurve(0.6f, 1.6f);
+        fm.startSize = new ParticleSystem.MinMaxCurve(2.6f, 4f);
+        var fe = fire.emission; fe.enabled = true; fe.rateOverTime = 7f;
+        var fs = fire.shape; fs.enabled = true; fs.shapeType = ParticleSystemShapeType.Hemisphere; fs.radius = 1.6f; fs.rotation = new Vector3(-90, 0, 0);
+        var fsz = fire.sizeOverLifetime; fsz.enabled = true; fsz.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0, 0.7f, 1, 1.2f));
+        var fc = fire.colorOverLifetime; fc.enabled = true; fc.color = Fade(Color.white, 0.12f, 0.55f);
+        VolumetricFx.Setup(fire, VolumetricFx.Fire(3f, 0.3f, 0.8f), null, 0f, 0f, 1.2f, 0.85f, 0.4f);
+        fire.Play();
+
+        // embers going up on the heat, out on the wind
+        var emb = Make("Column embers", glowMat, 24);
+        emb.transform.position = top;
+        var bm = emb.main; bm.startLifetime = new ParticleSystem.MinMaxCurve(2f, 4f); bm.startSpeed = new ParticleSystem.MinMaxCurve(1f, 3f);
+        bm.startSize = new ParticleSystem.MinMaxCurve(0.06f, 0.14f);
+        var be = emb.emission; be.enabled = true; be.rateOverTime = 6f;
+        var bs = emb.shape; bs.enabled = true; bs.shapeType = ParticleSystemShapeType.Cone; bs.angle = 25f; bs.radius = 1.4f; bs.rotation = new Vector3(-90, 0, 0);
+        var bv = emb.velocityOverLifetime; bv.enabled = true; bv.space = ParticleSystemSimulationSpace.World; bv.x = w.x * 2.5f; bv.y = 2.2f; bv.z = w.z * 2.5f;
+        var bn = emb.noise; bn.enabled = true; bn.strength = 1.2f; bn.frequency = 0.6f; bn.quality = ParticleSystemNoiseQuality.Low;
+        var bc = emb.colorOverLifetime; bc.enabled = true; bc.color = Fade(Color.white, 0.05f, 0.5f);
+        emb.Play();
+    }
+
     void Column(Vector3 top)
     {
+        if (VolumetricFx.Ready) { VolumetricColumn(top); return; }
         var ps = Make("Smoke column", smokeMat, 140);
         ps.transform.position = top;
         var m = ps.main; m.startLifetime = new ParticleSystem.MinMaxCurve(18f, 26f); m.startSpeed = 0f;
@@ -120,7 +204,7 @@ public class Atmosphere : MonoBehaviour
         var m = ps.main; m.loop = true; m.playOnAwake = false; m.maxParticles = max; m.simulationSpace = ParticleSystemSimulationSpace.World;
         var em = ps.emission; em.enabled = false;
         var sh = ps.shape; sh.enabled = false;
-        var r = go.GetComponent<ParticleSystemRenderer>(); r.sharedMaterial = mat;
+        var r = go.GetComponent<ParticleSystemRenderer>(); if (mat) r.sharedMaterial = mat;
         r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; r.receiveShadows = false;
         return ps;
     }

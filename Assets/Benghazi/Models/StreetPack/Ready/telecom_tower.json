@@ -1,0 +1,35 @@
+{
+ "name": "telecom_tower",
+ "cat": "telecom_tower",
+ "src": "telecom_tower",
+ "raw_tris": 2244800,
+ "ground_faces_cut": 0,
+ "loose_dropped": 0,
+ "floaters_dropped": 0,
+ "hard_edges": 24235,
+ "scale": [
+  8.094,
+  8.094,
+  8.094
+ ],
+ "size": [
+  2.765,
+  2.817,
+  15.0
+ ],
+ "body": [
+  2.765,
+  2.817,
+  15.0
+ ],
+ "tris": [
+  15996,
+  5569,
+  1586
+ ],
+ "cover": 13.58,
+ "peak": 15.0,
+ "tex": 2048,
+ "baked": true,
+ "uv_fill": 0.099
+}

@@ -19,7 +19,7 @@ using UnityEngine;
 // Carrier space: +Z forward, +Y up; the BTR's origin on the ground under its middle, the aircraft's on their datum.
 public static partial class GunFactory
 {
-    public sealed class BtrBuilt { public Transform root, body, turret, cradle, muzzle, coax, doorL, doorR, exhaust, eye; public Transform[] wheels; }
+    public sealed class BtrBuilt { public Transform root, body, turret, cradle, muzzle, coax, doorL, doorR, exhaust, eye; public Transform[] wheels; public Bounds hullBox, turretBox; public bool measured; }
     public sealed class HeliBuilt { public Transform root, rotor, tailRotor, gunYaw, gunPitch, gunMuzzle, blur; public Transform[] pods; }
     public sealed class JetBuilt { public Transform root, burner, vapour, pilot; public Transform[] bombs; }
 
@@ -109,6 +109,7 @@ public static partial class GunFactory
 
     public static BtrBuilt Btr(Transform parent)
     {
+        var meshy = MeshyBtr(parent); if (meshy != null) return meshy;          // the owner's Meshy BTR (GunFactoryMeshy)
         TechMaterials(); InitPbr();
         var b = new BtrBuilt();
         b.root = new GameObject("BTR-90").transform; b.root.SetParent(parent, false);

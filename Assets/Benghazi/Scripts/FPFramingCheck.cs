@@ -1,0 +1,236 @@
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using UnityEngine;
+
+// Benghazi.exe -fpframingcheck [-fptag before|after] [-fpright] (owner, Round 4, Dec 2026: the first-person gun's size, the
+// optics' clearance and the framing against the modern shooter's pictures). Every weapon x every optic it takes x both
+// shoulders, at the ready and on the sights, measured off the gun camera's own picture. Writes
+// ../unity_shots_urp/fpframing_<tag>/framing.log, framing.csv and a picture of each (ready / ads).
+//   Area%     the share of the screen the gun, its optic and the arms cover (drawn alone, the gun camera's copy)
+//   TopY      the highest pixel of them (0 the bottom, 1 the top)
+//   CrossPx   their pixels in the crosshair box |x-0.5| < 0.09, |y-0.5| < 0.09 (at the ready it must be empty)
+//   OptX/OptT the optic and its mount alone: the edge nearest the middle (x) and its top
+//   BackZ     the back of the receiver cover in front of the eye (cm)
+//   Aim       on the sights, where the post's tip / the optic's dot falls (0.5, 0.5 the middle)
+//   Palm      the support hand's palm to the gun (mm)
+//   AWS       the muzzle as the gun camera draws it and as AsWorldSees hands it to the world (px apart)
+// Gate, each row: crosshair box empty at the ready; TopY <= 0.52 on irons, <= 0.60 with an optic, the optic at x >= 0.58
+// (right shoulder) / <= 0.42 (left); Area 13-20 % (rifles), 16-22 % (PKM, M249); on the sights the aim point within 0.005
+// of the middle; palm within 3 mm; AsWorldSees within 1 px. And 0 console errors over the run.
+public class FPFramingCheck : MonoBehaviour
+{
+    static bool on;
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    static void Boot()
+    {
+        if (on || !System.Environment.CommandLine.Contains("-fpframingcheck")) return;
+        on = true; var go = new GameObject("FPFramingCheck"); DontDestroyOnLoad(go); go.AddComponent<FPFramingCheck>();
+    }
+    static string Arg(string name, string def)
+    {
+        var a = System.Environment.GetCommandLineArgs(); int i = System.Array.IndexOf(a, name);
+        return i >= 0 && i + 1 < a.Length ? a[i + 1] : def;
+    }
+
+    StreamWriter log, csv; string dir; int errors; readonly List<string> errs = new();
+    void L(string s) { log.WriteLine(s); log.Flush(); }
+    void OnLog(string msg, string st, LogType t) { if (t == LogType.Exception || t == LogType.Error || t == LogType.Assert) { lock (errs) { errors++; if (errs.Count < 20) errs.Add(t + " " + msg.Split('\n')[0]); } } }
+
+    struct Combo { public string name; public int slot, rifle, mg, optic; public bool mgClass, irons; }
+    static readonly string[] RifleNames = { "ak47", "ak74", "fal", "g36" }, RifleOpt = { "iron", "holo", "reddot", "4x" }, MgOpt = { "iron", "holo", "reddot", "4x" };
+
+    WeaponController wc; ThirdPersonCamera rig; PlayerController pc; float lookYaw, lookPitch;
+    int rows, fails;
+
+    IEnumerator Start()
+    {
+        string tag = Arg("-fptag", "now");
+        dir = Path.GetFullPath(Path.Combine(Application.dataPath, "../../../unity_shots_urp/fpframing_" + tag));
+        Directory.CreateDirectory(dir); foreach (var f in Directory.GetFiles(dir)) File.Delete(f);
+        log = new StreamWriter(Path.Combine(dir, "framing.log")); csv = new StreamWriter(Path.Combine(dir, "framing.csv"));
+        csv.WriteLine("combo,shoulder,state,area,topY,crossPx,optX,optTop,backZcm,yaw,roll,gunFov,aimX,aimY,palmMm,awsPx,verdict,why"); csv.Flush();
+        Application.logMessageReceivedThreaded += OnLog;
+        yield return new WaitForSecondsRealtime(1.5f);
+        GameStart.DeployForTest(HeroRoster.MissionMode.VerticalSlice, 6);
+        yield return new WaitForSeconds(3f);
+        pc = FindFirstObjectByType<PlayerController>(); if (!pc) { L("no player"); Finish(); yield break; }
+        var ph = pc.GetComponent<PlayerHealth>(); if (ph) ph.invulnerable = true;
+        // (not deactivated: other systems start coroutines on them, and an inactive one is a console error. Their minds off and
+        //  out of the pictures)
+        foreach (var e in EnemyAI.All.ToList()) if (e) { e.enabled = false; foreach (var r in e.GetComponentsInChildren<Renderer>(true)) r.forceRenderingOff = true; }
+        wc = pc.GetComponent<WeaponController>(); rig = FindFirstObjectByType<ThirdPersonCamera>();
+        pc.externalInput = true; wc.externalInput = true; rig.externalInput = true; wc.SetView(true);
+        HeroRoster.Unrestricted = true; lookYaw = rig.yaw; lookPitch = 2f;
+        StartCoroutine(KeepCombat());
+        yield return new WaitForSeconds(1f);
+        L($"{SystemInfo.graphicsDeviceName} {Screen.width}x{Screen.height}; ViewFov {ViewModel.ViewFov:F1}; world fp fov {WeaponController.FirstPersonFov:F1}");
+
+        var combos = new List<Combo>();
+        for (int rk = 0; rk < GunFactory.RifleCount; rk++)
+        {
+            if (!GunFactory.RifleInstalled(rk)) { L($"rifle {RifleNames[rk]} not installed - skipped"); continue; }
+            for (int o = 0; o < GunFactory.RifleOpticCount; o++) combos.Add(new Combo { name = $"{RifleNames[rk]}_{RifleOpt[o]}", slot = 0, rifle = rk, mg = -1, optic = o, irons = o == 0 });
+        }
+        combos.Add(new Combo { name = "svd_pso1", slot = 1, rifle = -1, mg = -1, optic = 1 });
+        for (int o = 0; o < 3; o++) combos.Add(new Combo { name = $"pkm_{MgOpt[o]}", slot = 3, rifle = -1, mg = 0, optic = o, mgClass = true, irons = o == 0 });
+        for (int o = 0; o < 4; o++) combos.Add(new Combo { name = $"m249_{MgOpt[o]}", slot = 3, rifle = -1, mg = 1, optic = o, mgClass = true, irons = o == 0 });
+        combos.Add(new Combo { name = "rpg7_iron", slot = 4, rifle = -1, mg = -1, optic = 0, irons = true });
+        string only = Arg("-fponly", ""); if (only != "") combos = combos.Where(c => only.Split(',').Any(s => c.name.StartsWith(s))).ToList();
+        bool rightOnly = System.Environment.CommandLine.Contains("-fpright");
+
+        foreach (var c in combos)
+        {
+            // as the armory does it
+            HeroRoster.SecondWeapon = 0; HeroRoster.PrimaryWeapon = 0;
+            if (c.rifle >= 0) { HeroRoster.Rifle = c.rifle; HeroRoster.RifleOptic = c.optic; }
+            else { HeroRoster.RifleOptic = 0; }
+            if (c.mg >= 0) { HeroRoster.MachineGun = c.mg; HeroRoster.PkmOptic = c.optic; }
+            wc.ApplyLoadout(); yield return null;
+            wc.supportShoulder = false;
+            wc.SelectSlot(c.slot == 0 ? 2 : 0); yield return new WaitForSeconds(0.5f);
+            wc.SelectSlot(c.slot); yield return new WaitForSeconds(1.6f);
+            if (wc.current != c.slot) { L($"{c.name}: NOT selected (slot {wc.current}) - FAIL"); fails++; continue; }
+            foreach (bool left in rightOnly || c.slot == 4 ? new[] { false } : new[] { false, true })      // (the RPG-7 is always on the right shoulder: WeaponController.leftShoulder)
+            {
+                wc.supportShoulder = left; wantAim = false; yield return new WaitForSeconds(left ? 1.8f : 0.6f);
+                Look(); yield return new WaitForSeconds(0.6f);
+                yield return Settle(false, 6f);
+                string sh = left ? "L" : "R";
+                yield return Shot($"{c.name}_{sh}_ready.png");
+                yield return new WaitForEndOfFrame();
+                for (int again = 0; again < 3 && !(wc.View.visible && wc.View.aimT < 0.01f && !wc.View.Busy); again++)      // (caught put away or half on the sights: the ready again)
+                {
+                    L($"  (not at the ready under the shot: visible {wc.View.visible}, aimT {wc.View.aimT:F2}, busy {wc.View.Busy} - again)");
+                    wantAim = false; yield return Settle(false, 6f); yield return Shot($"{c.name}_{sh}_ready.png"); yield return new WaitForEndOfFrame();
+                }
+                for (int tr = 0; tr < 4 && Probe0(); tr++) { yield return new WaitForSeconds(0.5f); yield return new WaitForEndOfFrame(); }
+                Row(c, left, false);
+                wantAim = true; yield return new WaitForSeconds(1.9f); Look(); yield return new WaitForSeconds(0.3f);
+                yield return Settle(true, 6f);
+                yield return Shot($"{c.name}_{sh}_ads.png");
+                yield return new WaitForEndOfFrame();
+                // (the game let go of the aim under the shot - a mission event freezes the hands a moment: the aim taken again and the shot again)
+                for (int again = 0; again < 3 && !OnSights; again++)
+                {
+                    L($"  (the aim was let go under the shot: Aiming {wc.Aiming}, aimT {wc.View.aimT:F2}, frozen {wc.frozen} - aimed again)");
+                    wantAim = false; yield return new WaitForSeconds(0.6f); wantAim = true; yield return new WaitForSeconds(1.9f);
+                    yield return Settle(true, 6f); yield return Shot($"{c.name}_{sh}_ads.png"); yield return new WaitForEndOfFrame();
+                }
+                for (int tr = 0; tr < 4 && !(c.slot == 1 || c.optic == 3 && c.slot != 4) && Probe0(); tr++) { yield return new WaitForSeconds(0.5f); yield return new WaitForEndOfFrame(); }      // (the 4x and the PSO-1: the scope's picture in place of the gun - nothing to draw again)
+                Row(c, left, true);
+                wantAim = false; yield return new WaitForSeconds(0.5f);
+            }
+            wc.supportShoulder = false;
+        }
+        // a burst on the AK, for the muzzle flash and the tracer where the muzzle is seen (AsWorldSees)
+        HeroRoster.Rifle = 0; HeroRoster.RifleOptic = 0; HeroRoster.MachineGun = 0; HeroRoster.PkmOptic = 0; wc.ApplyLoadout(); wc.SelectSlot(0); yield return new WaitForSeconds(1.6f);
+        Look(); wc.fireHeld = true; yield return new WaitForSeconds(0.13f); yield return Shot("ak47_fire_ready.png"); float aws = wc.View.AsWorldSeesErrorPx(); wc.fireHeld = false;
+        L($"fire: muzzle as drawn vs AsWorldSees {aws:F2} px - {(aws <= 1f ? "PASS" : "FAIL")}"); if (aws > 1f) fails++;
+        // the frame, on the AK at the ready
+        yield return new WaitForSeconds(1f); int n = 0; float t0 = Time.realtimeSinceStartup; int fr0 = ViewModel.FitRuns;
+        ViewModel.Prof.Clear(); ViewModel.Profiling = true; ViewModel.CostN = 0; ViewModel.CostCount = true;
+        while (Time.realtimeSinceStartup - t0 < 3f) { n++; yield return null; }
+        ViewModel.Profiling = false; ViewModel.CostCount = false;
+        { var cs = ViewModel.CostSamples.Take(ViewModel.CostN).OrderBy(x => x).ToArray(); if (cs.Length > 0) L($"ViewModel per frame: median {cs[cs.Length / 2]:F2} ms, 95th {cs[(int)(cs.Length * 0.95f)]:F2} ms, max {cs[cs.Length - 1]:F2} ms over {cs.Length} frames"); }
+        L($"frame: {(Time.realtimeSinceStartup - t0) * 1000f / n:F2} ms over {n} frames; ViewModel {ViewModel.CostMs:F2} ms; fits in the window {ViewModel.FitRuns - fr0}; {wc.View.PalmDebug()}");
+        foreach (var kv in System.Linq.Enumerable.Take(System.Linq.Enumerable.OrderByDescending(ViewModel.Prof, q => q.Value), 8)) L($"  prof {kv.Key}: {kv.Value / n:F2} ms/frame");
+        Finish();
+    }
+
+    void Look() { rig.yaw = lookYaw; rig.pitch = lookPitch; }
+    // (a mission event - a radio cut-in, the battle support's camera - freezes the controls for a moment: the aim is let go, the
+    //  gun hidden. Wait it out, then give the palm its second and a half to find its seat again)
+    IEnumerator Settle(bool ads, float max)
+    {
+        float t0 = Time.time; bool waited = false;
+        while (Time.time - t0 < max && (wc.View.Busy || (ads ? !(wc.Aiming && wc.View.aimT > 0.99f) : !wc.View.visible || wc.View.aimT > 0.01f))      /* (on the sights of a scope the gun is put away for its picture) */) { waited = true; yield return null; }
+        if (waited) { L($"  (waited {Time.time - t0:F1} s for the {(ads ? "sights" : "ready")}: visible {wc.View.visible}, aimT {wc.View.aimT:F2})"); yield return new WaitForSeconds(1.6f); }
+        // (the hold settled: the support palm's 90 frames of finding its seat on this pose done, as after a moment held still in play)
+        float t1 = Time.time; while (Time.time - t1 < 3f && wc.View.PalmTriesNow(ads) < 90) yield return null;
+    }
+    bool OnSights => wc.Aiming && wc.View.aimT > 0.99f;
+    bool wantAim;
+    IEnumerator KeepCombat() { while (wc) { if (wc.View) wc.View.combatAt = Time.time; wc.externalInput = pc.externalInput = rig.externalInput = true; Look(); wc.aimHeld = wantAim; pc.aiming = wantAim; yield return null; } }      // (the deploy hands the controls back to the mouse a moment later: taken again every frame)      // (held every frame: a paused frame lets go of the aim button)
+    IEnumerator Shot(string file) { yield return new WaitForEndOfFrame(); ScreenCapture.CaptureScreenshot(Path.Combine(dir, file)); yield return null; }
+
+    // the gun camera's picture drawn again alone, magenta behind: everything else is gun, optic or arms
+    struct Pic { public float area, top, minX, maxX; public int cross; }
+    Pic Draw(Camera src, int mask, System.Func<Renderer, bool> keep)
+    {
+        const int W = 640, H = 360;
+        var off = new List<Renderer>();
+        if (keep != null) foreach (var r in FindObjectsByType<Renderer>(FindObjectsSortMode.None)) if (r.enabled && !r.forceRenderingOff && ((1 << r.gameObject.layer) & mask) != 0 && !keep(r)) { r.forceRenderingOff = true; off.Add(r); }
+        var go = new GameObject("framing probe cam"); var c = go.AddComponent<Camera>(); c.CopyFrom(src); c.enabled = false;
+        c.clearFlags = CameraClearFlags.SolidColor; c.backgroundColor = new Color(1, 0, 1, 1); c.cullingMask = mask; c.allowHDR = false; c.allowMSAA = false;
+        var rt = new RenderTexture(W, H, 24, RenderTextureFormat.ARGB32); c.targetTexture = rt; c.Render();
+        var was = RenderTexture.active; RenderTexture.active = rt; var tex = new Texture2D(W, H, TextureFormat.RGB24, false); tex.ReadPixels(new Rect(0, 0, W, H), 0, 0); tex.Apply(); RenderTexture.active = was;
+        foreach (var r in off) r.forceRenderingOff = false;
+        var px = tex.GetPixels32(); var p = new Pic { minX = 2, maxX = -1, top = 0 }; int nn = 0;
+        for (int i = 0; i < px.Length; i++)
+        {
+            var q = px[i]; if (q.r > 200 && q.g < 60 && q.b > 200) continue;
+            nn++; int y = i / W, x = i % W; float fx = (x + 0.5f) / W, fy = (y + 0.5f) / H;
+            if (fy > p.top) p.top = fy; if (fx < p.minX) p.minX = fx; if (fx > p.maxX) p.maxX = fx;
+            if (Mathf.Abs(fx - 0.5f) < 0.09f && Mathf.Abs(fy - 0.5f) < 0.09f) p.cross++;
+        }
+        p.area = nn * 100f / px.Length; c.targetTexture = null; Destroy(rt); Destroy(tex); Destroy(go);
+        return p;
+    }
+    static bool IsOptic(Renderer r)
+    {
+        for (var t = r.transform; t; t = t.parent)
+        {
+            string n = t.name;
+            if (n == "rifle optics" || n == "rifle mount" || n == "Optic1" || n == "Optic2" || n == "Optic3" || n.Contains("pso") || n.Contains("eyecup") || n.Contains("scope")) return true;
+            if (n == "Hold 0" || n == "Hold 1" || n == "Hold 3" || n == "Hold 4") break;
+        }
+        return false;
+    }
+
+    // (the gun caught between two weapons or hidden: nothing drawn - wait and draw again rather than log a 0 %)
+    bool Probe0() { var p = Draw(wc.View.ViewCamera, (1 << ViewModel.GunLayer) | (1 << ViewModel.ArmsLayer), null); if (p.area < 1f) { L($"  (nothing drawn: visible {wc.View.visible}, busy {wc.View.Busy}, slot {wc.current} - drawn again)"); return true; } return false; }
+    void Row(Combo c, bool left, bool ads)
+    {
+        var vm = wc.View; var vc = vm.ViewCamera;
+        int mask = (1 << ViewModel.GunLayer) | (1 << ViewModel.ArmsLayer);
+        var all = Draw(vc, mask, null);
+        bool hasOptic = !c.irons;
+        var opt = hasOptic ? Draw(vc, mask, IsOptic) : new Pic { minX = -1, maxX = -1 };
+        var aim = vm.AimPointViewport(); float palm = vm.SupportPalmMm(), aws = vm.AsWorldSeesErrorPx(), back = vm.BackZcm; var rot = vm.ReadyTurnNow;
+        bool scopePic = ads && (c.slot == 1 || c.optic == 3);       // the 4x / the PSO-1: the scope's own picture takes over the screen
+        var why = new List<string>();
+        if (!ads)
+        {
+            if (all.cross > 0) why.Add($"crosshair box {all.cross} px");
+            float topMax = hasOptic ? 0.60f : 0.52f; if (all.top > topMax) why.Add($"top {all.top:F2} > {topMax:F2}");
+            if (hasOptic && opt.maxX > 0) { if (!left && opt.minX < 0.58f) why.Add($"optic x {opt.minX:F2} < 0.58"); if (left && opt.maxX > 0.42f) why.Add($"optic x {opt.maxX:F2} > 0.42"); }
+            float aLo = c.mgClass ? 16f : 13f, aHi = c.mgClass ? 22f : 20f;
+            if (c.slot != 4 && c.slot != 1 && (all.area < aLo || all.area > aHi)) why.Add($"area {all.area:F1} % not {aLo}-{aHi}");
+            if (c.slot == 1 && (all.area < 13f || all.area > 20f)) why.Add($"area {all.area:F1} % not 13-20");      // (the SVD held to the rifles' band; the RPG-7 is in neither of the brief's bands - its area is logged, not gated)
+        }
+        else if (!scopePic)
+        {
+            if (Mathf.Abs(aim.x - 0.5f) > 0.005f || Mathf.Abs(aim.y - 0.5f) > 0.005f) why.Add($"aim ({aim.x:F3}, {aim.y:F3}) off the middle");
+        }
+        if (c.slot != 4 && !scopePic && !(palm > -3f && palm < 3f)) why.Add($"palm {palm:F1} mm");
+        if (aws > 1f && !scopePic) why.Add($"AsWorldSees {aws:F1} px");      // (the scope's picture: no gun drawn, no muzzle seen)
+        bool ok = why.Count == 0; rows++; if (!ok) fails++;
+        float optX = !hasOptic ? -1 : left ? opt.maxX : opt.minX;
+        string state = ads ? "ads" : "ready", sh = left ? "L" : "R";
+        if (ads && vm.aimT < 0.95f) why.Add($"not on the sights: aimT {vm.aimT:F2}, Aiming {wc.Aiming}, reloading {wc.Reloading}, sprinting {pc.Sprinting}, menu {GameStart.MenuOpen}, busy {vm.Busy}");
+        if (!ads) L($"  {c.name} {sh} {vm.FitDebug}");
+        L($"  {c.name} {sh} {state} {vm.PalmDebug()}");
+        L($"{c.name,-12} {sh} {state,-5} area {all.area,5:F1}% top {all.top:F2} cross {all.cross,5} optX {optX,5:F2} optTop {(hasOptic ? opt.top : -1),5:F2} backZ {back,5:F1} cm turn {rot.y,5:F1}/{rot.z,4:F1} fov {vc.fieldOfView,4:F1} aim ({aim.x:F3},{aim.y:F3}) palm {palm,5:F1} mm aws {aws:F2} - {(ok ? "PASS" : "FAIL " + string.Join("; ", why))}");
+        csv.WriteLine($"{c.name},{sh},{state},{all.area:F2},{all.top:F3},{all.cross},{optX:F3},{(hasOptic ? opt.top : -1):F3},{back:F1},{rot.y:F1},{rot.z:F1},{vc.fieldOfView:F1},{aim.x:F4},{aim.y:F4},{palm:F1},{aws:F2},{(ok ? "PASS" : "FAIL")},{string.Join("; ", why)}"); csv.Flush();
+    }
+
+    void Finish()
+    {
+        L($"rows {rows}, failures {fails}; console errors {errors}");
+        lock (errs) foreach (var e in errs) L("CONSOLE " + e);
+        L($"FPFramingCheck: {(fails == 0 && errors == 0 ? "PASS" : "FAIL")}");
+        log.Flush(); csv.Flush(); Application.Quit();
+    }
+}

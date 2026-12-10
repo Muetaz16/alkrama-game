@@ -1,0 +1,194 @@
+# The heads of the four playable heroes and the seven legends (owner, 10 Dec 2026, the AAA heroes-and-legends brief).
+# Every source is a Meshy BUST - head, neck and shoulders in a grey T-shirt, ~100K-7M triangles, 4K-8K textures - not a
+# body. So each is cut to a head and neck here, made light, and handed to Unity (Assets/Editor/HeroHeads.cs), which fits
+# it on the hero's own body (PlayerBodyHero: the same rig, uniforms, kit and clips for everyone) and skins it to his neck.
+#   blender -b --factory-startup -P Tools/blender/build_heroes_and_legends.py -- <src dir> <out dir> [keys...]
+# For every key (hero_0_main, hero_1..3, legend_00..06) it writes into <out dir>:
+#   <key>.bin           the head: points, normals, UVs, triangles, in UNITY's frame (x right of the viewer, y up, the face
+#                       toward +z), in the bust's own units - Unity scales it to the body by the measures in the json
+#   <key>.json          crown, neck (its narrowest), nose tip, the skin's mean colour (sRGB, linear and CIE LAB) and counts
+#   <key>_albedo.png    2048 colour, <key>_normal.png 2048 normal, <key>_gloss.png 1024 (A = smoothness, URP's metallic map)
+#   <key>_portrait.png  512 and <key>_portrait256.png: the bust lit as the squad picker shows him
+import bpy, bmesh, sys, os, json, math, struct
+from mathutils import Vector
+
+argv = sys.argv[sys.argv.index('--') + 1:]
+src, out = argv[0], argv[1]; keys = argv[2:]
+os.makedirs(out, exist_ok=True)
+files = sorted(f[:-4] for f in os.listdir(src) if f.endswith('.glb') and (not keys or f[:-4] in keys))
+TARGET_TRIS = 14000
+
+def srgb_to_lin(c): return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+def lin_to_lab(r, g, b):
+    x = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047; y = 0.2126 * r + 0.7152 * g + 0.0722 * b; z = (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883
+    f = lambda t: t ** (1 / 3) if t > 0.008856 else 7.787 * t + 16 / 116
+    return [116 * f(y) - 16, 500 * (f(x) - f(y)), 200 * (f(y) - f(z))]
+
+def image_of(mat, socket):
+    """The image feeding a Principled socket, through a normal map or separate node if there is one."""
+    if not mat or not mat.use_nodes: return None
+    bsdf = next((n for n in mat.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'), None)
+    if not bsdf or not bsdf.inputs[socket].is_linked: return None
+    n = bsdf.inputs[socket].links[0].from_node
+    for _ in range(4):
+        if n.type == 'TEX_IMAGE': return n.image
+        ins = [i for i in n.inputs if i.is_linked]
+        if not ins: return None
+        n = ins[-1 if n.type == 'NORMAL_MAP' else 0].links[0].from_node
+    return None
+
+def save_scaled(img, path, size, transform=None):
+    """A copy of img at size x size (transform: per-pixel function on the RGBA float list, for the gloss)."""
+    im = img.copy(); im.scale(size, size)
+    if transform:
+        px = list(im.pixels); transform(px); im.pixels = px
+    im.filepath_raw = path; im.file_format = 'PNG'; im.save(); bpy.data.images.remove(im)
+
+report = {}
+for key in files:
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath=os.path.join(src, key + '.glb'))
+    meshes = [o for o in bpy.data.objects if o.type == 'MESH']
+    for o in bpy.data.objects: o.select_set(o in meshes)
+    bpy.context.view_layer.objects.active = meshes[0]
+    if len(meshes) > 1: bpy.ops.object.join()
+    ob = bpy.context.view_layer.objects.active
+    bpy.ops.object.parent_clear(type='CLEAR_KEEP_TRANSFORM'); bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    me = ob.data
+    mat = me.materials[0] if me.materials else None
+    alb, nrm, rgh = image_of(mat, 'Base Color'), image_of(mat, 'Normal'), image_of(mat, 'Roughness')
+    tris0 = sum(len(p.vertices) - 2 for p in me.polygons)
+
+    # (a bust of millions of triangles - the curls of one - is brought to 300K first: the measures and the cut need no more)
+    if tris0 > 300000:
+        dm = ob.modifiers.new('pre', 'DECIMATE'); dm.ratio = 300000 / tris0; bpy.ops.object.modifier_apply(modifier=dm.name); me = ob.data
+
+    # ---- the measures, in Blender's frame (z up, the face toward -y) ----
+    vs = [v.co.copy() for v in me.vertices]
+    zt, zb = max(v.z for v in vs), min(v.z for v in vs); H = zt - zb
+    cx = sum(v.x for v in vs) / len(vs)
+    # the width (x) of every 1% slice from the crown down, where the mesh's edges cross its plane (not its points: on a
+    # light mesh a thin slice holds a few points and reads too narrow): the skull, the narrowest of the neck, the shoulders
+    N = 100; lo = [1e9] * N; hi = [-1e9] * N
+    for e in me.edges:
+        a = me.vertices[e.vertices[0]].co; b = me.vertices[e.vertices[1]].co
+        if a.z == b.z: continue
+        i0 = int(math.ceil((zt - max(a.z, b.z)) / H * N - 0.5)); i1 = int(math.floor((zt - min(a.z, b.z)) / H * N - 0.5))
+        for i in range(max(0, i0), min(N - 1, i1) + 1):
+            z = zt - (i + 0.5) / N * H; t = (z - a.z) / (b.z - a.z); x = a.x + (b.x - a.x) * t
+            if x < lo[i]: lo[i] = x
+            if x > hi[i]: hi[i] = x
+    w = [hi[i] - lo[i] if hi[i] > lo[i] else 0 for i in range(N)]
+    skull, ski, shoulder = 0, 0, N - 1
+    for i in range(N):
+        if w[i] > skull and i < N * 0.5: skull, ski = w[i], i
+        if i > ski + 2 and w[i] > skull * 1.55: shoulder = i; break
+    ni = min(range(ski, shoulder), key=lambda i: w[i])
+    neck_z = zt - (ni + 0.5) / N * H
+    # the nose tip: the most forward point (least y) of the face's middle, between the neck and the crown
+    band = [v for v in vs if neck_z + 0.30 * (zt - neck_z) < v.z < neck_z + 0.75 * (zt - neck_z) and abs(v.x - cx) < skull * 0.22]
+    nose = min(band, key=lambda v: v.y)
+    neck_pts = [v for v in vs if abs(v.z - neck_z) < H * 0.012]
+    neck_c = Vector((sum(v.x for v in neck_pts) / len(neck_pts), sum(v.y for v in neck_pts) / len(neck_pts), neck_z))
+    unit = nose.z - neck_z                                         # nose tip over the narrowest of the neck: the scale Unity matches
+
+    # ---- the skin's colour: the forehead and the cheekbones, faces toward the lens, through the albedo ----
+    skin = []
+    if alb:
+        sm = alb.copy(); sm.scale(1024, 1024); W, Hh = sm.size; px = sm.pixels[:]; bpy.data.images.remove(sm)          # (an 8K texture as a Python list is 268M floats: out of memory)
+        uvl = me.uv_layers.active.data
+        for p in me.polygons:
+            c = p.center; n = p.normal
+            if n.y > -0.55: continue
+            up = (c.z - nose.z) / unit
+            forehead = 0.55 < up < 0.95 and abs(c.x - nose.x) < skull * 0.16
+            cheek = -0.05 < up < 0.30 and skull * 0.12 < abs(c.x - nose.x) < skull * 0.30
+            if not (forehead or cheek): continue
+            for li in p.loop_indices:
+                u, v = uvl[li].uv; x = int(u % 1 * W); y = int(v % 1 * Hh); k = (y * W + x) * 4
+                r, g, b = px[k], px[k + 1], px[k + 2]
+                mx, mn = max(r, g, b), min(r, g, b)
+                if mx < 0.08 or mx - mn < 0.05 or r < g or r < b: continue        # hair, brows, beard, grey cloth: not skin
+                skin.append((r, g, b))
+    skin.sort(key=lambda c: sum(c)); trim = skin[len(skin) // 10: len(skin) - len(skin) // 10] or skin
+    srgb = [sum(c[i] for c in trim) / max(1, len(trim)) for i in range(3)]
+    lin = [srgb_to_lin(c) for c in srgb]; lab = lin_to_lab(*lin)
+
+    # ---- the portrait: the whole bust, lit as a studio would ----
+    sc = bpy.context.scene
+    sc.render.engine = 'CYCLES'; sc.cycles.samples = 48; sc.cycles.use_denoising = True
+    try:
+        prefs = bpy.context.preferences.addons['cycles'].preferences; prefs.compute_device_type = 'OPTIX'; prefs.get_devices()
+        for d in prefs.devices: d.use = True
+        sc.cycles.device = 'GPU'
+    except Exception: pass
+    sc.render.resolution_x = sc.render.resolution_y = 512; sc.render.film_transparent = False
+    sc.view_settings.view_transform = 'AgX'; sc.view_settings.look = 'AgX - Medium High Contrast'
+    sc.world = bpy.data.worlds.new('w'); sc.world.use_nodes = True
+    bg = sc.world.node_tree.nodes['Background']; bg.inputs[0].default_value = (0.035, 0.04, 0.05, 1); bg.inputs[1].default_value = 1.0
+    face_mid = Vector((nose.x, nose.y + unit * 0.55, (nose.z + zt) * 0.5 - unit * 0.25))
+    def lamp(name, at, power, color, size):
+        l = bpy.data.lights.new(name, 'AREA'); l.energy = power; l.color = color; l.size = size
+        o = bpy.data.objects.new(name, l); sc.collection.objects.link(o); o.location = face_mid + at * unit
+        o.rotation_euler = (face_mid - o.location).to_track_quat('-Z', 'Y').to_euler()
+    s = unit * unit * 700
+    lamp('key', Vector((1.6, -2.6, 1.4)), s * 1.0, (1, 0.95, 0.88), unit * 2.5)
+    lamp('fill', Vector((-2.4, -1.8, 0.2)), s * 0.32, (0.9, 0.95, 1), unit * 3)
+    lamp('rim', Vector((-1.2, 2.4, 1.8)), s * 0.8, (0.75, 0.85, 1), unit * 1.5)
+    cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); sc.collection.objects.link(cam); sc.camera = cam
+    cam.data.lens = 85; cam.data.sensor_width = 36
+    look = face_mid + Vector((0, 0, -unit * 0.42))
+    cam.location = look + Vector((0.32, -1.0, 0.06)).normalized() * unit * 10.5
+    cam.rotation_euler = (look - cam.location).to_track_quat('-Z', 'Y').to_euler()
+    sc.render.filepath = os.path.join(out, key + '_portrait.png'); bpy.ops.render.render(write_still=True)
+    p = bpy.data.images.load(sc.render.filepath); p.scale(256, 256); p.filepath_raw = os.path.join(out, key + '_portrait256.png'); p.save()
+
+    # ---- the head and neck alone: everything below the neck's narrowest by 0.62 of a unit goes (Unity cuts it finer) ----
+    cut = neck_z - unit * 0.62
+    bm = bmesh.new(); bm.from_mesh(me)
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.z < cut], context='VERTS')
+    bm.to_mesh(me); bm.free()
+    t1 = sum(len(p.vertices) - 2 for p in me.polygons)
+    if t1 > TARGET_TRIS:
+        dm = ob.modifiers.new('dec', 'DECIMATE'); dm.ratio = TARGET_TRIS / t1; dm.use_collapse_triangulate = True
+        bpy.ops.object.modifier_apply(modifier=dm.name)
+    tm = ob.modifiers.new('tri', 'TRIANGULATE'); bpy.ops.object.modifier_apply(modifier=tm.name)
+    me = ob.data; me.calc_loop_triangles()
+
+    # ---- written in Unity's frame: (x, y, z) Blender -> (-x, z, -y) Unity - turned to face +z, mirrored for the other
+    #      hand of the axes (so the triangles' winding is turned round too); one point per corner, split where the UV is ----
+    uvl = me.uv_layers.active.data; nrm_split = [l.normal.copy() for l in me.loops] if hasattr(me.loops[0], 'normal') else None
+    verts = {}; P = []; Nn = []; UV = []; T = []
+    for lt in me.loop_triangles:
+        idx = []
+        for li in lt.loops:
+            vi = me.loops[li].vertex_index; u = tuple(round(c, 6) for c in uvl[li].uv)
+            k = (vi, u)
+            if k not in verts:
+                verts[k] = len(P); co = me.vertices[vi].co; n = me.vertices[vi].normal if not nrm_split else nrm_split[li]
+                P.append((-co.x, co.z, -co.y)); Nn.append((-n.x, n.z, -n.y)); UV.append(u)
+            idx.append(verts[k])
+        T.append((idx[0], idx[2], idx[1]))
+    with open(os.path.join(out, key + '.bin'), 'wb') as f:
+        f.write(struct.pack('<4sii', b'HEAD', len(P), len(T)))
+        for a in P: f.write(struct.pack('<3f', *a))
+        for a in Nn: f.write(struct.pack('<3f', *a))
+        for a in UV: f.write(struct.pack('<2f', *a))
+        for a in T: f.write(struct.pack('<3i', *a))
+    U = lambda v: [-v.x, v.z, -v.y]
+    # ---- the textures, made light: colour and normal 2048, the gloss 1024 (A = 1 - roughness, R = 0: not metal) ----
+    if alb: save_scaled(alb, os.path.join(out, key + '_albedo.png'), 2048)
+    if nrm: save_scaled(nrm, os.path.join(out, key + '_normal.png'), 2048)
+    if rgh:
+        def gloss(px):
+            for i in range(0, len(px), 4): g = px[i + 1]; px[i] = 0; px[i + 1] = 0; px[i + 2] = 0; px[i + 3] = 1 - g
+        save_scaled(rgh, os.path.join(out, key + '_gloss.png'), 1024, gloss)
+    report[key] = dict(
+        source_tris=tris0, head_tris=len(T), head_points=len(P),
+        bust_height=round(H, 4), crown=U(Vector((cx, 0, zt))), neck=U(neck_c), nose=U(nose), unit=round(unit, 5),
+        skull_width=round(skull, 4), neck_width=round(w[ni], 4),
+        textures=dict(albedo=list(alb.size) if alb else None, normal=list(nrm.size) if nrm else None, roughness=list(rgh.size) if rgh else None),
+        skin_srgb=[round(c, 4) for c in srgb], skin_linear=[round(c, 4) for c in lin], skin_lab=[round(c, 2) for c in lab], skin_samples=len(skin))
+    json.dump(report[key], open(os.path.join(out, key + '.json'), 'w'), indent=1)
+    print('[heads]', key, json.dumps(report[key]), flush=True)
+print('[heads] done', len(report), flush=True)

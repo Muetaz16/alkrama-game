@@ -109,6 +109,9 @@ public static class CombatFx
 
     static CombatFxRunner runner; static bool failed;
     static ParticleSystem soft, chunk, spark, flash, fire;
+    // the volumetric blast (VolumetricFx, Round 4): the billowing plume lit by its fire, the fireball, the smoke that drifts off after
+    static ParticleSystem plume, drift, fireball; static Material plumeMat;
+    static readonly float[] colPower = new float[MaxColumns];
     static ParticleSystem.EmitParams ep;
     static Material softMat, tracerMat;
     // tracers
@@ -127,7 +130,7 @@ public static class CombatFx
     static void ResetStatics() => ClearSceneCaches();
     public static void ClearSceneCaches()
     {
-        runner = null; failed = false; soft = chunk = spark = flash = fire = null; trLine = null; lights = null; scorch = null; rig = null;
+        runner = null; failed = false; soft = chunk = spark = flash = fire = null; plume = drift = fireball = null; plumeMat = null; trLine = null; lights = null; scorch = null; rig = null;
         shakeAmp = 0; shakePrev = Vector2.zero; heat = 0; playerShots = enemyShots = 0;
         for (int i = 0; i < MaxTracers; i++) trOn[i] = false;
         for (int i = 0; i < MaxWisps; i++) { wisp[i] = null; wispUntil[i] = 0; }
@@ -281,7 +284,9 @@ public static class CombatFx
     }
 
     /// <summary>A grenade going off (the sound is CombatAudio.Explosion).</summary>
-    public static void Explosion(Vector3 p)
+    public static void Explosion(Vector3 p) => Explosion(p, 1f);
+    /// <summary>A blast of a given size: 1 a grenade, about 1.6 an RPG-7 or a BTR round, 2.6 a car bomb or an air strike.</summary>
+    public static void Explosion(Vector3 p, float power)
     {
         if (!Ready()) return;
         var cam = Camera.main; float camD = cam ? Vector3.Distance(cam.transform.position, p) : 0f;
@@ -292,6 +297,7 @@ public static class CombatFx
         bool water = g.y < CombatSurface.WaterLevel;
         if (water) g.y = CombatSurface.WaterLevel;
 
+        if (plume) { VolumetricBlast(p, g, n, grounded, water, Mathf.Clamp(power, 0.5f, 4f)); return; }
         Emit(fire, p + Vector3.up * 0.4f, Vector3.zero, 6f, 0.09f, White);                                        // the flash
         LightUp(1 + blastLight, p + Vector3.up * 0.7f, 26f, 20f, 0.28f, new Color(1f, 0.66f, 0.32f)); blastLight = (blastLight + 1) % (MaxLights - 1);
         for (int i = 0; i < 14; i++)                                                                               // fireball
@@ -317,12 +323,65 @@ public static class CombatFx
         }
     }
 
+    // A blast in three acts (Round 4 VFX): 0-0.25 s the flash, the dust thrown out along the ground and the fireball (an HDR
+    // flipbook the bloom catches); 0.15-2.5 s a black plume billowing up, lit from inside by its fire, with stones and
+    // sparks; 2.5-14 s the smoke drifting off on the wind and a thin plume still rising off the scorch. power: 1 a grenade,
+    // ~1.6 an RPG or a BTR round, ~2.6 a car bomb or an air strike.
+    static void VolumetricBlast(Vector3 p, Vector3 g, Vector3 n, bool grounded, bool water, float power)
+    {
+        float k = Mathf.Pow(power, 0.6f);                     // sizes grow slower than the counts
+        Emit(fire, p + Vector3.up * 0.4f, Vector3.zero, 6f * k, 0.09f, White);                                     // the flash
+        LightUp(1 + blastLight, p + Vector3.up * 0.7f, 26f * k, 20f * k, 0.28f * k, new Color(1f, 0.66f, 0.32f)); blastLight = (blastLight + 1) % (MaxLights - 1);
+        int nf = Mathf.RoundToInt(5 + 4 * power);
+        for (int i = 0; i < nf; i++)                                                                               // the fireball
+        {
+            ep.position = p + Random.insideUnitSphere * 0.5f * k + Vector3.up * 0.6f * k; ep.velocity = Cone(Vector3.up, 1.1f) * Random.Range(1.5f, 6f) * k;
+            ep.startSize = Random.Range(2.6f, 4f) * k; ep.startLifetime = Random.Range(0.3f, 0.55f) * Mathf.Pow(power, 0.3f); ep.startColor = White;
+            ep.rotation = Random.value * 360f; ep.angularVelocity = Random.Range(-40f, 40f); fireball.Emit(ep, 1);
+        }
+        if (!water && plumeMat) plumeMat.SetFloat("_EmberStrength", 3.5f * (0.25f + 0.75f * VolumetricFx.EmberForTime()) / Mathf.Sqrt(power));   // a big plume stacks many thick puffs: less each
+        int np = Mathf.RoundToInt(9 * power);
+        for (int i = 0; i < np; i++)                                                                               // the black plume
+        {
+            // a stem that stays on the ground and a head that goes up: the slow ones low and wide, the fast ones high
+            float up = i / (float)np; var dir = (Random.insideUnitSphere * Mathf.Lerp(1.1f, 0.6f, up) + Vector3.up * Mathf.Lerp(0.5f, 1.5f, up));
+            ep.position = p + Random.insideUnitSphere * 0.7f * k + Vector3.up * 0.8f * k; ep.velocity = dir * Mathf.Lerp(1.2f, 6.5f, up * Random.Range(0.7f, 1f)) * k;
+            ep.startSize = Random.Range(3f, 4.6f) * k; ep.startLifetime = Random.Range(6f, 9.5f) * (0.75f + 0.25f * power);
+            ep.startColor = water ? new Color32(255, 255, 255, 120) : White;
+            ep.rotation = Random.value * 360f; ep.angularVelocity = Random.Range(-14f, 14f); plume.Emit(ep, 1);
+        }
+        var ringCol = water ? Mist : new Color32(190, 174, 148, 135);
+        int nr = Mathf.RoundToInt(20 * Mathf.Sqrt(power));
+        for (int i = 0; i < nr; i++)                                                                               // dust thrown out along the ground
+        {
+            float a = (i + Random.value) / nr * 6.2832f; var dir = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a));
+            Emit(soft, g + dir * 0.4f + Vector3.up * 0.15f, dir * Random.Range(7f, 12f) * k + Vector3.up * 0.4f, Random.Range(1.1f, 2f) * k, Random.Range(1.4f, 2.6f), ringCol);
+        }
+        var lump = water ? Mist : Earth;
+        int nc = Mathf.RoundToInt(55 * power);
+        for (int i = 0; i < nc; i++)                                                                               // earth and stones thrown up, falling back
+            Emit(chunk, g + Vector3.up * 0.2f, Cone(Vector3.up, 0.65f) * Random.Range(4f, 13f) * k, Random.Range(0.03f, 0.11f), Random.Range(0.9f, 1.9f) * k, lump);
+        int ns = Mathf.RoundToInt(22 * power);
+        for (int i = 0; i < ns; i++) Emit(spark, p + Vector3.up * 0.3f, Cone(Vector3.up, 1.1f) * Random.Range(8f, 22f) * k, Random.Range(0.02f, 0.045f), Random.Range(0.25f, 0.7f), White);
+        colPos[colI] = g; colStart[colI] = Time.time; colNext[colI] = Time.time + 2.0f; colPower[colI] = water ? 0 : power; colI = (colI + 1) % MaxColumns;
+        if (grounded && !water && scorch != null)
+        {
+            var q = scorch[scorchI]; scorchI = (scorchI + 1) % MaxScorch;
+            q.SetPositionAndRotation(g + n * 0.02f, Quaternion.LookRotation(-n) * Quaternion.Euler(0, 0, Random.Range(0f, 360f)));
+            q.localScale = Vector3.one * Random.Range(3f, 4.2f) * k; q.gameObject.SetActive(true);
+        }
+    }
+
     /// <summary>How much thick smoke stands across the line a-b (a camera's view of something): the dense puffs, big
     /// enough to hide a jet, whose middle is within half their size of the line, weighted by how solid they are.</summary>
     static ParticleSystem.Particle[] smokeBuf;
     public static float SmokeAcross(Vector3 a, Vector3 b)
     {
         if (!Ready() || !soft) return 0;
+        return SmokeAcross(soft, a, b) + (plume ? SmokeAcross(plume, a, b) : 0) + (drift ? SmokeAcross(drift, a, b) : 0);
+    }
+    static float SmokeAcross(ParticleSystem soft, Vector3 a, Vector3 b)
+    {
         int n = soft.particleCount; if (n == 0) return 0;
         if (smokeBuf == null || smokeBuf.Length < n) smokeBuf = new ParticleSystem.Particle[Mathf.NextPowerOfTwo(n)];
         n = soft.GetParticles(smokeBuf, n);
@@ -381,6 +440,19 @@ public static class CombatFx
             Emit(soft, wisp[i].position, Vector3.up * 0.15f + Wind * 0.5f, Random.Range(0.025f, 0.05f), Random.Range(0.45f, 0.9f), new Color32(180, 180, 180, 38));
         }
 
+        if (drift)
+            for (int i = 0; i < MaxColumns; i++)
+            {
+                // 2-14 s: the thin plume still rising off the scorch, thinning out
+                float age = now - colStart[i]; if (age > 14f || now < colNext[i] || colPower[i] <= 0) continue;
+                float u = Mathf.InverseLerp(2f, 14f, age), pw = Mathf.Pow(colPower[i], 0.6f);
+                colNext[i] = now + Mathf.Lerp(0.22f, 0.6f, u) / Mathf.Sqrt(colPower[i]);
+                ep.position = colPos[i] + Random.insideUnitSphere * 0.4f * pw + Vector3.up * 0.5f; ep.velocity = Vector3.up * Random.Range(1.2f, 2.2f) + Wind * 2f;
+                ep.startSize = Random.Range(1.0f, 1.7f) * pw; ep.startLifetime = Random.Range(6f, 9f);
+                ep.startColor = new Color32(255, 255, 255, (byte)Mathf.Lerp(200, 70, u));
+                ep.rotation = Random.value * 360f; ep.angularVelocity = Random.Range(-12f, 12f); drift.Emit(ep, 1);
+            }
+        else
         for (int i = 0; i < MaxColumns; i++)
         {
             float age = now - colStart[i]; if (age > 3f || now < colNext[i]) continue;
@@ -487,6 +559,7 @@ public static class CombatFx
             var lim = fire.limitVelocityOverLifetime; lim.enabled = true; lim.limit = 1.2f; lim.dampen = 0.18f;
         }
         foreach (var ps in new[] { soft, chunk, spark, flash, fire }) ps.Play();        // nothing comes out by itself (emission is off)
+        if (VolumetricFx.Ready) BuildVolumetric(root);
 
         trLine = new LineRenderer[MaxTracers];
         for (int i = 0; i < MaxTracers; i++)
@@ -515,6 +588,49 @@ public static class CombatFx
         }
         for (int i = 0; i < MaxColumns; i++) colStart[i] = -99;
         runner = go.AddComponent<CombatFxRunner>();
+    }
+
+    static void BuildVolumetric(Transform root)
+    {
+        // the plume: bursts out, loses its speed fast, swells and rises, and the wind takes it as it cools
+        plumeMat = VolumetricFx.Smoke(new Color(0.085f, 0.078f, 0.072f), 4f, 1.0f, 1.8f);
+        plume = Make(root, "Fx blast plume", null, 220, -0.035f);
+        {
+            var lim = plume.limitVelocityOverLifetime; lim.enabled = true; lim.limit = 2.4f; lim.dampen = 0.14f;
+            var vel = plume.velocityOverLifetime; vel.enabled = true; vel.space = ParticleSystemSimulationSpace.World;
+            vel.x = new ParticleSystem.MinMaxCurve(Wind.x * 4f, AnimationCurve.EaseInOut(0, 0, 1, 1)); vel.y = new ParticleSystem.MinMaxCurve(1.0f, new AnimationCurve(new Keyframe(0, 0.1f), new Keyframe(0.2f, 1f), new Keyframe(1, 0.6f)));
+            vel.z = new ParticleSystem.MinMaxCurve(Wind.z * 4f, AnimationCurve.EaseInOut(0, 0, 1, 1));
+            var nz = plume.noise; nz.enabled = true; nz.strength = 0.6f; nz.frequency = 0.25f; nz.scrollSpeed = 0.15f; nz.octaveCount = 1; nz.quality = ParticleSystemNoiseQuality.Medium;
+            var sz = plume.sizeOverLifetime; sz.enabled = true; sz.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0, 0.3f, 0, 9f), new Keyframe(0.12f, 1f, 2f, 2f), new Keyframe(1, 2.8f, 1.2f, 0)));
+            var col = plume.colorOverLifetime; col.enabled = true;
+            var gr = new Gradient();
+            gr.SetKeys(new[] { new GradientColorKey(new Color(0.8f, 0.78f, 0.75f), 0f), new GradientColorKey(Color.white, 0.3f), new GradientColorKey(new Color(1.7f, 1.65f, 1.6f), 1f) },
+                       new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.85f, 0.03f), new GradientAlphaKey(0.45f, 0.3f), new GradientAlphaKey(0f, 1f) });
+            col.color = gr;
+            VolumetricFx.Setup(plume, plumeMat, VolumetricFx.EmberFade(1f, 0.16f), -0.5f, 0.5f, 0.9f);
+        }
+        // the smoke left to drift: the thin plume off the scorch
+        drift = Make(root, "Fx blast drift smoke", null, 160, -0.02f);
+        {
+            var vel = drift.velocityOverLifetime; vel.enabled = true; vel.space = ParticleSystemSimulationSpace.World;
+            var one = AnimationCurve.Constant(0, 1, 1f);      // all three the same kind of curve, or Unity complains every frame
+            vel.x = new ParticleSystem.MinMaxCurve(Wind.x * 3f, one); vel.y = new ParticleSystem.MinMaxCurve(0.5f, AnimationCurve.Linear(0, 1, 1, 0.3f)); vel.z = new ParticleSystem.MinMaxCurve(Wind.z * 3f, one);
+            var lim = drift.limitVelocityOverLifetime; lim.enabled = true; lim.limit = 1.6f; lim.dampen = 0.05f;
+            var nz = drift.noise; nz.enabled = true; nz.strength = 0.5f; nz.frequency = 0.3f; nz.scrollSpeed = 0.1f; nz.octaveCount = 1; nz.quality = ParticleSystemNoiseQuality.Low;
+            var sz = drift.sizeOverLifetime; sz.enabled = true; sz.size = new ParticleSystem.MinMaxCurve(1.6f, AnimationCurve.Linear(0, 0.6f, 1, 3.2f));
+            var col = drift.colorOverLifetime; col.enabled = true; col.color = Grad(Color.white, new Color(1.5f, 1.45f, 1.4f), 0f, 0.9f, 0.1f, 0.5f, 0.5f, 0f);
+            VolumetricFx.Setup(drift, VolumetricFx.Smoke(new Color(0.1f, 0.094f, 0.088f), 0f, 0.8f, 1.8f), null, -0.8f, 0f, 0.9f);
+        }
+        // the fireball: flames of the fire flipbook, white-hot to orange to dark in under a second
+        fireball = Make(root, "Fx fireball", null, 80, -0.15f);
+        {
+            var lim = fireball.limitVelocityOverLifetime; lim.enabled = true; lim.limit = 1.4f; lim.dampen = 0.22f;
+            var sz = fireball.sizeOverLifetime; sz.enabled = true; sz.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0, 0.5f, 0, 4f), new Keyframe(0.25f, 1f), new Keyframe(1, 1.35f)));
+            var col = fireball.colorOverLifetime; col.enabled = true; col.color = Grad(Color.white, new Color(1f, 0.85f, 0.7f), 1f, 1f, 0.05f, 1f, 0.6f, 0f);
+            VolumetricFx.Setup(fireball, VolumetricFx.Fire(9f, 0.4f, 0.6f), null, 0f, 0f, 1.0f, 0.9f);
+            fireball.GetComponent<ParticleSystemRenderer>().sortingFudge = -20f;
+        }
+        foreach (var ps in new[] { plume, drift, fireball }) ps.Play();
     }
 
     static ParticleSystem Make(Transform root, string name, Material m, int max, float gravity)

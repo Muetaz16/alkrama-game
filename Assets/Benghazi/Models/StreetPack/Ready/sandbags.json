@@ -1,0 +1,35 @@
+{
+ "name": "sandbags",
+ "cat": "sandbags",
+ "src": "sandbags",
+ "raw_tris": 445776,
+ "ground_faces_cut": 0,
+ "loose_dropped": 0,
+ "floaters_dropped": 0,
+ "hard_edges": 2065,
+ "scale": [
+  1.6636,
+  1.6636,
+  1.6636
+ ],
+ "size": [
+  0.923,
+  3.158,
+  0.95
+ ],
+ "body": [
+  0.923,
+  3.158,
+  0.95
+ ],
+ "tris": [
+  2999,
+  1049,
+  299
+ ],
+ "cover": 0.799,
+ "peak": 0.95,
+ "tex": 1024,
+ "baked": true,
+ "uv_fill": 0.366
+}

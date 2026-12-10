@@ -71,6 +71,9 @@ Shader "Benghazi/CharacterSkin"
         _ClothFuzz("Cloth fuzz", Range(0, 1)) = 0.18
         [HideInInspector] _SkyVisibility("How much sky the man sees (CharacterLook, per man)", Range(0, 1)) = 1
         [HideInInspector] _SkinDebug("Draw only what is skin (LookProbe)", Float) = 0
+        // the skin of a body brought to the head it wears (CharacterHeads, per man by MaterialPropertyBlock: the forearms and the
+        // fingers out of the gloves take his face's tone - one body sheet for every man, no copy per man and outfit)
+        [HideInInspector] _SkinToneShift("Skin tone shift (CharacterHeads, per man)", Color) = (1, 1, 1, 1)
 
         // SRP batching compatibility for Clear Coat (Not used in Lit)
         [HideInInspector] _ClearCoatMask("_ClearCoatMask", Float) = 0.0
@@ -297,7 +300,8 @@ Shader "Benghazi/CharacterSkin"
                 LODFadeCrossFade(input.positionCS);
             #endif
                 half skin = CharacterSkinMask(surfaceData.albedo, input.uv);
-                half hair = (1.0h - skin) * (1.0h - smoothstep(0.03h, 0.10h, max(surfaceData.albedo.r, max(surfaceData.albedo.g, surfaceData.albedo.b))));
+                surfaceData.albedo = lerp(surfaceData.albedo, saturate(surfaceData.albedo * _SkinToneShift.rgb), skin);
+                half hair =(1.0h - skin) * (1.0h - smoothstep(0.03h, 0.10h, max(surfaceData.albedo.r, max(surfaceData.albedo.g, surfaceData.albedo.b))));
                 // (LookProbe: what is skin, white, unlit - a mask or a shemagh is told from a face by its texture, not by the light on it)
                 if (_SkinDebug > 0.5h)
                 {

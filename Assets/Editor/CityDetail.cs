@@ -76,6 +76,7 @@ public static partial class CityDetail
         StreetProps(root.transform);
         MapEdge(root.transform);         // edge walls off, smoke boundary instead (CityDetail.Boundary.cs)     // dumpsters, skips and rubbish instead of the web barrels (CityDetail.Props.cs)         // the city past the map edge (CityDetail.Skyline.cs)
         CarColliders.Apply();           // the cars' real shape for bullets (holes on the bodywork, glass that breaks)
+        { bool hb = Physics.queriesHitBackfaces; Physics.queriesHitBackfaces = true; StreetPack(); Physics.queriesHitBackfaces = hb; }   // the owner's wrecks, cover and mast (CityDetail.StreetPack.cs)
         foreach (var kv in carMarks)
         {
             var mk = new GameObject("CarMarker" + kv.Key).transform; mk.SetParent(root.transform, false);

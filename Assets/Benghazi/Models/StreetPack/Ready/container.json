@@ -1,0 +1,35 @@
+{
+ "name": "container",
+ "cat": "containers",
+ "src": "container",
+ "raw_tris": 1969218,
+ "ground_faces_cut": 0,
+ "loose_dropped": 0,
+ "floaters_dropped": 0,
+ "hard_edges": 6638,
+ "scale": [
+  3.9993,
+  4.119,
+  3.2302
+ ],
+ "size": [
+  3.763,
+  7.839,
+  2.59
+ ],
+ "body": [
+  2.44,
+  6.06,
+  2.59
+ ],
+ "tris": [
+  4999,
+  1747,
+  627
+ ],
+ "cover": 2.523,
+ "peak": 2.59,
+ "tex": 2048,
+ "baked": true,
+ "uv_fill": 0.328
+}

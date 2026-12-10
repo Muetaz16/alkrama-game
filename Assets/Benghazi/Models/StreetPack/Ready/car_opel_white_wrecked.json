@@ -1,0 +1,35 @@
+{
+ "name": "car_opel_white_wrecked",
+ "cat": "wreck_cars",
+ "src": "car_opel_white_wrecked",
+ "raw_tris": 49922,
+ "ground_faces_cut": 0,
+ "loose_dropped": 0,
+ "floaters_dropped": 11,
+ "hard_edges": 9611,
+ "scale": [
+  2.1508,
+  2.1508,
+  2.1508
+ ],
+ "size": [
+  1.865,
+  4.1,
+  1.674
+ ],
+ "body": [
+  1.865,
+  4.1,
+  1.674
+ ],
+ "tris": [
+  11988,
+  4190,
+  1924
+ ],
+ "cover": 1.3,
+ "peak": 1.674,
+ "tex": 2048,
+ "baked": true,
+ "uv_fill": 0.249
+}

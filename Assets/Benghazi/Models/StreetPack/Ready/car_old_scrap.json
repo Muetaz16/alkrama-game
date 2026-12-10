@@ -1,0 +1,35 @@
+{
+ "name": "car_old_scrap",
+ "cat": "wreck_cars",
+ "src": "car_old_scrap",
+ "raw_tris": 3493978,
+ "ground_faces_cut": 0,
+ "loose_dropped": 0,
+ "floaters_dropped": 2,
+ "hard_edges": 13417,
+ "scale": [
+  2.4123,
+  2.4123,
+  2.4123
+ ],
+ "size": [
+  1.806,
+  4.6,
+  1.342
+ ],
+ "body": [
+  1.806,
+  4.6,
+  1.342
+ ],
+ "tris": [
+  12997,
+  4548,
+  1297
+ ],
+ "cover": 1.084,
+ "peak": 1.342,
+ "tex": 2048,
+ "baked": true,
+ "uv_fill": 0.214
+}

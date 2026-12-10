@@ -1,0 +1,110 @@
+{
+ "raw_tris": 888108,
+ "scale": 2.36523,
+ "size": [
+  1.971,
+  4.5,
+  1.343
+ ],
+ "body_width": 1.918,
+ "wheels": [
+  {
+   "name": "wheel_FL",
+   "centre": [
+    0.7217,
+    -1.3071,
+    0.3291
+   ],
+   "r": 0.3289,
+   "width": 0.3894,
+   "faces": 89070
+  },
+  {
+   "name": "wheel_FR",
+   "centre": [
+    -0.7249,
+    -1.3068,
+    0.3282
+   ],
+   "r": 0.3282,
+   "width": 0.3862,
+   "faces": 88476
+  },
+  {
+   "name": "wheel_RL",
+   "centre": [
+    0.7308,
+    1.2028,
+    0.339
+   ],
+   "r": 0.3345,
+   "width": 0.4452,
+   "faces": 89770
+  },
+  {
+   "name": "wheel_RR",
+   "centre": [
+    -0.767,
+    1.2032,
+    0.3404
+   ],
+   "r": 0.3368,
+   "width": 0.3884,
+   "faces": 92458
+  }
+ ],
+ "axles": [
+  -1.3099,
+  1.2018
+ ],
+ "glass_dropped_faces": 7460,
+ "driver": {
+  "seat": [
+   0.37,
+   0.129,
+   0.39
+  ],
+  "hand L": [
+   0.53,
+   -0.4216,
+   0.8274
+  ],
+  "hand R": [
+   0.21,
+   -0.4216,
+   0.8274
+  ],
+  "foot L": [
+   0.47,
+   -1.071,
+   0.33
+  ],
+  "foot R": [
+   0.29,
+   -1.071,
+   0.33
+  ]
+ },
+ "cabin": {
+  "windscreen_foot": -0.951,
+  "rear_window_foot": 1.5842,
+  "belt": 0.8951,
+  "roof": 1.3064,
+  "half": 0.8666
+ },
+ "tris": {
+  "Inside": 4571,
+  "LOD0": 15499,
+  "Pane rear window": 220,
+  "Pane window L": 220,
+  "Pane window R": 219,
+  "Pane windscreen": 218,
+  "wheel_FL": 850,
+  "wheel_FR": 850,
+  "wheel_RL": 850,
+  "wheel_RR": 848
+ },
+ "tris_total": 24345,
+ "uv_fill": 0.405,
+ "tex": 2048
+}

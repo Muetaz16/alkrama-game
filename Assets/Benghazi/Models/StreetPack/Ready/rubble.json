@@ -1,0 +1,35 @@
+{
+ "name": "rubble",
+ "cat": "rubble",
+ "src": "rubble",
+ "raw_tris": 7658478,
+ "ground_faces_cut": 0,
+ "loose_dropped": 0,
+ "floaters_dropped": 0,
+ "hard_edges": 7945,
+ "scale": [
+  1.6718,
+  1.6718,
+  1.6718
+ ],
+ "size": [
+  2.868,
+  3.2,
+  2.05
+ ],
+ "body": [
+  2.868,
+  3.2,
+  2.05
+ ],
+ "tris": [
+  7999,
+  2794,
+  1898
+ ],
+ "cover": 1.547,
+ "peak": 2.05,
+ "tex": 1024,
+ "baked": true,
+ "uv_fill": 0.26
+}

@@ -87,7 +87,8 @@ public class WeaponPickups : MonoBehaviour
         var col = rifle.gameObject.AddComponent<BoxCollider>(); col.center = b.center;
         col.size = new Vector3(Mathf.Clamp(b.size.x, 0.03f, 0.12f), Mathf.Clamp(b.size.y, 0.05f, 0.3f), Mathf.Clamp(b.size.z, 0.3f, 1.1f));
         if (cc) Physics.IgnoreCollision(col, cc);
-        var rb = rifle.gameObject.AddComponent<Rigidbody>(); rb.mass = 3.5f; rb.interpolation = RigidbodyInterpolation.Interpolate;
+        var rb = rifle.GetComponent<Rigidbody>(); if (!rb) rb = rifle.gameObject.AddComponent<Rigidbody>();      // (already falling with his ragdoll: EnemyAI.DropRifle)
+        rb.isKinematic = false; rb.mass = 3.5f; rb.interpolation = RigidbodyInterpolation.Interpolate;
         rb.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
         rb.linearVelocity = e.transform.forward * Random.Range(0.3f, 1.1f) + Vector3.up * Random.Range(0.4f, 1.2f);
         rb.angularVelocity = Random.insideUnitSphere * 3f;

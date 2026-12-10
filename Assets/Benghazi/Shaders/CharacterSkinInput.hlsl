@@ -58,6 +58,7 @@ half _HairShift;
 half _ClothFuzz;
 half _SkyVisibility;
 half _SkinDebug;
+half4 _SkinToneShift;
 UNITY_TEXTURE_STREAMING_DEBUG_VARS;
 CBUFFER_END
 

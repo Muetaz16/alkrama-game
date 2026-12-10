@@ -51,7 +51,21 @@ public class EnemyAI : Damageable
     public static int BlockedWallShots, VerifiedClearShots; // anti-wall telemetry verified during live playtests
     public static int BackTurns;            // times a man ran from you with his back turned in a fight: must stay 0
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetEnemyStatics() { All.Clear(); MateShots = MateHits = FellBack = WentIn = 0; ShotsFired = GrenadesThrown = BlockedWallShots = VerifiedClearShots = BackTurns = 0; }
+    static void ResetEnemyStatics() { All.Clear(); MateShots = MateHits = FellBack = WentIn = 0; ShotsFired = GrenadesThrown = BlockedWallShots = VerifiedClearShots = BackTurns = 0; Flinches = InjuredSeen = RagdollDeaths = BlastDeaths = 0; LastDeathClip = ""; }
+
+    // The hero's Meshy moves on him (owner, Dec 2026): a flinch over his upper body when a round hits him (Hit_Reaction,
+    // a punch-in-the-face recoil for a round past his head), the wounded man's limp below a third of his health
+    // (Injured_Walk, over his legs and spine - his arms keep the rifle), deaths chosen by where he was hit and by what
+    // (dying_backwards, Fall_Dead_from_Abdominal_Injury, Dead, BeHit_FlyUp for a blast) - and a moment into the fall
+    // the ragdoll takes him (EnemyRagdoll), so he goes down on the kerb, the step, the barrier as they are.
+    // Injured_Walk has no stride under him: held in place in the game his stance foot stays under the hips (-2 cm/s
+    // back; EnemyProbe B3), so no playback speed keeps it planted - it slides at whatever pace he moves. He drags
+    // himself at 0.30 m/s (the slide 30 cm/s, a wounded man's shuffle) and the clip plays at its own tempo
+    public const float InjuredAt = 0.35f, InjuredS = 0.30f, InjuredPace = 0.30f;
+    public bool Injured => !dead && maxHp > 0 && health < maxHp * InjuredAt;
+    float maxHp, flinchW, flinchFor = 0.7f, hurtW; int flinchLayer = -1, hurtLayer = -1; bool blastHit; Vector3 blastFrom; bool injuredCounted;
+    static readonly int HurtSpeedP = Animator.StringToHash("HurtSpeed");
+    public static int Flinches, InjuredSeen, RagdollDeaths, BlastDeaths; public static string LastDeathClip = "";
     const float Range = 60f, Hearing = 45f;
     const int Mag = 30;
     // paces chosen to sit on the clips (walk 1.92, run 4.8, sprint 7.2, crouch-walk 2.04 m/s) so the feet stay planted
@@ -109,6 +123,8 @@ public class EnemyAI : Damageable
         health = Difficulty.P.enemyHealth; fallsOver = false;
         lookSeed = Random.Range(0f, 6.28f);
         cc = GetComponent<CharacterController>(); anim = GetComponentInChildren<Animator>();
+        maxHp = health;
+        if (anim) { flinchLayer = anim.GetLayerIndex("Flinch"); hurtLayer = anim.GetLayerIndex("Hurt"); }
         pc = FindFirstObjectByType<PlayerController>();
         if (pc) { player = pc.transform; ph = pc.GetComponent<PlayerHealth>(); }
         All.Add(this);
@@ -569,6 +585,7 @@ public class EnemyAI : Damageable
     void Update()
     {
         if (dead) return;
+        if (probeStill) { ProbeStill(Time.deltaTime); return; }
         float dt = Time.deltaTime, now = Time.time;
         if (reloadT > 0) { reloadT -= dt; if (reloadT <= 0) ammo = Mag; }
         if (now >= nextLook) { nextLook = now + 0.15f; Look(); }
@@ -861,6 +878,7 @@ public class EnemyAI : Damageable
         // stance: a round just cracked past - he gets small, unless he is running for it
         if (now < duckUntil && alerted && speed <= TacticalS + 0.1f) wantCrouch = true;
         if (wantCrouch && speed > CrouchS) speed = CrouchS;
+        if (Injured && hurtLayer >= 0 && speed > InjuredS) speed = InjuredS;           // wounded: he limps to cover, no faster
         crouchT = Mathf.MoveTowards(crouchT, wantCrouch ? 1 : 0, dt * 4f);
 
         // movement on the navigation map
@@ -974,6 +992,43 @@ public class EnemyAI : Damageable
         anim.SetFloat(VelX, feed.x, 0.14f, dt);
         anim.SetFloat(VelZ, feed.y, 0.14f, dt);
         anim.SetFloat(AnimSpeed, sp > 0.2f ? Mathf.Clamp(sp / clip, 0.5f, 1.35f) : 1f, 0.1f, dt);
+        Layers(dt, sp, sp > 1e-3f ? local.z / sp : 0f, wantCrouch);
+    }
+
+    // the flinch over his upper body fades out; the limp comes in as he walks, wounded and on his feet
+    void Layers(float dt, float sp, float forward, bool crouch)
+    {
+        if (flinchLayer >= 0) { flinchW = Mathf.MoveTowards(flinchW, 0f, dt / flinchFor); anim.SetLayerWeight(flinchLayer, Mathf.SmoothStep(0f, 0.9f, flinchW)); }
+        if (hurtLayer >= 0)
+        {
+            bool limp = Injured && !crouch && sp > 0.12f;
+            if (limp && !injuredCounted) { injuredCounted = true; InjuredSeen++; }
+            hurtW = Mathf.MoveTowards(hurtW, limp ? Mathf.Clamp01(sp / 0.25f) * Mathf.Clamp01(forward * 1.6f - 0.2f) : 0f, dt * 3f);     // walking forward only: sideways its legs would slide
+            anim.SetLayerWeight(hurtLayer, hurtW);
+            anim.SetFloat(HurtSpeedP, Mathf.Clamp(sp / InjuredPace, 0.8f, 2.8f));          // at his own pace: the planted foot stays put
+        }
+    }
+
+    // ---------- held still for a probe's pictures (never in the game) ----------
+    // he thinks nothing and goes nowhere, but aims at probeAim, holds the rifle with both hands (the left on the
+    // handguard by its IK, as in a fight), crouches if told, and walks at probeWalk (local m/s; moved along if probeMove)
+    [HideInInspector] public bool probeStill, probeCrouch, probeMove; [HideInInspector] public Vector3 probeAim; [HideInInspector] public Vector2 probeWalk;
+    public float HurtWeight => hurtW; public float FlinchWeight => flinchW;
+    public Transform ProbeGripL => gripL; public Transform ProbeRifle => rifle;
+    void ProbeStill(float dt)
+    {
+        raised = true; hasAim = true; aimPoint = probeAim; sprinting = false;
+        crouchT = Mathf.MoveTowards(crouchT, probeCrouch ? 1 : 0, dt * 4f);
+        raiseW = Mathf.Lerp(raiseW, 1, 1 - Mathf.Exp(-7 * dt));
+        float sp = probeWalk.magnitude;
+        if (probeMove && sp > 0) transform.position += transform.TransformDirection(new Vector3(probeWalk.x, 0, probeWalk.y)) * dt;
+        if (!anim) return;
+        anim.SetFloat(RaiseP, raiseW); anim.SetBool(CrouchP, probeCrouch);
+        float clip = probeCrouch ? PlayerController.CrouchSpeed : sp > 3f ? PlayerController.RunSpeed : PlayerController.WalkSpeed;
+        var feed = sp > 1e-3f ? probeWalk / sp * (clip * Mathf.Clamp01(sp / (clip * 0.5f))) : Vector2.zero;
+        anim.SetFloat(VelX, feed.x, 0.14f, dt); anim.SetFloat(VelZ, feed.y, 0.14f, dt);
+        anim.SetFloat(AnimSpeed, sp > 0.2f ? Mathf.Clamp(sp / clip, 0.5f, 1.35f) : 1f, 0.1f, dt);
+        Layers(dt, sp, sp > 1e-3f ? probeWalk.y / sp : 0f, probeCrouch);
     }
 
     void Footsteps(float dt)
@@ -1299,8 +1354,14 @@ public class EnemyAI : Damageable
         onHit?.Invoke(this);
         CombatFx.Impact(Surface.Flesh, point, -dir, dir, dmg > 100f);     // red mist and the thud of the hit
         HitFeedback.EnemyHit(point, dir, head, health <= 0);              // his voice, blood on what is behind him
-        if (health <= 0) { Die(dir, head); return; }
+        if (health <= 0) { Die(dir, head, point, dmg); return; }
         float now = Time.time;
+        if (flinchLayer >= 0 && !blastHit)
+        {
+            // the round's blow over his upper body: the head snapped back by one past his face, the body by the rest
+            string fl = head ? (Random.value < 0.5f ? "Face_Punch_Reaction" : "Face_Punch_Reaction_2") : "Hit_Reaction";
+            anim.CrossFadeInFixedTime(fl, 0.05f, flinchLayer, head ? 0.15f : 0.05f); flinchW = 1f; flinchFor = head ? 0.8f : 0.65f; Flinches++;
+        }
         staggerUntil = now + 0.35f; flinchUntil = now + 0.55f; hurtUntil = now + 4f; supp = Mathf.Min(1, supp + 0.5f);
         var ld = transform.InverseTransformDirection(new Vector3(dir.x, 0, dir.z).normalized);           // flinch away from the shot
         hitVP += ld.z * 7f; hitVR += ld.x * 7f;
@@ -1310,7 +1371,19 @@ public class EnemyAI : Damageable
         else { coverCheckT = 0; coverRetryAt = 0; contactUntil = 0; }                                 // caught in the open: find cover now
     }
 
-    void Die(Vector3 dir, bool head)
+    /// <summary>Caught in a blast (a rocket, a grenade, a shell, a car bomb): hurt by it, and if it kills him, thrown
+    /// by it - the ragdoll at once, away from `centre` and up.</summary>
+    public void HitByBlast(float dmg, Vector3 centre)
+    {
+        if (dead) return;
+        blastHit = true; blastFrom = centre;
+        var dir = transform.position + Vector3.up - centre; if (dir.sqrMagnitude < 1e-4f) dir = Vector3.up;
+        Hit(dmg, transform.position + Vector3.up, dir.normalized);
+        blastHit = false;
+    }
+
+    void Die(Vector3 dir, bool head) => Die(dir, head, transform.position + Vector3.up * 1.2f, 30f);
+    void Die(Vector3 dir, bool head, Vector3 point, float dmg)
     {
         dead = true; All.Remove(this);
         if (agent) agent.enabled = false;
@@ -1319,18 +1392,82 @@ public class EnemyAI : Damageable
         HitFeedback.EnemyDied(transform.position, dir, head);
         if (flash) flash.gameObject.SetActive(false);
         if (rifle) { rifle.localPosition = rifleLocalPos; rifle.localRotation = rifleLocalRot; }
-        if (anim) { anim.SetFloat(VelX, 0); anim.SetFloat(VelZ, 0); anim.CrossFade(DeathClip(dir, head), 0.12f); }
+        var moving = Vel; moving.y = 0;
+        if (anim)
+        {
+            anim.SetFloat(VelX, 0); anim.SetFloat(VelZ, 0);
+            if (flinchLayer >= 0) anim.SetLayerWeight(flinchLayer, 0); if (hurtLayer >= 0) anim.SetLayerWeight(hurtLayer, 0);
+            LastDeathClip = blastHit ? "BeHit_FlyUp_inplace" : DeathClip(dir, head, point);
+            anim.CrossFade(LastDeathClip, blastHit ? 0.05f : 0.1f);
+        }
         if (ph) { ph.AddKill(head); StageStats.Kill(transform.position, head, ph.transform); }
+        // a moment of the fall as the clip plays it (he crumples, he is thrown), then the body under physics
+        var rag = EnemyRagdoll.For(gameObject);
+        if (rag)
+        {
+            RagdollDeaths++;
+            Vector3 impulse, inherit;
+            if (blastHit)
+            {
+                BlastDeaths++;
+                var away = transform.position - blastFrom; away.y = 0; away = away.sqrMagnitude > 1e-4f ? away.normalized : -transform.forward;
+                float k = Mathf.Clamp(dmg / 120f, 0.5f, 1.6f);
+                inherit = away * 3.2f * k + Vector3.up * 2.4f * k + moving * 0.5f;
+                impulse = away * 25f * k;
+                point = transform.position + Vector3.up * 1.1f;
+            }
+            else
+            {
+                inherit = moving * 0.8f;
+                impulse = new Vector3(dir.x, Mathf.Clamp(dir.y, -0.2f, 0.2f), dir.z).normalized * Mathf.Clamp(28f + dmg * 0.12f, 28f, 55f);
+            }
+            rag.Track(); rag.Thrown = blastHit;
+            rag.ActivateAfter(blastHit ? 0.1f : 0.28f + Random.value * 0.17f, impulse, point, inherit, () => DropRifle(rag));
+        }
         Destroy(gameObject, 14f);
     }
 
-    string DeathClip(Vector3 dir, bool head)
+    // the rifle out of his hand as he goes down: its own weight, its own fall, still with him when he is still
+    void DropRifle(EnemyRagdoll rag)
+    {
+        if (!rifle || !rifle.gameObject.activeInHierarchy || rag == null) return;
+        // already let go as a pickup (WeaponPickups.DropRifle: its own collider and body, the G key's): it is left to
+        // that, only kept from catching on his limbs
+        var had = rifle.GetComponent<Rigidbody>();
+        if (had || !rifle.IsChildOf(transform))
+        {
+            foreach (var pc2 in rifle.GetComponentsInChildren<Collider>()) foreach (var c in rag.Colliders) if (c) Physics.IgnoreCollision(c, pc2);
+            return;
+        }
+        var b = new Bounds(rifle.position, Vector3.zero); bool any = false;
+        foreach (var r in rifle.GetComponentsInChildren<Renderer>()) { if (!any) { b = r.bounds; any = true; } else b.Encapsulate(r.bounds); }
+        rifle.SetParent(transform, true);
+        var box = new GameObject("rifle collider") { layer = 2 }; box.transform.SetParent(rifle, false);
+        var bc = box.AddComponent<BoxCollider>(); box.transform.rotation = rifle.rotation;
+        var ls = rifle.lossyScale; box.transform.localScale = new Vector3(1f / Mathf.Max(1e-5f, ls.x), 1f / Mathf.Max(1e-5f, ls.y), 1f / Mathf.Max(1e-5f, ls.z));
+        box.transform.position = b.center; bc.size = new Vector3(0.07f, 0.2f, Mathf.Clamp(b.size.magnitude * 0.8f, 0.6f, 1.0f));
+        var rb = rifle.gameObject.AddComponent<Rigidbody>(); if (!rb) return; rb.mass = 3.6f; rb.linearDamping = 0.1f; rb.angularDamping = 0.6f; rb.maxDepenetrationVelocity = 2f;
+        rb.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
+        foreach (var c in rag.Colliders) if (c) Physics.IgnoreCollision(c, bc);
+        if (rag.Hips) { var hb = rag.Hips.GetComponent<Rigidbody>(); if (hb) rb.linearVelocity = hb.linearVelocity; }
+        rag.AddLoose(rb);
+    }
+
+    // the way he goes down by where the round came from and where it struck; the Meshy deaths where the enemy's
+    // controller has them (EnemyMoves), two or three ways each so no two men fall alike
+    string DeathClip(Vector3 dir, bool head, Vector3 point)
     {
         if (Crouched) return "death crouching headshot front";
         var ld = transform.InverseTransformDirection(new Vector3(dir.x, 0, dir.z));
-        if (Mathf.Abs(ld.x) > Mathf.Abs(ld.z)) return "death from right";
+        bool meshy = anim && anim.HasState(0, Animator.StringToHash("dying_backwards"));
+        float r = Random.value;
+        if (Mathf.Abs(ld.x) > Mathf.Abs(ld.z)) return meshy && r < 0.5f ? "Dead" : "death from right";
         if (ld.z > 0) return head ? "death from back headshot" : "death from the back";      // shot from behind
-        return head ? "death from front headshot" : "death from the front";
+        if (!meshy) return head ? "death from front headshot" : "death from the front";
+        bool belly = point.y < transform.position.y + 1.12f;
+        if (head) return r < 0.5f ? "Dead" : "death from front headshot";
+        if (belly) return r < 0.6f ? "Fall_Dead_from_Abdominal_Injury" : "dying_backwards";
+        return r < 0.55f ? "dying_backwards" : r < 0.8f ? "death from the front" : "Fall_Dead_from_Abdominal_Injury";
     }
 
     // ---------- generated sounds and effects ----------

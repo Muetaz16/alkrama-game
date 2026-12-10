@@ -1,0 +1,35 @@
+{
+ "name": "car_suv_wrecked",
+ "cat": "wreck_cars",
+ "src": "car_suv_wrecked",
+ "raw_tris": 7832364,
+ "ground_faces_cut": 0,
+ "loose_dropped": 0,
+ "floaters_dropped": 6,
+ "hard_edges": 20546,
+ "scale": [
+  2.3374,
+  2.3374,
+  2.3374
+ ],
+ "size": [
+  1.945,
+  4.45,
+  1.644
+ ],
+ "body": [
+  1.945,
+  4.45,
+  1.644
+ ],
+ "tris": [
+  12986,
+  3783,
+  1465
+ ],
+ "cover": 1.151,
+ "peak": 1.644,
+ "tex": 2048,
+ "baked": true,
+ "uv_fill": 0.198
+}

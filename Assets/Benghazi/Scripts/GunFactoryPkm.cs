@@ -315,8 +315,13 @@ public static partial class GunFactory
     public static Transform MG(Transform parent, int kind) { var t = kind == 1 ? M249(parent) : PKM(parent); SetSkin(t, MgSkin, MgCamoFull); return t; }      // the player's (and the armoury's): in his finish
 
     // ---- the two optical sights, on a rail on the top cover (the M249's cover has the rail built in) ----
+    // (Round 4, 10 Dec 2026, the owner: "the mounts oversized and tall - low, close to the rail". Every optic's axis
+    //  OpticDrop lower over its rail: the holographic sight's and the red dot's 38.5 mm -> 28.5 mm, a lower-third
+    //  co-witness height as the real ones sit; the 4x on a lower base. Their eye points come down with them)
+    public const float OpticDrop = 0.010f;
     static void MgOptics(Transform cover, bool withRail)
     {
+        const float d = OpticDrop;
         int[] S = { -1, 1 };
         void Rail(Sculpt s) { if (withRail) RailOn(s); }
         // holographic: a low body, the square window at the back of it under a hood
@@ -325,30 +330,32 @@ public static partial class GunFactory
         Emit(o1, withRail ? "pkm holo" : "mg holo", pkOptic, s =>
         {
             Rail(s);
-            s.Box(V3(0, 0.046f, -0.16f), V3(0.044f, 0.02f, 0.1f), 0.003f);
-            s.Cyl(V3(-0.0235f, 0.046f, -0.106f), V3(0.0235f, 0.046f, -0.106f), 0.0098f, 0.0012f, 16);                 // battery cap
-            s.SlabZ(-0.183f, P(-0.0227f, 0.055f, -0.0227f, 0.090f, -0.0185f, 0.096f, 0.0185f, 0.096f, 0.0227f, 0.090f, 0.0227f, 0.055f,
-                0.0197f, 0.055f, 0.0197f, 0.089f, 0.017f, 0.093f, -0.017f, 0.093f, -0.0197f, 0.089f, -0.0197f, 0.055f), 0.038f, 0.0011f);
-            s.Cyl(V3(0.022f, 0.044f, -0.16f), V3(0.0295f, 0.044f, -0.16f), 0.007f, 0.001f, 12);                        // clamp knob
+            s.Box(V3(0, 0.046f - d * 0.5f, -0.16f), V3(0.044f, 0.02f - d, 0.1f), 0.003f);
+            s.Cyl(V3(-0.0235f, 0.046f - d * 0.5f, -0.106f), V3(0.0235f, 0.046f - d * 0.5f, -0.106f), 0.0098f - d * 0.5f, 0.0012f, 16);                 // battery cap
+            // (the hood 2 mm thick, not 3: a thin bezel round the window)
+            s.SlabZ(-0.183f, P(-0.0227f, 0.055f - d, -0.0227f, 0.090f - d, -0.0185f, 0.096f - d, 0.0185f, 0.096f - d, 0.0227f, 0.090f - d, 0.0227f, 0.055f - d,
+                0.0207f, 0.055f - d, 0.0207f, 0.089f - d, 0.0175f, 0.094f - d, -0.0175f, 0.094f - d, -0.0207f, 0.089f - d, -0.0207f, 0.055f - d), 0.038f, 0.0009f);
+            s.Cyl(V3(0.022f, 0.044f - d * 0.5f, -0.16f), V3(0.0295f, 0.044f - d * 0.5f, -0.16f), 0.007f - d * 0.3f, 0.001f, 12);                        // clamp knob
         });
-        Part(o1, cube, holoGlass, new Vector3(0, 0.0745f, -0.172f), new Vector3(0.0394f, 0.037f, 0.0003f), default, "holo window");
-        foreach (int sx in S) Box(o1, rubber, new Vector3(sx * 0.009f, 0.047f, -0.2105f), new Vector3(0.009f, 0.007f, 0.003f), default, "holo button");
-        Node(o1, "Sight1", new Vector3(0, 0.0745f, -0.202f));
+        Part(o1, cube, holoGlass, new Vector3(0, 0.0745f - d, -0.172f), new Vector3(0.0414f, 0.039f, 0.0003f), default, "holo window");
+        foreach (int sx in S) Box(o1, rubber, new Vector3(sx * 0.009f, 0.047f - d * 0.5f, -0.2105f), new Vector3(0.009f, 0.007f - d * 0.3f, 0.003f), default, "holo button");
+        Node(o1, "Sight1", new Vector3(0, 0.0745f - d, -0.202f));
         // red dot: a tube in a ring mount, turrets on top and at the side
         var o2 = Node(cover, "Optic2", lift);
         Emit(o2, withRail ? "pkm reddot" : "mg reddot", pkOptic, s =>
         {
             Rail(s);
-            s.Box(V3(0, 0.045f, -0.16f), V3(0.024f, 0.024f, 0.036f), 0.003f);
+            s.Box(V3(0, 0.045f - d * 0.5f, -0.16f), V3(0.024f, 0.024f - d, 0.036f), 0.003f);
             s.seg = 32;
-            s.Ring(0, 0.0745f, -0.218f, 0.0232f, -0.203f, 0.0232f, -0.203f, 0.0212f, -0.118f, 0.0212f, -0.118f, 0.0236f, -0.102f, 0.0236f, -0.102f, 0.0178f, -0.218f, 0.0178f);
-            s.Ring(0, 0.0745f, -0.174f, 0.0236f, -0.146f, 0.0236f, -0.146f, 0.0205f, -0.174f, 0.0205f);
-            s.Cyl(V3(0, 0.094f, -0.16f), V3(0, 0.104f, -0.16f), 0.0078f, 0.001f, 16);
-            s.Cyl(V3(0.020f, 0.0745f, -0.16f), V3(0.030f, 0.0745f, -0.16f), 0.0078f, 0.001f, 16);
-            s.Cyl(V3(0.012f, 0.052f, -0.128f), V3(0.028f, 0.063f, -0.128f), 0.0085f, 0.001f, 16);
+            // (the tube's bore 39 mm, not 36: its rim at the eye 2 mm, not 5 - a thin bezel on the sights)
+            s.Ring(0, 0.0745f - d, -0.218f, 0.0218f, -0.203f, 0.0218f, -0.203f, 0.0212f, -0.118f, 0.0212f, -0.118f, 0.0232f, -0.102f, 0.0232f, -0.102f, 0.0196f, -0.218f, 0.0196f);
+            s.Ring(0, 0.0745f - d, -0.174f, 0.0232f, -0.146f, 0.0232f, -0.146f, 0.0205f, -0.174f, 0.0205f);
+            s.Cyl(V3(0, 0.094f - d, -0.16f), V3(0, 0.102f - d, -0.16f), 0.0070f, 0.001f, 16);
+            s.Cyl(V3(0.020f, 0.0745f - d, -0.16f), V3(0.028f, 0.0745f - d, -0.16f), 0.0070f, 0.001f, 16);
+            s.Cyl(V3(0.012f, 0.052f - d * 0.7f, -0.128f), V3(0.026f, 0.060f - d * 0.7f, -0.128f), 0.0075f, 0.001f, 16);
         });
-        Part(o2, cyl, dotGlass, new Vector3(0, 0.0745f, -0.107f), new Vector3(0.0356f, 0.0002f, 0.0356f), new Vector3(90, 0, 0), "dot lens");
-        Node(o2, "Sight2", new Vector3(0, 0.0745f, -0.215f));
+        Part(o2, cyl, dotGlass, new Vector3(0, 0.0745f - d, -0.107f), new Vector3(0.0392f, 0.0002f, 0.0392f), new Vector3(90, 0, 0), "dot lens");
+        Node(o2, "Sight2", new Vector3(0, 0.0745f - d, -0.215f));
     }
 
     // a length of Picatinny rail: the bar and its fourteen lugs, raised RailLift above the PKM's cover on two standoffs
@@ -687,13 +694,13 @@ public static partial class GunFactory
     //      low mount clamped to the rail by two thumb nuts on the left ----
     static void AcogOn(Transform cover)
     {
-        const float ay = 0.0745f;
+        const float ay = 0.0745f - OpticDrop;
         int[] S = { -1, 1 };
         var o3 = Node(cover, "Optic3", Vector3.zero);
         Emit(o3, "mg 4x sight", pkOptic, s =>
         {
-            s.Box(V3(0, 0.0415f, -0.162f), V3(0.026f, 0.012f, 0.060f), 0.0018f);                                       // the mount
-            s.Box(V3(0, 0.0520f, -0.162f), V3(0.020f, 0.012f, 0.050f), 0.0025f);
+            s.Box(V3(0, 0.0415f, -0.162f), V3(0.026f, 0.012f, 0.060f), 0.0018f);                                       // the mount (Round 4: its upper block cut to what joins it to the body)
+            s.Box(V3(0, (0.046f + ay - 0.012f) * 0.5f, -0.162f), V3(0.020f, Mathf.Max(0.004f, ay - 0.012f - 0.046f), 0.050f), 0.0015f);
             foreach (float z in new[] { -0.180f, -0.146f }) s.Cyl(V3(-0.020f, 0.040f, z), V3(-0.030f, 0.040f, z), 0.0070f, 0.0010f, 14);   // thumb nuts
             s.seg = 32;
             s.Rev(0, ay, -0.236f, 0.0110f, -0.232f, 0.0160f, -0.212f, 0.0160f, -0.206f, 0.0132f, -0.130f, 0.0132f, -0.112f, 0.0192f, -0.094f, 0.0200f, -0.090f, 0.0186f, -0.090f, 0.0150f);

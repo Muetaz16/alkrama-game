@@ -1,0 +1,35 @@
+{
+ "name": "barrier_a",
+ "cat": "barriers_intact",
+ "src": "barrier_a",
+ "raw_tris": 85146,
+ "ground_faces_cut": 0,
+ "loose_dropped": 0,
+ "floaters_dropped": 0,
+ "hard_edges": 455,
+ "scale": [
+  1.0514,
+  1.0514,
+  1.0514
+ ],
+ "size": [
+  0.694,
+  2.0,
+  1.07
+ ],
+ "body": [
+  0.694,
+  2.0,
+  1.07
+ ],
+ "tris": [
+  2999,
+  1050,
+  300
+ ],
+ "cover": 1.042,
+ "peak": 1.07,
+ "tex": 1024,
+ "baked": true,
+ "uv_fill": 0.699
+}

@@ -1,0 +1,35 @@
+{
+ "name": "barrel_blue_rusty",
+ "cat": "barrels",
+ "src": "barrel_blue_rusty",
+ "raw_tris": 326001,
+ "ground_faces_cut": 0,
+ "loose_dropped": 0,
+ "floaters_dropped": 0,
+ "hard_edges": 382,
+ "scale": [
+  0.4828,
+  0.4823,
+  0.4686
+ ],
+ "size": [
+  0.58,
+  0.58,
+  0.89
+ ],
+ "body": [
+  0.58,
+  0.58,
+  0.89
+ ],
+ "tris": [
+  1000,
+  350,
+  150
+ ],
+ "cover": 0.887,
+ "peak": 0.89,
+ "tex": 1024,
+ "baked": true,
+ "uv_fill": 0.561
+}

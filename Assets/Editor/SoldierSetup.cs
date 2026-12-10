@@ -298,6 +298,7 @@ public static partial class SoldierSetup
         T(crouch, loco, 0.25f).AddCondition(AnimatorConditionMode.IfNot, 0, "Crouch");
         foreach (var d in new[] { "death from the front", "death from the back", "death from right", "death from front headshot", "death from back headshot", "death crouching headshot front" })
             sm.AddState(d).motion = Clip(d);
+        EnemyMoves.Add(ac);                 // the hero's Meshy deaths, the flinch and the limp (EnemyMoves)
         AssetDatabase.SaveAssets();
         return ac;
     }

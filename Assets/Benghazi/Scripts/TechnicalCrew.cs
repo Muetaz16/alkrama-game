@@ -19,11 +19,11 @@ public class SeatedCrew : Damageable
     Animator anim; Transform hips, spine, chest, head, uaL, faL, haL, uaR, faR, haR, ulL, llL, ftL, ulR, llR, ftR;
     bool collidersMade, slumped; float lean; Transform headBox;
     static readonly int VelX = Animator.StringToHash("VelX"), VelZ = Animator.StringToHash("VelZ"), CrouchP = Animator.StringToHash("Crouch"), RaiseP = Animator.StringToHash("Raise");
-    public static int Seated, Killed, Headshots;
+    public static int Seated, Killed, Headshots, LookBodies, WithLook;
     static GameObject prefab;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetStatics() { Seated = Killed = Headshots = 0; prefab = null; thud = doorOpen = doorShut = null; }
+    static void ResetStatics() { Seated = Killed = Headshots = LookBodies = WithLook = 0; prefab = null; thud = doorOpen = doorShut = null; }
 
     static GameObject Prefab()
     {
@@ -43,6 +43,15 @@ public class SeatedCrew : Damageable
             var ag = go.GetComponent<NavMeshAgent>(); if (ag) DestroyImmediate(ag);
             foreach (var t in go.GetComponentsInChildren<Transform>(true).Where(t => t.name == "Rifle").ToList()) Destroy(t.gameObject);
             foreach (var c in go.GetComponentsInChildren<Collider>(true)) c.enabled = false;
+            // one of the enemy characters on him, as on the men in the streets (EnemyLook). EnemyAI's Start puts it on
+            // them; here EnemyAI is gone before it runs, so he kept the bare prefab: the jalabiya never coloured (white)
+            // and stretched over a seated pose it was never skinned for.
+            var body = EnemyLook.Apply(go);
+            if (!body) { var robe = go.GetComponent<EnemyRobe>(); if (robe) robe.Colour(); }
+            foreach (var r in go.GetComponentsInChildren<Renderer>(true))
+                if (r != body) foreach (var m in r.materials) SoldierUniform.Matte(m);
+            LookBodies++;
+            if (body) WithLook++;
         }
         else
         {
@@ -200,31 +209,12 @@ public class SeatedCrew : Damageable
                 if (a) a.rotation = Quaternion.AngleAxis(25f, right) * a.rotation;
             return;
         }
-        var up = seat.up;
-        // the hips on the seat (the hip joints stand about 10 cm above what he sits on)
-        hips.position = seat.position + up * 0.10f - seat.forward * 0.02f;
-        // upright from the waist, a little forward into the gun or the wheel; knocked back for a moment when hit
         lean = Mathf.MoveTowards(lean, 0f, Time.deltaTime * 2.5f);
-        if (spine)
-        {
-            var want = Quaternion.LookRotation(seat.forward, up);
-            var cur = Quaternion.LookRotation(Vector3.ProjectOnPlane(hips.forward, up).sqrMagnitude > 1e-4f ? hips.forward : seat.forward, up);
-            var spineUp = (chest ? chest.position : spine.position) - hips.position;
-            var tilt = Quaternion.FromToRotation(spineUp, Quaternion.AngleAxis(Driver ? 6f : 14f, seat.right) * up);
-            spine.rotation = Quaternion.AngleAxis(-lean * 20f, seat.right) * tilt * spine.rotation;
-        }
-        if (head && Mathf.Abs(headYaw) > 0.1f) head.rotation = Quaternion.AngleAxis(headYaw, up) * head.rotation;
-        // legs: knees up and forward, feet on the floor
-        var knee = seat.forward + up * 0.6f;
-        if (fL && ulL) TwoBone(ulL, llL, ftL, fL.position, knee - seat.right * 0.15f);
-        if (fR && ulR) TwoBone(ulR, llR, ftR, fR.position, knee + seat.right * 0.15f);
-        // arms: hands to the wheel or the gun, elbows down and out
-        if (hL && uaL) TwoBone(uaL, faL, haL, hL.position, -up - seat.right * 0.6f);
-        if (hR && uaR) TwoBone(uaR, faR, haR, hR.position, -up + seat.right * 0.6f);
+        SeatRig.Pose(seat, hL, hR, fL, fR, Driver, lean, headYaw, hips, spine, chest, head, uaL, faL, haL, uaR, faR, haR, ulL, llL, ftL, ulR, llR, ftR);
         if (!collidersMade && !Friendly) MakeColliders();
     }
 
-    static void TwoBone(Transform a, Transform b, Transform c, Vector3 target, Vector3 pole)
+    internal static void TwoBone(Transform a, Transform b, Transform c, Vector3 target, Vector3 pole)
     {
         if (!a || !b || !c) return;
         Vector3 pa = a.position, pb = b.position;
@@ -238,5 +228,72 @@ public class SeatedCrew : Damageable
         var hand = pa + dir * dist;
         a.rotation = Quaternion.FromToRotation(pb - pa, elbow - pa) * a.rotation;
         b.rotation = Quaternion.FromToRotation(c.position - b.position, hand - elbow) * b.rotation;
+    }
+}
+
+// A man posed in a seat after his animation each frame: hips on the seat, upright from the waist and a little forward,
+// feet to the pedals or the footrest, hands to the wheel or the gun's handwheels (two-bone reach). The seated crew
+// (SeatedCrew) and you in the cinematic of taking a truck (on the gunner's seat behind the gun) are put in it alike.
+public static class SeatRig
+{
+    public static void Pose(Transform seat, Transform hL, Transform hR, Transform fL, Transform fR, bool driver, float lean, float headYaw,
+        Transform hips, Transform spine, Transform chest, Transform head, Transform uaL, Transform faL, Transform haL, Transform uaR, Transform faR, Transform haR,
+        Transform ulL, Transform llL, Transform ftL, Transform ulR, Transform llR, Transform ftR)
+    {
+        if (!seat || !hips) return;
+        var up = seat.up;
+        // the hips on the seat (the hip joints stand about 10 cm above what he sits on)
+        hips.position = seat.position + up * 0.10f - seat.forward * 0.02f;
+        // upright from the waist, a little forward into the gun or the wheel; knocked back for a moment when hit
+        if (spine)
+        {
+            var spineUp = (chest ? chest.position : spine.position) - hips.position;
+            var tilt = Quaternion.FromToRotation(spineUp, Quaternion.AngleAxis(driver ? 6f : 14f, seat.right) * up);
+            spine.rotation = Quaternion.AngleAxis(-lean * 20f, seat.right) * tilt * spine.rotation;
+        }
+        if (head && Mathf.Abs(headYaw) > 0.1f) head.rotation = Quaternion.AngleAxis(headYaw, up) * head.rotation;
+        // legs: knees up and forward, feet on the floor
+        var knee = seat.forward + up * 0.6f;
+        if (fL && ulL) SeatedCrew.TwoBone(ulL, llL, ftL, fL.position, knee - seat.right * 0.15f);
+        if (fR && ulR) SeatedCrew.TwoBone(ulR, llR, ftR, fR.position, knee + seat.right * 0.15f);
+        // arms: hands to the wheel or the gun, elbows down and out
+        if (hL && uaL) SeatedCrew.TwoBone(uaL, faL, haL, hL.position, -up - seat.right * 0.6f);
+        if (hR && uaR) SeatedCrew.TwoBone(uaR, faR, haR, hR.position, -up + seat.right * 0.6f);
+    }
+
+    public static void Pose(Animator a, Transform seat, Transform hL, Transform hR, Transform fL, Transform fR, bool driver)
+    {
+        if (!a || !a.isHuman) return;
+        Transform B(HumanBodyBones b) => a.GetBoneTransform(b);
+        var spine = B(HumanBodyBones.Spine);
+        Pose(seat, hL, hR, fL, fR, driver, 0f, 0f, B(HumanBodyBones.Hips), spine, B(HumanBodyBones.Chest) ?? spine, B(HumanBodyBones.Head),
+             B(HumanBodyBones.LeftUpperArm), B(HumanBodyBones.LeftLowerArm), B(HumanBodyBones.LeftHand), B(HumanBodyBones.RightUpperArm), B(HumanBodyBones.RightLowerArm), B(HumanBodyBones.RightHand),
+             B(HumanBodyBones.LeftUpperLeg), B(HumanBodyBones.LeftLowerLeg), B(HumanBodyBones.LeftFoot), B(HumanBodyBones.RightUpperLeg), B(HumanBodyBones.RightLowerLeg), B(HumanBodyBones.RightFoot));
+    }
+
+    /// <summary>How well a seated man sits: hips from the seat, each hand and foot from its place (cm).</summary>
+    public static string Measure(Animator a, Transform seat, Transform hL, Transform hR, Transform fL, Transform fR, out float worst)
+    {
+        worst = 0;
+        if (!a || !seat) return "no body";
+        float D(HumanBodyBones b, Transform t, Vector3 off = default) { var x = a.GetBoneTransform(b); if (!x || !t) return 0; float d = Vector3.Distance(x.position, t.position + off) * 100f; return d; }
+        float hp = D(HumanBodyBones.Hips, seat, seat.up * 0.10f - seat.forward * 0.02f), l = D(HumanBodyBones.LeftHand, hL), r = D(HumanBodyBones.RightHand, hR), fl = D(HumanBodyBones.LeftFoot, fL), fr = D(HumanBodyBones.RightFoot, fR);
+        worst = Mathf.Max(hp, l, r, fl, fr);
+        return $"hips {hp:F0} cm from the seat, hands {l:F0}/{r:F0} cm, feet {fl:F0}/{fr:F0} cm";
+    }
+}
+
+/// <summary>You on the gunner's seat for the rest of the cinematic of taking a truck (your body is hidden once you are
+/// behind the sight): after every other pose of the frame.</summary>
+[DefaultExecutionOrder(2000)]
+public class SeatPose : MonoBehaviour
+{
+    public Transform seat, hL, hR, fL, fR; Animator a;
+    void Start() { a = GetComponentInChildren<Animator>(); }
+    void LateUpdate()
+    {
+        if (!seat) return;
+        transform.SetPositionAndRotation(seat.position, Quaternion.LookRotation(Vector3.ProjectOnPlane(seat.forward, Vector3.up).normalized + Vector3.forward * 1e-4f));
+        SeatRig.Pose(a, seat, hL, hR, fL, fR, false);
     }
 }

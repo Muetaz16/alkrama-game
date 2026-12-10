@@ -1,0 +1,35 @@
+{
+ "name": "bus_wreck_rusty",
+ "cat": "wreck_cars",
+ "src": "bus_wreck_rusty",
+ "raw_tris": 1921774,
+ "ground_faces_cut": 266861,
+ "loose_dropped": 15,
+ "floaters_dropped": 16,
+ "hard_edges": 13625,
+ "scale": [
+  5.8413,
+  5.8413,
+  5.8413
+ ],
+ "size": [
+  3.558,
+  10.2,
+  3.743
+ ],
+ "body": [
+  3.558,
+  10.2,
+  3.743
+ ],
+ "tris": [
+  15590,
+  5598,
+  1784
+ ],
+ "cover": 3.315,
+ "peak": 3.743,
+ "tex": 2048,
+ "baked": true,
+ "uv_fill": 0.235
+}

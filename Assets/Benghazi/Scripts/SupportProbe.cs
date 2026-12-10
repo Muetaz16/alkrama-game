@@ -91,6 +91,13 @@ public class SupportProbe : MonoBehaviour
         if (u) yield return Render("support_btr_coming.png", pc.transform.position + Vector3.up * 2.2f - pc.transform.forward * 3f, u.transform.position + Vector3.up * 1.5f, 50f);
         t0 = Time.time; while (u && !u.Stopped && Time.time - t0 < 40f) yield return null;
         L($"BTR stopped {(u && u.Stopped ? "yes" : "NO")} after {Time.time - t0:F1} s, {(u ? Vector3.Distance(u.transform.position, pc.transform.position) : -1):F0} m from the player - {P(u && u.Stopped)}");
+        if (u)
+        {
+            // where it stood when it stopped, and what its hull was against (a stall on the way shows here)
+            var touching = Physics.OverlapBox(u.transform.position + u.transform.rotation * new Vector3(0, 1.4f, 0), new Vector3(2.1f, 0.9f, 4.5f), u.transform.rotation, ~(1 << 2), QueryTriggerInteraction.Ignore)
+                .Where(c => !c.transform.IsChildOf(u.transform) && !NoClip.IsMan(c)).Select(c => c.transform.parent ? c.transform.parent.name + "/" + c.name : c.name).Distinct().Take(6);
+            L($"   it stopped at {u.transform.position:F0}; against it (hull + 0.5 m): {string.Join(", ", touching)}; {string.Join(" | ", BattleSupport.Log.Trim().Split('\n').Where(x => x.Contains("approach")).Take(1))}");
+        }
         { float te = Time.time; while (!BattleSupport.BtrEntryShot && Time.time - te < 8f) yield return null; }
         L($"BTR entry: the 3-second shot {(BattleSupport.BtrEntryShot ? "played" : "NOT played")} - {P(BattleSupport.BtrEntryShot)}");
         t0 = Time.time; while (BattleSupport.TroopsOut < 8 && Time.time - t0 < 15f) yield return null;

@@ -54,7 +54,7 @@ public static class GunClearance
                     if (!mz) continue;
                     var b = m.body.InverseTransformPoint(mz.position); var dir = (b - a);
                     b += dir.normalized * 0.12f;                                  // the flash hider and a little air
-                    foreach (var (c, s) in cab) if (SegBox(a, b, c, s * 0.5f + Vector3.one * 0.10f)) { hit = true; break; }
+                    foreach (var (c, s) in m.clearance ?? cab) if (SegBox(a, b, c, s * 0.5f + Vector3.one * 0.10f)) { hit = true; break; }
                     if (hit) break;
                 }
                 need = up; if (!hit) break;

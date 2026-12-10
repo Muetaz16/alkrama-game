@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using UnityEngine;
@@ -33,7 +34,8 @@ public class TechProbe : MonoBehaviour
     {
         ThirdPersonCamera.Hold = true; MountedGun.ProbeFree = true; float f0 = cam.fieldOfView; var vm = pc.GetComponent<WeaponController>().View; bool vis = vm && vm.visible; if (vm) vm.visible = false;
         for (int i = 0; i < 3; i++) { cam.transform.position = from; cam.transform.LookAt(at); cam.fieldOfView = fov; yield return new WaitForEndOfFrame(); }
-        ScreenCapture.CaptureScreenshot(Path.Combine(dir, file)); yield return null;
+        // taken now (CaptureScreenshot writes at the end of a later frame - sometimes after the camera went back to him)
+        var tex = ScreenCapture.CaptureScreenshotAsTexture(); File.WriteAllBytes(Path.Combine(dir, file), tex.EncodeToPNG()); Destroy(tex); yield return null;
         cam.fieldOfView = f0; ThirdPersonCamera.Hold = false; MountedGun.ProbeFree = false; if (vm) vm.visible = vis;
     }
     static string Chain(Transform t) { var s = ""; for (var p = t.parent; p; p = p.parent) s += $"{p.name}(s{p.localScale.x:F2},{(p.gameObject.activeSelf ? "on" : "OFF")}) "; return s; }
@@ -175,11 +177,45 @@ public class TechProbe : MonoBehaviour
         bool kpvMain = System.Environment.CommandLine.Contains("-kpvgun");             // the KPV one is the truck taken (the gun view over its cab)
         var zu = Spawn(!kpvMain, pc.transform.position + fwd * 16f, Quaternion.Euler(0, 90, 0) * fwd);
         var kpv = Spawn(kpvMain, pc.transform.position + fwd * 16f - Quaternion.Euler(0, 90, 0) * fwd * 14f, Quaternion.Euler(0, 90, 0) * fwd);
-        L($"spawned: ZU {(zu ? zu.transform.position.ToString("F1") : "NONE")}, KPV {(kpv ? kpv.transform.position.ToString("F1") : "NONE")}; seated crew {SeatedCrew.Seated}");
+        L($"spawned: ZU {(zu ? zu.transform.position.ToString("F1") : "NONE")}, KPV {(kpv ? kpv.transform.position.ToString("F1") : "NONE")}; seated crew {SeatedCrew.Seated}, in an enemy character {SeatedCrew.WithLook} of {SeatedCrew.LookBodies} (characters {EnemyLook.Count})");
         if (!zu) { L("no technical - FAIL"); log.Close(); Application.Quit(1); yield break; }
         zu.ProbeHold(true); if (kpv) kpv.ProbeHold(true);
         foreach (var e in EnemyAI.All.ToList()) if (e && !e.IsDead && Vector3.Distance(e.transform.position, zu.transform.position) < 30f) e.Hit(999f, e.transform.position + Vector3.up, Vector3.forward);
         yield return new WaitForSeconds(1.0f);
+        L($"models: {(GunFactory.MeshyBuilt > 0 ? "the owner's Meshy trucks" : "the drawn trucks")} ({GunFactory.MeshyBuilt} built)");
+        // the frame's time with both trucks in view (VEH_PROCEDURAL=1 gives the drawn ones in the same build, for comparing)
+        {
+            ThirdPersonCamera.Hold = true; MountedGun.ProbeFree = true;
+            var mid = (zu.transform.position + (kpv ? kpv.transform.position : zu.transform.position)) * 0.5f;
+            cam.transform.position = mid - fwd * 2f + zu.transform.forward * 12f + Vector3.up * 3.5f;
+            cam.transform.LookAt(mid + Vector3.up); yield return new WaitForSecondsRealtime(1.0f);
+            var dts = new List<float>(); float t0 = Time.realtimeSinceStartup;
+            while (Time.realtimeSinceStartup - t0 < 4f) { yield return null; dts.Add(Time.unscaledDeltaTime * 1000f); }
+            dts.Sort(); L($"frame time, both trucks in view: mean {dts.Average():F2} ms, median {dts[dts.Count / 2]:F2} ms, 95th {dts[(int)(dts.Count * 0.95f)]:F2} ms over {dts.Count} frames; wheels {VehicleWheels.Ms / Mathf.Max(1, VehicleWheels.Frames):F3} ms a frame");
+            ThirdPersonCamera.Hold = false; MountedGun.ProbeFree = false;
+        }
+        // ---- the eight liveries (the Meshy trucks): each truck in turn on one spot, front and rear three-quarter ----
+        if (System.Environment.CommandLine.Contains("-liveries"))
+        {
+            var spot = zu.transform.position - Quaternion.Euler(0, 90, 0) * fwd * 7f; var face = Quaternion.Euler(0, 90, 0) * fwd;
+            zu.gameObject.SetActive(false); if (kpv) kpv.gameObject.SetActive(false);
+            foreach (bool aa in new[] { false, true })
+                for (int kind = 0; kind < 4; kind++)
+                {
+                    TechnicalModel.ForceKind = kind; var t = Spawn(aa, spot, face); TechnicalModel.ForceKind = -1;
+                    if (!t) { L($"livery {kind} {(aa ? "ZU" : "KPV")}: no room - FAIL"); continue; }
+                    t.ProbeHold(true); yield return new WaitForSeconds(0.5f);
+                    var tt = t.transform; var c = tt.position + Vector3.up * 1.1f; string nm = $"tech_livery_{(aa ? "zu" : "kpv")}_{kind}";
+                    int tr = t.Model.body.GetComponentsInChildren<MeshFilter>().Where(m => m.sharedMesh).Sum(m => (int)(m.sharedMesh.triangles.Length / 3));
+                    var paint = t.Model.body.GetComponentsInChildren<MeshRenderer>().Select(r => r.sharedMaterial ? r.sharedMaterial.name : "-").FirstOrDefault(n => n.Contains(" base"));
+                    L($"livery {kind} {(aa ? "ZU-23-2" : "KPV")}: paint {paint}, {tr} triangles with crew and cab");
+                    yield return Frame(c + tt.forward * 6.2f + tt.right * 4.0f + Vector3.up * 0.6f, c, nm + "_front.png", 50f);
+                    yield return Frame(c - tt.forward * 6.2f - tt.right * 4.0f + Vector3.up * 1.2f, c, nm + "_rear.png", 50f);
+                    Destroy(t.gameObject); yield return null;
+                }
+            zu.gameObject.SetActive(true); if (kpv) kpv.gameObject.SetActive(true);
+            yield return new WaitForSeconds(0.3f);
+        }
         var T = zu.transform; var M = zu.Model;
         int tris = M.body.GetComponentsInChildren<MeshFilter>().Where(m => m.sharedMesh).Sum(m => (int)(m.sharedMesh.triangles.Length / 3));
         L($"ZU technical: {M.body.GetComponentsInChildren<MeshRenderer>().Length} parts, {tris} triangles, shield {M.shield}, wheels {M.wheels?.Length}; driver {(M.driver ? M.driver.name : "none")} ({(M.driver && M.driver.GetComponentInChildren<Animator>() ? "the soldier's model" : "simple figure")}), gunner {(M.gunner ? M.gunner.name : "none")}");
@@ -190,7 +226,21 @@ public class TechProbe : MonoBehaviour
         yield return Frame(C + T.forward * 3.4f - T.right * 1.6f + Vector3.up * 1.0f, M.yaw.position + T.forward * 0.6f, "tech_4_zu_close.png", 45f);
         yield return Frame(T.position + T.forward * 2.3f - T.right * 2.4f + Vector3.up * 0.55f, T.TransformPoint(new Vector3(-0.8f, 0.4f, 1.55f)), "tech_5_wheel.png", 40f);
         yield return Frame(T.TransformPoint(new Vector3(-0.3f, 1.55f, 4.2f)), M.driverSeat.position + Vector3.up * 0.6f, "tech_6_driver_through_windscreen.png", 40f);
+        // the crew close: the gunner on his seat from the side and above, the driver through his side window
+        if (M.gunnerSeat) yield return Frame(M.gunnerSeat.position - T.right * 2.4f - T.forward * 1.4f + Vector3.up * 1.6f, M.gunnerSeat.position + Vector3.up * 0.55f, "tech_6b_gunner_close.png", 42f);
+        if (M.driverSeat) yield return Frame(M.driverSeat.position - T.right * 2.0f + T.forward * 0.5f + Vector3.up * 0.75f, M.driverSeat.position + Vector3.up * 0.55f, "tech_6c_driver_side.png", 45f);
         if (kpv) yield return Frame(kpv.transform.position + Vector3.up + kpv.transform.forward * 5.5f - kpv.transform.right * 4f + Vector3.up * 0.8f, kpv.transform.position + Vector3.up * 1.2f, "tech_7_kpv.png", 50f);
+        // the seated gunners measured on their own seats: hips on the seat, hands on the handwheels/grips, feet on the rests
+        foreach (var (tq, nm) in new[] { (zu, "ZU-23-2"), (kpv, "KPV") })
+        {
+            if (!tq || !tq.Model.gunner || !tq.Model.gunnerSeat) continue; var mm = tq.Model; var ga = mm.gunner.GetComponentInChildren<Animator>();
+            if (!ga) { L($"seat {nm}: the gunner has no humanoid - FAIL"); continue; }
+            string ms = SeatRig.Measure(ga, mm.gunnerSeat, mm.gunnerHandL, mm.gunnerHandR, mm.gunnerFootL, mm.gunnerFootR, out float worst);
+            L($"seat {nm}, the enemy gunner: {ms}; worst {worst:F0} cm - {P(worst < 8f)}");
+            var st = mm.gunnerSeat; var tt = tq.transform;
+            yield return Frame(st.position - tt.right * 3.4f + tt.forward * 0.3f + Vector3.up * 1.5f, st.position + Vector3.up * 0.45f, $"tech_seat_{(tq == zu ? "zu" : "kpv")}_side.png", 40f);
+            yield return Frame(st.position + tt.forward * 2.6f - tt.right * 1.6f + Vector3.up * 1.9f, st.position + Vector3.up * 0.5f, $"tech_seat_{(tq == zu ? "zu" : "kpv")}_front.png", 40f);
+        }
         // the cab from inside: the dashboard, the round wheel, the seats
         {   // the gun and its gunner hidden for this one frame (the barrels swing low over the cab)
             var hid = M.yaw.GetComponentsInChildren<Renderer>().Where(r => r.enabled).ToList();
@@ -271,8 +321,43 @@ public class TechProbe : MonoBehaviour
         if (mg) mg.probePress = true;
         // the cinematic: the gunner heaved over the side, the mate at the door, the driver dragged out
         yield return null; float c0 = Time.time; int cs = 0; float[] at = { 1.25f, 1.75f, 2.5f + 1.0f, 2.5f + 1.6f, 2.5f + 2.2f };
-        while (MountedGun.Cine && Time.time - c0 < 12f) { if (cs < at.Length && Time.time - c0 > at[cs]) { yield return Shot($"tech_cine_{cs + 1}.png"); cs++; } yield return null; }
-        L($"cinematic: {Time.time - c0:F1} s, bodies dropped {MountedGun.BodiesDropped}, the gunner's drop {MountedGun.LastDropHeight:F2} m, door shut again {(M.doorL ? Quaternion.Angle(M.doorL.localRotation, Quaternion.identity) < 1f : false)} - {P(MountedGun.BodiesDropped >= 2 && MountedGun.LastDropHeight > 0.6f && MountedGun.LastDropHeight < 1.1f)}");
+        bool seatDone = false; float[] fall = { 0.95f, 1.2f, 1.45f, 1.75f, 2.2f }; int fs = 0;
+        while (MountedGun.Cine && Time.time - c0 < 12f)
+        {
+            float ct = Time.time - c0;
+            if (cs < at.Length && ct > at[cs]) { yield return Shot($"tech_cine_{cs + 1}.png"); cs++; }
+            // the gunner's fall, four frames from off the truck's side (the cinematic camera left to run between them)
+            if (fs < fall.Length && ct > fall[fs])
+            {
+                var cpos = cam.transform.position; var crot = cam.transform.rotation; float cf = cam.fieldOfView;
+                yield return Frame(T.position - T.right * 5.2f + T.forward * 1.2f + Vector3.up * 1.6f, T.position - T.right * 1.2f + Vector3.up * 0.9f, $"tech_fall_{fs + 1}.png", 50f);
+                cam.transform.SetPositionAndRotation(cpos, crot); cam.fieldOfView = cf; fs++;
+            }
+            // you on the gun's seat, as the cinematic hands you the gun: measured and seen from the side and front
+            if (!seatDone && ct > 2.3f && pc.GetComponent<SeatPose>())
+            {
+                seatDone = true; var pa = pc.GetComponentInChildren<Animator>();
+                string ms = SeatRig.Measure(pa, M.gunnerSeat, M.gunnerHandL, M.gunnerHandR, M.gunnerFootL, M.gunnerFootR, out float worst);
+                L($"seat ZU-23-2, you after the heave: {ms}; worst {worst:F0} cm - {P(worst < 8f)}");
+                var cpos = cam.transform.position; var crot = cam.transform.rotation; float cf = cam.fieldOfView;
+                yield return Frame(M.gunnerSeat.position - T.right * 3.4f + T.forward * 0.3f + Vector3.up * 1.5f, M.gunnerSeat.position + Vector3.up * 0.45f, "tech_seat_you_side.png", 40f);
+                yield return Frame(M.gunnerSeat.position + T.forward * 2.6f - T.right * 1.6f + Vector3.up * 1.9f, M.gunnerSeat.position + Vector3.up * 0.5f, "tech_seat_you_front.png", 40f);
+                cam.transform.SetPositionAndRotation(cpos, crot); cam.fieldOfView = cf;
+            }
+            yield return null;
+        }
+        // where the two bodies came to rest: beside the truck (1.1-1.6 m off its side wanted), never under it
+        foreach (var (rb, who) in new[] { (MountedGun.GunnerBody, "the gunner"), (MountedGun.DriverBody, "the driver") })
+        {
+            if (!rb) { L($"{who}'s body: no ragdoll - FAIL"); continue; }
+            var hp = rb.HipsPos; var lp = T.InverseTransformPoint(hp); float halfW = 0.95f;
+            float off = Mathf.Abs(lp.x) - halfW;
+            bool under = false; foreach (var h in Physics.RaycastAll(hp + Vector3.up * 0.05f, Vector3.up, 2.5f, ~0, QueryTriggerInteraction.Ignore)) if (h.collider.transform.IsChildOf(T)) under = true;
+            var ch = rb.Chest ? rb.Chest.position : hp; bool underC = false; foreach (var h in Physics.RaycastAll(ch + Vector3.up * 0.05f, Vector3.up, 2.5f, ~0, QueryTriggerInteraction.Ignore)) if (h.collider.transform.IsChildOf(T)) underC = true;
+            L($"{who}'s body: hips {off:F2} m off the truck's {(lp.x < 0 ? "left" : "right")} side ({lp.z:F1} m along it), {(hp.y - T.position.y):F2} m up; the truck over his hips {under}, over his chest {underC}; landed {rb.Landed}, frozen {rb.IsFrozen} - {P(!under && !underC && off > 0.3f && off < 2.2f)}");
+        }
+        if (MountedGun.GunnerBody) { var gp = MountedGun.GunnerBody.HipsPos; yield return Frame(gp - T.right * 2.6f + T.forward * 1.6f + Vector3.up * 1.4f, gp + Vector3.up * 0.2f, "tech_fall_rest.png", 50f); }
+        L($"cinematic: {Time.time - c0:F1} s, bodies dropped {MountedGun.BodiesDropped}, the gunner's drop {MountedGun.LastDropHeight:F2} m (heaved over the bed's side: his hips from 1.2-1.5 m), door shut again {(M.doorL ? Quaternion.Angle(M.doorL.localRotation, Quaternion.identity) < 1f : false)} - {P(MountedGun.BodiesDropped >= 2 && MountedGun.LastDropHeight > 0.6f && MountedGun.LastDropHeight < 1.6f)}");
         yield return new WaitForSeconds(0.3f);
         L($"E: on the gun {MountedGun.On}, the camera his {MountedGun.OwnsCamera}, captured {zu.Captured}, driver {(zu.Mate ? zu.Mate.name : "none")}, player controller off {!pc.enabled} - {P(MountedGun.On && zu.Captured)}");
         L($"a commando at the wheel at once: {(zu.Mate ? zu.Mate.name : "NONE")}, he was {MountedGun.DriverFrom:F0} m off (the nearest of the squad {nearMate:F0} m; the old 60 m rule would have {(nearMate >= 0 && nearMate < 60f ? "found him too" : "left the truck with no driver")}) - {P(zu.Mate != null)}");
@@ -284,7 +369,7 @@ public class TechProbe : MonoBehaviour
         int k0 = MountedGun.Kills, h0 = MountedGun.HitsOnMen, rnd0 = MountedGun.Rounds;
         if (mg) mg.probeFire = true;
         float rock = 0;
-        for (float t = 0; t < 3f; t += Time.deltaTime) { if (foe && mg && !foe.IsDead) mg.LayOn(foe.transform.position + Vector3.up * 1.0f); rock = Mathf.Max(rock, GunClearance.Rock(zu.Model)); if (t > 0.5f && t < 0.6f) yield return Shot("tech_13_firing.png"); yield return null; }
+        for (float t = 0; t < 3f; t += Time.deltaTime) { if (foe && mg && !foe.IsDead) mg.LayOn(foe.transform.position + Vector3.up * 1.0f); rock = Mathf.Max(rock, GunClearance.Rock(zu.Model)); if (t > 0.5f && t < 0.6f) yield return Shot("tech_13_firing.png"); if (t > 1.4f && t < 1.5f && zu.Model.muzzleA) { var mz = zu.Model.muzzleA; yield return Frame(mz.position + mz.right * 2.2f - mz.forward * 0.8f + Vector3.up * 0.5f, mz.position + mz.forward * 0.6f, "tech_13c_muzzle.png", 40f); } yield return null; }
         if (mg) mg.probeFire = false;
         L($"the truck on its springs while the gun fires: rocked up to {rock:F1} deg - {P(rock > 0.4f && rock < 3.5f)}");
         // the gun swung right round, level: it must rise over the cab and come down again, never pass through it
@@ -300,7 +385,7 @@ public class TechProbe : MonoBehaviour
                 most = Mathf.Max(most, mg.ShownUp); if (Mathf.Abs(Mathf.DeltaAngle(y, 180f)) < 10f) minSeen = Mathf.Min(minSeen, mg.ShownUp);
                 if (!shotCab && Mathf.Abs(y) < 4f) { shotCab = true; yield return Frame(T.position + T.right * 6.5f + Vector3.up * 2.4f, T.position + Vector3.up * 1.6f, "tech_13b_over_the_cab.png", 50f); }
             }
-            L($"the gun swung 360 deg level: frames through the cab {bad}; over the cab it rose to {most:F0} deg, over the tailgate it stood at {minSeen:F0} deg (lift table: {GunClearance.MinUp(zu.Model, 0):F0} deg ahead, {GunClearance.MinUp(zu.Model, 90):F0} deg abeam) - {P(bad == 0 && most > 3f && minSeen < 2f)}");
+            L($"the gun swung 360 deg level: frames through the cab {bad}; over the cab it rose to {most:F0} deg, over the tailgate it stood at {minSeen:F0} deg (lift table: {GunClearance.MinUp(zu.Model, 0):F0} deg ahead, {GunClearance.MinUp(zu.Model, 90):F0} deg abeam) - {P(bad == 0 && most >= Mathf.Min(3f, GunClearance.MinUp(zu.Model, 0) - 1f) && minSeen < 2f)}");
         }
         L($"3 s on the trigger at a man {(foe ? Vector3.Distance(foe.transform.position, T.position).ToString("F0") : "?")} m off: rounds {MountedGun.Rounds - rnd0}, ammo left {(mg ? mg.Ammo : -1)}, men hit {MountedGun.HitsOnMen - h0}, killed {MountedGun.Kills - k0} - {P(MountedGun.Rounds - rnd0 > 20)}");
         foreach (var e in EnemyAI.All.ToList()) if (e && !e.IsDead && Vector3.Distance(e.transform.position, T.position) < 70f) e.Hit(999f, e.transform.position + Vector3.up, Vector3.forward);

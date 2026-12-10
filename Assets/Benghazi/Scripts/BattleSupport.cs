@@ -165,17 +165,23 @@ public class BattleSupport : MonoBehaviour
         // where it will stop: in the open a little behind the squad and to one side, its gun able to reach over them
         Vector3 stop = player.position - ahead * 14f + side * (Random.value < 0.5f ? -7f : 7f); var rot = Quaternion.LookRotation(ahead);
         if (!Clearance.Find(ref stop, ref rot, BtrHalf, BtrCentre, null, 30f)) { Note("BTR: no open ground for it near the squad"); return false; }
-        // where it comes from: back along the axis of the attack, on the walkable map, with a way to the stop
-        Vector3 from = stop - ahead * 75f; var frot = rot; bool drive = false;
-        if (Clearance.Find(ref from, ref frot, BtrHalf, BtrCentre, null, 40f))
+        // where it comes from: back along the axis of the attack (or a little to either side of it), on the walkable map,
+        // with a way to the stop that its hull can drive - planned as its agent will plan it (off the street pack's
+        // cover where it can be), and the hull swept along it: no barrier, drum or wreck of the pack in the way
+        Vector3 from = stop; var frot = rot; bool drive = false; string tried = "";
+        foreach (float turn in new[] { 0f, 25f, -25f, 50f, -50f })
         {
-            var path = new NavMeshPath();
-            if (NavMesh.CalculatePath(from, stop, NavMesh.AllAreas, path) && path.status == NavMeshPathStatus.PathComplete)
-            {
-                float len = 0; for (int i = 1; i < path.corners.Length; i++) len += Vector3.Distance(path.corners[i - 1], path.corners[i]);
-                drive = len < 160f;
-            }
+            var f0 = stop - Quaternion.Euler(0, turn, 0) * ahead * 75f; var fr0 = rot;
+            if (!Clearance.Find(ref f0, ref fr0, BtrHalf, BtrCentre, null, 40f)) { tried += $" {turn:F0}: no ground;"; continue; }
+            var path = new NavMeshPath(); var filt = new NavMeshQueryFilter { agentTypeID = 0, areaMask = NavMesh.AllAreas }; filt.SetAreaCost(3, 100f);
+            if (!NavMesh.CalculatePath(f0, stop, filt, path) || path.status != NavMeshPathStatus.PathComplete) { tried += $" {turn:F0}: no way;"; continue; }
+            float len = 0; for (int i = 1; i < path.corners.Length; i++) len += Vector3.Distance(path.corners[i - 1], path.corners[i]);
+            if (len >= 160f) { tried += $" {turn:F0}: {len:F0} m;"; continue; }
+            var met = HullMeetsPack(path.corners, stop);
+            if (met != null) { tried += $" {turn:F0}: {met};"; continue; }
+            from = f0; frot = fr0; drive = true; break;
         }
+        if (tried.Length > 0) Note("BTR approach:" + tried);
         if (!drive) { from = stop - ahead * 0.5f; frot = rot; }
         if (drive && path0(from, stop) is Vector3 dir && dir.sqrMagnitude > 0.01f) frot = Quaternion.LookRotation(dir);
         var go = new GameObject("BTR-90 (support)"); go.transform.SetPositionAndRotation(from, frot);
@@ -185,6 +191,29 @@ public class BattleSupport : MonoBehaviour
         TacticalHud.PostRadio(Loc.T("قائد الناقلة", "BTR commander"), Loc.T("ناقلة BTR في الطريق إليكم للإسناد — ثمانية رجال معنا!", "BTR coming up in support - eight men aboard!"));
         RadioAudio.PlayChirp(0.92f);
         return true;
+    }
+    /// <summary>The BTR's hull swept along a path every metre (its last 8 m, the stop Clearance found clear, left out):
+    /// the street pack's piece or the city's street prop (a skip, a kiosk) it would meet (null: none). The city's own kerbs and lamp posts it brushes it has always
+    /// slid by (NoClip); a barrier line or a drum cluster across a narrow way held it until its time ran out.</summary>
+    static string HullMeetsPack(Vector3[] corners, Vector3 stop)
+    {
+        var h = new Vector3(BtrHalf.x, Mathf.Max(0.05f, BtrHalf.y - 0.15f), BtrHalf.z);
+        for (int i = 1; i < corners.Length; i++)
+        {
+            var p0 = corners[i - 1]; var p1 = corners[i]; var dv = p1 - p0; dv.y = 0; float l = dv.magnitude; if (l < 0.05f) continue;
+            var rot = Quaternion.LookRotation(dv / l);
+            for (float s = 0; s <= l; s += 1f)
+            {
+                var g = Vector3.Lerp(p0, p1, s / l); if (Vector3.Distance(g, stop) < 8f) continue;
+                foreach (var col in Physics.OverlapBox(g + rot * (BtrCentre + new Vector3(0, 0.15f, 0)), h, rot, ~(1 << 2), QueryTriggerInteraction.Ignore))
+                {
+                    if (NoClip.IsMan(col) || col.attachedRigidbody) continue;
+                    for (var x = col.transform; x; x = x.parent)
+                        if (x.name.StartsWith("pack ") || (x.parent && (x.parent.name == "Street Pack" || x.parent.name == "Street props"))) return $"{x.name} at {g:F0}";
+                }
+            }
+        }
+        return null;
     }
     static Vector3? path0(Vector3 a, Vector3 b) { var p = new NavMeshPath(); if (!NavMesh.CalculatePath(a, b, NavMesh.AllAreas, p) || p.corners.Length < 2) return null; var d = p.corners[1] - p.corners[0]; d.y = 0; return d; }
 
@@ -798,7 +827,7 @@ public class BattleSupport : MonoBehaviour
         {
             yield return new WaitForSeconds(Random.Range(0.5f, 1.4f));
             var q = p + new Vector3(Random.Range(-6f, 6f), 0.5f, Random.Range(-6f, 6f));
-            CombatFx.Explosion(q); CombatAudio.Explosion(q);
+            CombatFx.Explosion(q, 1.6f); CombatAudio.Explosion(q);
             for (int k = 0; k < 6; k++) CombatFx.Tracer(q, q + (Random.onUnitSphere + Vector3.up * 1.4f).normalized * Random.Range(12f, 30f), false, true);   // rounds cooking off
         }
     }
@@ -864,14 +893,18 @@ public class BtrUnit : MonoBehaviour
         Built = GunFactory.Btr(transform);
         // its body for rounds and for the men to keep out of: the hull, the turret
         var col = new GameObject("Body collider"); col.transform.SetParent(transform, false);
-        var bc = col.AddComponent<BoxCollider>(); bc.center = new Vector3(0, 1.30f, 0.05f); bc.size = new Vector3(3.0f, 1.5f, 7.6f);
-        var tc = col.AddComponent<BoxCollider>(); tc.center = new Vector3(0, 2.20f, 0.30f); tc.size = new Vector3(1.7f, 0.5f, 2.0f);
-        var obs = gameObject.AddComponent<NavMeshObstacle>(); obs.carving = false; obs.shape = NavMeshObstacleShape.Box; obs.center = new Vector3(0, 1.2f, 0); obs.size = new Vector3(3.0f, 2.2f, 7.6f); obs.enabled = !drive;
+        // (the Meshy model's measured off it: hull and turret)
+        Bounds hull = Built.measured ? Built.hullBox : new Bounds(new Vector3(0, 1.30f, 0.05f), new Vector3(3.0f, 1.5f, 7.6f));
+        Bounds tur = Built.measured ? Built.turretBox : new Bounds(new Vector3(0, 2.20f, 0.30f), new Vector3(1.7f, 0.5f, 2.0f));
+        var bc = col.AddComponent<BoxCollider>(); bc.center = hull.center; bc.size = hull.size;
+        var tc = col.AddComponent<BoxCollider>(); tc.center = tur.center; tc.size = tur.size;
+        var obs = gameObject.AddComponent<NavMeshObstacle>(); obs.carving = false; obs.shape = NavMeshObstacleShape.Box;
+        obs.center = new Vector3(0, (hull.max.y + 0.05f) * 0.5f, hull.center.z); obs.size = new Vector3(hull.size.x, hull.max.y - 0.05f, hull.size.z); obs.enabled = !drive;
         engine = SupportAudio.Loop(gameObject, SupportAudio.Diesel, 0.85f, 18f, 500f);
         if (drive)
         {
             agent = gameObject.AddComponent<NavMeshAgent>();
-            agent.speed = 7.5f; agent.acceleration = 3.2f; agent.angularSpeed = 55f; agent.radius = 1.6f; agent.height = 2.6f; agent.stoppingDistance = 1.0f;
+            agent.speed = 7.5f; agent.acceleration = 3.2f; agent.angularSpeed = 55f; agent.radius = 1.6f; agent.height = 2.6f; agent.stoppingDistance = 1.0f; KeepOffCover(agent);
             agent.obstacleAvoidanceType = ObstacleAvoidanceType.LowQualityObstacleAvoidance; agent.autoBraking = true;
             agent.Warp(transform.position); agent.SetDestination(stop);
             arriveBy = Time.time + 32f;
@@ -883,6 +916,11 @@ public class BtrUnit : MonoBehaviour
         nextBurst = nextCoax = Time.time + 999f;
         if (!drive) { entered = true; boss.StartCoroutine(boss.BtrEntry(this)); }
     }
+
+    /// <summary>The street pack's cover (CityDetail.StreetPack) lies in the walkable map's "Cover" area, a band 2 m
+    /// round each piece: the hull keeps out of it unless there is no other way (a man's shortest way squeezes between
+    /// two barriers, where the hull would stall against them).</summary>
+    static void KeepOffCover(NavMeshAgent a) { a.SetAreaCost(3, 100f); }
 
     void Arrive()
     {
@@ -956,7 +994,7 @@ public class BtrUnit : MonoBehaviour
         Advancing = true;
         var obs = GetComponent<NavMeshObstacle>(); if (obs) obs.enabled = false;
         if (!agent) agent = gameObject.AddComponent<NavMeshAgent>();
-        agent.enabled = true; agent.radius = 1.6f; agent.height = 2.6f; agent.angularSpeed = 25f; agent.acceleration = 0.9f; agent.speed = speed; agent.stoppingDistance = 0.8f; agent.autoBraking = true;
+        agent.enabled = true; agent.radius = 1.6f; agent.height = 2.6f; agent.angularSpeed = 25f; agent.acceleration = 0.9f; agent.speed = speed; agent.stoppingDistance = 0.8f; agent.autoBraking = true; KeepOffCover(agent);
         agent.obstacleAvoidanceType = ObstacleAvoidanceType.NoObstacleAvoidance;
         agent.Warp(transform.position); agent.isStopped = false; agent.SetDestination(to);
         float t0 = Time.time, limit = Vector3.Distance(transform.position, to) / speed + 10f;
@@ -1066,7 +1104,7 @@ public class BtrUnit : MonoBehaviour
     {
         var obs = GetComponent<NavMeshObstacle>(); if (obs) obs.enabled = false;
         if (!agent) agent = gameObject.AddComponent<NavMeshAgent>();
-        agent.enabled = true; agent.radius = 1.6f; agent.height = 2.6f; agent.angularSpeed = 30f; agent.acceleration = 1.8f; agent.speed = top; agent.stoppingDistance = 1.0f; agent.autoBraking = true;
+        agent.enabled = true; agent.radius = 1.6f; agent.height = 2.6f; agent.angularSpeed = 30f; agent.acceleration = 1.8f; agent.speed = top; agent.stoppingDistance = 1.0f; agent.autoBraking = true; KeepOffCover(agent);
         agent.obstacleAvoidanceType = ObstacleAvoidanceType.LowQualityObstacleAvoidance; agent.avoidancePriority = 10;
         agent.Warp(transform.position); agent.updateRotation = false; agent.isStopped = false; agent.SetDestination(to);
         bool reverse = Vector3.Dot((to - transform.position).normalized, transform.forward) < -0.3f;
@@ -1152,7 +1190,7 @@ public class BtrUnit : MonoBehaviour
         {
             if (CarDamage.Hit(h, dir, true) == CarDamage.None) CombatFx.Impact(h, dir, true);
             // the high-explosive round: a small burst where it lands - men within two metres or so
-            if (BattleSupport.BtrRounds % 2 == 0 || atFacade) { CombatFx.Explosion(end - dir * 0.3f); CombatAudio.Explosion(end); }
+            if (BattleSupport.BtrRounds % 2 == 0 || atFacade) { CombatFx.Explosion(end - dir * 0.3f, 1.5f); CombatAudio.Explosion(end); }
             for (int i = EnemyAI.All.Count - 1; i >= 0; i--)
             {
                 var e = EnemyAI.All[i]; if (!e || e.IsDead) continue;
@@ -1178,7 +1216,7 @@ public class BtrUnit : MonoBehaviour
     public void Hit(bool final)
     {
         if (Wrecked) return;
-        CombatFx.Explosion(transform.position + Vector3.up * 1.6f);
+        CombatFx.Explosion(transform.position + Vector3.up * 1.6f, 1.6f);
         if (!final) { burstLeft = 0; nextBurst = Time.time + 999f; return; }
         Wrecked = true;
         if (engine) engine.Stop();

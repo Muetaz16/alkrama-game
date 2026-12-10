@@ -72,7 +72,7 @@ public class ViewModel : MonoBehaviour
     // and the axis are the same, so what is on the axis in one is on the axis in the other: the front post on the
     // sights is on the crosshair in both. The gun camera's field of view follows the world's in proportion (the aim's
     // zoom, the sprint's widening). -onecamera: the old way, for a comparison.
-    public const int ArmsLayer = 30; public const float ViewNear = 0.01f; public static float ViewFov => HG(51, 48f); public static bool OneCamera;      // (38, 9 Dec 2026: beside the modern shooter's pictures at 42 the guns stood a fifth smaller and further off)
+    public const int ArmsLayer = 30; public const float ViewNear = 0.01f; public static float ViewFov => HG(51, 54f); public static float AdsViewFov => HG(140, 44f); public static bool OneCamera;      // (Round 4, 10 Dec 2026, the owner beside the modern shooter's pictures: at 48 the AK stood oversized - the gun camera wider at the ready, 54 deg, a slim gun with its handguard and the support hand in sight; narrower on the sights, 44 deg, the sight picture large and its bezel thin. The world keeps its own 52 and its aim zoom)      // (38, 9 Dec 2026: beside the modern shooter's pictures at 42 the guns stood a fifth smaller and further off)
     Camera vmCam;
     /// <summary>The camera the gun and the arms are drawn by (the world's when there is only one).</summary>
     public Camera ViewCamera => vmCam ? vmCam : cam;
@@ -472,17 +472,43 @@ public class ViewModel : MonoBehaviour
     {
         return SunkInTris(gunTris[w], q, out surface);
     }
+    sealed class TriBounds { public Vector3[] c; public float[] r; public int n; }
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<System.Collections.Generic.List<(Vector3 a, Vector3 b, Vector3 c, int mesh)>, TriBounds> triBounds = new System.Runtime.CompilerServices.ConditionalWeakTable<System.Collections.Generic.List<(Vector3 a, Vector3 b, Vector3 c, int mesh)>, TriBounds>();
+    static TriBounds TriBoundsOf(System.Collections.Generic.List<(Vector3 a, Vector3 b, Vector3 c, int mesh)> tris)
+    {
+        if (triBounds.TryGetValue(tris, out var bd) && bd.n == tris.Count) return bd;
+        if (bd != null) triBounds.Remove(tris);
+        bd = new TriBounds { c = new Vector3[tris.Count], r = new float[tris.Count], n = tris.Count };
+        for (int i = 0; i < tris.Count; i++)
+        {
+            var t = tris[i]; var m = (t.a + t.b + t.c) / 3f; bd.c[i] = m;
+            bd.r[i] = Mathf.Sqrt(Mathf.Max((t.a - m).sqrMagnitude, Mathf.Max((t.b - m).sqrMagnitude, (t.c - m).sqrMagnitude))) + 1e-5f;
+        }
+        triBounds.Add(tris, bd); return bd;
+    }
     static float SunkInTris(System.Collections.Generic.List<(Vector3 a, Vector3 b, Vector3 c, int mesh)> tris, Vector3 q, out Vector3 surface)
     {
         surface = q; if (tris == null) return 0f;
-        float best = 9f;
-        foreach (var tr in tris) { var c = ClosestOnTri(q, tr.a, tr.b, tr.c); float d = (c - q).sqrMagnitude; if (d < best) { best = d; surface = c; } }
+        // (Round 4 cost: every triangle tested exactly was 5 ms a frame while the palm learns its seat - 1.5 s after each change
+        //  of gun, optic or shoulder. Each triangle now has a bounding sphere, kept with its list: a triangle whose sphere is
+        //  further than the best so far, or off the ray, is passed over without the exact test. The same answers, ~5x fewer tests)
+        var bd = TriBoundsOf(tris); var cs = bd.c; var rs = bd.r;
+        float best = 9f, bestR = 3f;
+        for (int i = 0; i < tris.Count; i++)
+        {
+            float far = bestR + rs[i]; if ((q - cs[i]).sqrMagnitude > far * far) continue;
+            var tr = tris[i]; var c = ClosestOnTri(q, tr.a, tr.b, tr.c); float d = (c - q).sqrMagnitude; if (d < best) { best = d; bestR = Mathf.Sqrt(d); surface = c; }
+        }
         best = Mathf.Sqrt(best); if (best > 0.04f) return 0f;
         var votes = new System.Collections.Generic.Dictionary<int, int>(); var cross = new System.Collections.Generic.Dictionary<int, int>();
         foreach (var dir in parityDirs)
         {
             cross.Clear();
-            foreach (var tr in tris) if (RayTri(q, dir, tr.a, tr.b, tr.c)) cross[tr.mesh] = (cross.TryGetValue(tr.mesh, out var c) ? c : 0) + 1;
+            for (int i = 0; i < tris.Count; i++)
+            {
+                var wv = cs[i] - q; float t = Vector3.Dot(wv, dir), r = rs[i]; if (t < -r || wv.sqrMagnitude - t * t > r * r) continue;      // (its sphere behind the point or off the ray)
+                var tr = tris[i]; if (RayTri(q, dir, tr.a, tr.b, tr.c)) cross[tr.mesh] = (cross.TryGetValue(tr.mesh, out var c) ? c : 0) + 1;
+            }
             foreach (var kv in cross) if ((kv.Value & 1) == 1) votes[kv.Key] = (votes.TryGetValue(kv.Key, out var c2) ? c2 : 0) + 1;
         }
         foreach (var kv in votes) if (kv.Value >= 2) return best;
@@ -1286,7 +1312,7 @@ public class ViewModel : MonoBehaviour
     //  block the view, and the gun turned only 5-7 deg off the line of sight - the butt really between the ball of the
     //  shoulder and the cheek, so the muzzle is at the level of the eyes. So the turn is set (ReadyYaw, deg; 0 = solved from
     //  ReadyFrontX as before) and the pitch puts the muzzle's end at ReadyMuzzleY on the screen (-1 bottom .. 1 top))
-    public static float ReadyYaw = 1.5f, ReadyMuzzleY = -0.04f, ReadyRoll = 1.0f; Vector3 readyRot;      // screen: -1 bottom .. 1 top; the front end across
+    public static float ReadyYaw = 5f, ReadyMuzzleY = -0.04f, ReadyRoll = 3f; Vector3 readyRot;      // (Round 4, 10 Dec 2026: 1.5 / 1.0 -> 5 / 3: the gun turned in and canted as the modern shooter's, both back to 0 on the sights)      // screen: -1 bottom .. 1 top; the front end across
     // (9 Dec 2026, the owner, his game beside the shooter's machine gun: "the eye over the place where the receiver cover meets
     //  the stock, the whole cover in the bottom right, from its front to its end, and of the stock only about 1 % where it meets
     //  the receiver at the very bottom edge - not pushed back until the cover is cut off (the AK), not a long stock (the PKM)".
@@ -1299,7 +1325,7 @@ public class ViewModel : MonoBehaviour
     //  scope's eye end and its cheek-rest stock is tall: with the others' numbers a quarter of the screen was stock, or the
     //  scope came to the eye - so its cover end goes out to the right edge and lower, its muzzle further right (the gun
     //  farther off), and the stock falls below the frame.)
-    public static float ReadyButtZMax = 0.04f; public static bool ReadyOnCover = true; public static Vector2 ReadyCoverAt = new Vector2(0.82f, -0.16f); public static float ReadyCoverFrontX = 0.08f;
+    public static float ReadyOpticOut = 0.06f, ReadyOpticFrontX = 0.10f; public static float ReadyButtZMax = 0.04f; public static bool ReadyOnCover = true; public static Vector2 ReadyCoverAt = new Vector2(0.82f, -0.16f); public static float ReadyCoverFrontX = 0.08f;
     // (9 Dec 2026, the owner: the other rifles of the armory too - the AK-74, the FAL, the G36 have their own receivers.) So
     // the cover end is found on each gun as it is built, off its own top line: going back from the iron rear sight in 1 cm
     // steps, until the top has dropped to the stock (below). The SVD: its sight is the scope's eye end, the top
@@ -1313,13 +1339,14 @@ public class ViewModel : MonoBehaviour
         if (coverFor[w] == m) return coverEnd[w];
         coverFor[w] = m;
         if (w == Sniper) return coverEnd[w] = sight[w] + new Vector3(0, -0.067f, -0.02f);
-        if (w == AK && GunFactory.G36) return coverEnd[w] = sight[w] + new Vector3(0, -HG(117, 0.01f), -HG(116, 0.17f));      // (the G36: its sight is in the carry handle, whose top runs back level 16 cm from it and then falls to the stock)
+        if (w == AK && GunFactory.G36) return coverEnd[w] = IronRear(w) + new Vector3(0, -HG(117, 0.01f), -HG(116, 0.17f));      // (Round 4: off its iron rear sight - with an optic on, sight[] is the optic's eye point, and the cover end went back with it: the G36 9 %)      // (the G36: its sight is in the carry handle, whose top runs back level 16 cm from it and then falls to the stock)
         var sn = GunFactory.Find(m, "Sight"); Vector3 rs = w == AK && rifleOptic > 0 && sn ? m.InverseTransformPoint(sn.position) : sight[w];      // (the iron rear sight: with an optic on, sight[] is the optic's eye point)
         const int n = 70; var top = new float[n]; for (int k = 0; k < n; k++) top[k] = float.NegativeInfinity; bool any = false;
         foreach (var mf in m.GetComponentsInChildren<MeshFilter>(false))
         {
             var mesh = mf.sharedMesh; var r = mf.GetComponent<Renderer>(); if (!mesh || !r || !r.enabled || !mesh.isReadable) continue;
             if (r.gameObject.layer != GunLayer && r.gameObject.layer != m.gameObject.layer) continue;
+            if (OpticPart(mf.transform, m)) continue;      // (Round 4: the receiver's own top - not an optic or its mount, which would set it by whichever was on first)
             var tm = m.worldToLocalMatrix * mf.transform.localToWorldMatrix;
             foreach (var v in mesh.vertices)
             {
@@ -1362,7 +1389,7 @@ public class ViewModel : MonoBehaviour
         // (owner, 9 Dec 2026: "no more than 22 %; the guns look huge in play" - all of them lower again, 0.07 -> 0.20 of the
         //  half-height: 13-22 % of the screen from either shoulder, their top under the middle. Pushed deeper instead they hardly
         //  shrank - the support arm reached on after them. The SVD and the G36, already small, keep the drop they had)
-        float low = HG(91, 0.20f) + (sv ? HG(92, 0.13f) : w == AK && GunFactory.G36 ? HG(93, 0.03f) : w == PKM && mgKind == 1 ? HG(94, 0.10f) : 0f);
+        float low = HG(91, 0.20f) + (sv ? HG(92, 0.08f) : w == AK && GunFactory.G36 ? HG(93, -0.02f) : w == PKM ? (mgKind == 1 ? HG(94, -0.05f) : HG(150, -0.05f)) : 0f);      // (Round 4: the SVD 0.13 -> 0.08, the G36 0.03 -> -0.02, the M249 0.10 -> -0.05 and the PKM 0 -> -0.05 (the fit lowers each as far as its sight needs) - at the wider 54 deg they stood 12.7-15.8 %, under their bands)
         // (every gun on the left shoulder - where the support arm crosses the picture from the right - a little lower again: they
         //  stood 2-3 points over the 22 %. The AK-47 lower still put its handguard out of the support hand's reach: palm 30 mm off)
         low += Mathf.SmoothStep(0, 1, (1 - shoulderT) * 0.5f) * HG(136, 0.05f);
@@ -1371,8 +1398,31 @@ public class ViewModel : MonoBehaviour
         if (w == AK && GunFactory.Rifle == GunFactory.RifleAk47) { cx += HG(137, 0.16f) * th; cy -= HG(138, 0.07f) * tv; fy -= HG(138, 0.07f) * tv; }
         cy -= low * tv; fy -= low * tv;
         float yaw = HG(26, ReadyYaw), roll = HG(23, ReadyRoll);
+        // (Round 4, 10 Dec 2026, the owner's pictures: the AK's side optic and its mount across the crosshair and up to the top
+        //  edge, the PKM's red dot at 85 % of the height. The places above were set on the guns' own top lines and knew
+        //  nothing of what stands on them. Now the pose is checked on the screen against the gun's real outline - the optic
+        //  and its mount in it - and moved, lower and further out, until the crosshair's box is clear, the top under its
+        //  line and the optic out of the middle: once for each gun, optic and shoulder, then kept)
+        if (w == PKM) fx += (mgKind == 1 && HasOptic(w) ? HG(153, -0.04f) : HG(151, -0.08f)) * th;      // (the M249 with an optic half as near: at -0.08 the fit had to push it 7.5 % out again on the left shoulder and the hand lost the handguard)      // (Round 4: the machine guns' muzzle less far out, the gun nearer - its butt 8 cm before the eye, not 21: at 54 deg they stood 15 %, under their 16-22 % band; 0.1 out made it 13.4 %, 0.1 in 18.5-20.9 %)
+        if (SideMountOptic(w)) fx += HG(147, ReadyOpticFrontX) * th;      // (with an optic: the muzzle further out too - it, not the butt, held the gun near)
+        var adj = FitFor(w, cx, cy, fx, fy, yaw, roll, ce, dm, tv, th);
+        cx += adj.x * th; fx += adj.x * th; cy -= adj.y * tv; fy -= adj.y * tv;
+        var (C, rot) = SolveCover(w, cx, cy, fx, fy, yaw, roll, ce, dm);
+        readyRot = rot;
+        return (C - Quaternion.Euler(rot) * ce, rot);
+    }
+    // (the AK-47's and the AK-74's optics on the side mount, over the receiver a hand from the eye; the FAL's and the G36's
+    //  stand on the top cover and the handle, further forward: theirs keep the irons' depth - out with them, the G36 was 9 %)
+    bool SideMountOptic(int w) => w == AK && rifleOptic > 0 && (GunFactory.Rifle == GunFactory.RifleAk47 || GunFactory.Rifle == GunFactory.RifleAk74);
+    (Vector3, Vector3) SolveCover(int w, float cx, float cy, float fx, float fy, float yaw, float roll, Vector3 ce, Vector3 dm)
+    {
         Vector3 rot = Vector3.zero, C = Vector3.zero;
-        float zlo = 0.06f, zhi = 0.9f;
+        float zlo = 0.06f, zhi = 0.9f, bmax = w == AK && GunFactory.G36 ? HG(115, ReadyButtZMax) : HG(52, ReadyButtZMax);
+        // (Round 4: a rifle with an optic on it held a little further out - the optic stands over the receiver, a hand from the
+        //  eye, and kept at the irons' depth it had to come down half the screen to clear the middle, the handguard out of the
+        //  support hand's reach. Further out it is smaller, comes down less, and the hand still reaches)
+        if (SideMountOptic(w)) bmax += HG(146, ReadyOpticOut);
+        if (w == PKM && mgKind == 0) bmax += HG(149, -0.03f);      // (Round 4: the PKM's butt 3 cm nearer - at the wider view it stood 15 %, under the machine guns' 16-22)
         for (int it = 0; it < 22; it++)
         {
             float zc = (zlo + zhi) * 0.5f; C = new Vector3(cx * zc, cy * zc, zc);
@@ -1389,17 +1439,135 @@ public class ViewModel : MonoBehaviour
             //  go further forward than ReadyButtZMax comes nearer instead, and its muzzle goes on out past the edge, as the modern
             //  shooter's machine gun does)
             var Bz = C + Quaternion.Euler(rot) * (butt[w] - ce);
-            if (Mz.x / Mz.z > fx || Bz.z > (w == AK && GunFactory.G36 ? HG(115, ReadyButtZMax) : HG(52, ReadyButtZMax))) zhi = zc; else zlo = zc;          // the further out the cover end, the further right the muzzle
+            if (Mz.x / Mz.z > fx || Bz.z > bmax) zhi = zc; else zlo = zc;          // the further out the cover end, the further right the muzzle
         }
-        readyRot = rot;
-        return (C - Quaternion.Euler(rot) * ce, rot);
+        return (C, rot);
+    }
+    // ---- the gun's outline for the fit: its points (gun space) - every few vertices and the middles and edges of its
+    //      triangles, so a long barrel side is not missed - and which of them are the optic or its mount ----
+    public static float FitTopIron = 0.495f, FitTopOptic = 0.575f, FitOpticX = 0.605f, FitCross = 0.105f, FitStep = 0.015f;
+    readonly Vector3[][] silP = new Vector3[Slots][]; readonly bool[][] silOpt = new bool[Slots][]; readonly Transform[] silFor = new Transform[Slots]; readonly int[] silKey = new int[Slots];
+    readonly Transform[] fitFor = new Transform[Slots]; readonly int[] fitKey = new int[Slots]; readonly Vector2[] fitAdj = new Vector2[Slots];
+    readonly string[] fitDbg = new string[Slots]; static readonly System.Diagnostics.Stopwatch fitWatch = new System.Diagnostics.Stopwatch(); public static float FitMs; public static int FitRuns;
+    public string FitDebug => Shown >= 0 && Shown < Slots ? fitDbg[Shown] : "-";
+    int OpticKey(int w) => w == AK ? rifleOptic + 10 * GunFactory.Rifle : w == PKM ? pkmOptic + 10 * mgKind : w == Sniper ? 1 : 0;
+    bool HasOptic(int w) => w == Sniper || (w == AK && rifleOptic > 0) || (w == PKM && pkmOptic > 0);
+    static bool OpticPart(Transform t, Transform m)
+    {
+        for (; t && t != m; t = t.parent)
+        {
+            string n = t.name;
+            if (n == "rifle optics" || n == "rifle mount" || n == "Optic1" || n == "Optic2" || n == "Optic3" || n.Contains("pso") || n.Contains("eyecup") || n.Contains("scope")) return true;
+        }
+        return false;
+    }
+    void Silhouette(int w)
+    {
+        var m = model[w]; int key = OpticKey(w);
+        if (silFor[w] == m && silKey[w] == key && silP[w] != null) return;
+        silFor[w] = m; silKey[w] = key;
+        var pts = new System.Collections.Generic.List<Vector3>(8000); var opt = new System.Collections.Generic.List<bool>(8000);
+        foreach (var r in m.GetComponentsInChildren<Renderer>(false))
+        {
+            if (!r.enabled || !(r is MeshRenderer)) continue;
+            if (muzzle[w] && r.transform.IsChildOf(muzzle[w])) continue;          // (the flash)
+            bool o = OpticPart(r.transform, m);
+            var mf = r.GetComponent<MeshFilter>(); var mesh = mf ? mf.sharedMesh : null;
+            var tm = m.worldToLocalMatrix * r.transform.localToWorldMatrix;
+            if (mesh && mesh.isReadable)
+            {
+                var vs = mesh.vertices; var ts = mesh.triangles;
+                int vstep = Mathf.Max(1, vs.Length / 1200), tstep = Mathf.Max(1, ts.Length / 3 / 1200);
+                for (int i = 0; i < vs.Length; i += vstep) { pts.Add(tm.MultiplyPoint3x4(vs[i])); opt.Add(o); }
+                for (int i = 0; i + 2 < ts.Length; i += 3 * tstep)
+                {
+                    Vector3 a = vs[ts[i]], b = vs[ts[i + 1]], c = vs[ts[i + 2]];
+                    pts.Add(tm.MultiplyPoint3x4((a + b + c) / 3f)); pts.Add(tm.MultiplyPoint3x4((a + b) * 0.5f)); pts.Add(tm.MultiplyPoint3x4((b + c) * 0.5f)); pts.Add(tm.MultiplyPoint3x4((a + c) * 0.5f));
+                    opt.Add(o); opt.Add(o); opt.Add(o); opt.Add(o);
+                }
+            }
+            else if (mesh)
+            {
+                var b = mesh.bounds; for (int k = 0; k < 8; k++) { pts.Add(tm.MultiplyPoint3x4(new Vector3((k & 1) != 0 ? b.max.x : b.min.x, (k & 2) != 0 ? b.max.y : b.min.y, (k & 4) != 0 ? b.max.z : b.min.z))); opt.Add(o); }
+            }
+        }
+        // (at most 9000 points: the M249 gave 100 000, and the fit looks at them all up to 40 times - a hitch on taking it up)
+        int stride = Mathf.Max(1, Mathf.CeilToInt(pts.Count / 9000f)), nKeep = (pts.Count + stride - 1) / stride;
+        silP[w] = new Vector3[nKeep]; silOpt[w] = new bool[nKeep];
+        for (int i = 0, j = 0; i < pts.Count; i += stride, j++) { silP[w][j] = pts[i]; silOpt[w][j] = opt[i]; }
+    }
+    /// <summary>The pose's own check on the screen (viewport, right shoulder; the left's outline mirrored, since the gun is
+    /// placed as a mirror but is not itself one - the AK's side mount is on its left): the top of the gun, the optic's edge
+    /// nearest the middle and its top, and whether any of it is in the crosshair's box.</summary>
+    (float top, float optX, float optTop, bool cross) Look(int w, Vector3 C, Vector3 rot, Vector3 ce, float tv, float th, float side)
+    {
+        var q = Quaternion.Euler(rot); float top = 0, optX = 2, optTop = 0, fc = HG(144, FitCross); bool cross = false; var P = silP[w]; var O = silOpt[w];
+        for (int i = 0; i < P.Length; i++)
+        {
+            var g = P[i]; g.x *= side;
+            var c = C + q * (g - ce); if (c.z < 0.02f) continue;
+            float vx = 0.5f + 0.5f * c.x / (c.z * th), vy = 0.5f + 0.5f * c.y / (c.z * tv);
+            if (vx < 0 || vx > 1 || vy < 0) continue;
+            if (vy > top) top = vy;
+            if (Mathf.Abs(vx - 0.5f) < fc && Mathf.Abs(vy - 0.5f) < fc) cross = true;
+            if (O[i]) { if (vx < optX) optX = vx; if (vy > optTop) optTop = vy; }
+        }
+        return (top, optX, optTop, cross);
+    }
+    Vector3 FitTable(int w, Vector3 pos, Vector3 rot, float tv, float th)
+    {
+        float side = shoulderT >= 0 ? 1 : -1;
+        int key = (OpticKey(w) * 31 + (side > 0 ? 1 : 2)) * 1009 + Mathf.RoundToInt(tv * 1000) * 7 + Mathf.RoundToInt(th * 1000);
+        if (fitFor[w] == model[w] && fitKey[w] == key) return new Vector3(fitAdj[w].y * 0.8f, -fitAdj[w].y, -HG(148, 0.03f));
+        fitFor[w] = model[w]; fitKey[w] = key; fitWatch.Restart(); FitRuns++; Silhouette(w);
+        float topMax = HG(141, FitTopIron), d = 0; int it = 0; (float top, float optX, float optTop, bool cross) f = default;
+        for (; it < 40; it++)
+        {
+            f = Look(w, pos + new Vector3(d * 0.8f, -d, -HG(148, 0.03f)), rot, Vector3.zero, tv, th, side);
+            if (!(f.top > topMax || f.cross)) break;
+            d += 0.003f;
+        }
+        fitWatch.Stop(); FitMs = (float)fitWatch.Elapsed.TotalMilliseconds;
+        fitDbg[w] = $"fit (table pose): {FitMs:F1} ms, {silP[w].Length} points, {it} steps, lowered {d * 100:F1} cm, out {d * 80:F1} cm, nearer {HG(148, 0.03f) * 100:F0} cm; top {f.top:F3} crosshair {(f.cross ? "TOUCHED" : "clear")}";
+        fitAdj[w] = new Vector2(0, d); return new Vector3(d * 0.8f, -d, -HG(148, 0.03f));
+    }
+    Vector2 FitFor(int w, float cx, float cy, float fx, float fy, float yaw, float roll, Vector3 ce, Vector3 dm, float tv, float th)
+    {
+        float side = shoulderT >= 0 ? 1 : -1;
+        int key = (OpticKey(w) * 31 + (side > 0 ? 1 : 2)) * 1009 + Mathf.RoundToInt(tv * 1000) * 7 + Mathf.RoundToInt(th * 1000) + Mathf.RoundToInt(yaw * 10) * 13 + Mathf.RoundToInt(roll * 10) * 17;
+        if (fitFor[w] == model[w] && fitKey[w] == key) return fitAdj[w];
+        fitFor[w] = model[w]; fitKey[w] = key; fitWatch.Restart(); FitRuns++;
+        // (a new pose - another optic, the other shoulder: the support palm finds its seat on the handguard again. Its 90 frames
+        //  of learning were spent on the first pose of each hold, and with an optic on the palm stood 7-13 mm off the wood)
+        for (int k = 0; k < palmTries.GetLength(0); k++) { palmTries[k, 0] = palmTries[k, 1] = 0; palmTriesAds[k, 0] = palmTriesAds[k, 1] = 0; palmSeat[k, 0] = palmSeat[k, 1] = palmSeatAds[k, 0] = palmSeatAds[k, 1] = Vector3.zero; }      // (and from nothing: a seat learned on another gun's pose ran on to 55 mm off on the M249's)
+        Silhouette(w);
+        bool hasOpt = HasOptic(w); float topMax = hasOpt ? HG(142, FitTopOptic) : HG(141, FitTopIron), optXMin = HG(143, FitOpticX), step = HG(145, FitStep);
+        Vector2 adj = Vector2.zero; int it = 0; (float top, float optX, float optTop, bool cross) f = default;
+        for (; it < 40; it++)
+        {
+            var (C, rot) = SolveCover(w, cx + adj.x * th, cy - adj.y * tv, fx + adj.x * th, fy - adj.y * tv, yaw, roll, ce, dm);
+            f = Look(w, C, rot, ce, tv, th, side);
+            bool down = f.top > topMax || f.cross, right = hasOpt && f.optX < optXMin;
+            if (!down && !right) break;
+            if (down) adj.y += step; if (right) adj.x += step;
+        }
+        fitWatch.Stop(); FitMs = (float)fitWatch.Elapsed.TotalMilliseconds;
+        fitDbg[w] = $"fit: {FitMs:F1} ms, {silP[w].Length} points, {it} steps, lower {adj.y:F3} out {adj.x:F3} (half-screen); top {f.top:F3} optic x {(hasOpt ? f.optX : -1):F3} top {(hasOpt ? f.optTop : -1):F3} crosshair {(f.cross ? "TOUCHED" : "clear")}";
+        return fitAdj[w] = adj;
     }
     (Vector3, Vector3) CodReady(int w)
     {
         if (!ReadyNew[w])
         {
-            var at = ReadySight[w]; at.z += AdsDistance(w);
-            return (at - Quaternion.Euler(ReadyTurn[w]) * sight[w], ReadyTurn[w]);
+            var at = ReadySight[w]; at.z += AdsDistance(w); var turn = ReadyTurn[w];
+            if (w == Launcher) { at += new Vector3(HG(154, 0f), HG(155, 0f), HG(156, 0f)); turn += new Vector3(HG(157, 0f), HG(158, 0f), HG(159, 0f)); }
+            var tp = at - Quaternion.Euler(turn) * sight[w];
+            // (Round 4: the launcher's table pose too is checked on the screen - its warhead stood in the crosshair's box: the
+            //  tube let down until the box is clear and its top under the line)
+            float tv0 = Mathf.Tan((vmCam ? ViewFov : WeaponController.FirstPersonFov) * 0.5f * Mathf.Deg2Rad), th0 = tv0 * (cam ? cam.aspect : 16f / 9f);
+            tp += FitTable(w, tp, turn, tv0, th0);
+            readyRot = turn;
+            return (tp, turn);
         }
         float tv = Mathf.Tan((vmCam ? ViewFov : WeaponController.FirstPersonFov) * 0.5f * Mathf.Deg2Rad), th = tv * (cam ? cam.aspect : 16f / 9f);      // (the gun camera's own view: the places on the screen are places in ITS picture)
         float rx = HG(20, w == PKM && mgKind == 1 ? 0.65f : ReadyRearXs[w]) * th, ry = HG(21, ReadyRearY) * tv, fx = HG(22, ReadyFrontX) * th, bz = HG(19, ReadyButtZs[w]);
@@ -1729,6 +1897,28 @@ public class ViewModel : MonoBehaviour
         }
         for (int k = 0; k < top.Length; k++) sb.Append(float.IsNegativeInfinity(top[k]) ? " ." : $" {(top[k] - at.y) * 1000:F0}");
     }
+    // ---- FPFramingCheck (Round 4, Dec 2026): the facts the framing gate reads, read-only ----
+    /// <summary>The gun in hand now (null for none).</summary>
+    public Transform ShownModel => Shown >= 0 && Shown < Slots ? model[Shown] : null;
+    /// <summary>The ready turn the solver last gave (pitch, yaw, roll in degrees).</summary>
+    public Vector3 ReadyTurnNow => readyRot;
+    /// <summary>How far in front of the eye the back of the receiver cover is (cm, the camera's own z).</summary>
+    public float BackZcm { get { int w = Shown; if (w < 0 || w == Knife || !model[w]) return 0; return cam.transform.InverseTransformPoint(model[w].TransformPoint(CoverEnd(w))).z * 100f; } }
+    /// <summary>Where the sight in use points on the gun camera's picture (0.5, 0.5 is the middle): the front post's tip on
+    /// open sights, a point 40 cm ahead of the eye point along the bore on an optic (its dot or reticle).</summary>
+    public Vector3 AimPointViewport()
+    {
+        int w = Shown; var m = w >= 0 ? model[w] : null; var vc = ViewCamera; if (!m || !vc || w == Knife) return new Vector3(-1, -1, 0);
+        bool irons = w != Sniper && sight[w] == IronRear(w);
+        Vector3 p = irons ? m.TransformPoint(FrontTip(w)) : m.TransformPoint(sight[w]) + m.forward * 0.4f;
+        return vc.WorldToViewportPoint(p);
+    }
+    /// <summary>The support hand's palm to the gun (mm; below 0 sunk into it).</summary>
+    public int PalmTriesNow(bool ads) { int h = shoulderT >= 0 ? 1 : 0, k = holdKey[h]; return k < 0 ? 999 : ads ? palmTriesAds[k, h] : palmTries[k, h]; }
+    public string PalmDebug() { int h = shoulderT >= 0 ? 1 : 0, k = holdKey[h]; return k < 0 ? $"palm: no hold key (fitArm {fitArm})" : $"palm: key {k} hand {h} fitArm {fitArm} tries {palmTries[k, h]}/{palmTriesAds[k, h]} seat {palmSeat[k, h] * 1000:F0}/{palmSeatAds[k, h] * 1000:F0} mm, wrist miss {wristMiss[h] * 1000:F0} mm, stretch {SupportStretch:F2}, fits so far {FitRuns}"; }
+    public float SupportPalmMm() { int h = shoulderT >= 0 ? 1 : 0; palmGap = float.NaN; MeasurePalm(h); return palmGap * 1000f; }
+    /// <summary>The muzzle as the gun camera draws it against where AsWorldSees puts it for the world camera (px apart).</summary>
+    public float AsWorldSeesErrorPx() { int w = Shown; if (w < 0 || !muzzle[w] || !vmCam) return 0; var p = muzzle[w].position; var a = vmCam.WorldToScreenPoint(p); var b = cam.WorldToScreenPoint(AsWorldSees(p)); return new Vector2(a.x - b.x, a.y - b.y).magnitude; }
     public string FramingDebug()
     {
         if (!cam || model == null) return "-";
@@ -2030,7 +2220,7 @@ public class ViewModel : MonoBehaviour
     {
         if (!root) return;
         root.gameObject.SetActive(visible);
-        if (vmCam) { vmCam.enabled = visible; vmCam.fieldOfView = Mathf.Clamp(ViewFov * cam.fieldOfView / WeaponController.FirstPersonFov, 2f, 120f); }      // (in step with the world's: the aim's zoom, the sprint's widening)
+        if (vmCam) { vmCam.enabled = visible; float ga = Mathf.SmoothStep(0, 1, aimT); vmCam.fieldOfView = Mathf.Clamp(Mathf.Lerp(ViewFov * cam.fieldOfView / WeaponController.FirstPersonFov, AdsViewFov, ga), 2f, 120f); }      // (in step with the world's: the aim's zoom, the sprint's widening)
         if (!visible) { lastYaw = rig.yaw + rig.WatchYaw; lastPitch = rig.pitch + rig.WatchPitch; return; }
         // in the menus the game is stopped (time scale 0) but the soldier behind them still breathes and keeps watch
         float dt = Mathf.Max(GameStart.MenuOpen ? Mathf.Min(Time.unscaledDeltaTime, 0.1f) : Time.deltaTime, 1e-4f); time += dt;
@@ -2745,6 +2935,10 @@ public class ViewModel : MonoBehaviour
     // (and what is left of the gap the palm closes itself, at the ready: a few millimetres along the palm toward the wood, kept
     //  in the gun's own space per gun [.., G36] and hand - moving the hand toward the wood can only close the gap, so it settles)
     readonly Vector3[,] palmSeat = new Vector3[7, 2]; readonly int[] holdKey = { -1, -1 };
+    // (Round 4: the seat on the sights learned apart from the one at the ready - learned at the ready alone, the palm stood
+    //  6-11 mm off the wood once the gun had come up to the eye. Blended by the aim)
+    readonly Vector3[,] palmSeatAds = new Vector3[7, 2]; readonly int[,] palmTriesAds = new int[7, 2];
+    Vector3 Seat(int key, int h) => Vector3.Lerp(palmSeat[key, h], palmSeatAds[key, h], Mathf.SmoothStep(0, 1, aimT));
     // THE SUPPORT HAND ALONG THE WOOD, ITS WRIST STRAIGHT (owner, 9 Dec 2026, third look: on the FAL, the SVD, the PKM and the
     // M249 the hand lay ACROSS the gun - 85 parts to the side, 12 forward - while the forearm came at it from behind: the wrist
     // was broken round at the cuff of the glove). One hold for every gun without a foregrip:
@@ -2777,6 +2971,10 @@ public class ViewModel : MonoBehaviour
         //  side to 2 o'clock showed beside the rear sight on the AK-74 and the FAL. There the hand lies flat under the wood,
         //  its knuckles under the bottom, the fingers ending under the far side's middle - as the old hold on the sights did)
         el = Mathf.Lerp(HG(113, 0f), el, rd);
+        // (Round 4, the owner's critique: on the sights the fingers stood up past the far side of the wood, spread one behind
+        //  the other along the bore - from the eye an open hand beside the receiver. On the sights the hand points more along the
+        //  wood: its fingers lie under it, seen end-on behind the handguard)
+        th = Mathf.Lerp(HG(160, 12f), th, rd);      // (12 deg: tried 20 (two fingers still up past the FAL's wood) and the old 28-50)
         float cT = Mathf.Cos(th * Mathf.Deg2Rad), sT = Mathf.Sin(th * Mathf.Deg2Rad), cE = Mathf.Cos(el * Mathf.Deg2Rad), sE = Mathf.Sin(el * Mathf.Deg2Rad);
         float ro = HG(78, 12f) * Mathf.Deg2Rad * rd;
         Vector3 mcH = f * cT + rs * sT, row0 = f * sT - rs * cT, mc = mcH * cE + u * sE;
@@ -2789,7 +2987,7 @@ public class ViewModel : MonoBehaviour
         float kf = Vector3.Dot(wr.knuckle - hc, f), tu = Mathf.Lerp(HG(66, 0.0f), HG(65, 0.55f), rd);
         wr.thumbJoint = hc - rs * (hx + 0.008f) + u * (hy * tu) + f * (kf + HG(64, 0.02f));
         wr.thumbTip = wr.thumbJoint + f * 0.032f + rs * 0.002f - u * 0.002f;
-        var seat = gm.TransformVector(palmSeat[key, ha]); wr.knuckle += seat; wr.thumbJoint += seat; wr.thumbTip += seat; holdKey[ha] = key;
+        var seat = gm.TransformVector(Seat(key, ha)); wr.knuckle += seat; wr.thumbJoint += seat; wr.thumbTip += seat; holdKey[ha] = key;
         g.wrist = wr.knuckle - mc * 0.085f; g.rot = Basis(mc, row * (HG(55, 0f) > 0.5f ? s : 1f)); g.wrap = wr; g.wrapW = 1;
         // (the elbow down, 35 deg out - the brief's own figure)
         // (V5, owner, 9 Dec 2026, the poster: "the elbow down and in". Coming in on a line 34 deg across and 6 deg up, the
@@ -2835,6 +3033,22 @@ public class ViewModel : MonoBehaviour
                 g.wrist = wr.knuckle - fingers.normalized * 0.08f; g.wrap = wr; g.wrapW = 1;
             }
             return g;
+        }
+        if (w == Launcher && kind == 0 && HG(161, 1f) > 0.5f)
+        {
+            // Round 4 (Dec 2026): the support hand forward, under the tube just behind the front sight - the way the RPG-7
+            // is carried at the shoulder in the picture (the second grip sits 0.1 m under the bore right under the eye, out
+            // of a 54 deg picture: the launcher looked held by no one). The palm cradles the tube from the support side, the
+            // fingers round under it and up its far side, the thumb along the near side.
+            const float R = 0.0262f;                                                  // the tube's radius ahead of the rear sight
+            float z = HG(162, 0.27f);      // (0.30-0.325: the thumb up on the warhead; 0.235: only fingertips at the picture's edge)
+            Vector3 P = (u * 0.82f - rs * 0.42f).normalized;                          // the way the palm faces: up, into the tube
+            Vector3 F = (-rs * 0.62f + u * 0.38f + f * 0.42f).normalized;            // the fingers: across under it, up the far side
+            var palm = gm.TransformPoint(new Vector3(0, -R, z)) - P * (0.012f + HG(163, -0.012f)) + rs * HG(164, 0.006f);
+            g.rot = Basis(F, Vector3.Cross(F, P) * s * HG(165, -1f));
+            g.wrist = palm - F * 0.052f - P * 0.016f;
+            g.pole = -ct.up * 0.9f - ct.right * 0.45f * s - ct.forward * 0.1f;
+            g.i = 0.95f; g.m = 1.0f; g.r = 1.05f; g.l = 1.08f; g.t = 0.55f; return g;
         }
         if (w == Launcher && kind == 0)
         {
@@ -3085,7 +3299,7 @@ public class ViewModel : MonoBehaviour
                 float poG = HG(90, 35f) * Mathf.Deg2Rad;
                 g.pole = -ct.up * Mathf.Cos(poG) - ct.right * (Mathf.Sin(poG) * s) - ct.forward * HG(69, 0.1f);
             }
-            if (FwdHold) { int hg2 = s > 0 ? 1 : 0; var seatG = gm.TransformVector(palmSeat[6, hg2]); wr.knuckle += seatG; wr.thumbJoint += seatG; wr.thumbTip += seatG; holdKey[hg2] = 6; }
+            if (FwdHold) { int hg2 = s > 0 ? 1 : 0; var seatG = gm.TransformVector(Seat(6, hg2)); wr.knuckle += seatG; wr.thumbJoint += seatG; wr.thumbTip += seatG; holdKey[hg2] = 6; }
             g.wrist = wr.knuckle - mc.normalized * 0.08f; g.rot = Basis(mc, u); g.wrap = wr; g.wrapW = 1;      // (the index finger uppermost on the grip, for either hand)
         }
         else if (w == AK && GunFactory.RealAK)
@@ -3744,10 +3958,12 @@ public class ViewModel : MonoBehaviour
             var palmN = Vector3.Cross(aFp, axp).normalized * (h == 0 ? 1 : -1);
             palmH = h;
             int pk0 = holdKey[h];
-            bool learnPalm = FwdHold && pk0 >= 0 && h == fitArm && aimT < 0.02f && sprintT < 0.01f && !Playing(reloadAnim) && !Playing(inspectAnim) && inspFade <= 0 && palmTries[pk0, h] < 90;
+            bool calm = FwdHold && pk0 >= 0 && h == fitArm && sprintT < 0.01f && !Playing(reloadAnim) && !Playing(inspectAnim) && inspFade <= 0;
+            bool learnAds = calm && aimT > 0.98f && palmTriesAds[pk0, h] < 90;
+            bool learnPalm = calm && aimT < 0.02f && palmTries[pk0, h] < 90 || learnAds;
             // (V5 cost: the gap is the gun's every triangle searched twice - 8 ms of the arms' 9 when it ran each frame. It is
             //  measured now only while the palm is still finding its seat (90 frames a gun and hand), and for the test on asking)
-            if (learnPalm) MeasurePalm(h);
+            if (learnPalm) MeasurePalm(h, false);
             // how the wrist is bent (owner, Dec 2026, two photos: "the hand is tilted - I want it straight"): the hand
             // against the line of the forearm - sideways (in the plane of the palm) and up/down (towards the palm)
             var fd = (hand.position - a[1].position).normalized;
@@ -3756,11 +3972,15 @@ public class ViewModel : MonoBehaviour
             int pk = pk0;
             if (learnPalm)
             {
-                palmTries[pk, h]++;
-                // (V5: the palm seats itself on the wood - 1.5 mm off it - at the ready; within 15 mm of where the hold put it)
-                float err = Mathf.Clamp(palmGap - 0.0015f, -0.003f, 0.003f);
-                var v = palmSeat[pk, h] + model[Shown].InverseTransformVector(palmN) * (err * 0.3f);
-                palmSeat[pk, h] = Vector3.ClampMagnitude(v, HG(110, 0.015f));
+                // (V5: the palm seats itself on the wood - 1.5 mm off it - at the ready; within 15 mm of where the hold put it.
+                //  Round 4: within 30 mm - the guns now held further out and lower, the 15 left the palm 4-12 mm off; and on the
+                //  sights its own seat, started from the ready's. Then within 60 mm: on the left shoulder with an optic the AK-74's
+                //  and the M249's palms stood at the 30 (and the M249's at 45) and still 6-13 mm off the handguard)
+                if (learnAds && palmTriesAds[pk, h] == 0) palmSeatAds[pk, h] = palmSeat[pk, h];
+                if (learnAds) palmTriesAds[pk, h]++; else palmTries[pk, h]++;
+                var v = (learnAds ? palmSeatAds[pk, h] : palmSeat[pk, h]) + Vector3.ClampMagnitude(palmPush * 0.35f, 0.004f);
+                v = Vector3.ClampMagnitude(v, HG(110, 0.06f));
+                if (learnAds) palmSeatAds[pk, h] = v; else palmSeat[pk, h] = v;
             }
         }
         PA("place: palm gap", tG); double tI = PT();
@@ -3818,7 +4038,7 @@ public class ViewModel : MonoBehaviour
     readonly float[] wristTwist = { 0, 0 };
     float palmGap, backGap, wristSide, wristFlex; Vector3 palmAt, palmDirG; int palmH = -1; readonly int[,] palmTries = new int[7, 2];
     /// <summary>How far the skin of the palm (half way to the roots of the fingers) is from the gun, and the back of the hand.</summary>
-    void MeasurePalm(int h)
+    void MeasurePalm(int h, bool back = true)
     {
         if (h < 0 || Shown < 0 || !model[Shown] || gunTris[Shown] == null || !midH[h] || !idxH[h] || !litH[h]) return;
         var hand = arm[h][2];
@@ -3826,9 +4046,16 @@ public class ViewModel : MonoBehaviour
         var palmN = Vector3.Cross(aFp, axp).normalized * (h == 0 ? 1 : -1);
         float Gap(Vector3 pp) { var pq = model[Shown].InverseTransformPoint(pp); float dep = SunkIn(Shown, pq, out var sf); return dep > 0 ? -dep : model[Shown].TransformVector(sf - pq).magnitude; }
         var mid = Vector3.Lerp(hand.position, midH[h].position, 0.55f);
-        palmGap = Gap(mid + palmN * 0.012f); backGap = Gap(mid - palmN * 0.012f);
+        var pp = mid + palmN * 0.012f; var pq = model[Shown].InverseTransformPoint(pp); float dep = SunkIn(Shown, pq, out var sf);      // (once: the gap and the way to the wood from the same search)
+        palmGap = dep > 0 ? -dep : model[Shown].TransformVector(sf - pq).magnitude; if (back) backGap = Gap(mid - palmN * 0.012f);      // (the back of the hand only when asked: learning needs the palm's side alone - half the search)
         palmAt = model[Shown].InverseTransformPoint(mid); palmDirG = model[Shown].InverseTransformDirection(palmN);
+        // (Round 4: the way to the wood - from the palm's point to the nearest point of the gun's surface, ending 1.5 mm off it
+        //  (in the gun's own space). Pushed along the palm's normal, as before, the seat ran to its clamp on the sights and
+        //  the gap stayed 15-25 mm: there the nearest wood is not where the palm faces)
+        { var toS = model[Shown].TransformPoint(sf) - pp; float lw = toS.magnitude;
+          palmPush = lw > 1e-5f ? model[Shown].InverseTransformVector(toS / lw * (dep > 0 ? lw + 0.0015f : lw - 0.0015f)) : Vector3.zero; }
     }
+    Vector3 palmPush;
     // handguard grip numbers, overridable for testing: -hg a,b,c,... on the command line
     static float[] hgArgs;
     // The magazine in a fist (owner, Dec 2026, two photos with a bottle: "now it looks like the first, I want the

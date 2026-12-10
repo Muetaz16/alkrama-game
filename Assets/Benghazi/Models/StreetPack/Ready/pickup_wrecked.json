@@ -1,0 +1,35 @@
+{
+ "name": "pickup_wrecked",
+ "cat": "wreck_cars",
+ "src": "misc_qala",
+ "raw_tris": 2859566,
+ "ground_faces_cut": 0,
+ "loose_dropped": 0,
+ "floaters_dropped": 0,
+ "hard_edges": 15651,
+ "scale": [
+  2.661,
+  2.661,
+  2.661
+ ],
+ "size": [
+  2.925,
+  5.05,
+  2.165
+ ],
+ "body": [
+  2.925,
+  5.05,
+  2.165
+ ],
+ "tris": [
+  12998,
+  4547,
+  1294
+ ],
+ "cover": 1.709,
+ "peak": 2.165,
+ "tex": 2048,
+ "baked": true,
+ "uv_fill": 0.243
+}

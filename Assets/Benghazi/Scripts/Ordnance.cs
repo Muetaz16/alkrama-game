@@ -185,8 +185,10 @@ public static class TechnicalModel
 {
     static Material gunOlive, cloth, clothB, skin;
 
+    public static int ForceKind = -1;           // a probe asks for one livery (0..3); -1: each truck its own at random
+
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void Reset() { gunOlive = cloth = clothB = skin = null; }
+    static void Reset() { gunOlive = cloth = clothB = skin = null; ForceKind = -1; }
 
     public class Built
     {
@@ -196,6 +198,7 @@ public static class TechnicalModel
         public Transform[] wheels;
         public Transform doorL, doorHoleL;          // the driver's door on its hinge, and the dark of the cab behind it when it opens
         public Vector3 bedCentre; public bool twin23, shield;
+        public (Vector3 c, Vector3 s)[] clearance;  // what the barrels must clear (GunClearance), measured off the Meshy model; null: the drawn truck's
     }
 
     public static Built Build(Transform carrier, bool twin23)
@@ -203,7 +206,9 @@ public static class TechnicalModel
         var b = new Built { twin23 = twin23 };
         var body = new GameObject("pickup").transform; body.SetParent(carrier, false); b.body = body;
         // the paint: desert camouflage, white gone to rust, dusty tan, faded olive
-        int kind = Random.Range(0, 4);
+        int kind = ForceKind >= 0 ? ForceKind : Random.Range(0, 4);
+        // the owner's Meshy trucks (GunFactoryMeshy: the KPV on a Hilux, the ZU-23-2 on a Land Cruiser), the drawn one if not there
+        if (GunFactory.MeshyTechnical(body, kind, b)) return b;
         GunFactory.TechnicalBody(body, kind, b);
         var bed = new Vector3(0, 0.75f, -1.6f); b.bedCentre = bed;
         if (twin23) { b.shield = Random.value < 0.5f; GunFactory.Zu23(body, bed, b, b.shield); }
@@ -297,14 +302,14 @@ public static class PlayerOrdnance
 
     public static void Explode(Vector3 p, float radius, float men, float hard, float self, Transform thrower)
     {
-        CombatFx.Explosion(p); CombatAudio.Explosion(p); EnemyThreats.Boom(p, radius);
+        CombatFx.Explosion(p, Mathf.Clamp(radius / 6f, 0.9f, 2.8f)); CombatAudio.Explosion(p); EnemyThreats.Boom(p, radius);
         var cam = Camera.main; float dCam = cam ? Vector3.Distance(cam.transform.position, p) : 99f;
         float k = Mathf.Clamp01(1f - dCam / (radius * 4f)); CombatFx.Shake(Mathf.Lerp(0.3f, 4.2f, k * k), Mathf.Lerp(0.3f, 1.0f, k));
         for (int i = EnemyAI.All.Count - 1; i >= 0; i--)
         {
             var e = EnemyAI.All[i]; if (!e || e.IsDead) continue;
             float d = Vector3.Distance(e.transform.position + Vector3.up * 0.9f, p);
-            if (d < radius) e.Hit(Mathf.Lerp(men, men * 0.22f, d / radius), e.transform.position + Vector3.up, (e.transform.position - p).normalized);
+            if (d < radius) e.HitByBlast(Mathf.Lerp(men, men * 0.22f, d / radius), p);
         }
         // each thing that can be damaged takes it once, by its part nearest the blast (a truck is several boxes)
         var near = new Dictionary<Damageable, (float share, Vector3 at)>();

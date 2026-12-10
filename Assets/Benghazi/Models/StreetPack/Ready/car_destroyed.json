@@ -1,0 +1,35 @@
+{
+ "name": "car_destroyed",
+ "cat": "wreck_cars",
+ "src": "car_destroyed",
+ "raw_tris": 7403,
+ "ground_faces_cut": 0,
+ "loose_dropped": 0,
+ "floaters_dropped": 0,
+ "hard_edges": 12641,
+ "scale": [
+  12.3026,
+  12.3026,
+  12.3026
+ ],
+ "size": [
+  2.033,
+  4.5,
+  1.476
+ ],
+ "body": [
+  2.033,
+  4.5,
+  1.476
+ ],
+ "tris": [
+  7403,
+  2562,
+  740
+ ],
+ "cover": 1.092,
+ "peak": 1.476,
+ "tex": 2048,
+ "baked": true,
+ "uv_fill": 0.31
+}

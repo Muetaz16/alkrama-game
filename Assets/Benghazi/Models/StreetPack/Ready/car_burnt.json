@@ -1,0 +1,35 @@
+{
+ "name": "car_burnt",
+ "cat": "wreck_cars",
+ "src": "car_burnt",
+ "raw_tris": 1885086,
+ "ground_faces_cut": 0,
+ "loose_dropped": 0,
+ "floaters_dropped": 8,
+ "hard_edges": 10968,
+ "scale": [
+  2.0037,
+  2.0037,
+  2.0037
+ ],
+ "size": [
+  1.787,
+  4.1,
+  1.244
+ ],
+ "body": [
+  1.787,
+  4.1,
+  1.244
+ ],
+ "tris": [
+  11991,
+  4214,
+  1377
+ ],
+ "cover": 1.218,
+ "peak": 1.244,
+ "tex": 2048,
+ "baked": true,
+ "uv_fill": 0.239
+}

@@ -1,0 +1,35 @@
+{
+ "name": "barrier_damaged",
+ "cat": "barriers_damaged",
+ "src": "barrier_damaged",
+ "raw_tris": 924898,
+ "ground_faces_cut": 0,
+ "loose_dropped": 0,
+ "floaters_dropped": 0,
+ "hard_edges": 4253,
+ "scale": [
+  1.885,
+  1.885,
+  1.885
+ ],
+ "size": [
+  1.601,
+  3.582,
+  1.02
+ ],
+ "body": [
+  1.601,
+  3.582,
+  1.02
+ ],
+ "tris": [
+  3499,
+  1225,
+  349
+ ],
+ "cover": 0.928,
+ "peak": 1.02,
+ "tex": 1024,
+ "baked": true,
+ "uv_fill": 0.504
+}
