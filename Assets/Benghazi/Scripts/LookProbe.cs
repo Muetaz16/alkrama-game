@@ -137,10 +137,14 @@ public class LookProbe : MonoBehaviour
         int n = px.Length / 7;
         string line = $"{file}: picture burnt {100f * burnt / n:F1} %, black {100f * black / n:F1} %";
         var marks = new List<(float x, float y, float r)>(); var cheekVals = new List<(string, float)>();
-        foreach (var (who, head) in faces)
+        foreach (var (who, head0) in faces)
         {
-            // the face: a disc of 8 cm round the middle of the head, as the camera sees it (a cheek: 1.2 cm)
+            // the face: a disc of 8 cm round the middle of the head, as the camera sees it (a cheek: 1.2 cm) - the head where it
+            // is in this frame, not where it was when the camera was aimed (Dec 2026: in the settle at sunset his head came up
+            // 5-8 cm, the disc stayed low and the cheek marks fell on his jaw)
             bool cheek = who.Contains("cheek");
+            var cf = cheekFor.FirstOrDefault(q => q.who == who); var head = cf.g ? HeadOf(cf.g) : head0;
+            if (cf.g && (head - head0).sqrMagnitude > 0.0004f) line += $" | {who}: head moved {(head - head0).magnitude * 100:F0} cm in the settle";
             var c = cam.WorldToScreenPoint(head); var e = cam.WorldToScreenPoint(head + cam.transform.right * (cheek ? 0.012f : 0.08f));
             float sx = (float)W / cam.pixelWidth, sy = (float)H / cam.pixelHeight;
             float cx = c.x * sx, cy = c.y * sy, r = Mathf.Abs(e.x - c.x) * sx;
@@ -264,6 +268,25 @@ public class LookProbe : MonoBehaviour
             var sunGo = RenderSettings.sun; if (!sunGo) break;
             var toSun = -Vector3.ProjectOnPlane(sunGo.transform.forward, Vector3.up).normalized; if (toSun.sqrMagnitude < 0.5f) toSun = R;
             var Fs = Vector3.Cross(Vector3.up, toSun).normalized;          // the sun on his left
+            // (a low sun - sunset, 6 deg - is behind the Corniche's sea wall where he stands, his whole face in shade and the
+            // ratio 1:1 says nothing: he is walked to the nearest walkable place where his head sees the sun, and back after)
+            Vector3 home = me.position, sun3 = -sunGo.transform.forward; bool moved = false;
+            bool SeesSun(Vector3 head) => !Physics.Raycast(head + sun3 * 0.6f, sun3, 400f, ~(1 << 2), QueryTriggerInteraction.Ignore);
+            if (!SeesSun(HeadOf(pc.gameObject)))
+            {
+                Vector3 spot = Vector3.zero; float bestD = 1e9f;
+                for (int ring = 1; ring < 16 && bestD > 1e8f; ring++)
+                    for (int j = 0; j < 24; j++)
+                    {
+                        var c = home + Quaternion.Euler(0, j * 15f, 0) * Vector3.forward * (ring * 4f);
+                        if (!NavMesh.SamplePosition(c, out var nh, 2f, NavMesh.AllAreas)) continue;
+                        var hp = nh.position + Vector3.up * 1.65f;
+                        if (!SeesSun(hp) || Physics.Raycast(hp, Fs, 1.2f, ~(1 << 2), QueryTriggerInteraction.Ignore)) continue;     // the lens in front of him clear too
+                        float d = (nh.position - home).sqrMagnitude; if (d < bestD) { bestD = d; spot = nh.position; }
+                    }
+                if (bestD < 1e8f) { var ccs = pc.GetComponent<CharacterController>(); if (ccs) ccs.enabled = false; me.position = spot; if (ccs) ccs.enabled = true; moved = true; yield return new WaitForSeconds(0.6f); }
+                L($"   (the sun hidden where he stood: {(moved ? $"walked {Mathf.Sqrt(bestD):F0} m to where his head sees it" : "no place nearby sees it")})");
+            }
             // (the head looks where the aim does - the camera's yaw and the player's - so both are turned with him: turned
             // alone, his body went round and his face stayed in profile to the lens)
             float ys = Mathf.Atan2(Fs.x, Fs.z) * Mathf.Rad2Deg; var rig2 = FindFirstObjectByType<ThirdPersonCamera>();
@@ -272,6 +295,7 @@ public class LookProbe : MonoBehaviour
             cheekFor.Add(("heroside", pc.gameObject));
             yield return Shot($"look_side_{TimeOfDay.Presets[k].name.ToLower()}_hero.png", h + Fs * 0.85f + Vector3.up * 0.02f, h, 24f, 0.9f, ("heroside", h));
             L($"   (side-lit: the sun {Vector3.Angle(Fs, toSun):F0} deg off his facing, {sunGo.transform.eulerAngles.x:F0} deg high; the lit cheek is the one toward the sun)");
+            if (moved) { var ccs = pc.GetComponent<CharacterController>(); if (ccs) ccs.enabled = false; me.position = home; if (ccs) ccs.enabled = true; yield return null; }
         }
         { float yf = Mathf.Atan2(F.x, F.z) * Mathf.Rad2Deg; var rig3 = FindFirstObjectByType<ThirdPersonCamera>(); for (int i = 0; i < 10; i++) { me.rotation = Quaternion.LookRotation(F); pc.yaw = yf; if (rig3) rig3.yaw = yf; yield return null; } }
 

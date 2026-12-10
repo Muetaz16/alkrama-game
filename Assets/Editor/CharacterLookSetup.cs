@@ -36,12 +36,13 @@ public class CharacterLookSetup : IPreprocessBuildWithReport
     {
         foreach (var g in AssetDatabase.FindAssets("t:Material", new[] { Templates })) AssetDatabase.SaveAssetIfDirty(new GUID(g));
         foreach (var p in new[] { SetPath, "Assets/Settings/URP_PC.asset", "Assets/Settings/URP_Renderer.asset" }) AssetDatabase.SaveAssetIfDirty(AssetDatabase.GUIDFromAssetPath(p));
+        foreach (var g in AssetDatabase.FindAssets("t:Texture2D", new[] { MaskDir })) AssetDatabase.SaveAssetIfDirty(new GUID(g));
     }
 
     [MenuItem("Tools/Character look/Set up (all characters)")]
     public static void All()
     {
-        Pores(); Template(); KeywordSets(); Pipeline(); Audit(false);
+        Pores(); Template(); KeywordSets(); SkinMasks(); Pipeline(); Audit(false);
         SaveOwn();
         Debug.Log("[charlook] set up");
     }
@@ -115,6 +116,70 @@ public class CharacterLookSetup : IPreprocessBuildWithReport
         set.template = t; set.keywordSets = sets.ToArray(); set.variants = keep.ToArray();
         EditorUtility.SetDirty(set);
         Debug.Log($"[charlook] {mats.Count} character materials, {sets.Count} keyword sets: " + string.Join(" | ", sets) + "\n" + string.Join(", ", mats.Select(m => m.name)));
+    }
+
+    // ---------------------------------------------------------------- what is skin, texture by texture
+    // (owner, Dec 2026: "the shemagh is taken for skin"). The skin shader tells skin by colour; the red and white checks of a
+    // shemagh pass that test texel by texel. A character's texture (Meshy's: an atlas cut in small islands) has its skin as
+    // solid patches of skin colour, a shemagh's checks as a speckle of it among white and black: skin is where the colour
+    // test holds over a whole 11-texel neighbourhood (its mean 0.55-0.85 and up), grown back 2 texels to the patch's edge
+    // and never past the colour test itself. One mask per texture with any skin (Resources/Look/SkinMasks, 1024, red), the
+    // texture and its mask kept in the set; CharacterLook gives a material the mask of its texture. The hero is left as he
+    // is (his own head's colour test is right, and his uniform has no skin-coloured cloth).
+    const string MaskDir = "Assets/Benghazi/Resources/Look/SkinMasks";
+    static void SkinMasks()
+    {
+        Directory.CreateDirectory(MaskDir);
+        var forT = new List<Texture>(); var masks = new List<Texture2D>(); var made = new List<string>();
+        foreach (var m in CharacterMaterials())
+        {
+            if (m.shader.name == "Benghazi/HeroSkin" || m.name.StartsWith("PlayerBody")) continue;
+            var tex = m.HasProperty("_BaseMap") ? m.GetTexture("_BaseMap") : null; if (!tex || forT.Contains(tex)) continue;
+            int S = Mathf.Min(1024, Mathf.Max(tex.width, tex.height));
+            var rt = RenderTexture.GetTemporary(S, S, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB); Graphics.Blit(tex, rt);
+            var was = RenderTexture.active; RenderTexture.active = rt; var rd = new Texture2D(S, S, TextureFormat.RGBA32, false); rd.ReadPixels(new Rect(0, 0, S, S), 0, 0); rd.Apply(); RenderTexture.active = was; RenderTexture.ReleaseTemporary(rt);
+            var px = rd.GetPixels(); Object.DestroyImmediate(rd);
+            var h = new float[S * S]; int any = 0;
+            for (int i = 0; i < px.Length; i++) { h[i] = SkinTest(px[i]); if (h[i] > 0.5f) any++; }
+            if (any < S * S / 500) continue;          // (under 0.2 %: no skin to speak of)
+            var mean = Box(h, S, 5);
+            var core = new float[S * S]; for (int i = 0; i < core.Length; i++) core[i] = Mathf.Clamp01((mean[i] - 0.55f) / 0.30f);
+            var grown = MaxFilter(core, S, 2);
+            var outp = new Color32[S * S]; int on = 0;
+            for (int i = 0; i < outp.Length; i++) { float v = grown[i] * Mathf.Clamp01(h[i] * 2f); byte b = (byte)Mathf.RoundToInt(v * 255f); outp[i] = new Color32(b, b, b, 255); if (v > 0.5f) on++; }
+            var o = new Texture2D(S, S, TextureFormat.RGBA32, false); o.SetPixels32(outp); o.Apply();
+            string path = $"{MaskDir}/{San(m.name)}_skin.png"; File.WriteAllBytes(path, o.EncodeToPNG()); Object.DestroyImmediate(o);
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+            if (AssetImporter.GetAtPath(path) is TextureImporter ti) { ti.sRGBTexture = false; ti.alphaSource = TextureImporterAlphaSource.None; ti.maxTextureSize = 1024; ti.mipmapEnabled = true; ti.textureCompression = TextureImporterCompression.Compressed; ti.SaveAndReimport(); }
+            forT.Add(tex); masks.Add(AssetDatabase.LoadAssetAtPath<Texture2D>(path));
+            made.Add($"{m.name} ({100f * any / (S * S):F1} % skin colour, {100f * on / (S * S):F1} % skin)");
+        }
+        var set = AssetDatabase.LoadAssetAtPath<CharacterLookSet>(SetPath); if (!set) return;
+        set.maskFor = forT.ToArray(); set.masks = masks.ToArray(); EditorUtility.SetDirty(set);
+        Debug.Log($"[charlook] skin masks: {made.Count}: " + string.Join(", ", made));
+    }
+    static string San(string n) { foreach (var c in Path.GetInvalidFileNameChars()) n = n.Replace(c, '_'); return n.Replace(' ', '_'); }
+    // the shader's own colour test (CharacterSkinMask), on a texel
+    static float SkinTest(Color c)
+    {
+        float mx = Mathf.Max(c.r, Mathf.Max(c.g, c.b)), mn = Mathf.Min(c.r, Mathf.Min(c.g, c.b));
+        float sat = (mx - mn) / Mathf.Max(mx, 0.001f), hue = (c.g - c.b) / Mathf.Max(mx - mn, 0.001f);
+        float S(float a, float b, float x) { float t = Mathf.Clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); }
+        return S(0f, 0.015f, c.r - Mathf.Max(c.g, c.b)) * S(-0.08f, 0.06f, hue) * (1 - S(0.56f, 0.68f, hue)) * S(0.14f, 0.24f, sat) * (1 - S(0.9f, 0.97f, sat)) * S(0.025f, 0.07f, mx);
+    }
+    static float[] Box(float[] a, int S, int r)
+    {
+        var t = new float[a.Length]; var o = new float[a.Length];
+        for (int y = 0; y < S; y++) { float acc = 0; int n = 0; for (int x = -r; x < S + r; x++) { if (x + r < S && x + r >= 0) { acc += a[y * S + x + r]; n++; } if (x - r - 1 >= 0) { acc -= a[y * S + x - r - 1]; n--; } if (x >= 0 && x < S) t[y * S + x] = acc / Mathf.Max(1, n); } }
+        for (int x = 0; x < S; x++) { float acc = 0; int n = 0; for (int y = -r; y < S + r; y++) { if (y + r < S && y + r >= 0) { acc += t[(y + r) * S + x]; n++; } if (y - r - 1 >= 0) { acc -= t[(y - r - 1) * S + x]; n--; } if (y >= 0 && y < S) o[y * S + x] = acc / Mathf.Max(1, n); } }
+        return o;
+    }
+    static float[] MaxFilter(float[] a, int S, int r)
+    {
+        var t = new float[a.Length]; var o = new float[a.Length];
+        for (int y = 0; y < S; y++) for (int x = 0; x < S; x++) { float m = 0; for (int k = Mathf.Max(0, x - r); k <= Mathf.Min(S - 1, x + r); k++) m = Mathf.Max(m, a[y * S + k]); t[y * S + x] = m; }
+        for (int y = 0; y < S; y++) for (int x = 0; x < S; x++) { float m = 0; for (int k = Mathf.Max(0, y - r); k <= Mathf.Min(S - 1, y + r); k++) m = Mathf.Max(m, t[k * S + x]); o[y * S + x] = m; }
+        return o;
     }
 
     // ---------------------------------------------------------------- the one look, into the pipeline's assets

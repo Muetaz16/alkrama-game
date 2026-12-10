@@ -9,4 +9,7 @@ public class CharacterLookSet : ScriptableObject
     public Material template;
     public string[] keywordSets = new string[0];
     public Material[] variants = new Material[0];
+    // what is skin on each character texture that has any (CharacterLookSetup.SkinMasks): the texture, and its mask (red)
+    public Texture[] maskFor = new Texture[0];
+    public Texture2D[] masks = new Texture2D[0];
 }

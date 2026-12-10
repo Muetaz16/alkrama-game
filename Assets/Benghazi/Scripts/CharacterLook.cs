@@ -109,6 +109,13 @@ public class CharacterLook : MonoBehaviour
         Info = $"{made.Count} materials in the character skin, {named.Count} left as they were";
     }
     static PlayerController Player;
+    static Texture2D MaskFor(Material from)
+    {
+        var st = set ? set : Resources.Load<CharacterLookSet>("Look/CharacterLook");
+        if (!st || st.maskFor == null || !from || !from.HasProperty("_BaseMap")) return null; var t = from.GetTexture("_BaseMap"); if (!t) return null;
+        for (int i = 0; i < st.maskFor.Length && i < st.masks.Length; i++) if (st.maskFor[i] == t) return st.masks[i];
+        return null;
+    }
 
     // ---------------------------------------------------------------- the sky each man sees
     // (owner, Dec 2026, the documentary-look brief: "light probes" - left for later at first, as a group of baked probes
@@ -188,6 +195,10 @@ public class CharacterLook : MonoBehaviour
         // a head with its own fine relief (the hero's scan has one): the pores at half, over it
         if (from.HasProperty("_DetailNormalMap") && from.GetTexture("_DetailNormalMap") && from.IsKeywordEnabled("_DETAIL_MULX2")) s.SetFloat("_MicroNormalStrength", s.GetFloat("_MicroNormalStrength") * 0.5f);
         s.SetFloat("_SkinMaskMode", 0);
+        // a texture with a mask of its own (Tools > Character look > Set up): skin is where the mask says, not every texel of
+        // a skin colour (Dec 2026: the shemagh's red and white checks passed the colour test - lit as skin, measured as a cheek)
+        var mask = MaskFor(from);
+        if (mask) { s.SetFloat("_SkinMaskMode", 2); s.SetTexture("_SkinMaskMap", mask); }
         // pores 14 mm a tile, whatever the mesh's texture density: from how much of the texture a square metre of it takes
         float tiles = 48f;
         if (mesh) { float metric = mesh.GetUVDistributionMetric(0); if (metric > 0 && !float.IsInfinity(metric)) tiles = Mathf.Clamp(Mathf.Sqrt(metric) * Mathf.Max(0.01f, scale) / 0.014f, 4f, 400f); }
