@@ -26,6 +26,10 @@ public class HeroLight : MonoBehaviour
         if (!head) { enabled = false; return; }
         int n = 0;
         foreach (var r in anim.GetComponentsInChildren<SkinnedMeshRenderer>(true)) { r.gameObject.layer = Layer; n++; }
+        // (owner, Dec 2026, the documentary-look brief: "one system for every character"): the character skin lights every
+        // man - the hero, his squad, the enemy - with a fill and a sky rim of its own (CharacterLook), so these three are
+        // not made; they stay for "-lookbefore" and for a build without the character skin
+        if (CharacterLook.Active) { Info = $"{n} renderers of his on layer {Layer}; his lamps off - CharacterLook lights every character"; enabled = false; return; }
         rig = FindFirstObjectByType<ThirdPersonCamera>();
         fill = Make("Hero fill", 1.6f); rim = Make("Hero rim", 1.2f); bounce = Make("Hero bounce", 1.5f);
         Info = $"{n} renderers of his on layer {Layer}";

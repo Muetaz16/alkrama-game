@@ -98,6 +98,7 @@ public class TimeOfDay : MonoBehaviour
         var prof = ScriptableObject.CreateInstance<VolumeProfile>(); grade = prof.Add<ColorAdjustments>(true);
         grade.postExposure.overrideState = true; grade.saturation.overrideState = true; grade.colorFilter.overrideState = true;
         if (!OldLook) { grade.contrast.overrideState = true; lgg = prof.Add<LiftGammaGain>(true); lgg.lift.overrideState = true; }
+        if (!OldLook && !LookStandard.Before) Lens(prof);
         volume.profile = prof;
 
         // the photographed skies, and where the light is in each
@@ -165,6 +166,21 @@ public class TimeOfDay : MonoBehaviour
     WeaponController FindPlayerWeapon() { if (!weapon) weapon = FindFirstObjectByType<WeaponController>(); return weapon; }
 
     LiftGammaGain lgg; int fromIndex = -1;
+    // THE LENS, FROM THE ONE LOOK (LookStandard): the bloom, the vignette, the grain and the fringe on this volume, over the
+    // scene's Post FX asset - it had a coarse grain (Medium 0.2) that speckled every face, twice the fringe a lens has,
+    // and bloom from anything a little bright. The split toning too: shade a touch cool, light a touch warm.
+    SplitToning split;
+    void Lens(VolumeProfile prof)
+    {
+        var bl = prof.Add<Bloom>(true); bl.threshold.Override(LookStandard.BloomThreshold); bl.intensity.Override(LookStandard.BloomIntensity);
+        bl.scatter.Override(LookStandard.BloomScatter); bl.dirtIntensity.Override(LookStandard.BloomDirt);
+        var vg = prof.Add<Vignette>(true); vg.intensity.Override(LookStandard.VignetteIntensity); vg.smoothness.Override(LookStandard.VignetteSmoothness);
+        var gr = prof.Add<FilmGrain>(true); gr.type.Override(LookStandard.Grain); gr.intensity.Override(LookStandard.GrainIntensity); gr.response.Override(LookStandard.GrainResponse);
+        var ca = prof.Add<ChromaticAberration>(true); ca.intensity.Override(LookStandard.ChromaticAberration);
+        split = prof.Add<SplitToning>(true); split.shadows.overrideState = true; split.highlights.overrideState = true; split.balance.Override(0f);
+    }
+    Color ColourMix(System.Func<int, Color> v) => Color.Lerp(v(fromIndex < 0 ? Current : Mathf.Clamp(fromIndex, 0, Presets.Length - 1)), v(Current), blend >= 1 ? 1 : Mathf.SmoothStep(0, 1, blend));
+    static bool NewLook => !OldLook && !LookStandard.Before;
     // a depth-pass value for what is on screen now: blended the way the presets are while the time changes
     float DepthMix(float[] v) => Mathf.Lerp(v[(fromIndex < 0 ? Current : Mathf.Clamp(fromIndex, 0, v.Length - 1))], v[Current], blend >= 1 ? 1 : Mathf.SmoothStep(0, 1, blend));
     static Preset Mix(Preset a, Preset b, float t) => new Preset
@@ -203,16 +219,19 @@ public class TimeOfDay : MonoBehaviour
             if (sky.HasProperty("_Exposure")) sky.SetFloat("_Exposure", (real ? RealSkyExposure[skyShown] : p.skyExposure) * dip);
         }
         if (!OldLook) sun.intensity = p.sunPower * DepthMix(SunScale);
-        RenderSettings.ambientIntensity = p.skyLight * (OldLook ? 1f : DepthMix(AmbientScale)); RenderSettings.reflectionIntensity = Mathf.Clamp01(p.skyLight);
+        // the sun's colour from its temperature (LookStandard), blended the way the presets are
+        if (NewLook) sun.color = ColourMix(LookStandard.SunColour);
+        RenderSettings.ambientIntensity = p.skyLight * (OldLook ? 1f : DepthMix(AmbientScale)) * (NewLook ? DepthMix(LookStandard.AmbientLift) : 1f); RenderSettings.reflectionIntensity = Mathf.Clamp01(p.skyLight);
         RenderSettings.fogColor = p.haze; RenderSettings.fogDensity = p.hazeDensity * 1.25f * (OldLook ? 1f : DepthMix(HazeScale));
         if (!OldLook)
         {
-            grade.contrast.value = DepthMix(Contrast);
+            grade.contrast.value = DepthMix(NewLook ? LookStandard.Contrast : Contrast);
+            if (split) { split.shadows.value = ColourMix(k => LookStandard.SplitShadows[k]); split.highlights.value = ColourMix(k => LookStandard.SplitHighlights[k]); }
             if (lgg) lgg.lift.value = new Vector4(0.98f, 1f, 1.03f, DepthMix(Lift));         // the scene's own tint of the blacks, a little higher
         }
         // documentary look: every time of day a little under, drained of colour, with more dust in the air
         baseExposure = p.exposure - 0.03f;
-        grade.postExposure.value = baseExposure + eye; grade.saturation.value = p.saturation - 10f; grade.colorFilter.value = p.filter;
+        grade.postExposure.value = baseExposure + eye; grade.saturation.value = NewLook ? DepthMix(LookStandard.Saturation) : p.saturation - 10f; grade.colorFilter.value = p.filter;
         Bounce(p, toSun);
     }
 

@@ -313,8 +313,13 @@ public static class CharacterPreview
         // jaw, together they fill the front and under the chin; the side away from the key a little stronger)
         // (the dark wedges on his jaw were the stage's ambient occlusion, not the lamps - see Stand: with it gone, the lamps
         // that had been pushed up against it washed him out flat; all back down, the key over the fills as a film lights a face)
-        Lamp(new Vector3(-1.8f, 1.4f, 1.9f), new Color(1f, 0.95f, 0.88f), 2.4f);
-        Lamp(new Vector3(1.8f, 1.4f, 1.9f), new Color(1f, 0.94f, 0.87f), 1.4f);
+        // (owner, Dec 2026, the documentary-look brief: "three-point light, key to fill 3:1 to 4:1"): the two fills together
+        // were near the key's strength (2.4 + 1.4 against 4.6) - a flat, waxy face lit from everywhere. With the skin that
+        // lets light in (CharacterSkin) the shaded side no longer goes to black at the turning line, so the fills come down:
+        // the far one is the fill proper, the near one only opens the jaw under the key
+        bool film = !LookStandard.Before;
+        Lamp(new Vector3(-1.8f, 1.4f, 1.9f), new Color(1f, 0.95f, 0.88f), film ? 1.45f : 2.4f);
+        Lamp(new Vector3(1.8f, 1.4f, 1.9f), new Color(1f, 0.94f, 0.87f), film ? 0.55f : 1.4f);
         // the catchlight (owner, 10 Dec 2026: "wet eyes, a light in them"): a small soft lamp just above the lens at his eyes'
         // height, too weak and too near to light anything but the wet of his eyes and lips - a point of light in each eye
         { Lamp(new Vector3(0.18f, 1.78f, 1.25f), new Color(1f, 0.97f, 0.93f), 0.35f); var cl = root.GetChild(root.childCount - 1).GetComponent<Light>(); if (cl) cl.range = 1.9f; }
@@ -351,7 +356,16 @@ public static class CharacterPreview
         var tm = prof.Add<Tonemapping>(true); tm.mode.Override(TonemappingMode.ACES);
         var ca = prof.Add<ColorAdjustments>(true); ca.postExposure.Override(GradeExposure); ca.contrast.Override(6f); ca.saturation.Override(-4f);
         var bl = prof.Add<Bloom>(true); bl.intensity.Override(0.06f); bl.threshold.Override(1.1f); bl.scatter.Override(0.6f);
+        if (LookStandard.Before) return;
+        // a portrait lens (the documentary-look brief): the frame's edges a little down, and a shallow focus on what the lens
+        // is looking at - his eyes close up, all of him when he is seen whole (PlaceLens keeps the distance)
+        var vgn = prof.Add<Vignette>(true); vgn.intensity.Override(0.2f); vgn.smoothness.Override(LookStandard.VignetteSmoothness);
+        dof = prof.Add<DepthOfField>(true); dof.mode.Override(DepthOfFieldMode.Bokeh); dof.focusDistance.Override(3f);
+        dof.focalLength.Override(85f); dof.aperture.Override(2.8f); dof.bladeCount.Override(7); dof.bladeCurvature.Override(1f);
     }
+    static DepthOfField dof;
+    /// <summary>The set-up screen's camera (CharacterLook draws the street's own light off for it).</summary>
+    public static Camera Cam => cam;
 
     static void Lamp(Vector3 at, Color c, float power, bool key = false)
     {
@@ -447,6 +461,7 @@ public static class CharacterPreview
         var at = Vector3.up * height;
         var off = Quaternion.AngleAxis(-pitch, Vector3.right) * new Vector3(0, lift, dist);
         cam.transform.localPosition = at + off; cam.transform.LookAt(root.TransformPoint(at));
+        if (dof) dof.focusDistance.value = off.magnitude;
     }
 
     /// <summary>For the probes: the turntable held at this angle (NaN: it turns as it does on the screen).</summary>
@@ -458,7 +473,7 @@ public static class CharacterPreview
     {
         if (!cam) return; bool whole = half <= 0f; aimed = !whole; if (whole) { half = WholeHalf; height = WholeHeight; across = 0f; }
         float dist = half / Mathf.Tan(Fov * 0.5f * Mathf.Deg2Rad);
-        cam.transform.localPosition = new Vector3(across, height + (whole ? 0.06f : half * 0.25f), dist); cam.transform.LookAt(root.position + Vector3.up * height + root.right * across);
+        cam.transform.localPosition = new Vector3(across, height + (whole ? 0.06f : half * 0.25f), dist); cam.transform.LookAt(root.position + Vector3.up * height + root.right * across); if (dof) dof.focusDistance.value = Vector3.Distance(cam.transform.localPosition, new Vector3(across, height, 0));
     }
     /// <summary>For the probes: the picture as it is now, written to a file.</summary>
     public static void Save(string path)

@@ -46,9 +46,10 @@ public static class CinematicLook
     // Sun shadows for a ~300 m street scene: 4 cascades in a 4096 atlas (2048 each).
     // Cascade ends at 9 / 27 / 67 / 150 m -> about 1 / 3 / 7 / 15 cm per shadow texel.
     const float ShadowDistance = 150f;
-    static readonly Vector3 CascadeSplits = new Vector3(0.06f, 0.18f, 0.45f);
+    // (the splits, the biases, the occlusion and the lens are the one look's: LookStandard, which the game itself applies)
+    static readonly Vector3 CascadeSplits = LookStandard.CascadeSplits;
     const float CascadeBorder = 0.15f;
-    const float ShadowDepthBias = 1.0f, ShadowNormalBias = 0.8f;
+    const float ShadowDepthBias = LookStandard.ShadowDepthBias, ShadowNormalBias = LookStandard.ShadowNormalBias;
 
     // Sun. The direction is kept: LookPro points it at the sun in the photographed sky (48 degrees up),
     // and moving it would put the shadows at odds with the visible sun. Set > 0 to force an elevation anyway
@@ -218,10 +219,10 @@ public static class CinematicLook
         Int("Source", 1);                 // DepthNormals: real normals, no faceting on the boxy buildings
         Int("Samples", 0);                // High = 12 samples (was Medium, grainy on the white steps)
         Int("BlurQuality", 0);            // High = bilateral
-        Flt("Intensity", 1.75f);           // things sit on the ground, in corners and under ledges
-        Flt("Radius", 0.9f);
-        Flt("DirectLightingStrength", 0.45f);   // contact shadow in direct sun too
-        Flt("Falloff", 120f);
+        Flt("Intensity", LookStandard.SsaoIntensity);           // things sit on the ground, in corners and under ledges
+        Flt("Radius", LookStandard.SsaoRadius);
+        Flt("DirectLightingStrength", LookStandard.SsaoDirect);   // contact shadow in direct sun too
+        Flt("Falloff", LookStandard.SsaoFalloff);
         so.ApplyModifiedPropertiesWithoutUndo();
         ssao.SetActive(true);
         EditorUtility.SetDirty(ssao); EditorUtility.SetDirty(data);
@@ -291,11 +292,11 @@ public static class CinematicLook
 
         // bloom only from what is really hot (sky, glints, muzzle flash, white plaster in full sun)
         var bloom = Get<Bloom>(profile);
-        bloom.threshold.Override(0.95f);      // gamma space: about 1.7 in linear light
-        bloom.intensity.Override(0.34f);
-        bloom.scatter.Override(0.74f);
+        bloom.threshold.Override(LookStandard.BloomThreshold);      // gamma space: about 1.7 in linear light
+        bloom.intensity.Override(LookStandard.BloomIntensity);
+        bloom.scatter.Override(LookStandard.BloomScatter);
         // a lens is never clean: dust and smears on the front element light up wherever something bright is in frame
-        bloom.dirtTexture.Override(LensDirt()); bloom.dirtIntensity.Override(1.6f);
+        bloom.dirtTexture.Override(LensDirt()); bloom.dirtIntensity.Override(LookStandard.BloomDirt);
         bloom.tint.Override(new Color(1f, 0.96f, 0.9f));
         bloom.highQualityFiltering.Override(true);
         bloom.downscale.Override(BloomDownscaleMode.Half);
@@ -304,13 +305,13 @@ public static class CinematicLook
         var vig = Get<Vignette>(profile);
         vig.color.Override(Color.black);
         vig.center.Override(new Vector2(0.5f, 0.5f));
-        vig.intensity.Override(0.26f);
-        vig.smoothness.Override(0.4f);
+        vig.intensity.Override(LookStandard.VignetteIntensity);
+        vig.smoothness.Override(LookStandard.VignetteSmoothness);
         vig.rounded.Override(false);
 
         var grain = Get<FilmGrain>(profile);
-        grain.type.Override(FilmGrainLookup.Medium1);
-        grain.intensity.Override(0.2f);
+        grain.type.Override(LookStandard.Grain);
+        grain.intensity.Override(LookStandard.GrainIntensity);
         grain.response.Override(0.75f);        // grain mostly in shade and midtones, like film
 
         // light that floods the lens when the sun (or a muzzle flash, a fire) is in the picture: a soft
@@ -321,7 +322,7 @@ public static class CinematicLook
         flare.streaksIntensity.Override(0.6f); flare.streaksLength.Override(0.45f); flare.streaksThreshold.Override(0.6f);
         flare.vignetteEffect.Override(0.8f); flare.chromaticAbberationIntensity.Override(0.5f);
         var chroma = Get<ChromaticAberration>(profile);
-        chroma.intensity.Override(0.09f);     // a real lens fringes a little towards the corners
+        chroma.intensity.Override(LookStandard.ChromaticAberration);     // a real lens fringes a little towards the corners
 
         // CameraAndObjects: the gun and arms get their own motion vectors, and as they move with the camera
         // their screen velocity is ~0, so they stay sharp while the world streaks a little on fast turns.

@@ -1,0 +1,31 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 8e79e9d212b22c64197db764dd478a2a, type: 3}
+  m_Name: CharacterLook
+  m_EditorClassIdentifier: Assembly-CSharp::CharacterLookSet
+  template: {fileID: 2100000, guid: 9f274cd1dba4f5f41b165684b5fe414d, type: 2}
+  keywordSets:
+  - '-'
+  - _NORMALMAP
+  - _NORMALMAP _ALPHATEST_ON
+  - _NORMALMAP _DETAIL_MULX2 _SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A
+  - _NORMALMAP _EMISSION
+  - _NORMALMAP _METALLICSPECGLOSSMAP
+  - _NORMALMAP _OCCLUSIONMAP
+  variants:
+  - {fileID: 2100000, guid: 53afe77aa5947bd4c81c05719ffe6072, type: 2}
+  - {fileID: 2100000, guid: a03b7d69197536046adacd5ea75d211f, type: 2}
+  - {fileID: 2100000, guid: 7f3e186db4a485143b50b2b916fb0b40, type: 2}
+  - {fileID: 2100000, guid: f57c99ecea0d3b24ca1f06cfb674cd8b, type: 2}
+  - {fileID: 2100000, guid: f7aae07b9c755b44f8a61713bd3564c4, type: 2}
+  - {fileID: 2100000, guid: 34e40f4096b4ed3469923438060249a4, type: 2}
+  - {fileID: 2100000, guid: 81dde84ac145def45a28f18a930fad91, type: 2}
