@@ -8,7 +8,8 @@ using UnityEngine.Rendering;
 // skin that lets light in, an oily second sheen, pores close up, a point of sky in a wet eye, a fuzz on cloth.
 //   - one copy per material, not per man: the men who share a body share its skin (the SRP batcher keeps them in one batch)
 //   - nothing else of the material changes: every texture, colour and keyword is the one it had (the skin shader is URP
-//     Lit's own passes with its own fragment), and no MaterialPropertyBlock is touched
+//     Lit's own passes with its own fragment); of a renderer's MaterialPropertyBlock one value is added (_SkyVisibility,
+//     how much sky the man sees) and nothing in it is taken away or changed
 //   - only keyword sets Tools > Character look > Set up has seen are changed (a build keeps a shader's variants only
 //     for what its materials use); anything else is left as it is and named once in the log
 // "-oldlook" or "-nocharlook" on the command line leaves every character as it was (before/after in one build).
@@ -97,9 +98,53 @@ public class CharacterLook : MonoBehaviour
         foreach (var m in SquadManager.Troopers) if (m) Apply(m.gameObject);
         foreach (var e in EnemyAI.All) if (e) Apply(e.gameObject);
         if (CharacterPreview.Man) Apply(CharacterPreview.Man);
+        // the sky each man sees (not the set-up screen's man: his studio has no street over it)
+        if (SkyShade)
+        {
+            if (pc) Sky(pc.gameObject);
+            foreach (var m in SquadManager.Mates) if (m) Sky(m.gameObject);
+            foreach (var m in SquadManager.Troopers) if (m) Sky(m.gameObject);
+            foreach (var e in EnemyAI.All) if (e) Sky(e.gameObject);
+        }
         Info = $"{made.Count} materials in the character skin, {named.Count} left as they were";
     }
     static PlayerController Player;
+
+    // ---------------------------------------------------------------- the sky each man sees
+    // (owner, Dec 2026, the documentary-look brief: "light probes" - left for later at first, as a group of baked probes
+    // holds one time of day's light and the stage has five). Instead, every half second, a fan of 19 rays up from just over
+    // each man's head (cosine-weighted: three rings at 15, 40 and 70 degrees and the zenith, 40 m): the share that reaches
+    // the sky. In an alley or under an arcade his sky light, its reflection, the fill and the rim go down with it, at any
+    // time of day, with nothing baked; the sun's light is left to its shadow. Eased half way to the new value each time,
+    // so a man walking under a balcony darkens over a second, not at once. "-noskyshade" leaves it at 1 (before/after).
+    public static bool SkyShade = !System.Environment.CommandLine.Contains("-noskyshade");
+    public const float SkyFloor = 0.35f;            // a man under a roof still has the street's bounced light
+    static readonly int SkyId = Shader.PropertyToID("_SkyVisibility");
+    static readonly Dictionary<GameObject, float> seen = new();
+    static MaterialPropertyBlock block;
+    static Vector3[] fan; static float[] fanW; static float fanSum;
+    /// <summary>How much of the sky this man sees now, 0-1, as last measured (1 if not measured).</summary>
+    public static float SkySeen(GameObject who) => who && seen.TryGetValue(who, out var v) ? v : 1f;
+    static void Sky(GameObject who)
+    {
+        if (fan == null)
+        {
+            var d = new List<Vector3>(); var w = new List<float>();
+            foreach (var el in new[] { 15f, 40f, 70f }) for (int k = 0; k < 6; k++) { float az = (k + (el == 40f ? 0.5f : 0f)) * 60f * Mathf.Deg2Rad, e = el * Mathf.Deg2Rad; d.Add(new Vector3(Mathf.Sin(az) * Mathf.Cos(e), Mathf.Sin(e), Mathf.Cos(az) * Mathf.Cos(e))); w.Add(Mathf.Sin(e)); }
+            d.Add(Vector3.up); w.Add(1f); fan = d.ToArray(); fanW = w.ToArray(); fanSum = 0; foreach (var x in fanW) fanSum += x;
+        }
+        var from = who.transform.position + Vector3.up * 2.05f; float open = 0;
+        for (int i = 0; i < fan.Length; i++) if (!Physics.Raycast(from, fan[i], 40f, ~(1 << 2), QueryTriggerInteraction.Ignore)) open += fanW[i];
+        float v = Mathf.Lerp(SkyFloor, 1f, open / fanSum);
+        float now = seen.TryGetValue(who, out var was) ? Mathf.Lerp(was, v, 0.5f) : v; seen[who] = now;
+        block ??= new MaterialPropertyBlock();
+        foreach (var r in who.GetComponentsInChildren<SkinnedMeshRenderer>())
+        {
+            bool any = false; foreach (var m in r.sharedMaterials) if (m && m.shader == skin) { any = true; break; }
+            if (!any) continue;
+            r.GetPropertyBlock(block); block.SetFloat(SkyId, now); r.SetPropertyBlock(block);
+        }
+    }
 
     /// <summary>Draws one character's skin, hair and clothes with the character skin. Safe to call every frame: what
     /// is done already costs a look at its materials.</summary>

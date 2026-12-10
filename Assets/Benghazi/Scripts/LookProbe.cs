@@ -62,10 +62,13 @@ public class LookProbe : MonoBehaviour
     }
 
     const int W = 1600, H = 900;
+    Color32[] skinPx;
     // The cheeks found in the picture, not on the rig (no eye bones; a head that looks down puts its brow nearer the lens
-    // than its nose, so no point of the mesh says where a cheek is): the skin inside the face disc - after a grey-world
-    // white balance, so a face under the blue moon is still told from its shemagh - in the band from 35 to 60 % of its
-    // height, either side of the middle 20 % (the nose). A face with under 250 skin pixels is covered (mask, shemagh).
+    // than its nose, so no point of the mesh says where a cheek is): the skin inside the face disc - skin as the skin
+    // shader tells it from the texture (a second, unlit drawing of the frame: _SkinDebug), so a balaclava the colour of a
+    // face in this light is not taken for one (Dec 2026: with a colour test on the lit picture the mate's mask read as
+    // cheeks) - in the band from 35 to 60 % of its height, either side of the middle 20 % (the nose). A face with under
+    // 250 skin pixels is covered (mask, shemagh).
     string SkinCheeks(string who, Color32[] px, float cx, float cy, float r, List<(float x, float y, float r)> marks, List<(string, float)> vals)
     {
         double mr = 0, mg = 0, mb = 0; int mn = 0;
@@ -76,11 +79,22 @@ public class LookProbe : MonoBehaviour
         {
             if (x < 0 || y < 0 || x >= W || y >= H || (x - cx) * (x - cx) + (y - cy) * (y - cy) > r * r) continue;
             var q = px[y * W + x]; float R = q.r * kr, G = q.g, B = q.b * kb, l = Lum(q);
-            if (l < 0.025f || l > 0.97f || R < G * 1.04f || G < B * 0.98f || (R - B) > R * 0.62f) continue;
+            if (skinPx != null)
+            {
+                // white in the mask (a grey, as the grade leaves it) and not the same as the picture (anything not drawn by the skin
+                // shader - the sky, a wall - is the same in both)
+                var k = skinPx[y * W + x]; int dd = Mathf.Abs(k.r - q.r) + Mathf.Abs(k.g - q.g) + Mathf.Abs(k.b - q.b);
+                if (k.r < 150 || Mathf.Abs(k.r - k.g) > 30 || Mathf.Abs(k.g - k.b) > 30 || dd < 40 || l > 0.97f) continue;
+            }
+            else if (l < 0.025f || l > 0.97f || R < G * 1.04f || G < B * 0.98f || (R - B) > R * 0.62f) continue;
             skin.Add((x, y));
         }
         if (skin.Count < 250) return $" | {who}: face covered ({skin.Count} skin px)";
-        int y0 = skin.Min(p => p.y), y1 = skin.Max(p => p.y); float b0 = y0 + 0.35f * (y1 - y0), b1 = y0 + 0.60f * (y1 - y0);
+        // the cheeks' height from the head, not from the skin's own reach (Dec 2026: at sunset, the face close and lit low,
+        // the neck's skin stretched the band down and the marks fell on the jaw): the disc's middle (HeadOf, 6 cm over a head
+        // bone that sits at the jaw) falls at the tip of the nose in these pictures, the cheekbones level with it and a little
+        // over - -0.15 to +0.20 of the disc's radius (r is 1.2 x 8 cm), y up the picture
+        float b0 = cy - 0.15f * r, b1 = cy + 0.20f * r;
         var band = skin.Where(p => p.y >= b0 && p.y <= b1).ToList();
         if (band.Count < 80) return $" | {who}: cheeks not found";
         var xs = band.Select(p => p.x).OrderBy(x => x).ToList(); float mid = xs[xs.Count / 2], gap = 0.1f * (xs[xs.Count - 1] - xs[0]);
@@ -105,6 +119,19 @@ public class LookProbe : MonoBehaviour
         tex.ReadPixels(new Rect(0, 0, W, H), 0, 0); tex.Apply(); RenderTexture.active = was; RenderTexture.ReleaseTemporary(rt);
         File.WriteAllBytes(Path.Combine(dir, file), tex.EncodeToPNG());
         var px = tex.GetPixels32();
+        // where there are cheeks to find: the same frame again with every man drawn as his skin mask (white skin, black
+        // all else, unlit) - a balaclava or a shemagh the colour of a face in this light is not skin in its texture
+        skinPx = null;
+        if (cheekWho.Count > 0)
+        {
+            var rs = FindObjectsByType<SkinnedMeshRenderer>(FindObjectsSortMode.None); var mpb = new MaterialPropertyBlock();
+            foreach (var r in rs) { r.GetPropertyBlock(mpb); mpb.SetFloat("_SkinDebug", 1f); r.SetPropertyBlock(mpb); }
+            var rt2 = RenderTexture.GetTemporary(W, H, 24, RenderTextureFormat.ARGB32);
+            cam.targetTexture = rt2; cam.Render(); cam.targetTexture = keep;
+            foreach (var r in rs) { r.GetPropertyBlock(mpb); mpb.SetFloat("_SkinDebug", 0f); r.SetPropertyBlock(mpb); }
+            var mt = new Texture2D(W, H, TextureFormat.RGB24, false); RenderTexture.active = rt2; mt.ReadPixels(new Rect(0, 0, W, H), 0, 0); mt.Apply(); RenderTexture.active = was; RenderTexture.ReleaseTemporary(rt2);
+            skinPx = mt.GetPixels32(); Destroy(mt);
+        }
         // the whole picture: how much is burnt, how much crushed
         int burnt = 0, black = 0; for (int i = 0; i < px.Length; i += 7) { float l = Lum(px[i]); if (l > 0.95f) burnt++; else if (l < 0.03f) black++; }
         int n = px.Length / 7;
@@ -228,6 +255,26 @@ public class LookProbe : MonoBehaviour
                 ("hero", HeadOf(pc.gameObject)), ("mate", HeadOf(mate)), ("enemy", HeadOf(enemy)));
         }
 
+        // THE TRUE SHADED SIDE: the hero turned so the sun comes from his side and seen from in front - one cheek in the sun,
+        // the other in its shade (the shots above are from the set way: at noon he looks down with the sun over him and both
+        // cheeks are lit, so their ratio is not a lighting ratio). Noon and sunset.
+        foreach (int k in new[] { 1, 3 })
+        {
+            TimeOfDay.Set(k, true); yield return new WaitForSeconds(0.8f);
+            var sunGo = RenderSettings.sun; if (!sunGo) break;
+            var toSun = -Vector3.ProjectOnPlane(sunGo.transform.forward, Vector3.up).normalized; if (toSun.sqrMagnitude < 0.5f) toSun = R;
+            var Fs = Vector3.Cross(Vector3.up, toSun).normalized;          // the sun on his left
+            // (the head looks where the aim does - the camera's yaw and the player's - so both are turned with him: turned
+            // alone, his body went round and his face stayed in profile to the lens)
+            float ys = Mathf.Atan2(Fs.x, Fs.z) * Mathf.Rad2Deg; var rig2 = FindFirstObjectByType<ThirdPersonCamera>();
+            for (int i = 0; i < 20; i++) { me.rotation = Quaternion.LookRotation(Fs); pc.yaw = ys; if (rig2) rig2.yaw = ys; yield return null; }
+            var h = HeadOf(pc.gameObject);
+            cheekFor.Add(("heroside", pc.gameObject));
+            yield return Shot($"look_side_{TimeOfDay.Presets[k].name.ToLower()}_hero.png", h + Fs * 0.85f + Vector3.up * 0.02f, h, 24f, 0.9f, ("heroside", h));
+            L($"   (side-lit: the sun {Vector3.Angle(Fs, toSun):F0} deg off his facing, {sunGo.transform.eulerAngles.x:F0} deg high; the lit cheek is the one toward the sun)");
+        }
+        { float yf = Mathf.Atan2(F.x, F.z) * Mathf.Rad2Deg; var rig3 = FindFirstObjectByType<ThirdPersonCamera>(); for (int i = 0; i < 10; i++) { me.rotation = Quaternion.LookRotation(F); pc.yaw = yf; if (rig3) rig3.yaw = yf; yield return null; } }
+
         // every squad mate's face at noon (some wear a balaclava: the one with a face to see is named)
         TimeOfDay.Set(1, true); yield return new WaitForSeconds(0.8f);
         int mk = 0;
@@ -271,7 +318,7 @@ public class LookProbe : MonoBehaviour
         {
             mate.transform.SetPositionAndRotation(best + bestDir * 4f, Quaternion.LookRotation(-bestDir));
             yield return new WaitForSeconds(0.5f);
-            var mh = HeadOf(mate);
+            var mh = HeadOf(mate); L($"   the mate in the alley sees {CharacterLook.SkySeen(mate) * 100:F0} % of the sky light (CharacterLook, {(CharacterLook.SkyShade ? "on" : "off: -noskyshade")})");
             L($"the narrow street: at {best}, open to the sky {bestOpen * 100:F0} %");
             yield return Shot("look_alley_afternoon.png", best + Vector3.up * 1.6f, mh - Vector3.up * 0.3f, 45f, 1.6f, ("mate in shade", mh));
             yield return Shot("look_alley_face.png", mh + (best - mh).normalized * 0.95f + Vector3.up * 0.02f, mh, 24f, 1.2f, ("mate in shade", mh));

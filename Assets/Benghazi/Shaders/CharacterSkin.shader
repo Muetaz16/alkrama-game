@@ -69,6 +69,8 @@ Shader "Benghazi/CharacterSkin"
         _HairSheen("Hair sheen", Range(0, 1)) = 0
         _HairShift("Hair sheen shift", Range(-1, 1)) = 0.12
         _ClothFuzz("Cloth fuzz", Range(0, 1)) = 0.18
+        [HideInInspector] _SkyVisibility("How much sky the man sees (CharacterLook, per man)", Range(0, 1)) = 1
+        [HideInInspector] _SkinDebug("Draw only what is skin (LookProbe)", Float) = 0
 
         // SRP batching compatibility for Clear Coat (Not used in Lit)
         [HideInInspector] _ClearCoatMask("_ClearCoatMask", Float) = 0.0
@@ -296,6 +298,15 @@ Shader "Benghazi/CharacterSkin"
             #endif
                 half skin = CharacterSkinMask(surfaceData.albedo, input.uv);
                 half hair = (1.0h - skin) * (1.0h - smoothstep(0.03h, 0.10h, max(surfaceData.albedo.r, max(surfaceData.albedo.g, surfaceData.albedo.b))));
+                // (LookProbe: what is skin, white, unlit - a mask or a shemagh is told from a face by its texture, not by the light on it)
+                if (_SkinDebug > 0.5h)
+                {
+                    outColor = half4(skin, skin, skin, 1.0h);
+            #ifdef _WRITE_RENDERING_LAYERS
+                    outRenderingLayers = EncodeMeshRenderingLayer();
+            #endif
+                    return;
+                }
                 // skin is never as dull as chalk nor as glossy as wet paint (roughness 0.38-0.58)
                 surfaceData.smoothness = lerp(surfaceData.smoothness, clamp(surfaceData.smoothness, 1.0h - _SkinRoughnessMax, 1.0h - _SkinRoughnessMin), skin);
                 half wet = smoothstep(_CatchlightSmoothness, min(1.0h, _CatchlightSmoothness + 0.12h), surfaceData.smoothness) * (1.0h - skin);
@@ -307,6 +318,10 @@ Shader "Benghazi/CharacterSkin"
                 surfaceData.normalTS = normalize(half3(surfaceData.normalTS.xy + micro.xy, surfaceData.normalTS.z * micro.z));
             #endif
                 surfaceData.occlusion *= 1.0h - saturate((1.0h - micro.z) * 6.0h) * _CavityStrength;
+                // the sky he can see (CharacterLook casts a fan of rays up from over his head every half second): in an alley or
+                // under an arcade the sky's light, its reflection, the fill and the rim are taken down; the sun's light is not
+                // (its shadow does that) - a light probe that follows all five times of day, with nothing baked
+                surfaceData.occlusion *= _SkyVisibility;
 
                 InputData inputData;
                 InitializeInputData(input, surfaceData.normalTS, inputData);

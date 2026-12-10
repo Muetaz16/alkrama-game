@@ -127,9 +127,11 @@ Material:
     - _ScreenSpaceReflectionsContributeTransparent: 1
     - _SecondLobeRoughness: 0.22
     - _SecondLobeWeight: 0.06
+    - _SkinDebug: 0
     - _SkinMaskMode: 0
     - _SkinRoughnessMax: 0.62
     - _SkinRoughnessMin: 0.5
+    - _SkyVisibility: 1
     - _Smoothness: 0.5
     - _SmoothnessTextureChannel: 0
     - _SpecularHighlights: 1
