@@ -3514,38 +3514,52 @@ public class ViewModel : MonoBehaviour
         }
     }
 
-    // Front crawl, seen from the swimmer's own eyes: each arm in turn reaches out ahead just under the
-    // surface, catches, pulls down and back under the body, then comes out and swings forward over the water,
-    // elbow high. Half a cycle apart. Hands flat, fingers together, palm down then back.
+    // Breaststroke, seen from the swimmer's own eyes (owner, 10 Dec 2026, a picture from the harbour: "the fingers and a
+    // piece of the uniform - a glitch?"). It was a front crawl: its recovery swung each hand round from the hip, over the
+    // water and in past the camera - a hand a few centimetres from the lens, a pink lump in the bottom corner, the other
+    // hand palm up out in front. Now both hands stay ahead of him the whole way, as a swimmer sees his own stroke: together
+    // out in front, sweep out and down, round and in under the chin (never nearer than 28 cm to the eye), together, and
+    // shoot forward again; palms down, turned out on the sweep. The rifle is on his back, as before.
+    static readonly Vector3[] BreastKeys =
+    {
+        new Vector3(0.06f, -0.22f, 0.60f),   // 0.00 together, full reach
+        new Vector3(0.20f, -0.24f, 0.56f),   // the catch: out
+        new Vector3(0.32f, -0.29f, 0.46f),   // the sweep, widest
+        new Vector3(0.22f, -0.35f, 0.33f),   // in and down
+        new Vector3(0.09f, -0.34f, 0.29f),   // together under the chin
+        new Vector3(0.07f, -0.29f, 0.38f),   // shooting forward
+        new Vector3(0.06f, -0.23f, 0.54f),   // gliding
+    };
+    static readonly float[] BreastAt = { 0f, 0.14f, 0.32f, 0.47f, 0.58f, 0.70f, 0.86f };
+    public static Vector3 BreastHand(float t)
+    {
+        t = Mathf.Repeat(t, 1f); int n = BreastAt.Length, i = n - 1;
+        for (int k = 0; k < n - 1; k++) if (t < BreastAt[k + 1]) { i = k; break; }
+        float a = BreastAt[i], b = i + 1 < n ? BreastAt[i + 1] : 1f, u = (t - a) / (b - a);
+        Vector3 P(int k) => BreastKeys[(k % n + n) % n];
+        Vector3 p0 = P(i - 1), p1 = P(i), p2 = P(i + 1), p3 = P(i + 2);
+        // (Catmull-Rom through the keys: no corner anywhere on the way round)
+        return 0.5f * (2f * p1 + (-p0 + p2) * u + (2f * p0 - 5f * p1 + 4f * p2 - p3) * u * u + (-p0 + 3f * p1 - 3f * p2 + p3) * u * u * u);
+    }
+    public static float SwimNearest = 9f;      // for the test: the nearest a hand came to the eye (m), since it was last read
     void SwimArms()
     {
         settleW = -1;
         var ct = cam.transform; float moving = Mathf.Clamp01(player.Speed / PlayerController.SwimSpeed);
+        float t = player.SwimPhase / (2 * Mathf.PI);
+        float sweep = Mathf.Sin(Mathf.Clamp01((Mathf.Repeat(t, 1f) - 0.08f) / 0.45f) * Mathf.PI);     // the palms turned out on the sweep
         for (int h = 0; h < 2; h++)
         {
             float s = h == 0 ? 1 : -1;
-            float t = Mathf.Repeat(player.SwimPhase / (2 * Mathf.PI) + (h == 0 ? 0 : 0.5f), 1f);
-            Vector3 p; Vector3 fingers, across;
-            if (t < 0.55f)
-            {
-                // the pull: from full reach, down and back in an S under the chest
-                float k = t / 0.55f, e = k * k * (3 - 2 * k);
-                p = new Vector3(s * Mathf.Lerp(0.2f, 0.16f, e) + s * Mathf.Sin(e * Mathf.PI) * -0.07f, Mathf.Lerp(-0.14f, -0.52f, Mathf.Sin(e * Mathf.PI * 0.5f)), Mathf.Lerp(0.66f, 0.04f, e));
-                fingers = ct.forward * Mathf.Lerp(1f, 0.25f, e) - ct.up * Mathf.Lerp(0.12f, 1f, e);
-            }
-            else
-            {
-                // the recovery: out of the water at the hip, round and forward with the elbow high, and in again
-                float k = (t - 0.55f) / 0.45f, e = k * k * (3 - 2 * k);
-                p = new Vector3(s * (Mathf.Lerp(0.16f, 0.2f, e) + Mathf.Sin(e * Mathf.PI) * 0.24f), Mathf.Lerp(-0.52f, -0.14f, e) + Mathf.Sin(e * Mathf.PI) * 0.26f, Mathf.Lerp(0.04f, 0.66f, e));
-                fingers = ct.forward * Mathf.Lerp(0.3f, 1f, e) - ct.up * Mathf.Lerp(0.9f, 0.15f, e);
-            }
+            var k = BreastHand(t); var p = new Vector3(s * k.x, k.y, k.z);
             // treading water when he is not going anywhere: small sculling circles out in front
-            var tread = new Vector3(s * (0.26f + Mathf.Cos(player.SwimPhase * 1.5f + h * Mathf.PI) * 0.09f), -0.3f + Mathf.Sin(player.SwimPhase * 1.5f) * 0.03f, 0.34f + Mathf.Sin(player.SwimPhase * 1.5f + h * Mathf.PI) * 0.06f);
+            var tread = new Vector3(s * (0.24f + Mathf.Cos(player.SwimPhase * 1.5f + h * Mathf.PI) * 0.07f), -0.29f + Mathf.Sin(player.SwimPhase * 1.5f) * 0.03f, 0.40f + Mathf.Sin(player.SwimPhase * 1.5f + h * Mathf.PI) * 0.05f);
             p = Vector3.Lerp(tread, p, moving);
-            fingers = Vector3.Slerp(ct.forward * 0.9f + ct.right * s * 0.35f, fingers, moving);
-            across = -ct.right * s + ct.up * 0.15f;                    // knuckle line: palm faces down / back
-            Place(h, new Grip { wrist = ct.TransformPoint(p), rot = Basis(fingers, across), pole = -ct.up * 0.4f + ct.right * s - ct.forward * 0.3f, i = 0.08f, m = 0.08f, r = 0.1f, l = 0.12f, t = 0.1f });
+            if (p.magnitude < 0.28f) p = p.normalized * 0.28f;
+            SwimNearest = Mathf.Min(SwimNearest, p.magnitude);
+            var fingers = ct.forward + ct.right * s * Mathf.Lerp(0.15f, 0.55f, sweep * moving) - ct.up * 0.18f;
+            var across = -ct.right * s * Mathf.Lerp(1f, 0.6f, sweep * moving) + ct.up * Mathf.Lerp(0.12f, 0.75f, sweep * moving);     // knuckle line: palm down, turned out on the sweep
+            Place(h, new Grip { wrist = ct.TransformPoint(p), rot = Basis(fingers, across), pole = -ct.up * 0.5f + ct.right * s * 0.8f - ct.forward * 0.2f, i = 0.06f, m = 0.06f, r = 0.07f, l = 0.08f, t = 0.12f });
         }
     }
 

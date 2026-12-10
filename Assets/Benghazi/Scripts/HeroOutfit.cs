@@ -25,7 +25,7 @@ public static class HeroOutfit
     public static string BodySheet(int kind, bool rolled) =>
         kind == SoldierUniform.Woodland ? (rolled ? "body_m81_rolled" : "body_m81_long")
         : kind == SoldierUniform.Forest ? (rolled ? "body_forest_rolled" : "body_forest_long")
-        : rolled ? null : "body_desert_long";
+        : rolled ? "body_desert_rolled" : "body_desert_long";          // (10 Dec 2026: the Meshy sheet with the head's work on it, face.py)
 
     public static void Apply(GameObject root, int kind, bool rolled)
     {
@@ -48,10 +48,14 @@ public static class HeroOutfit
                         if (!longN) longN = Sheet("normal_long");
                         mats[0].SetTexture("_BumpMap", !rolled && longN ? longN : ownN);
                     }
+                    // the shine for the sleeves he wears: the forearms skin rolled, cloth down (HeroMeshy.Shine)
+                    if (mats[0].HasProperty("_MetallicGlossMap") && mats[0].IsKeywordEnabled("_METALLICSPECGLOSSMAP"))
+                    { var sh = Sheet(rolled ? "shine_rolled" : "shine_long"); if (sh) mats[0].SetTexture("_MetallicGlossMap", sh); }
                 }
                 r.materials = mats;
                 // the sleeves down are cloth, not paint (HeroMeshy.SleevesDown): the rolled cuff let down, the forearm in a sleeve
                 int bs = mesh.GetBlendShapeIndex("SleevesDown"); if (bs >= 0) r.SetBlendShapeWeight(bs, rolled ? 0f : 100f);
+                HeroShoulder.Attach(r);          // the cap turned on his own shoulder joint (HeroMeshy.ShoulderPivot)
             }
             else
                 foreach (var m in r.materials)        // the first-person arms' gloves (HeroMeshy put them on the old body)

@@ -6,6 +6,7 @@
 // whatever body he wears; with this one they wear the old body (FirstPersonBody), whose hands can close on a grip.
 // The old body is left as it was (PlayerBody.asset and its materials); Restore() puts it back on the player.
 //   Unity.exe -batchmode -quit -projectPath <proj> -executeMethod HeroMeshy.Run      (or HeroMeshy.Restore)
+using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
@@ -28,8 +29,13 @@ public static class HeroMeshy
         AssetDatabase.SaveAssets();
         FixHands(AssetDatabase.LoadAssetAtPath<Mesh>(OutMesh));
         SleevesDown(AssetDatabase.LoadAssetAtPath<Mesh>(OutMesh)); AssetDatabase.SaveAssets();
+        ShoulderCap(AssetDatabase.LoadAssetAtPath<Mesh>(OutMesh)); AssetDatabase.SaveAssets();
+        ShoulderPivot(AssetDatabase.LoadAssetAtPath<Mesh>(OutMesh)); AssetDatabase.SaveAssets();
+        for (int i = 0; i < 3; i++) { SlimFingers(AssetDatabase.LoadAssetAtPath<Mesh>(OutMesh)); AssetDatabase.SaveAssets(); }          // (never more than a quarter at a time: three times, to the size)
+        if (System.Environment.GetEnvironmentVariable("HERO_NOFACE") != "1") { SculptFace(AssetDatabase.LoadAssetAtPath<Mesh>(OutMesh)); AssetDatabase.SaveAssets(); }          // (HERO_NOFACE=1: without it, to measure against)
         var mat = AssetDatabase.LoadAssetAtPath<Material>(OutMat);
         mat.SetFloat("_Smoothness", 0.22f); EditorUtility.SetDirty(mat); AssetDatabase.SaveAssets();
+        Shine();
         // (owner, 8 Dec 2026: the "Desert Sentinel" - his own fingerless gloves with fingers that close; the outfits are baked
         // sheets with the carrier in them, HeroOutfit: one part, one material)
         Put(AssetDatabase.LoadAssetAtPath<Mesh>(OutMesh), new[] { mat }, true);
@@ -166,6 +172,239 @@ public static class HeroMeshy
         SculptArms(o, uv);
         return FitHands(o, uv);
     }
+
+    // THE SHINE (owner, 10 Dec 2026, the AAA brief: "skin, eyes and cloth each its own sheen"): one material for all of
+    // him had one smoothness, 0.22 - the eyes as dull as the cotton, the cotton as glossy as the skin. A mask now (its alpha,
+    // URP's metallic map): the eyes 0.92 (wet, a catchlight), the face and the bare hands 0.42/0.40, the hair 0.30, the
+    // cloth, the webbing and the carrier 0.12. Two of them (Resources/HeroOutfits/shine_*.png, from face.py): the forearms
+    // are skin with the sleeves rolled and cloth with them down; HeroOutfit puts on the one for the sleeves he wears.
+    public static void Shine()
+    {
+        foreach (var n in new[] { "shine_rolled", "shine_long" })
+        {
+            var path = "Assets/Benghazi/Resources/HeroOutfits/" + n + ".png";
+            if (AssetImporter.GetAtPath(path) is TextureImporter ti) { ti.sRGBTexture = false; ti.alphaSource = TextureImporterAlphaSource.FromInput; ti.maxTextureSize = 2048; ti.mipmapEnabled = true; ti.SaveAndReimport(); }
+        }
+        var mat = AssetDatabase.LoadAssetAtPath<Material>(OutMat);
+        var tex = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Benghazi/Resources/HeroOutfits/shine_rolled.png");
+        if (!mat || !tex) { Debug.LogWarning("[hero meshy] shine: no material or mask"); return; }
+        mat.SetTexture("_MetallicGlossMap", tex); mat.EnableKeyword("_METALLICSPECGLOSSMAP"); mat.SetFloat("_Smoothness", 1f); mat.SetFloat("_SmoothnessTextureChannel", 0f); mat.SetFloat("_Metallic", 0f);
+        EditorUtility.SetDirty(mat); AssetDatabase.SaveAssets(); Debug.Log("[hero meshy] shine: the mask on " + mat.name);
+    }
+
+    // THE SHOULDER'S CAP TURNS WITH THE ARM (owner, 10 Dec 2026, the AAA brief: "the shelf on his shoulders - the deltoid
+    // must turn with the arm"). Measured (Joints): Meshy's shoulder joint is 4.9 cm out, 3.1 up and 1.8 back of the
+    // soldier's he is skinned to, and its weights hand the cap over to the upper arm in 4 cm - 0.05 two centimetres
+    // inside the soldier's joint, 0.76 two outside. With the arm down, the cap's inner half stayed with the collarbone
+    // and the chest, the outer half went down with the arm about a pivot 5 cm in from its own, and between them the
+    // sleeve's top stood up as a ledge. The upper arm's share is now eased in over the whole cap instead: none 4 cm inside
+    // the soldier's joint, all of it 3 cm past Meshy's (a smooth step), and less of it below the joint (the armpit and
+    // the side of the chest stay with the trunk). Only ever raised; the rest of each point's weight is shared as it was.
+    // The skeleton and every other weight are untouched; HeroMeshy.Run without this step gives the old cap back.
+    public static bool CapEase = true;
+    static void ShoulderCap(Mesh hero)
+    {
+        if (!CapEase || !hero) return;
+        var hv = hero.vertices; var mj = MeshyJoints(hv, hero.uv, ("LeftShoulder", "LeftArm"), ("RightShoulder", "RightArm"));
+        if (mj == null) { Debug.LogWarning("[hero meshy] shoulder cap: no Meshy joints"); return; }
+        var soldier = AssetDatabase.LoadAssetAtPath<GameObject>(EnemyBodies.SoldierFbx).GetComponentsInChildren<SkinnedMeshRenderer>(true).First(r => r.name == "Ch15");
+        var sNames = soldier.bones.Select(b => b.name.Replace("mixamorig:", "")).ToArray(); var bp = hero.bindposes;
+        Vector3 J(string n) => bp[System.Array.IndexOf(sNames, n)].inverse.GetColumn(3);
+        var w = hero.boneWeights; var sb = new System.Text.StringBuilder("[hero meshy] shoulder cap eased onto the upper arm:");
+        foreach (var side in new[] { "Left", "Right" })
+        {
+            int arm = System.Array.IndexOf(sNames, side + "Arm"); if (arm < 0) continue;
+            var sj = J(side + "Arm"); var m = mj[side + "Arm"]; float sg = Mathf.Sign(sj.x);
+            float x0 = Mathf.Abs(sj.x) - 0.04f, x1 = Mathf.Abs(m.x) + 0.03f; int n = 0; float added = 0;
+            for (int i = 0; i < hv.Length; i++)
+            {
+                var p = hv[i]; float ax = Mathf.Abs(p.x); if (Mathf.Sign(p.x) != sg || ax < x0 || ax > x1 + 0.02f || Mathf.Abs(p.z - sj.z) > 0.13f || p.y < sj.y - 0.12f || p.y > sj.y + 0.20f) continue;
+                float t = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(x0, x1, ax)) * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(sj.y - 0.10f, sj.y - 0.02f, p.y));
+                var bw = w[i]; int[] ix = { bw.boneIndex0, bw.boneIndex1, bw.boneIndex2, bw.boneIndex3 }; float[] wt = { bw.weight0, bw.weight1, bw.weight2, bw.weight3 };
+                float cur = 0; int slot = -1; for (int k = 0; k < 4; k++) if (ix[k] == arm) { cur += wt[k]; slot = k; }
+                if (t <= cur + 1e-3f) continue;
+                if (slot < 0) { slot = 0; for (int k = 1; k < 4; k++) if (wt[k] < wt[slot]) slot = k; float lost = wt[slot]; ix[slot] = arm; wt[slot] = 0; float rest0 = 1f - lost; if (rest0 > 1e-4f) for (int k = 0; k < 4; k++) if (k != slot) wt[k] /= rest0; cur = 0; }
+                float rest = 1f - cur, keep = rest > 1e-4f ? (1f - t) / rest : 0f;
+                for (int k = 0; k < 4; k++) wt[k] = k == slot ? t : wt[k] * keep;
+                // (sorted heaviest first, as Unity keeps them)
+                var order = Enumerable.Range(0, 4).OrderByDescending(k => wt[k]).ToArray();
+                w[i] = new BoneWeight { boneIndex0 = ix[order[0]], weight0 = wt[order[0]], boneIndex1 = ix[order[1]], weight1 = wt[order[1]], boneIndex2 = ix[order[2]], weight2 = wt[order[2]], boneIndex3 = ix[order[3]], weight3 = wt[order[3]] };
+                added += t - cur; n++;
+            }
+            sb.Append($" {side}: {n} points, from {x0 * 100:F1} to {x1 * 100:F1} cm out, upper arm's share up {added / Mathf.Max(1, n):F2} on average;");
+        }
+        hero.boneWeights = w; EditorUtility.SetDirty(hero); Debug.Log(sb.ToString());
+    }
+
+    // THE SHOULDER TURNS ON HIS OWN JOINT (owner, 10 Dec 2026: "the shoulder: the fold stays because the pivot is still the
+    // soldier's - how do I fix it?"). The arm turns about the soldier's joint, 4.9 cm in, 3.1 cm down and 1.8 cm forward
+    // of the Meshy body's own; with the arm down from the T it was built in, the cap - the deltoid - swings about a point
+    // inside the chest and its top sinks 7 cm below the trunk's shoulder line: the shelf. The skeleton is not moved (the
+    // first-person arms, the aim and the eye all hang on it). Instead three corrective shapes a side (bind-space X, Y, Z:
+    // each the cap's points moved 10 cm along that axis, the share falling from the cap to nothing at the elbow, times
+    // the upper arm's own weight on the point); HeroShoulder sets them each frame to (Rarm^-1 Rclavicle - I)(m - s) - the
+    // difference between turning about the hero's joint m and the soldier's s, in the bind space the shapes are in.
+    // The pivot's offset is written in the shapes' names, "Pivot Left X|dx|dy|dz".
+    public static void ShoulderPivot(Mesh hero)
+    {
+        if (!hero) return;
+        var hv = hero.vertices; var mj = MeshyJoints(hv, hero.uv, ("LeftShoulder", "LeftArm"), ("RightShoulder", "RightArm"));
+        if (mj == null) { Debug.LogWarning("[hero meshy] shoulder pivot: no Meshy joints"); return; }
+        var soldier = AssetDatabase.LoadAssetAtPath<GameObject>(EnemyBodies.SoldierFbx).GetComponentsInChildren<SkinnedMeshRenderer>(true).First(r => r.name == "Ch15");
+        var sNames = soldier.bones.Select(b => b.name.Replace("mixamorig:", "")).ToArray(); var bp = hero.bindposes;
+        Vector3 J(string n) => bp[System.Array.IndexOf(sNames, n)].inverse.GetColumn(3);
+        // the shapes he has that are not these (SleevesDown, the face's) kept as they are
+        var keep = new System.Collections.Generic.List<(string n, float w, Vector3[] dv, Vector3[] dn, Vector3[] dt)>();
+        for (int b = 0; b < hero.blendShapeCount; b++)
+        {
+            var nm = hero.GetBlendShapeName(b); if (nm.StartsWith("Pivot ")) continue;
+            for (int f = 0; f < hero.GetBlendShapeFrameCount(b); f++)
+            { var dv = new Vector3[hv.Length]; var dn = new Vector3[hv.Length]; var dt = new Vector3[hv.Length]; hero.GetBlendShapeFrameVertices(b, f, dv, dn, dt); keep.Add((nm, hero.GetBlendShapeFrameWeight(b, f), dv, dn, dt)); }
+        }
+        hero.ClearBlendShapes();
+        foreach (var k in keep) hero.AddBlendShapeFrame(k.n, k.w, k.dv, k.dn, k.dt);
+        var w = hero.boneWeights; var sb = new System.Text.StringBuilder("[hero meshy] shoulder pivot shapes:");
+        foreach (var side in new[] { "Left", "Right" })
+        {
+            int arm = System.Array.IndexOf(sNames, side + "Arm"); if (arm < 0) continue;
+            Vector3 sj = J(side + "Arm"), se = J(side + "ForeArm"), m = mj[side + "Arm"], d = m - sj, ax = se - m;
+            var share = new float[hv.Length]; int n = 0;
+            for (int i = 0; i < hv.Length; i++)
+            {
+                var bw = w[i]; float a = (bw.boneIndex0 == arm ? bw.weight0 : 0) + (bw.boneIndex1 == arm ? bw.weight1 : 0) + (bw.boneIndex2 == arm ? bw.weight2 : 0) + (bw.boneIndex3 == arm ? bw.weight3 : 0);
+                if (a < 0.002f) continue;
+                float t = Vector3.Dot(hv[i] - m, ax) / ax.sqrMagnitude;
+                float f = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.40f, 0.95f, t));
+                share[i] = a * f; if (share[i] > 0.002f) n++;
+            }
+            foreach (var (an, axis) in new[] { ("X", Vector3.right), ("Y", Vector3.up), ("Z", Vector3.forward) })
+            {
+                var dv = new Vector3[hv.Length]; for (int i = 0; i < hv.Length; i++) dv[i] = axis * (0.1f * share[i]);
+                hero.AddBlendShapeFrame($"Pivot {side} {an}|{d.x:F4}|{d.y:F4}|{d.z:F4}", 100f, dv, null, null);
+            }
+            sb.Append($" {side}: {n} points, his joint {d.x * 100:F1}, {d.y * 100:F1}, {d.z * 100:F1} cm from the soldier's;");
+        }
+        EditorUtility.SetDirty(hero); Debug.Log(sb.ToString());
+    }
+    // HIS FACE SHAPED TOWARD THE OWNER'S PICTURES (10 Dec 2026: "the brows, the nose, the lips, the chin"): Meshy's face
+    // was round and soft - a short nose, full lips, a small chin. Moved a few millimetres, each by a smooth weight, on the
+    // front of the head only and never on the eyelids: the brow ridge forward (2.8 mm), the bridge higher (to 4.5 mm at its
+    // middle), the tip forward and down (3.2, 2.2 mm: a longer nose), the lips back into the mouth (1.1-1.3 mm: thinner), the
+    // chin forward and down, broad (3.6, 1.5 mm: firmer and squarer), the cheeks in (3 mm: leaner). Worked out on the GLB in
+    // Blender (sculptfn.py, rendered matte beside the pictures) in its frame - x his left, y back, z up, from the nose's tip -
+    // and carried here from the tip of the nose found on this mesh. Only from the GLB (Run): run twice, it would move twice.
+    // The normals of the points moved and their neighbours are made again from the faces, welded across UV seams.
+    static readonly Vector3 TipB = new(0f, -0.08672f, 1.67803f);
+    public static void SculptFace(Mesh hero)
+    {
+        if (!hero) return;
+        var v = hero.vertices; int n = v.Length;
+        int tip = -1; for (int i = 0; i < n; i++) if (v[i].y > 1.5f && v[i].y < 1.9f && Mathf.Abs(v[i].x) < 0.01f && (tip < 0 || v[i].z > v[tip].z)) tip = i;
+        if (tip < 0) { Debug.LogWarning("[hero meshy] face: no nose found"); return; }
+        float minY = v.Min(p => p.y), sc = (v[tip].y - minY) / TipB.z; var T = v[tip];
+        static float G(float x, float y, float z, float cx, float cy, float cz, float sx, float sy, float sz) { float a = (x - cx) / sx, b = (y - cy) / sy, c = (z - cz) / sz; return Mathf.Exp(-0.5f * (a * a + b * b + c * c)); }
+        var moved = new bool[n]; int count = 0; float most = 0f;
+        for (int i = 0; i < n; i++)
+        {
+            var r = (v[i] - T) / sc; float x = -r.x, y = TipB.y - r.z, z = TipB.z + r.y;
+            float face = Mathf.Clamp01((-y - 0.005f) / 0.03f) * (z > 1.55f && z < 1.80f ? 1f : 0f); if (face <= 0f) continue;
+            float lid = Mathf.Clamp01((z - 1.722f) / 0.006f); float dx = 0, dy = 0, dz = 0;
+            for (int s = -1; s <= 1; s += 2) dy -= 0.0028f * G(x, y, z, s * 0.033f, -0.060f, 1.737f, 0.016f, 0.02f, 0.007f) * lid;
+            dy -= 0.0014f * G(x, y, z, 0, -0.066f, 1.733f, 0.012f, 0.02f, 0.007f) * lid;
+            float t = Mathf.Clamp01((1.712f - z) / (1.712f - 1.676f));
+            float ridge = (z < 1.718f && z > 1.668f) ? Mathf.Exp(-0.5f * (x / 0.0065f) * (x / 0.0065f)) * Mathf.Exp(-0.5f * Mathf.Pow((y + 0.075f + 0.012f * t) / 0.012f, 2)) : 0f;
+            dy -= ridge * (0.0015f + 0.0030f * Mathf.Sin(t * Mathf.PI));
+            float tp = G(x, y, z, 0, -0.086f, 1.674f, 0.010f, 0.012f, 0.008f); dy -= 0.0032f * tp; dz -= 0.0022f * tp;
+            dy += 0.0011f * G(x, y, z, 0, -0.071f, 1.648f, 0.016f, 0.008f, 0.0045f) + 0.0013f * G(x, y, z, 0, -0.069f, 1.634f, 0.015f, 0.008f, 0.0045f);
+            float ch = Mathf.Exp(-0.5f * Mathf.Pow(Mathf.Max(Mathf.Abs(x) - 0.012f, 0f) / 0.012f, 2)) * Mathf.Exp(-0.5f * Mathf.Pow((z - 1.600f) / 0.011f, 2)) * Mathf.Clamp01((-y - 0.03f) / 0.02f);
+            dy -= 0.0036f * ch; dz -= 0.0015f * ch;
+            for (int s = -1; s <= 1; s += 2) dx -= s * 0.0030f * G(x, y, z, s * 0.060f, -0.035f, 1.655f, 0.018f, 0.02f, 0.02f);
+            var d = new Vector3(-dx, dz, -dy) * (face * sc);
+            if (d.sqrMagnitude < 1e-12f) continue;
+            v[i] += d; moved[i] = true; count++; most = Mathf.Max(most, d.magnitude);
+        }
+        // the normals again, around what moved
+        System.Func<Vector3, Vector3Int> key = p => new Vector3Int(Mathf.RoundToInt(p.x * 1e5f), Mathf.RoundToInt(p.y * 1e5f), Mathf.RoundToInt(p.z * 1e5f));
+        var keys = new Vector3Int[n]; for (int i = 0; i < n; i++) keys[i] = key(v[i]);
+        var hot = new HashSet<Vector3Int>(); for (int i = 0; i < n; i++) if (moved[i]) hot.Add(keys[i]);
+        var tris = new List<int>(); for (int sm = 0; sm < hero.subMeshCount; sm++) tris.AddRange(hero.GetTriangles(sm));
+        var ring = new HashSet<Vector3Int>(hot);
+        for (int k = 0; k < tris.Count; k += 3) if (hot.Contains(keys[tris[k]]) || hot.Contains(keys[tris[k + 1]]) || hot.Contains(keys[tris[k + 2]])) { ring.Add(keys[tris[k]]); ring.Add(keys[tris[k + 1]]); ring.Add(keys[tris[k + 2]]); }
+        var acc = new Dictionary<Vector3Int, Vector3>();
+        for (int k = 0; k < tris.Count; k += 3)
+        {
+            int a = tris[k], b = tris[k + 1], c = tris[k + 2];
+            if (!ring.Contains(keys[a]) && !ring.Contains(keys[b]) && !ring.Contains(keys[c])) continue;
+            var fn = Vector3.Cross(v[b] - v[a], v[c] - v[a]);
+            foreach (int q in new[] { a, b, c }) if (ring.Contains(keys[q])) { acc.TryGetValue(keys[q], out var w); acc[keys[q]] = w + fn; }
+        }
+        var nr = hero.normals; var tg = hero.tangents; int renorm = 0;
+        for (int i = 0; i < n; i++)
+        {
+            if (!ring.Contains(keys[i]) || !acc.TryGetValue(keys[i], out var w) || w.sqrMagnitude < 1e-14f) continue;
+            var nn = w.normalized; if (Vector3.Dot(nn, nr[i]) < 0.2f) continue;          // (a point shared by a fold's two sides: left as it was)
+            nr[i] = nn; renorm++;
+            if (tg != null && tg.Length == n) { var t3 = new Vector3(tg[i].x, tg[i].y, tg[i].z); t3 = (t3 - nn * Vector3.Dot(t3, nn)).normalized; tg[i] = new Vector4(t3.x, t3.y, t3.z, tg[i].w); }
+        }
+        hero.vertices = v; hero.normals = nr; if (tg != null && tg.Length == n) hero.tangents = tg; hero.RecalculateBounds();
+        EditorUtility.SetDirty(hero);
+        Debug.Log($"[hero meshy] face: the nose's tip at {T.x:F4},{T.y:F4},{T.z:F4} (scale {sc:F3}), {count} points moved, most {most * 1000:F1} mm, {renorm} normals made again");
+    }
+
+    public static void PivotOnly() { ShoulderPivot(AssetDatabase.LoadAssetAtPath<Mesh>(OutMesh)); AssetDatabase.SaveAssets(); }
+
+    // HIS FINGERS A MAN'S (owner, 10 Dec 2026: "the fingers thick"). Meshy's fingers out of the fingerless glove are
+    // measured, each finger's root segment (its points held 0.8 or more by it, their distance from the bone's line, the
+    // median, doubled), and drawn in toward the bone's line to a man's: thumb 2.4 cm (its root sits in the palm's ball), index 1.9, middle 1.95, ring 1.8,
+    // little 1.6 - never by more than a quarter, never made thicker. Every point moves by the share each finger bone holds
+    // of it, so the knuckles, held partly by the hand, ease in half way. Measured first: run again, it finds them at size.
+    static readonly (string f, float d)[] FingerSize = { ("Thumb", 0.024f), ("Index", 0.019f), ("Middle", 0.0195f), ("Ring", 0.018f), ("Pinky", 0.016f) };
+    public static void SlimFingers(Mesh hero)
+    {
+        if (!hero) return;
+        var soldier = AssetDatabase.LoadAssetAtPath<GameObject>(EnemyBodies.SoldierFbx).GetComponentsInChildren<SkinnedMeshRenderer>(true).First(r => r.name == "Ch15");
+        var sNames = soldier.bones.Select(b => b.name.Replace("mixamorig:", "")).ToArray(); var bp = hero.bindposes;
+        int Ix(string n) => System.Array.IndexOf(sNames, n);
+        Vector3 J(int i) => bp[i].inverse.GetColumn(3);
+        var v = hero.vertices; var w = hero.boneWeights; var o = (Vector3[])v.Clone(); var sb = new System.Text.StringBuilder("[hero meshy] fingers:");
+        foreach (var side in new[] { "Left", "Right" })
+            foreach (var (f, want) in FingerSize)
+            {
+                // the finger's segments: each bone to the next (the last to its end bone, or on as far again)
+                var seg = new System.Collections.Generic.Dictionary<int, (Vector3 a, Vector3 b)>();
+                for (int k = 1; k <= 3; k++)
+                {
+                    int bi = Ix($"{side}Hand{f}{k}"), ni = Ix($"{side}Hand{f}{k + 1}"); if (bi < 0) continue;
+                    Vector3 a = J(bi), b = ni >= 0 ? J(ni) : a + (a - J(Ix($"{side}Hand{f}{k - 1}") >= 0 ? Ix($"{side}Hand{f}{k - 1}") : bi));
+                    if ((b - a).sqrMagnitude < 1e-8f) b = a + (a - J(Ix(side + "Hand"))).normalized * 0.02f;
+                    seg[bi] = (a, b);
+                }
+                if (seg.Count == 0) { sb.Append($" {side} {f}: no bones;"); continue; }
+                float Rad(Vector3 p, (Vector3 a, Vector3 b) s, out Vector3 c) { var ab = s.b - s.a; float t = Mathf.Clamp01(Vector3.Dot(p - s.a, ab) / ab.sqrMagnitude); c = s.a + ab * t; return (p - c).magnitude; }
+                // (measured over the whole finger: each point by the finger bone holding most of it, at 0.5 or more - Meshy's
+                //  finger weights are spread over the joints, few points are held 0.8 by one bone)
+                var rs = new System.Collections.Generic.List<float>();
+                for (int i = 0; i < v.Length; i++)
+                {
+                    var bw = w[i]; int top = bw.boneIndex0; float tw = bw.weight0;
+                    if (bw.weight1 > tw) { top = bw.boneIndex1; tw = bw.weight1; } if (bw.weight2 > tw) { top = bw.boneIndex2; tw = bw.weight2; } if (bw.weight3 > tw) { top = bw.boneIndex3; tw = bw.weight3; }
+                    if (tw >= 0.5f && seg.TryGetValue(top, out var sg0)) rs.Add(Rad(v[i], sg0, out _));
+                }
+                if (rs.Count < 30) { sb.Append($" {side} {f}: {rs.Count} points;"); continue; }
+                rs.Sort(); float dia = rs[rs.Count / 2] * 2f, k0 = Mathf.Clamp(want / dia, 0.75f, 1f); int n = 0;
+                if (k0 < 0.995f)
+                    for (int i = 0; i < v.Length; i++)
+                    {
+                        var bw = w[i]; Vector3 move = Vector3.zero; bool any = false;
+                        void Do(int bi, float x) { if (x <= 0 || !seg.TryGetValue(bi, out var sg)) return; Rad(v[i], sg, out var c); move += (c + (v[i] - c) * k0 - v[i]) * x; any = true; }
+                        Do(bw.boneIndex0, bw.weight0); Do(bw.boneIndex1, bw.weight1); Do(bw.boneIndex2, bw.weight2); Do(bw.boneIndex3, bw.weight3);
+                        if (any) { o[i] += move; n++; }
+                    }
+                sb.Append($" {side} {f} {dia * 100:F2} cm -> {dia * k0 * 100:F2} ({n} points);");
+            }
+        hero.vertices = o; hero.RecalculateBounds(); EditorUtility.SetDirty(hero); Debug.Log(sb.ToString());
+    }
+    public static void FingersOnly() { SlimFingers(AssetDatabase.LoadAssetAtPath<Mesh>(OutMesh)); AssetDatabase.SaveAssets(); }
 
     // HIS ARMS A FIGHTER'S (owner, 9 Dec 2026, his picture beside the game: "the forearms, the biceps and the triceps -
     // compare and fix"). Measured on the fitted body (left arm, across x front-back, cm): upper arm 15.6x15.9 at a quarter,
@@ -527,6 +766,21 @@ public static class HeroMeshy
                         sb.Append($"\n  {a} at {f:F2}: up-down {(hi - lo) * 100:F1} cm, front-back {(fhi - flo) * 100:F1} cm");
                     }
                 }
+            // the shoulder's cap: across from the soldier's shoulder joint, the top of the arm and who holds it (his own weights)
+            {
+                var hw = hero.boneWeights; float HW(BoneWeight w, string n) { float r = 0; if (sNames[w.boneIndex0] == n) r += w.weight0; if (sNames[w.boneIndex1] == n) r += w.weight1; if (sNames[w.boneIndex2] == n) r += w.weight2; if (sNames[w.boneIndex3] == n) r += w.weight3; return r; }
+                var js = J("LeftArm"); var jc = J("LeftShoulder"); sb.Append($"\n  soldier LeftShoulder (collarbone) at {jc * 100:F1}, LeftArm at {js * 100:F1}; the cap, |x| from the arm joint (cm): top y, weights collarbone / upper arm / Spine2 / Neck");
+                for (float dx = -0.10f; dx <= 0.121f; dx += 0.02f)
+                {
+                    float top = -1e9f, wc = 0, wa = 0, ws = 0, wn = 0; int n = 0;
+                    for (int i = 0; i < hv.Length; i++)
+                    {
+                        var p = hv[i]; if (Mathf.Sign(p.x) != Mathf.Sign(js.x) || Mathf.Abs(Mathf.Abs(p.x) - Mathf.Abs(js.x) - dx) > 0.01f || p.y < js.y - 0.02f || Mathf.Abs(p.z - js.z) > 0.08f) continue;
+                        top = Mathf.Max(top, p.y); wc += HW(hw[i], "LeftShoulder"); wa += HW(hw[i], "LeftArm"); ws += HW(hw[i], "Spine2"); wn += HW(hw[i], "Neck"); n++;
+                    }
+                    if (n > 0) sb.Append($"\n    {dx * 100:+0;-0}: top {(top - js.y) * 100:+0.0;-0.0} cm over the joint, {wc / n:F2} / {wa / n:F2} / {ws / n:F2} / {wn / n:F2} ({n})");
+                }
+            }
             Debug.Log(sb.ToString());
         }
         finally { AssetDatabase.DeleteAsset(tmp); }

@@ -222,6 +222,8 @@ public class WeaponController : MonoBehaviour
     public Transform GunFor(int slot) => slot == 0 ? rifle : slot == 1 ? sniper : slot == 2 ? knife : slot == 3 ? launcher : pkm;
     public bool PackShown => pack && pack.gameObject.activeSelf;
     public bool FirstPersonBody => camRig && camRig.firstPerson;
+    /// <summary>His body is not drawn to the camera: through his own eyes, or the third-person camera pushed in to his head (a wall behind him) and his body faded.</summary>
+    public bool BodyHidden => camRig && (camRig.firstPerson || camRig.Faded);
     // The order of the slots, for the number keys and the wheel: rifle, machine gun, sniper rifle, RPG-7, grenades.
     // (The knife is on F, not in the round.)
     public const int Nade = -2;
@@ -233,6 +235,8 @@ public class WeaponController : MonoBehaviour
         for (int k = 1; k <= Order.Length; k++) { int s = Order[((at + dir * k) % Order.Length + Order.Length) % Order.Length]; if (Has(s)) return s; }
         return nadeOut ? Nade : current;
     }
+    /// <summary>For the probes in the menu (where Update does nothing): this weapon in his hands at once.</summary>
+    public void HoldForTest(int w) { if (w < 0 || w >= weapons.Length) return; current = w; ShowWeapon(); }
     /// <summary>Take a slot in hand: a weapon index, or Nade for a grenade of the kind he carries.</summary>
     public void SelectSlot(int slot)
     {

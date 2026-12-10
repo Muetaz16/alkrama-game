@@ -235,7 +235,7 @@ public class DiverIntro : MonoBehaviour
         Report += $"; {calmed} men who came alerted stood easy";
         if (wc && wc.Gear) wc.Gear.hang = false;
         foreach (var kv in shown) if (kv.Key) kv.Key.shadowCastingMode = kv.Value;
-        if (wc && wc.View) wc.View.visible = true;
+        if (wc && wc.View) wc.View.visible = wc.FirstPersonBody;          // (only through his eyes: in third person the arms stood in front of the camera)
         pc.moveInput = Vector2.zero; pc.crouch = true; pc.prone = false; pc.walk = false;
         Running = OwnsCamera = false; blendT = -1; Phase = "done"; Done = true;
         Report += $"; the player has the controls at {sceneT:F1} s, {Flat(pc.transform.position, rock):F2} m from the rock";
@@ -382,7 +382,7 @@ public class DiverIntro : MonoBehaviour
             blendT += dt; float e = Mathf.SmoothStep(0, 1, blendT / 1.1f);
             if (e > 0.82f)
             {
-                if (wc && wc.View && !wc.View.visible) wc.View.visible = true;
+                if (wc && wc.View && !wc.View.visible) wc.View.visible = wc.FirstPersonBody;
                 foreach (var kv in shown) if (kv.Key) kv.Key.shadowCastingMode = kv.Value;
             }
             if (e >= 1f) { blendT = -1; return; }

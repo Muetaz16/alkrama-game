@@ -35,6 +35,7 @@ public class BodyGear : MonoBehaviour
     class Home { public Vector3 lp; public Quaternion lr; public Vector3 centre, size; public bool away; }
     readonly Dictionary<Transform, Home> home = new();
     Transform kit; readonly List<Transform> nades = new(); int nadeKind = -1; Transform holster, sheath, mags; bool meshyCarrier;
+    public bool MeshyCarrier => meshyCarrier;          // (the hero: his carrier, its holster and pouches are his body's own mesh)
 
     /// <summary>Slot of the third-person guns (0 rifle, 1 SVD, 2 knife, 3 launcher, 4 machine gun) to the weapon number.</summary>
     public static int WeaponOf(int slot) => slot == 3 ? 4 : slot == 4 ? 3 : slot;
@@ -53,7 +54,7 @@ public class BodyGear : MonoBehaviour
         // pouches: the boxes below stood over them (owner, 9 Dec 2026: four pale rectangles and two black boxes on his
         // chest). On him only the guns on his back and the grenades are added; the stowed knife is not drawn.
         foreach (var smr in GetComponentsInChildren<SkinnedMeshRenderer>(true)) if (smr.sharedMesh && smr.sharedMesh.name.StartsWith(HeroOutfit.MeshName)) meshyCarrier = true;
-        if (meshyCarrier) { gameObject.AddComponent<Slings>().Init(this, w, chest); return; }
+        if (meshyCarrier) { MeshySheath(); gameObject.AddComponent<Slings>().Init(this, w, chest); return; }
         // the pistol's holster: an open-topped shell of dark nylon with the pistol in it, its grip and the back of its
         // slide standing out (local: +z out of the carrier, +y along the pistol from muzzle to grip)
         var nylon = Rp.Lit("Vest nylon", new Color(0.13f, 0.14f, 0.12f), 0f, 0.12f);
@@ -156,7 +157,9 @@ public class BodyGear : MonoBehaviour
 
         // ---- the pistol and the knife on the front of the carrier ----
         // (through his own eyes they would stand in front of the lens when he looks down: there they only cast shadows)
-        bool fpv = wc.FirstPersonBody; var cast = fpv ? UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly : UnityEngine.Rendering.ShadowCastingMode.On;
+        // (and in third person with the camera pushed in to his head, his body faded by the camera: the gear on him goes with
+        //  it - it was set back to drawn every frame here, and the sheath stood alone in front of the lens; owner, 10 Dec 2026)
+        bool fpv = wc.FirstPersonBody; var cast = wc.BodyHidden ? UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly : UnityEngine.Rendering.ShadowCastingMode.On;
         if (holster)
         {
             var along = (U * 0.62f - R * 0.78f).normalized;          // from the muzzle (low, toward the middle) up to the grip (toward his left shoulder)
@@ -167,14 +170,22 @@ public class BodyGear : MonoBehaviour
         bool knifeAway = knife && held != 2;
         if (mags) { mags.SetPositionAndRotation(chest.position + F * ChestOut + U * 0.045f, Quaternion.LookRotation(F, U)); foreach (var r in mags.GetComponentsInChildren<Renderer>()) r.shadowCastingMode = cast; }
         Vector3 sheathAt = chest.position + F * ChestOut + R * 0.105f + U * 0.15f;
-        if (sheath) { sheath.SetPositionAndRotation(sheathAt + F * 0.013f, Quaternion.LookRotation(F, U)); var sr = sheath.GetComponent<Renderer>(); if (sr) sr.shadowCastingMode = cast; }
+        Vector3 kF = F, kU = U, kR = R;
+        if (meshyCarrier && sheath)
+        {
+            // (on the bone under it: placed once, it bends with him)
+            kF = sheath.forward; kU = sheath.up; kR = sheath.right; sheathAt = sheath.position;
+            foreach (var r in sheathRs) if (r && r.shadowCastingMode != cast) r.shadowCastingMode = cast;
+        }
+        else if (sheath) { sheath.SetPositionAndRotation(sheathAt + F * 0.013f, Quaternion.LookRotation(F, U)); var sr = sheath.GetComponent<Renderer>(); if (sr) sr.shadowCastingMode = cast; }
         if (knife)
         {
-            if (knifeAway && !fpv && !meshyCarrier)
+            if (knifeAway && !fpv && (!meshyCarrier || sheath))
             {
                 if (!knife.gameObject.activeSelf) knife.gameObject.SetActive(true);
                 var k = Keep(knife);          // the blade in the sheath, the handle standing out of its top
-                Lay(knife, k, sheathAt + F * 0.014f + U * 0.05f, -U, k.size.x <= k.size.y ? R : F);
+                if (meshyCarrier) SeatKnife(knife, sheath);
+                else Lay(knife, k, sheathAt + F * 0.014f + U * 0.05f, -U, k.size.x <= k.size.y ? R : F);
             }
             else { Back(knife); if (knifeAway && knife.gameObject.activeSelf) knife.gameObject.SetActive(false); }
         }
@@ -256,6 +267,100 @@ public class BodyGear : MonoBehaviour
     public void Rebuilt(Transform g) { if (g && home.TryGetValue(g, out var k) && k.away) Measure(g, k); }
 
     /// <summary>The gun's middle (its own frame) and its size (metres), from its meshes.</summary>
+    // THE KNIFE ON THE HERO'S CARRIER (owner, 10 Dec 2026, his picture with the red ring: "the real knife, in its sheath,
+    // on the upper right of the chest beside the holster"). The Meshy sculpt has a knife moulded into the carrier there,
+    // a flat grey lump 2-3 cm proud of the plate. Measured in the mesh (Unity mesh space: x his right, y up, z forward):
+    // across 0.11-0.15, up 1.21-1.44, its face 13-14 cm forward where the carrier's is 11. A sheath of dark nylon is laid
+    // over it, its back on the carrier's face, and the knife he draws stands in it, handle up, out of its top. The
+    // sheath hangs on the bone the carrier there is skinned to, put there once from that bone's bind pose - it moves as
+    // the carrier under it does, at no cost a frame.
+    /// <summary>The knife in the sheath on the hero's carrier: the blade down inside it, the handle out of its top.</summary>
+    public static void SeatKnife(Transform knife, Transform sh)
+    {
+        if (!knife || !sh) return;
+        MeasureLocal(knife, out var c, out var size);
+        Vector3 kF = sh.forward, kU = sh.up, kR = sh.right;
+        float hl = Mathf.Max(0.08f, size.z - SheathLen + 0.012f);
+        var at = sh.position + kF * SheathDepth * 0.5f + kU * (SheathLen * 0.5f + hl - size.z * 0.5f);
+        var rot = Quaternion.LookRotation(-kU, size.x <= size.y ? kR : kF);
+        knife.rotation = rot; knife.position = at - knife.TransformVector(c);
+    }
+    public static readonly Vector3 KnifeOnCarrier = new(0.13f, 1.315f, 0.110f);
+    public const float SheathLen = 0.235f, SheathWide = 0.062f, SheathDepth = 0.042f;
+    Renderer[] sheathRs = new Renderer[0];
+    public static string SheathInfo = "none";
+    void MeshySheath()
+    {
+        SkinnedMeshRenderer smr = null;
+        foreach (var r in GetComponentsInChildren<SkinnedMeshRenderer>(true)) if (r.sharedMesh && r.sharedMesh.name.StartsWith(HeroOutfit.MeshName)) { smr = r; break; }
+        if (!smr) return;
+        var m = smr.sharedMesh; var bones = smr.bones; var bind = m.bindposes; int bi = -1;
+        if (m.isReadable)
+        {
+            // the bone the carrier there is skinned to: the heaviest on the vertex nearest the spot
+            var vs = m.vertices; var bw = m.boneWeights; float best = 1e9f; int vi = -1;
+            for (int i = 0; i < vs.Length; i++) { float d = (vs[i] - KnifeOnCarrier).sqrMagnitude; if (d < best) { best = d; vi = i; } }
+            if (vi >= 0 && vi < bw.Length) bi = bw[vi].boneIndex0;
+        }
+        if (bi < 0 || bi >= bones.Length || !bones[bi]) bi = System.Array.IndexOf(bones, chest);
+        if (bi < 0 || bi >= bind.Length || !bones[bi]) return;
+        var bone = bones[bi]; var bp = bind[bi];
+        sheath = new GameObject("chest knife sheath").transform; sheath.SetParent(bone, false);
+        // (the bind pose takes the mesh's point into the bone's own frame; the sheath's +z out of the carrier, +y up)
+        sheath.localPosition = bp.MultiplyPoint3x4(KnifeOnCarrier);
+        sheath.localRotation = bp.rotation;
+        var ls = bone.lossyScale; sheath.localScale = new Vector3(1f / Mathf.Max(1e-4f, ls.x), 1f / Mathf.Max(1e-4f, ls.y), 1f / Mathf.Max(1e-4f, ls.z));
+        var nylon = Rp.Lit("Sheath nylon", new Color(0.33f, 0.285f, 0.21f), 0f, 0.12f);          // (coyote, the carrier's own; black, it read as a hole in him)
+        var strap = Rp.Lit("Sheath strap", new Color(0.21f, 0.185f, 0.14f), 0f, 0.16f);
+        // the body of the sheath (owner, 10 Dec 2026: "the sheath is plain boxes"): moulded nylon over a hard liner - flat at
+        // the back where it lies on the carrier, rounded in front, the blade's shape: full width for the upper third,
+        // then narrowing and thinning to a rounded tip with its drain eyelet; a rolled welt round the throat
+        Part("sheath body", Loft(SheathLen - 0.004f, y => Mathf.Lerp(0.30f, 1f, Mathf.Sqrt(Mathf.Clamp01(y / 0.62f))), y => Mathf.Lerp(0.45f, 1f, Mathf.Sqrt(Mathf.Clamp01(y / 0.55f))), 1f, 18, true), nylon, new Vector3(0, -0.002f, 0));
+        Part("sheath throat", Loft(0.013f, y => 1f, y => 1f, 1.09f, 2, false), strap, new Vector3(0, SheathLen * 0.5f - 0.0065f, -0.0015f));
+        Shapes.Prim(PrimitiveType.Cylinder, "sheath eyelet", sheath, Rp.Lit("Sheath snap", new Color(0.05f, 0.05f, 0.05f), 0.7f, 0.45f), new Vector3(0, -SheathLen * 0.5f + 0.016f, SheathDepth * 0.55f), new Vector3(0.006f, 0.0015f, 0.006f)).localRotation = Quaternion.Euler(90, 0, 0);
+        Shapes.Prim(PrimitiveType.Cube, "sheath keeper", sheath, strap, new Vector3(0, SheathLen * 0.5f + 0.014f, SheathDepth + 0.004f), new Vector3(SheathWide * 0.55f, 0.034f, 0.006f));
+        Shapes.Prim(PrimitiveType.Cube, "sheath snap", sheath, Rp.Lit("Sheath snap", new Color(0.05f, 0.05f, 0.05f), 0.7f, 0.45f), new Vector3(0, SheathLen * 0.5f + 0.004f, SheathDepth + 0.008f), new Vector3(0.012f, 0.012f, 0.004f));
+        // two MOLLE straps across, as it is worn on the panel
+        for (int i = 0; i < 2; i++) Shapes.Prim(PrimitiveType.Cube, "sheath molle " + i, sheath, strap, new Vector3(0, -0.02f - i * 0.05f, SheathDepth + 0.002f), new Vector3(SheathWide + 0.006f, 0.022f, 0.004f));
+        sheathRs = sheath.GetComponentsInChildren<Renderer>(true);
+        SheathInfo = $"on bone {bone.name} (mesh readable {m.isReadable}), at chest+{transform.InverseTransformPoint(sheath.position) - transform.InverseTransformPoint(chest.position)}";
+    }
+
+    void Part(string name, Mesh mesh, Material mat, Vector3 at)
+    {
+        var go = new GameObject(name); go.transform.SetParent(sheath, false); go.transform.localPosition = at;
+        go.AddComponent<MeshFilter>().sharedMesh = mesh; go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+    }
+    // a sheath's shell: rings down its length (y, +up), each a section flat at the back (z 0, on the carrier) and round in
+    // front (a superellipse), its width and depth from the profiles (0 at the tip, 1 at the throat); closed at the tip
+    static Mesh Loft(float len, System.Func<float, float> wide, System.Func<float, float> deep, float grow, int rings, bool tip)
+    {
+        const int Ring = 20; var v = new List<Vector3>(); var t = new List<int>(); var uv = new List<Vector2>();
+        for (int r = 0; r <= rings; r++)
+        {
+            float u = r / (float)rings, y = -len * 0.5f + len * u;
+            float w = SheathWide * 0.5f * wide(u) * grow, d = SheathDepth * deep(u) * grow;
+            for (int k = 0; k < Ring; k++)
+            {
+                float a = k / (float)Ring * Mathf.PI * 2f, c = Mathf.Cos(a), sn = Mathf.Sin(a);
+                float x = w * Mathf.Sign(c) * Mathf.Pow(Mathf.Abs(c), 0.5f);
+                float z = sn >= 0 ? d * 0.5f + d * 0.5f * Mathf.Pow(sn, 0.6f) : d * 0.5f * (1f - Mathf.Pow(-sn, 3f));      // round in front, near flat behind
+                v.Add(new Vector3(x, y, z)); uv.Add(new Vector2(k / (float)Ring, u));
+            }
+        }
+        for (int r = 0; r < rings; r++) for (int k = 0; k < Ring; k++)
+        {
+            int a = r * Ring + k, b = r * Ring + (k + 1) % Ring, c = a + Ring, e = b + Ring;
+            t.Add(a); t.Add(c); t.Add(b); t.Add(b); t.Add(c); t.Add(e);
+        }
+        // the ends: the tip a rounded point, the throat open (the guard sits in it) - closed flat under the welt
+        int bot = v.Count; v.Add(new Vector3(0, -len * 0.5f - (tip ? SheathWide * 0.08f : 0f), SheathDepth * 0.3f)); uv.Add(new Vector2(0.5f, 0));
+        int top = v.Count; v.Add(new Vector3(0, len * 0.5f, SheathDepth * 0.5f * grow)); uv.Add(new Vector2(0.5f, 1));
+        for (int k = 0; k < Ring; k++) { int a = k, b = (k + 1) % Ring; t.Add(bot); t.Add(a); t.Add(b); int c = rings * Ring + k, e = rings * Ring + (k + 1) % Ring; t.Add(top); t.Add(e); t.Add(c); }
+        var m = new Mesh { name = "Sheath shell" }; m.SetVertices(v); m.SetUVs(0, uv); m.SetTriangles(t, 0); m.RecalculateNormals(); m.RecalculateBounds();
+        return m;
+    }
+
     public static void MeasureLocal(Transform g, out Vector3 centre, out Vector3 size) { var k = new Home(); Measure(g, k); centre = k.centre; size = k.size; }
 
     // its middle and its size in its own frame, from the meshes

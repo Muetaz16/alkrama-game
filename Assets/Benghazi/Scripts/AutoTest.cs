@@ -631,6 +631,22 @@ public class AutoTest : MonoBehaviour
                 gun.supportShoulder = false;
             }
             HeroRoster.MachineGun = mgWas; gun.ApplyLoadout();
+            // (owner, 10 Dec 2026, a picture from the game: the bare hands with no gun before a wall) the hands with no rifle
+            // in them - the knife, the grenade in hand - ahead and looking down, and the sprint
+            foreach (int hs in new[] { 2, WeaponController.Nade })
+            {
+                gun.SelectSlot(hs); yield return new WaitForSeconds(1.4f);
+                LookAt(near.transform.position + Vector3.up * 0.55f); yield return new WaitForSeconds(0.4f);
+                string ht = hs == 2 ? "knife" : "nade";
+                yield return Shot($"fp_hands_{ht}_ahead.png");
+                LookAt(camC.transform.position + camC.transform.forward * 3f - Vector3.up * 2.2f); yield return new WaitForSeconds(0.5f);
+                yield return Shot($"fp_hands_{ht}_down.png");
+                log.WriteLine($"[fpframe] hands, {ht}: slot {gun.current}, visible {gun.View.visible}; {gun.View.PoseDebug()}; {gun.View.ArmsDebug().Split(';')[0]}");
+            }
+            gun.SelectSlot(0); yield return new WaitForSeconds(1.0f);
+            // the arms' own copy of his body in the picture? every renderer on the arms' layer, and the body's own outside it
+            foreach (var r in FindObjectsByType<SkinnedMeshRenderer>(FindObjectsSortMode.None))
+                if (r.isVisible && r.transform.root == gun.transform.root) log.WriteLine($"[fpframe] skinned on him: {r.name} layer {r.gameObject.layer} mode {r.shadowCastingMode} on {r.enabled && r.gameObject.activeInHierarchy} mesh {(r.sharedMesh ? r.sharedMesh.name : "-")}");
             // the armory's other rifles at the ready: each one's own cover end, off its own top line
             int rifleWas = HeroRoster.Rifle;
             for (int rk = 0; rk < GunFactory.RifleCount; rk++)
@@ -1921,11 +1937,26 @@ public class AutoTest : MonoBehaviour
             // make sure that way really gets deep
             if (ok) { var q = sand + toSea * (ed + 25f); ok = !Physics.Raycast(new Vector3(q.x, 8, q.z), Vector3.down, out var g2, 40f) || g2.point.y < -1.8f; if (!ok) log.WriteLine($"swim: 25 m past the water's edge the bottom is at {g2.point.y:F1}"); }
         }
-        if (!ok) { log.WriteLine("swim: no beach found"); yield break; }
+        bool inWater = false;
+        if (!ok)
+        {
+            // (10 Dec 2026: the stage has a harbour and no beach) straight into the nearest deep water, a few metres out
+            for (float rr = 20f; rr < 700f && !ok; rr += 20f)
+                for (int ang = 0; ang < 36 && !ok; ang++)
+                {
+                    var dir = Quaternion.Euler(0, ang * 10f, 0) * Vector3.forward; var q = startPos + dir * rr;
+                    bool deep = !Physics.Raycast(new Vector3(q.x, 40, q.z), Vector3.down, out var gq, 80f) || gq.point.y < PlayerController.WaterLevel - 2.2f;
+                    var q2 = q + dir * 12f;
+                    bool deeper = !Physics.Raycast(new Vector3(q2.x, 40, q2.z), Vector3.down, out var gq2, 80f) || gq2.point.y < PlayerController.WaterLevel - 2.2f;
+                    if (deep && deeper) { sand = new Vector3(q.x, PlayerController.WaterLevel - 1.1f, q.z); toSea = dir; ok = inWater = true; }
+                }
+            log.WriteLine(ok ? $"swim: no beach - into the water at {sand}, {(sand - startPos).magnitude:F0} m from the start" : "swim: no beach and no deep water found");
+        }
+        if (!ok) yield break;
         hp.invulnerable = true;
         // stand clear of the sea wall the sand runs up to: a few metres down the beach, on whatever is underfoot there
         var down = sand + toSea * 5f;
-        if (Physics.Raycast(new Vector3(down.x, 6, down.z), Vector3.down, out var gs, 12f) && gs.point.y > PlayerController.WaterLevel) sand = gs.point;
+        if (!inWater && Physics.Raycast(new Vector3(down.x, 6, down.z), Vector3.down, out var gs, 12f) && gs.point.y > PlayerController.WaterLevel) sand = gs.point;
         log.WriteLine($"swim: starting on the sand at {sand}, the sea towards {toSea}");
         cc.enabled = false; player.transform.position = sand + Vector3.up * 0.1f; cc.enabled = true;
         cam.yaw = Mathf.Atan2(toSea.x, toSea.z) * Mathf.Rad2Deg; cam.pitch = 6f;
@@ -1943,6 +1974,10 @@ public class AutoTest : MonoBehaviour
         var a0 = player.transform.position; float sw0 = Time.time;
         yield return new WaitForSeconds(2.5f);
         yield return Shot("swim_fp.png");
+        // the stroke through one cycle, seen from his eyes (owner, 10 Dec 2026: no hand into the camera)
+        ViewModel.SwimNearest = 9f;
+        { float ph0 = player.SwimPhase; for (int f = 0; f < 6; f++) { float want = ph0 + (f + 1) * Mathf.PI / 3f; float w0 = Time.time; while (player.SwimPhase < want && Time.time - w0 < 4f) yield return null; yield return Shot($"swim_fp_stroke_{f}.png"); } }
+        log.WriteLine($"swim: over a stroke the nearest hand came {ViewModel.SwimNearest * 100f:F0} cm from the eye (28 at least) - {(ViewModel.SwimNearest >= 0.279f ? "PASS" : "FAIL")}");
         float v1 = Vector3.Distance(a0, player.transform.position) / (Time.time - sw0);
         player.sprint = true; var a1 = player.transform.position; sw0 = Time.time;
         yield return new WaitForSeconds(3f);

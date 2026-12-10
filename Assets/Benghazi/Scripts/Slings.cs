@@ -20,6 +20,45 @@ public class Slings : MonoBehaviour
     public static string BakeReport { get; private set; } = "not yet";
 
     BodyGear gear; WeaponController wc; Transform chest, hips, shoulderL, shoulderR; Animator anim;
+    // THE SAME STRAPS ON THE MAN ON SHOW (owner, 10 Dec 2026: "the slings on the man on show are off"): a mirror is this
+    // laid on another copy of him - CharacterPreview's - with the measure of the source (his front, back and shoulders,
+    // in his bones' frames, are the same body) and every bone and gun of the source swapped for the copy's, so each
+    // strap is laid on the copy as it stands, at ease or at the ready, not on the player as the stage poses him.
+    Slings src; System.Func<Transform, Transform> map; bool mirrored;
+    Transform GunFor(int s) => src ? map(src.wc.GunFor(s)) : wc.GunFor(s);
+    int WhereOf(int s) => src ? src.gear.Where[s] : gear.Where[s];
+    bool IsMeasured => src ? mirrored : Measured;
+    public static Slings Mirror(Slings source, GameObject on, System.Func<Transform, Transform> mapTo)
+    {
+        if (!source || !on) return null;
+        var m = on.AddComponent<Slings>(); m.src = source; m.map = t => t ? mapTo(t) : null;
+        m.anim = on.GetComponentInChildren<Animator>();
+        m.chest = m.map(source.chest); m.hips = m.map(source.hips); m.shoulderL = m.map(source.shoulderL); m.shoulderR = m.map(source.shoulderR);
+        m.mat = source.mat;
+        for (int s = 0; s < 5; s++)
+        {
+            if (s == 2) continue;
+            var go = new GameObject("Sling " + s); go.transform.SetParent(on.transform, false); go.layer = on.layer;
+            var st = new Strap { mf = go.AddComponent<MeshFilter>(), mr = go.AddComponent<MeshRenderer>(), mesh = new Mesh { name = "Sling " + s + " (on show)" } };
+            st.mesh.MarkDynamic(); st.mf.sharedMesh = st.mesh; st.mr.sharedMaterial = m.mat; st.mr.enabled = false;
+            st.mr.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off; st.mr.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
+            m.straps[s] = st;
+        }
+        return m;
+    }
+    void TakeMeasure()
+    {
+        gFront = src.gFront; gBack = src.gBack; gTop = src.gTop; gLeft = src.gLeft; gRight = src.gRight;
+        bodyRot = src.bodyRot; chestRest = src.chestRest; hipsRest = src.hipsRest; shRestL = src.shRestL; shRestR = src.shRestR;
+        origin = src.origin; hipsOrigin = src.hipsOrigin; shOriginL = src.shOriginL; shOriginR = src.shOriginR;
+        OnHim[] M(OnHim[] a) { if (a == null) return null; var o = new OnHim[a.Length]; for (int i = 0; i < a.Length; i++) o[i] = new OnHim { bone = map(a[i].bone), local = a[i].local }; return o; }
+        backRight = M(src.backRight); backLeft = M(src.backLeft); hung = M(src.hung);
+        mirrored = true;
+    }
+    /// <summary>A mirror's straps drawn this frame (for the probe).</summary>
+    public int ShownHere { get; private set; }
+    /// <summary>A mirror: how its straps are drawn (layer, shadows, which slot to leave out - the gun posed apart).</summary>
+    public int Skip = -1; public UnityEngine.Rendering.ShadowCastingMode MirrorShadows = UnityEngine.Rendering.ShadowCastingMode.On;
     Material mat; int bakeAt;
 
     // one strap
@@ -50,25 +89,35 @@ public class Slings : MonoBehaviour
         bakeAt = Time.frameCount + 12;     // after his stature and his first poses
     }
 
-    void LateUpdate() => Tick();
+    void LateUpdate() { if (!src) Tick(); }          // (a mirror is ticked by whoever poses its copy, after the pose)
     public void Tick()
     {
-        Shown = 0;
-        if (!gear || !wc || !chest) return;
-        if (!Measured && Time.frameCount >= bakeAt) Measure();
-        if (!Measured) { foreach (var st in straps) if (st != null && st.mr.enabled) st.mr.enabled = false; return; }
+        if (src)
+        {
+            ShownHere = 0;
+            if (!mirrored && Measured && src.backRight != null) TakeMeasure();
+            if (!mirrored || !chest) { foreach (var st in straps) if (st != null && st.mr.enabled) st.mr.enabled = false; return; }
+        }
+        else
+        {
+            Shown = 0;
+            if (!gear || !wc || !chest) return;
+            if (!Measured && Time.frameCount >= bakeAt) Measure();
+            if (!Measured) { foreach (var st in straps) if (st != null && st.mr.enabled) st.mr.enabled = false; return; }
+            Camo();
+        }
         Renderer body = null;
         if (anim) foreach (var r in anim.GetComponentsInChildren<SkinnedMeshRenderer>()) { body = r; break; }
         for (int s = 0; s < 5; s++)
         {
             var st = straps[s]; if (st == null) continue;
-            var g = wc.GunFor(s); int where = gear.Where[s];
-            bool show = Measured && g && g.gameObject.activeInHierarchy && where != BodyGear.NotOn && Path(st, g, where);
+            var g = GunFor(s); int where = WhereOf(s);
+            bool show = IsMeasured && s != Skip && g && g.gameObject.activeInHierarchy && where != BodyGear.NotOn && Path(st, g, where);
             if (show)
             {
                 Ribbon(st, where);
-                if (body) { st.mr.shadowCastingMode = body.shadowCastingMode; if (st.mr.gameObject.layer != body.gameObject.layer) st.mr.gameObject.layer = body.gameObject.layer; }
-                Shown++;
+                if (src) { st.mr.shadowCastingMode = MirrorShadows; if (st.mr.gameObject.layer != gameObject.layer) st.mr.gameObject.layer = gameObject.layer; ShownHere++; }
+                else { if (body) { st.mr.shadowCastingMode = body.shadowCastingMode; if (st.mr.gameObject.layer != body.gameObject.layer) st.mr.gameObject.layer = body.gameObject.layer; } Shown++; }
             }
             if (st.mr.enabled != show) st.mr.enabled = show;
         }
@@ -256,11 +305,26 @@ public class Slings : MonoBehaviour
     }
 
     // ---- the ribbon: flat webbing, both faces ----
-    readonly List<Vector3> v = new(), nrm = new(); readonly List<int> tri = new();
+    readonly List<Vector3> v = new(), nrm = new(); readonly List<int> tri = new(); readonly List<Vector2> uv = new();
+    // THE STRAP IN HIS UNIFORM'S CAMOUFLAGE (owner, 10 Dec 2026: "the sling in the camo of the uniform he wears - desert,
+    // M81, forest - and it changes with it"). Each is a strip cut from that uniform's own sheet, woven, its edges bound and
+    // stitched (Resources/HeroOutfits/sling_*.png, 64 x 384: 3.4 cm across, 20.4 cm along before it repeats). The other
+    // uniforms keep the plain coyote webbing.
+    public const float CamoRepeat = 0.204f;
+    int camoKind = -99; public static string CamoOn = "plain";
+    void Camo()
+    {
+        int k = HeroRoster.Uniform; if (k == camoKind || !mat) return; camoKind = k;
+        string n = k == SoldierUniform.Hero ? "sling_desert" : k == SoldierUniform.Woodland ? "sling_m81" : k == SoldierUniform.Forest ? "sling_forest" : null;
+        var t = n != null ? Resources.Load<Texture2D>("HeroOutfits/" + n) : null;
+        var c = t ? Color.white : new Color(0.30f, 0.245f, 0.17f);
+        mat.SetTexture("_BaseMap", t); mat.mainTexture = t; mat.SetColor("_BaseColor", c); mat.SetColor("_Color", c);
+        CamoOn = t ? n : "plain";
+    }
     void Ribbon(Strap st, int where)
     {
-        var path = st.path; int n = path.Count; v.Clear(); nrm.Clear(); tri.Clear();
-        var g = st.gun = wc.GunFor(System.Array.IndexOf(straps, st));
+        var path = st.path; int n = path.Count; v.Clear(); nrm.Clear(); tri.Clear(); uv.Clear(); float run = 0f;
+        var g = st.gun = GunFor(System.Array.IndexOf(straps, st));
         Vector3 axisA = hips ? hips.position : chest.position - transform.up * 0.4f, axisB = chest.position + transform.up * 0.25f;
         // the webbing lies flat on what it goes round: its face looks away from the middle of its own loop (Dec 2026: it
         // looked away from his spine, so over the corner of his shoulder it stood on edge - a slab 3 cm proud of his back
@@ -293,11 +357,13 @@ public class Slings : MonoBehaviour
             var a = transform.InverseTransformPoint(path[i] - w * Width * 0.5f); var b = transform.InverseTransformPoint(path[i] + w * Width * 0.5f);
             var ln = transform.InverseTransformDirection(nn);
             v.Add(a); v.Add(b); nrm.Add(ln); nrm.Add(ln);
+            if (i > 0) run += Vector3.Distance(path[i], path[i - 1]);
+            uv.Add(new Vector2(0f, run / CamoRepeat)); uv.Add(new Vector2(1f, run / CamoRepeat));
         }
         int f = v.Count;
         var lift = new List<Vector3>(f);
         for (int i = 0; i < f; i++) lift.Add(nrm[i] * 0.0015f);
-        for (int i = 0; i < f; i++) { v.Add(v[i] - lift[i]); nrm.Add(-nrm[i]); }
+        for (int i = 0; i < f; i++) { v.Add(v[i] - lift[i]); nrm.Add(-nrm[i]); uv.Add(uv[i]); }
         for (int i = 0; i < n - 1; i++)
         {
             int a = i * 2;
@@ -305,7 +371,7 @@ public class Slings : MonoBehaviour
             tri.Add(f + a); tri.Add(f + a + 1); tri.Add(f + a + 2); tri.Add(f + a + 1); tri.Add(f + a + 3); tri.Add(f + a + 2);
         }
         // which face is out depends on the winding of the path: both faces are there, each with its own normal
-        var m = st.mesh; m.Clear(); m.SetVertices(v); m.SetNormals(nrm); m.SetTriangles(tri, 0); m.RecalculateBounds();
+        var m = st.mesh; m.Clear(); m.SetVertices(v); m.SetNormals(nrm); m.SetUVs(0, uv); m.SetTriangles(tri, 0); m.RecalculateBounds();
     }
 
     static Vector3 ClosestOnSegment(Vector3 a, Vector3 b, Vector3 p)

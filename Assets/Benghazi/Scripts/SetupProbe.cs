@@ -131,6 +131,57 @@ public class SetupProbe : MonoBehaviour
         CharacterPreview.HoldYaw = 0f; CharacterPreview.Aim(1.10f, 0.42f, -0.30f); yield return null; yield return null; yield return Shot("setup_3_pose_arm.png");
         CharacterPreview.HoldYaw = 90f; CharacterPreview.Aim(1.10f, 0.42f, 0f); yield return null; yield return null; yield return Shot("setup_3_pose_arm_side.png");
         CharacterPreview.HoldYaw = 180f; CharacterPreview.Aim(1.10f, 0.42f, 0.30f); yield return null; yield return null; yield return Shot("setup_3_pose_arm_back.png");
+        // the knife on his carrier and each long gun at the low ready (owner, 10 Dec 2026, the AAA brief)
+        {
+            var wcP = pc.GetComponent<WeaponController>(); var bg = pc.GetComponent<BodyGear>();
+            L($"the knife's sheath on the carrier: {BodyGear.SheathInfo}; the sling: {Slings.CamoOn}");
+            int was = wcP ? wcP.current : 0, wasRifle = HeroRoster.Rifle, wasMg = HeroRoster.MachineGun;
+            CharacterPreview.ReadyWanted = false; wcP?.HoldForTest(0); yield return null; yield return null;
+            foreach (var (tag, yaw, ac) in new[] { ("front", 0f, 0.12f), ("quarter", 35f, 0.16f), ("side", 80f, 0.20f) })
+            { CharacterPreview.HoldYaw = yaw; CharacterPreview.Aim(1.36f, 0.19f, ac); yield return null; yield return null; CharacterPreview.Save(Path.Combine(dir, $"setup_knife_{tag}.png")); }
+            CharacterPreview.ReadyWanted = true;
+            var guns = new (int w, int rifle, int mg, string nm)[] { (0, 0, -1, "ak47"), (0, 1, -1, "ak74"), (0, 2, -1, "fal"), (0, 3, -1, "g36"), (1, -1, -1, "svd"), (3, -1, 0, "pkm"), (3, -1, 1, "m249") };
+            foreach (var (w, rifle, mg, nm) in guns)
+            {
+                if (!wcP) break; if (rifle > 0 && !GunFactory.RifleInstalled(rifle)) { L($"ready {nm}: not installed"); continue; }
+                if (rifle >= 0 && HeroRoster.Rifle != rifle) { HeroRoster.Rifle = rifle; wcP.ApplyLoadout(); yield return null; }
+                if (mg >= 0) { HeroRoster.MachineGun = mg; wcP.ApplyLoadout(); yield return null; }
+                wcP.HoldForTest(w); yield return null; yield return null;
+                foreach (var (tag, yaw) in new[] { ("front", 8f), ("quarter", 38f), ("side", 82f) })
+                { CharacterPreview.HoldYaw = yaw; CharacterPreview.Aim(1.05f, 0.62f, 0f); yield return null; yield return null; CharacterPreview.Save(Path.Combine(dir, $"setup_ready_{nm}_{tag}.png")); }
+                CharacterPreview.HoldYaw = 20f; CharacterPreview.Aim(1.20f, 0.20f, 0.05f); yield return null; yield return null; CharacterPreview.Save(Path.Combine(dir, $"setup_ready_{nm}_hands.png"));
+                L($"ready {nm}: {CharacterPreview.ReadyInfo}");
+            }
+            HeroRoster.Rifle = wasRifle; HeroRoster.MachineGun = wasMg; wcP?.ApplyLoadout(); yield return null; wcP?.HoldForTest(was);
+            // the sling in each of his uniforms
+            int wasU = HeroRoster.Uniform, wasS = HeroRoster.Sleeves;
+            foreach (int k in SoldierUniform.HeroKinds)
+            {
+                CharacterRoster.Wear(k, 0); SoldierUniform.DressPlayer(); CharacterPreview.Picture(HeroRoster.Uniform, false);
+                CharacterPreview.HoldYaw = 200f; CharacterPreview.Aim(1.25f, 0.45f, 0f); yield return null; yield return null; yield return null;
+                CharacterPreview.Save(Path.Combine(dir, $"setup_sling_{k}_back.png")); L($"uniform {k}: the sling {Slings.CamoOn}, straps drawn {Slings.Shown} on him, {CharacterPreview.SlingsShownOnShow} on the man on show - {(CharacterPreview.SlingsShownOnShow > 0 ? "PASS" : "FAIL")}");
+                CharacterPreview.HoldYaw = 150f; CharacterPreview.Aim(1.38f, 0.22f, -0.10f); yield return null; yield return null; CharacterPreview.Save(Path.Combine(dir, $"setup_sling_{k}_close.png"));
+            }
+            // the cuffs on the gloves and the shoulders, at ease (owner, 10 Dec 2026: "the shoulder, the sleeves")
+            CharacterPreview.ReadyWanted = false; wcP?.HoldForTest(0);
+            foreach (int k in SoldierUniform.HeroKinds) for (int sl = 0; sl < 2; sl++)
+            {
+                if (sl == 1 && !SoldierUniform.CanRoll(k)) continue;
+                CharacterRoster.Wear(k, sl); SoldierUniform.DressPlayer(); CharacterPreview.Picture(HeroRoster.Uniform, sl == 1);
+                string tg = $"{k}_{(sl == 1 ? "rolled" : "long")}";
+                foreach (var (nm, yaw, h, half, ac) in new[] { ("cuff_front", 0f, 0.86f, 0.13f, -0.25f), ("cuff_side", 75f, 0.86f, 0.13f, 0.02f), ("shoulder_front", 0f, 1.42f, 0.24f, -0.16f), ("shoulder_side", 85f, 1.38f, 0.26f, 0f), ("shoulder_back", 180f, 1.42f, 0.30f, 0f) })
+                {
+                    CharacterPreview.HoldYaw = yaw; CharacterPreview.Aim(h, half, ac); yield return null; yield return null; yield return null; CharacterPreview.Save(Path.Combine(dir, $"setup_{nm}_{tg}.png"));
+                    if (nm.StartsWith("shoulder") && k == SoldierUniform.HeroKinds[0] && sl == 0)
+                    {
+                        log.WriteLine($"[setup] shoulder pivot, {nm}: {HeroShoulder.Info}");
+                        HeroShoulder.On = false; yield return null; yield return null; yield return null; CharacterPreview.Save(Path.Combine(dir, $"setup_{nm}_{tg}_nopivot.png")); HeroShoulder.On = true; yield return null;
+                    }
+                }
+            }
+            CharacterPreview.ReadyWanted = true;
+            CharacterRoster.Wear(wasU, wasS); SoldierUniform.DressPlayer();
+        }
         CharacterPreview.HoldYaw = float.NaN; CharacterPreview.Aim(0, 0);
         CharacterPreview.ResetView(); yield return null; yield return null;
         C("viewport: he turns by himself until the player takes him", CharacterPreview.Spinning);
@@ -203,10 +254,34 @@ public class SetupProbe : MonoBehaviour
             bool onThigh = false; Transform hol = null; foreach (var t in pc.GetComponentsInChildren<Transform>(true)) { onThigh |= t.name == "knife sheath" || t.name.StartsWith("sheath strap"); if (t.name == "chest holster") hol = t; }
             var kn = wc ? wc.GunFor(2) : null; var chestB = an.GetBoneTransform(HumanBodyBones.UpperChest); if (!chestB) chestB = an.GetBoneTransform(HumanBodyBones.Chest);
             float kOff = kn && chestB ? Vector3.Distance(kn.position, chestB.position) : -1f, hOff = hol && chestB ? Vector3.Distance(hol.position, chestB.position) : -1f;
-            bool knifeShown = kn && kn.gameObject.activeInHierarchy && (st == "knife" || (kOff > 0.08f && kOff < 0.32f)) && hol && hol.gameObject.activeInHierarchy && hOff > 0.08f && hOff < 0.3f;
+            // (the Meshy hero: the holster is part of his carrier, his body's own mesh - no object to find; the knife is in the
+            //  sheath BodyGear hangs on the carrier, 'chest knife sheath', and is checked to be in it)
+            bool meshy = gear && gear.MeshyCarrier; Transform shK = null; if (meshy) foreach (var t in pc.GetComponentsInChildren<Transform>(true)) if (t.name == "chest knife sheath") { shK = t; break; }
+            float inSheath = kn && shK ? Vector3.Distance(kn.position, shK.position) : -1f;
+            bool knifeShown = kn && kn.gameObject.activeInHierarchy && (st == "knife" || (kOff > 0.08f && kOff < 0.32f)) && (meshy ? st == "knife" || (shK && inSheath < 0.2f) : hol && hol.gameObject.activeInHierarchy && hOff > 0.08f && hOff < 0.3f);
             float bend = thigh && knee && shin ? Vector3.Angle(knee.position - thigh.position, shin.position - knee.position) : 0f;
-            C($"in the stage, {st}: nothing on his thigh {!onThigh}, knife and pistol on him {knifeShown} (knife {kOff * 100:F0} cm, holster {hOff * 100:F0} cm from the chest bone), knee bent {bend:F0} deg (slot {(wc ? wc.current : -1)}, crouched {pc.crouch}, sprinting {pc.Sprinting}, sprinted in it {ran}, fastest {fastest:F1} m/s, stamina {pc.Stamina:F2}, swimming {pc.Swimming})", !onThigh && knifeShown && (st != "kneel" || (pc.crouch && bend > 45f)) && (st != "stand" || (!pc.crouch && bend < 30f)) && (st != "run" || ran));
+            C($"in the stage, {st}: nothing on his thigh {!onThigh}, knife and pistol on him {knifeShown} (knife {kOff * 100:F0} cm, holster {(meshy ? "his carrier's own" : (hOff * 100).ToString("F0") + " cm")} from the chest bone{(meshy ? $", the knife {inSheath * 100:F0} cm from its sheath's middle" : "")}), knee bent {bend:F0} deg (slot {(wc ? wc.current : -1)}, crouched {pc.crouch}, sprinting {pc.Sprinting}, sprinted in it {ran}, fastest {fastest:F1} m/s, stamina {pc.Stamina:F2}, swimming {pc.Swimming})", !onThigh && knifeShown && (st != "kneel" || (pc.crouch && bend > 45f)) && (st != "stand" || (!pc.crouch && bend < 30f)) && (st != "run" || ran));
             yield return Shot($"setup_6_stage_{st}.png");
+            if (st == "stand" && meshy && shK && Camera.main)
+            {
+                // the knife in its sheath on his carrier, close, from in front (the rig set aside for the one picture: it would
+                // pull the camera back behind him; his body drawn as in third person)
+                var camT = Camera.main.transform; var rigT = Camera.main.GetComponentInParent<ThirdPersonCamera>() ?? Object.FindFirstObjectByType<ThirdPersonCamera>();
+                var keepP = camT.position; var keepR = camT.rotation; bool rigOn = rigT && rigT.enabled; if (rigT) rigT.enabled = false;
+                foreach (var r in pc.GetComponentsInChildren<Renderer>(true)) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+                bool vmWas = wc && wc.View && wc.View.visible; if (wc && wc.View) wc.View.visible = false;
+                // (for this picture only: the gun hung on its sling and his hands down at his sides, as the opening scene does it -
+                //  at the ready the machine gun and his arm stand in front of the sheath)
+                bool hangWas = gear && gear.hang; if (gear) gear.hang = true; var hipsB = an.GetBoneTransform(HumanBodyBones.Hips);
+                PlayerBodyPose.ScriptW = 1f; for (int f = 0; f < 20; f++) { var hp = hipsB ? hipsB.position : an.transform.position + Vector3.up; PlayerBodyPose.ScriptL = hp - an.transform.right * 0.24f - Vector3.up * 0.12f + an.transform.forward * 0.04f; PlayerBodyPose.ScriptR = hp + an.transform.right * 0.24f - Vector3.up * 0.12f + an.transform.forward * 0.04f; yield return null; }
+                var face = an.transform.forward; var side = (shK.position - an.transform.position); side -= Vector3.Dot(side, Vector3.up) * Vector3.up; float sgn = Vector3.Dot(side, an.transform.right) >= 0 ? 1f : -1f;          // (from the side the sheath is on: the gun at the ready covers the middle of his chest)
+                camT.position = shK.position + face * 0.55f + an.transform.right * (0.30f * sgn) + Vector3.up * 0.05f; camT.LookAt(shK.position + Vector3.up * 0.03f);
+                yield return null; yield return Shot("setup_6_stage_knife_close.png");
+                camT.position = shK.position + face * 1.5f + an.transform.right * (0.55f * sgn) + Vector3.up * 0.05f; camT.LookAt(shK.position - Vector3.up * 0.25f);
+                yield return null; yield return Shot("setup_6_stage_knife_body.png");
+                PlayerBodyPose.ScriptW = 0f; if (gear) gear.hang = hangWas;
+                if (wc && wc.View) wc.View.visible = vmWas; if (rigT) rigT.enabled = rigOn; camT.SetPositionAndRotation(keepP, keepR);
+            }
             if (st != "knife") C($"in the stage, {st}: the rifle clear of his trunk by {(PlayerBodyPose.GunTorsoClear < 8f ? (PlayerBodyPose.GunTorsoClear * 100f).ToString("F1") + " cm" : "- (this gun is not shouldered by the pose: not measured)")} at least (pushed out on {PlayerBodyPose.GunTorsoPushes} frames)", PlayerBodyPose.GunTorsoClear > -0.03f);
             PlayerBodyPose.GunTorsoClear = 9f; PlayerBodyPose.GunTorsoPushes = 0;
         }
