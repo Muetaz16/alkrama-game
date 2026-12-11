@@ -1,0 +1,145 @@
+{
+ "note": "The .glb busts (14-254 MB) are NOT copied into Assets: they would be imported by glTFast at full 8K and bloat the repository. ASCII copies are in D:/Alkarama/heads_source; the game uses the fitted heads in Resources/Heads (HeroHeads.cs).",
+ "heroes": [
+  {
+   "key": "hero_0_main",
+   "nameAr": "بزازة",
+   "nameEn": "BAZAZA",
+   "original": "شخصية البطل الرئيسي/بزازة شخصية البطل الأساسي.glb",
+   "ascii_copy": "D:/Alkarama/heads_source/hero_0_main.glb",
+   "bytes": 109795944,
+   "kind": "head-and-shoulders bust (Meshy), not a body",
+   "source_tris": 111633,
+   "head_tris": 13999,
+   "textures": {
+    "albedo": [
+     8192,
+     8192
+    ],
+    "normal": [
+     4096,
+     4096
+    ],
+    "roughness": [
+     4096,
+     4096
+    ]
+   },
+   "skin_lab": [
+    58.83,
+    20.2,
+    22.25
+   ],
+   "skin_linear": [
+    0.4968,
+    0.2138,
+    0.1374
+   ]
+  },
+  {
+   "key": "hero_1",
+   "nameAr": "أحمد الزوي",
+   "nameEn": "AHMED AL-ZWAY",
+   "original": "شخصيات الأبطال الرئيسية الأخرى/أحمد الزوي.glb",
+   "ascii_copy": "D:/Alkarama/heads_source/hero_1.glb",
+   "bytes": 99672604,
+   "kind": "head-and-shoulders bust (Meshy), not a body",
+   "source_tris": 118138,
+   "head_tris": 13999,
+   "textures": {
+    "albedo": [
+     8192,
+     8192
+    ],
+    "normal": [
+     4096,
+     4096
+    ],
+    "roughness": [
+     4096,
+     4096
+    ]
+   },
+   "skin_lab": [
+    29.16,
+    15.1,
+    18.9
+   ],
+   "skin_linear": [
+    0.1228,
+    0.0439,
+    0.0214
+   ]
+  },
+  {
+   "key": "hero_2",
+   "nameAr": "عبد العزيز الصبيحي",
+   "nameEn": "ABDULAZIZ AL-SUBAIHI",
+   "original": "شخصيات الأبطال الرئيسية الأخرى/عبد العزيز الصبيحي.glb",
+   "ascii_copy": "D:/Alkarama/heads_source/hero_2.glb",
+   "bytes": 110004176,
+   "kind": "head-and-shoulders bust (Meshy), not a body",
+   "source_tris": 103447,
+   "head_tris": 13999,
+   "textures": {
+    "albedo": [
+     8192,
+     8192
+    ],
+    "normal": [
+     4096,
+     4096
+    ],
+    "roughness": [
+     4096,
+     4096
+    ]
+   },
+   "skin_lab": [
+    56.79,
+    17.76,
+    26.67
+   ],
+   "skin_linear": [
+    0.4524,
+    0.2005,
+    0.1039
+   ]
+  },
+  {
+   "key": "hero_3",
+   "nameAr": "هشام الريشي",
+   "nameEn": "HISHAM AL-RISHI",
+   "original": "شخصيات الأبطال الرئيسية الأخرى/هشام الريشي.glb",
+   "ascii_copy": "D:/Alkarama/heads_source/hero_3.glb",
+   "bytes": 75377068,
+   "kind": "head-and-shoulders bust (Meshy), not a body",
+   "source_tris": 114975,
+   "head_tris": 14000,
+   "textures": {
+    "albedo": [
+     8192,
+     8192
+    ],
+    "normal": [
+     4096,
+     4096
+    ],
+    "roughness": [
+     4096,
+     4096
+    ]
+   },
+   "skin_lab": [
+    46.24,
+    19.06,
+    23.33
+   ],
+   "skin_linear": [
+    0.3069,
+    0.1183,
+    0.0638
+   ]
+  }
+ ]
+}

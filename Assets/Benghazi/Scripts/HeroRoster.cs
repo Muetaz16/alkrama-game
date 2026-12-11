@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 
-// The 100-character roster of Price of Dignity / ثمن الكرامة (Benghazi, Derna, Ajdabiya, 2014-2018).
+// The 40-character roster (owner, 10 Dec 2026: from 100 to 40, the legends first) of Price of Dignity / ثمن الكرامة (Benghazi, Derna, Ajdabiya, 2014-2018).
 // Before every assault mission the player selects 7 companions from up to 100 playable/companion heroes
 // plus their own weapon loadout. Historical heroes are placed first; an optional JSON file at
 // Resources/Data/heroes_100.json can override or supply the full historical 100-character list without code changes.
@@ -21,6 +21,7 @@ public static class HeroRoster
         public float resilience = 1f; // health / composure multiplier
         public float voicePitch = 1f;
         public bool historical;
+        public string headKey;        // his own head on the hero's body (CharacterHeads: Resources/Heads/head_<key>); empty: the body's own
     }
 
     [Serializable] class RosterJson { public HeroProfile[] heroes; }
@@ -30,7 +31,7 @@ public static class HeroRoster
     public static HeroProfile[] All { get; private set; }
     public static readonly List<int> SelectedSquad = new();       // always 3 commando companions (+ Player = 4-man Commando Fireteam)
     public const int SquadSize = 3;
-    public const int RosterCapacity = 100;
+    public const int RosterCapacity = 40;
 
     // Player pre-mission deployment choices
     public static int PrimaryWeapon = 0;                          // 0 = AK-47, 1 = SVD Dragunov, 3 = PKM, 4 = RPG-7
@@ -97,6 +98,7 @@ public static class HeroRoster
     public static void EnsureLoaded()
     {
         if (All != null && All.Length == RosterCapacity) return;
+        if (All != null && All.Length > 0 && All.Length != RosterCapacity) SelectedSquad.RemoveAll(id => id < 0 || id >= RosterCapacity);
 
         // 1. Optional external data file: Resources/Data/heroes_100.json
         var json = Resources.Load<TextAsset>("Data/heroes_100");
@@ -107,7 +109,8 @@ public static class HeroRoster
                 var parsed = JsonUtility.FromJson<RosterJson>(json.text);
                 if (parsed?.heroes != null && parsed.heroes.Length >= SquadSize)
                 {
-                    All = parsed.heroes;
+                    All = parsed.heroes.Length > RosterCapacity ? parsed.heroes[..RosterCapacity] : parsed.heroes;
+                    for (int i = 0; i < All.Length; i++) All[i].id = i;
                     EnsureDefaultSquad();
                     return;
                 }
@@ -115,39 +118,35 @@ public static class HeroRoster
             catch (Exception e) { Debug.LogWarning("[roster] failed to parse heroes_100.json: " + e.Message); }
         }
 
-        // 2. Built-in 100-hero roster: named historical heroes first, followed by 96 structured Barqawi slots
-        //    ready to be replaced 1-to-1 as the full historical cast sheet is finalized.
-        var list = new List<HeroProfile>(RosterCapacity)
+        // 2. Built-in 40-hero roster: THE LEGENDS FIRST - the seven men of Resources/Data/legends_manifest.json, by the names
+        //    of their busts one for one, each with his own head (CharacterHeads) - then the named historical fighter with no
+        //    bust yet, then structured Barqawi slots (the hero body's own face) ready to be replaced 1-to-1.
+        var list = new List<HeroProfile>(RosterCapacity);
+        Role[] legendRole = { Role.Commander, Role.Breacher, Role.Support, Role.Commander, Role.Breacher, Role.Sniper, Role.Recon };
+        int[] legendWeapon = { 0, 0, 0, 0, 0, 1, 0 };
+        var legends = CharacterHeads.Legends;
+        for (int i = 0; i < legends.Length && list.Count < RosterCapacity; i++)
         {
-            new HeroProfile
+            var lg = legends[i]; var role = legendRole[i % legendRole.Length];
+            list.Add(new HeroProfile
             {
-                id = 0, nameAr = "اللواء ونيس بوخمادة", nameEn = "Maj. Gen. Wanis Bukhamada",
-                rankAr = "اللواء البطل الراحل", callsignAr = "صقر الصاعقة", cityAr = "بنغازي",
-                bioAr = "قائد القوات الخاصة (الصاعقة) — قيادة ميدانية وثبات استثنائي يرفع كفاءة الفصيل بالكامل.",
-                role = Role.Commander, weaponIndex = 0, accuracy = 1.32f, resilience = 1.45f, voicePitch = 0.92f, historical = true
-            },
-            new HeroProfile
+                id = list.Count, nameAr = lg.nameAr, nameEn = lg.nameEn, headKey = lg.key,
+                rankAr = "من أساطير معركة الكرامة", callsignAr = lg.nameAr.Split(' ')[^1], cityAr = "بنغازي",
+                bioAr = lg.nameAr == "ونيس بوخمادة" ? "قائد القوات الخاصة (الصاعقة) — قيادة ميدانية وثبات استثنائي يرفع كفاءة الفصيل بالكامل."
+                      : lg.nameAr == "سالم عفاريت" ? "مقاتل اقتحام شرس في حرب الشوارع وتطهير المباني والالتفاف السريع."
+                      : lg.nameAr == "بوبكر الفسي" ? "إسناد ناري وتثبيت محاور القتال الحضري تحت أشد ظروف الاشتباك."
+                      : "من أبطال معركة الكرامة في بنغازي.",
+                role = role, weaponIndex = legendWeapon[i % legendWeapon.Length], accuracy = 1.22f + 0.02f * (i % 4), resilience = 1.25f + 0.03f * (i % 5), voicePitch = 0.92f + 0.02f * i, historical = true
+            });
+        }
+        if (list.Count < RosterCapacity)
+            list.Add(new HeroProfile
             {
-                id = 1, nameAr = "سالم عفاريت", nameEn = "Salem Afarit",
-                rankAr = "مقاتل خط أول", callsignAr = "العاصفة", cityAr = "بنغازي",
-                bioAr = "مقاتل اقتحام شرس في حرب الشوارع وتطهير المباني والالتفاف السريع.",
-                role = Role.Breacher, weaponIndex = 0, accuracy = 1.24f, resilience = 1.30f, voicePitch = 0.98f, historical = true
-            },
-            new HeroProfile
-            {
-                id = 2, nameAr = "بوبكر الفسي", nameEn = "Boubaker Al-Fassi",
-                rankAr = "مقاتل اقتحام وإسناد", callsignAr = "السند", cityAr = "بنغازي",
-                bioAr = "إسناد ناري وتثبيت محاور القتال الحضري تحت أشد ظروف الاشتباك.",
-                role = Role.Support, weaponIndex = 0, accuracy = 1.22f, resilience = 1.35f, voicePitch = 0.95f, historical = true
-            },
-            new HeroProfile
-            {
-                id = 3, nameAr = "عزمي البرغثي", nameEn = "Azmi Al-Barghathi",
+                id = list.Count, nameAr = "عزمي البرغثي", nameEn = "Azmi Al-Barghathi",
                 rankAr = "قناص ورصد ميداني", callsignAr = "المرصد", cityAr = "بنغازي",
                 bioAr = "رصد الأسطح والكمائن وإصابة الأهداف البعيدة بدقة عالية لتأمين تقدم الرفاق.",
                 role = Role.Sniper, weaponIndex = 1, accuracy = 1.35f, resilience = 1.20f, voicePitch = 1.02f, historical = true
-            },
-        };
+            });
 
         string[] firstNames =
         {
@@ -181,7 +180,7 @@ public static class HeroRoster
                 rankAr = $"مقاتل — فصيل {city}",
                 callsignAr = callsign,
                 cityAr = city,
-                bioAr = $"مقاتل من {city} — اختصاص {RoleArabic(role)} ضمن تشكيلة الـ 100 بطل القابلة للتخصيص.",
+                bioAr = $"مقاتل من {city} — اختصاص {RoleArabic(role)} ضمن تشكيلة الأربعين بطلاً.",
                 role = role,
                 weaponIndex = role == Role.Sniper ? 1 : 0,
                 accuracy = role == Role.Sniper ? 1.2f : role == Role.Commander ? 1.15f : 1.0f + (float)rnd.NextDouble() * 0.16f,
@@ -197,9 +196,9 @@ public static class HeroRoster
     public static void EnsureDefaultSquad()
     {
         EnsureLoaded();
-        if (SelectedSquad.Count == SquadSize) return;
-        SelectedSquad.Clear();
-        for (int i = 0; i < SquadSize && i < All.Length; i++) SelectedSquad.Add(All[i].id);
+        SelectedSquad.RemoveAll(id => id < 0 || id >= All.Length);          // (a save or a list from the 100: nobody past the 40)
+        while (SelectedSquad.Count > SquadSize) SelectedSquad.RemoveAt(SelectedSquad.Count - 1);
+        for (int i = 0; i < All.Length && SelectedSquad.Count < SquadSize; i++) if (!SelectedSquad.Contains(All[i].id)) SelectedSquad.Add(All[i].id);
     }
 
     public static bool IsSelected(int id) => SelectedSquad.Contains(id);

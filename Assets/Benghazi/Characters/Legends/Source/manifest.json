@@ -1,0 +1,250 @@
+{
+ "note": "The .glb busts (14-254 MB) are NOT copied into Assets: they would be imported by glTFast at full 8K and bloat the repository. ASCII copies are in D:/Alkarama/heads_source; the game uses the fitted heads in Resources/Heads (HeroHeads.cs).",
+ "legends": [
+  {
+   "key": "legend_00",
+   "nameAr": "ونيس بوخمادة",
+   "nameEn": "WANIS BUKHAMADA",
+   "original": "شخصية الأساطير رفاق البطل في كل مرحلة/ونيس بوخمادة.glb",
+   "ascii_copy": "D:/Alkarama/heads_source/legend_00.glb",
+   "bytes": 16723968,
+   "kind": "head-and-shoulders bust (Meshy), not a body",
+   "source_tris": 11874,
+   "head_tris": 10660,
+   "textures": {
+    "albedo": [
+     4096,
+     4096
+    ],
+    "normal": [
+     2048,
+     2048
+    ],
+    "roughness": [
+     2048,
+     2048
+    ]
+   },
+   "skin_lab": [
+    43.82,
+    14.72,
+    19.29
+   ],
+   "skin_linear": [
+    0.2481,
+    0.1114,
+    0.0654
+   ]
+  },
+  {
+   "key": "legend_01",
+   "nameAr": "سالم عفاريت",
+   "nameEn": "SALEM AFARIT",
+   "original": "شخصية الأساطير رفاق البطل في كل مرحلة/سالم عفاريت.glb",
+   "ascii_copy": "D:/Alkarama/heads_source/legend_01.glb",
+   "bytes": 41093636,
+   "kind": "head-and-shoulders bust (Meshy), not a body",
+   "source_tris": 38334,
+   "head_tris": 13999,
+   "textures": {
+    "albedo": [
+     4096,
+     4096
+    ],
+    "normal": [
+     4096,
+     4096
+    ],
+    "roughness": [
+     2048,
+     2048
+    ]
+   },
+   "skin_lab": [
+    40.95,
+    13.93,
+    18.29
+   ],
+   "skin_linear": [
+    0.2136,
+    0.0962,
+    0.0566
+   ]
+  },
+  {
+   "key": "legend_02",
+   "nameAr": "بوبكر الفسي",
+   "nameEn": "BOUBAKER AL-FASSI",
+   "original": "شخصية الأساطير رفاق البطل في كل مرحلة/بوبكر الفسي.glb",
+   "ascii_copy": "D:/Alkarama/heads_source/legend_02.glb",
+   "bytes": 253553876,
+   "kind": "head-and-shoulders bust (Meshy), not a body",
+   "source_tris": 7310876,
+   "head_tris": 14000,
+   "textures": {
+    "albedo": [
+     4096,
+     4096
+    ],
+    "normal": [
+     4096,
+     4096
+    ],
+    "roughness": [
+     2048,
+     2048
+    ]
+   },
+   "skin_lab": [
+    55.72,
+    15.27,
+    20.71
+   ],
+   "skin_linear": [
+    0.404,
+    0.198,
+    0.1232
+   ]
+  },
+  {
+   "key": "legend_03",
+   "nameAr": "خالد حفتر",
+   "nameEn": "KHALED HAFTAR",
+   "original": "شخصية الأساطير رفاق البطل في كل مرحلة/خالد حفتر.glb",
+   "ascii_copy": "D:/Alkarama/heads_source/legend_03.glb",
+   "bytes": 40126416,
+   "kind": "head-and-shoulders bust (Meshy), not a body",
+   "source_tris": 31932,
+   "head_tris": 14000,
+   "textures": {
+    "albedo": [
+     4096,
+     4096
+    ],
+    "normal": [
+     4096,
+     4096
+    ],
+    "roughness": [
+     2048,
+     2048
+    ]
+   },
+   "skin_lab": [
+    70.26,
+    17.98,
+    22.25
+   ],
+   "skin_linear": [
+    0.6901,
+    0.3465,
+    0.2323
+   ]
+  },
+  {
+   "key": "legend_04",
+   "nameAr": "سالم كبدي",
+   "nameEn": "SALEM KABDI",
+   "original": "شخصية الأساطير رفاق البطل في كل مرحلة/سالم كبدي.glb",
+   "ascii_copy": "D:/Alkarama/heads_source/legend_04.glb",
+   "bytes": 14469968,
+   "kind": "head-and-shoulders bust (Meshy), not a body",
+   "source_tris": 13820,
+   "head_tris": 11982,
+   "textures": {
+    "albedo": [
+     4096,
+     4096
+    ],
+    "normal": [
+     2048,
+     2048
+    ],
+    "roughness": [
+     2048,
+     2048
+    ]
+   },
+   "skin_lab": [
+    67.21,
+    20.06,
+    28.03
+   ],
+   "skin_linear": [
+    0.6668,
+    0.3009,
+    0.169
+   ]
+  },
+  {
+   "key": "legend_05",
+   "nameAr": "علي الثمن",
+   "nameEn": "ALI AL-THAMAN",
+   "original": "شخصية الأساطير رفاق البطل في كل مرحلة/علي الثمن.glb",
+   "ascii_copy": "D:/Alkarama/heads_source/legend_05.glb",
+   "bytes": 97271840,
+   "kind": "head-and-shoulders bust (Meshy), not a body",
+   "source_tris": 2201336,
+   "head_tris": 14000,
+   "textures": {
+    "albedo": [
+     4096,
+     4096
+    ],
+    "normal": [
+     4096,
+     4096
+    ],
+    "roughness": [
+     2048,
+     2048
+    ]
+   },
+   "skin_lab": [
+    61.7,
+    16.28,
+    21.53
+   ],
+   "skin_linear": [
+    0.5089,
+    0.2526,
+    0.1615
+   ]
+  },
+  {
+   "key": "legend_06",
+   "nameAr": "محمد النفاثي",
+   "nameEn": "MOHAMMED AL-NAFFATHI",
+   "original": "شخصية الأساطير رفاق البطل في كل مرحلة/محمد النفاثي.glb",
+   "ascii_copy": "D:/Alkarama/heads_source/legend_06.glb",
+   "bytes": 7434172,
+   "kind": "head-and-shoulders bust (Meshy), not a body",
+   "source_tris": 9720,
+   "head_tris": 8988,
+   "textures": {
+    "albedo": [
+     2048,
+     2048
+    ],
+    "normal": [
+     2048,
+     2048
+    ],
+    "roughness": [
+     2048,
+     2048
+    ]
+   },
+   "skin_lab": [
+    56.33,
+    18.31,
+    25.1
+   ],
+   "skin_linear": [
+    0.4464,
+    0.1954,
+    0.108
+   ]
+  }
+ ]
+}

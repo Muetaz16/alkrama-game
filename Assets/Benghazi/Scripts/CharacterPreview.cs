@@ -376,8 +376,28 @@ public static class CharacterPreview
         if (key) { l.type = LightType.Spot; l.spotAngle = 46f; l.innerSpotAngle = 30f; g.transform.LookAt(root.TransformPoint(new Vector3(0, 1.35f, 0))); l.shadows = LightShadows.Soft; l.shadowStrength = 0.45f; l.shadowBias = 0.02f; l.shadowNormalBias = 0.25f; l.shadowNearPlane = 0.3f; }
     }
 
+    // WHAT HE CARRIES, AS ONE STRING (owner, 10 Dec 2026, the AAA brief: "any change in the armoury at once in the big picture
+    // and on the uniform cards"). The armoury only sets HeroRoster's choices; the player's guns were built anew at the start of
+    // the mission (WeaponController.ApplyLoadout), so the man on show kept the guns he was copied with - type, sight, finish,
+    // suppressor, laser or light. Any change of this string: the player's guns are built to it, and he is copied again.
+    // The hero chosen and the head he wears are in it too (another man is another copy).
+    public static string WeaponFingerprint =>
+        $"mg{HeroRoster.MachineGun} o{HeroRoster.PkmOptic} c{HeroRoster.MgCamo}{(HeroRoster.MgCamoFull ? "f" : "")} | 2nd{HeroRoster.SecondWeapon} | rifle{HeroRoster.Rifle} o{HeroRoster.RifleOptic} c{HeroRoster.RifleCamo}{(HeroRoster.RifleCamoFull ? "f" : "")} s{(HeroRoster.RifleSuppressed ? 1 : 0)} side{HeroRoster.RifleSide} | svd c{HeroRoster.SvdCamo}{(HeroRoster.SvdCamoFull ? "f" : "")} s{(HeroRoster.SvdSuppressed ? 1 : 0)} | nade{HeroRoster.Grenade} | in hand {HeroRoster.PrimaryWeapon} | hero{CharacterRoster.Selected} {CharacterHeads.Worn(srcAnim ? srcAnim.gameObject : null)}";
+    static string printOn;
+    public static int Recopies { get; private set; }
+
     static bool Ensure()
     {
+        // the armoury or the hero changed since the copy was made: the player's guns built to the choice, the copy made again
+        if (man && srcWc)
+        {
+            var fp = WeaponFingerprint;
+            if (fp != printOn)
+            {
+                srcWc.ApplyLoadout(); printOn = WeaponFingerprint;
+                Object.Destroy(man); man = null; readyGun = null; copySheath = null; foreach (var t in thumbs.Values) if (t) t.Release(); thumbs.Clear(); pending.Clear(); Recopies++;
+            }
+        }
         // (a gun he was given after the copy was made - the armoury's choice changed - is not in it: the copy is made again)
         if (man && srcWc)
         {
@@ -422,6 +442,7 @@ public static class CharacterPreview
         kindOn = rolledOn = -1;
         if (Mirrors) BuildEase(an);
         CopySlings(pc.GetComponent<Slings>(), an.transform);
+        printOn = WeaponFingerprint;
         Info = $"copy of {an.name}: follows the player's pose {Mirrors} ({to.Length} of {from.Length} transforms), at ease: {EaseInfo}, {skinned} skinned, {rigid} rigid ({names.ToString().Trim()})";
         return true;
     }

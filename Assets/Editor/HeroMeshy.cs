@@ -33,6 +33,7 @@ public static class HeroMeshy
         ShoulderMeshyWeights(AssetDatabase.LoadAssetAtPath<Mesh>(OutMesh)); AssetDatabase.SaveAssets();
         DeltoidFill(AssetDatabase.LoadAssetAtPath<Mesh>(OutMesh)); AssetDatabase.SaveAssets();
         ShoulderPivot(AssetDatabase.LoadAssetAtPath<Mesh>(OutMesh)); AssetDatabase.SaveAssets();
+        if (System.Environment.GetEnvironmentVariable("HERO_ARM_ENVELOPE") != "0") { ArmEnvelope(AssetDatabase.LoadAssetAtPath<Mesh>(OutMesh)); AssetDatabase.SaveAssets(); }          // (HERO_ARM_ENVELOPE=0: without it; after the pivot's shapes - it works in the stand they make)
         for (int i = 0; i < 3; i++) { SlimFingers(AssetDatabase.LoadAssetAtPath<Mesh>(OutMesh)); AssetDatabase.SaveAssets(); }          // (never more than a quarter at a time: three times, to the size)
         if (System.Environment.GetEnvironmentVariable("HERO_NOFACE") != "1") { SculptFace(AssetDatabase.LoadAssetAtPath<Mesh>(OutMesh)); AssetDatabase.SaveAssets(); }          // (HERO_NOFACE=1: without it, to measure against)
         var mat = AssetDatabase.LoadAssetAtPath<Material>(OutMat);
@@ -364,6 +365,205 @@ public static class HeroMeshy
             sb.Append($" {side}: {n} points, most {most * 1000:F1} mm;");
         }
         hero.vertices = hv; hero.RecalculateBounds(); EditorUtility.SetDirty(hero); Debug.Log(sb.ToString());
+    }
+
+
+    // THE DELTOID THE WIDEST (owner, 11 Dec 2026, the preview with two circles: "the cap narrow and sloping in, and under
+    // it, mid upper arm, a lump - the sleeve's pocket and the triceps - wider than the deltoid itself, then a step before
+    // the elbow"). Measured in the rifle stand with the shoulder's shapes on (ArmProbe), the outline off the arm's axis on
+    // its outer side: right 99 mm at the deltoid (t 0.15), 96 at 0.22, then 104 at 0.26 - the pocket's top, and
+    // DeltoidFill's 16 mm at 0.30; left 107 -> 110 at 0.30. Worked where the owner sees it, in that stand: the player
+    // posed ("up idle", HeroShoulder's shapes as the game sets them), per arm the outline of 24 angles round it, bin by bin
+    // down it; (1) the deltoid filled 6 mm at t 0.16 - the front, the outside and the back of it, never the top of the
+    // cap (the old wings) nor the inside; (2) from t 0.16 to 0.55 (the groove under the cap in it), the outside (within ~75 degrees of it: in the stand the pocket faces half forward), the pocket and
+    // the lumps faired away: the radius smoothed over the surface (150 passes, the region's edge held) and a fifth of the
+    // relief given back (15 %) - the pocket's 15 mm edge 2-3 mm, the pocket still drawn on the cloth; (3) what groove is left under
+    // the cap filled to the straight line from the cap to t 0.32, raised only, 10 mm at the most. The inside (the armpit's
+    // side), the top of the cap, the elbow and the forearm are not touched; 20 mm in and 10 out at the most. Each move
+    // taken back to the bind space through the inverse of the point's own skinning; moved by place, never by copy, so no UV seam opens; the normals made again, welded.
+    // (A first try in the bind space, 11 Dec: there the deltoid is not at the stand's 0.15 - the shoulder's shapes slide
+    // the top of the arm 3.5 cm - and the envelope cut the biceps 35 mm. Hence the stand. Then a falling envelope, and a
+    // straight taper, on the outline: both caught on the pocket's top corner, 35-45 degrees round, and dug a groove under
+    // the cap; and a few mm on the outline left the pocket's edges as they were in the pictures. Hence the fairing.)
+    public static float ArmFill = 0.006f, ArmPullMost = 0.020f, ArmRaiseMost = 0.010f, ArmRelief = 0.15f; public static int ArmPasses = 150;
+    static void ArmEnvelope(Mesh hero)
+    {
+        if (!hero) return;
+        var root = (GameObject)Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(SoldierSetup.PrefabPath));
+        try
+        {
+            var anim = root.GetComponentInChildren<Animator>();
+            var body = root.GetComponentsInChildren<SkinnedMeshRenderer>(true).First(r => r.sharedMesh && r.sharedMesh.name.StartsWith("PlayerBody"));
+            body.sharedMesh = hero;
+            for (int b = 0; b < hero.blendShapeCount; b++) body.SetBlendShapeWeight(b, 0f);
+            var clip = anim.runtimeAnimatorController.animationClips.FirstOrDefault(c => c.name == "up idle");
+            if (!clip) { Debug.LogWarning("[hero meshy] arm envelope: no 'up idle' clip"); return; }
+            AnimationMode.StartAnimationMode();
+            try
+            {
+                AnimationMode.SampleAnimationClip(anim.gameObject, clip, 0.5f);
+                HeroShoulder.Attach(body); var hs = body.GetComponent<HeroShoulder>();
+                if (hs) typeof(HeroShoulder).GetMethod("LateUpdate", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(hs, null);
+                Sculpt(hero, root, anim, body);
+            }
+            finally { AnimationMode.StopAnimationMode(); }
+        }
+        finally { Object.DestroyImmediate(root); }
+    }
+
+    static void Sculpt(Mesh hero, GameObject man, Animator anim, SkinnedMeshRenderer body)
+    {
+        var baked = new Mesh(); body.BakeMesh(baked, true);
+        var v = hero.vertices; int n = v.Length; var bw = hero.boneWeights; var bones = body.bones; var bp = hero.bindposes;
+        var Lr = body.transform.localToWorldMatrix; var pv = baked.vertices; var w = new Vector3[n];
+        for (int i = 0; i < n; i++) w[i] = Lr.MultiplyPoint3x4(pv[i]);
+        Object.DestroyImmediate(baked);
+        System.Func<Vector3, Vector3Int> key = p => new Vector3Int(Mathf.RoundToInt(p.x * 1e5f), Mathf.RoundToInt(p.y * 1e5f), Mathf.RoundToInt(p.z * 1e5f));
+        var keys = new Vector3Int[n]; for (int i = 0; i < n; i++) keys[i] = key(v[i]);
+        Matrix4x4 Skin(int i)          // the point's own skinning, bind space to the world (3x3 part)
+        {
+            var b = bw[i]; var m = new Matrix4x4();
+            void Add(int bi, float wt) { if (wt <= 0f || bi < 0 || bi >= bones.Length || !bones[bi]) return; var k = bones[bi].localToWorldMatrix * bp[bi]; for (int r = 0; r < 4; r++) for (int c = 0; c < 4; c++) m[r, c] += k[r, c] * wt; }
+            Add(b.boneIndex0, b.weight0); Add(b.boneIndex1, b.weight1); Add(b.boneIndex2, b.weight2); Add(b.boneIndex3, b.weight3); m[3, 3] = 1f; return m;
+        }
+        const int NS = 24, NB = 40; const float DT = 0.02f;
+        var tris = new List<int>(); for (int sm = 0; sm < hero.subMeshCount; sm++) tris.AddRange(hero.GetTriangles(sm));
+        var moved = new bool[n]; var sb = new System.Text.StringBuilder("[hero meshy] arm envelope (the rifle stand):");
+        foreach (var (side, armB, foreB) in new[] { ("Left", HumanBodyBones.LeftUpperArm, HumanBodyBones.LeftLowerArm), ("Right", HumanBodyBones.RightUpperArm, HumanBodyBones.RightLowerArm) })
+        {
+            Transform A = anim.GetBoneTransform(armB), F = anim.GetBoneTransform(foreB); int ia = System.Array.IndexOf(bones, A), ifo = System.Array.IndexOf(bones, F); if (ia < 0 || ifo < 0) continue;
+            float Share(BoneWeight b) => (b.boneIndex0 == ia || b.boneIndex0 == ifo ? b.weight0 : 0) + (b.boneIndex1 == ia || b.boneIndex1 == ifo ? b.weight1 : 0) + (b.boneIndex2 == ia || b.boneIndex2 == ifo ? b.weight2 : 0) + (b.boneIndex3 == ia || b.boneIndex3 == ifo ? b.weight3 : 0);
+            var place = new Dictionary<Vector3Int, (float a, int i)>();
+            for (int i = 0; i < n; i++) { float a0 = Share(bw[i]); if (!place.TryGetValue(keys[i], out var o) || a0 > o.a) place[keys[i]] = (a0, i); }
+            Vector3 S = A.position, E = F.position, u = (E - S).normalized; float L = (E - S).magnitude;
+            var outDir = side == "Right" ? man.transform.right : -man.transform.right;
+            Vector3 eo = Vector3.ProjectOnPlane(outDir, u).normalized, ef = Vector3.Cross(u, eo).normalized;
+            (float t, float r, float ang, Vector3 rd) Polar(Vector3 p) { var d = p - S; float t = Vector3.Dot(d, u) / L; var r = d - u * (t * L); float rm = r.magnitude; return (t, rm, Mathf.Atan2(Vector3.Dot(r, ef), Vector3.Dot(r, eo)), rm > 1e-6f ? r / rm : Vector3.zero); }
+            float SecF(float ang) => Mathf.Repeat((ang + Mathf.PI) / (2 * Mathf.PI) * NS - 0.5f, NS);
+            float AngOf(int s) => ((s + 0.5f) / NS) * 2 * Mathf.PI - Mathf.PI;
+            var R = new float[NS, NB]; for (int s = 0; s < NS; s++) for (int b = 0; b < NB; b++) R[s, b] = float.NaN;
+            for (int i = 0; i < n; i++)
+            {
+                if (place[keys[i]].a < 0.5f) continue;
+                var (t, r, ang, _) = Polar(w[i]); if (t < 0f || t >= NB * DT || r > 0.14f) continue;
+                int s = Mathf.RoundToInt(SecF(ang)) % NS, b = Mathf.Min(NB - 1, (int)(t / DT));
+                if (float.IsNaN(R[s, b]) || r > R[s, b]) R[s, b] = r;
+            }
+            for (int pass = 0; pass < 8; pass++) for (int s = 0; s < NS; s++) for (int b = 0; b < NB; b++)
+                    if (float.IsNaN(R[s, b])) { float a = 0; int c = 0; foreach (var (ds, db) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1) }) { int s2 = (s + ds + NS) % NS, b2 = b + db; if (b2 < 0 || b2 >= NB || float.IsNaN(R[s2, b2])) continue; a += R[s2, b2]; c++; } if (c > 0) R[s, b] = a / c; }
+            var Rs = new float[NS, NB];
+            for (int s = 0; s < NS; s++) for (int b = 0; b < NB; b++) Rs[s, b] = 0.25f * R[(s + NS - 1) % NS, b] + 0.5f * R[s, b] + 0.25f * R[(s + 1) % NS, b];
+            // (the angle 0 is the outside as seen from the front; +-90 the front and the back)
+            float Fill(float t, float ang) => ArmFill * Mathf.Exp(-0.5f * Mathf.Pow((t - 0.16f) / 0.055f, 2f)) * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.07f, 0.12f, t)) * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-0.25f, 0.25f, Mathf.Cos(ang)));
+            float Outer(float ang) => Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.40f, 0.75f, Mathf.Cos(ang)));
+            // (2) the pocket and the lumps under the cap faired away: the arm's radius, in the stand, smoothed over the surface
+            // itself (each place toward the mean of its neighbours, ArmPasses times, the places round the region held), then a fifth
+            // of the relief given back - a 15 mm edge of the pocket becomes 3, its seams and folds still there, softer
+            float Bil(float[,] Arr, float sf, float t) { float bf = Mathf.Clamp(t / DT - 0.5f, 0, NB - 1.001f); int s0 = (int)sf, b0 = (int)bf; float fs = sf - s0, fb = bf - b0; int s1 = (s0 + 1) % NS; s0 %= NS; return Mathf.Lerp(Mathf.Lerp(Arr[s0, b0], Arr[s1, b0], fs), Mathf.Lerp(Arr[s0, b0 + 1], Arr[s1, b0 + 1], fs), fb); }
+            float Region(float t, float ang) => Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.13f, 0.19f, t)) * (1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.52f, 0.60f, t))) * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-0.10f, 0.30f, Mathf.Cos(ang)));
+            var info = new Dictionary<Vector3Int, (float t, float r, float ang, Vector3 rd, float wgt, float fill)>();
+            foreach (var kv in place)
+            {
+                var (a, i) = kv.Value; if (a < 0.25f) continue;
+                var (t, r, ang, rd) = Polar(w[i]); if (t < 0.06f || t > 0.66f || r > 0.14f || r < 0.01f) continue;
+                float fa = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.25f, 0.6f, a));
+                info[kv.Key] = (t, r, ang, rd, Region(t, ang) * fa, Fill(t, ang) * fa * Mathf.Clamp01((r - (Bil(Rs, SecF(ang), t) - 0.03f)) / 0.03f));
+            }
+            var nb = new Dictionary<Vector3Int, HashSet<Vector3Int>>();
+            for (int k = 0; k < tris.Count; k += 3)
+                for (int e = 0; e < 3; e++)
+                {
+                    var p0 = keys[tris[k + e]]; var p1 = keys[tris[k + (e + 1) % 3]];
+                    if (!info.ContainsKey(p0) || !info.ContainsKey(p1)) continue;
+                    if (!nb.TryGetValue(p0, out var s0n)) nb[p0] = s0n = new HashSet<Vector3Int>(); s0n.Add(p1);
+                    if (!nb.TryGetValue(p1, out var s1n)) nb[p1] = s1n = new HashSet<Vector3Int>(); s1n.Add(p0);
+                }
+            var rsm = info.ToDictionary(x => x.Key, x => x.Value.r);
+            for (int it = 0; it < ArmPasses; it++)
+            {
+                var next = new Dictionary<Vector3Int, float>(rsm.Count);
+                foreach (var kv in rsm)
+                {
+                    var f = info[kv.Key]; if (f.wgt <= 0f || !nb.TryGetValue(kv.Key, out var ns) || ns.Count == 0) { next[kv.Key] = kv.Value; continue; }
+                    float m = 0; foreach (var q in ns) m += rsm[q]; m /= ns.Count;
+                    next[kv.Key] = Mathf.Lerp(kv.Value, m, 0.5f * f.wgt);
+                }
+                rsm = next;
+            }
+            var dPlace = new Dictionary<Vector3Int, Vector3>(); int np = 0; float most = 0, fillMost = 0;
+            foreach (var kv in info)
+            {
+                var f = kv.Value; float faired = rsm[kv.Key] + ArmRelief * (f.r - rsm[kv.Key]);
+                float dr = Mathf.Clamp((faired - f.r) * f.wgt, -ArmPullMost, ArmRaiseMost) + f.fill; if (Mathf.Abs(dr) < 1e-5f) continue;
+                int i = place[kv.Key].i;
+                dPlace[kv.Key] = Skin(i).inverse.MultiplyVector(f.rd * dr);          // (the world move back to the bind space: the point's skinning, undone)
+                np++; most = Mathf.Max(most, Mathf.Abs(dr - f.fill)); fillMost = Mathf.Max(fillMost, f.fill);
+            }
+            // (3) the groove under the cap filled, never dug: the outline measured again after the fairing, and each outer
+            // angle raised to the straight line from the cap (t 0.16) to 0.32 where it falls under it, 10 mm at the most -
+            // on the right the pocket's corner, drawn in, had left the surface under it at 88 mm between 103 and 97
+            {
+                var R2 = new float[NS, NB]; for (int s2 = 0; s2 < NS; s2++) for (int b = 0; b < NB; b++) R2[s2, b] = float.NaN;
+                var post = new Dictionary<Vector3Int, (float t, float r, float ang, Vector3 rd)>();
+                foreach (var kv in info)
+                {
+                    var f = kv.Value; float dr0 = 0f; if (dPlace.TryGetValue(kv.Key, out var db)) dr0 = Vector3.Dot(Skin(place[kv.Key].i).MultiplyVector(db), f.rd);
+                    var pp = Polar(w[place[kv.Key].i] + f.rd * dr0); post[kv.Key] = pp;
+                    if (place[kv.Key].a < 0.5f || pp.t < 0f || pp.t >= NB * DT) continue;
+                    int s2 = Mathf.RoundToInt(SecF(pp.ang)) % NS, b2 = Mathf.Min(NB - 1, (int)(pp.t / DT));
+                    if (float.IsNaN(R2[s2, b2]) || pp.r > R2[s2, b2]) R2[s2, b2] = pp.r;
+                }
+                for (int pass = 0; pass < 8; pass++) for (int s2 = 0; s2 < NS; s2++) for (int b = 0; b < NB; b++)
+                        if (float.IsNaN(R2[s2, b])) { float a2 = 0; int c = 0; foreach (var (ds, dbn) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1) }) { int s3 = (s2 + ds + NS) % NS, b3 = b + dbn; if (b3 < 0 || b3 >= NB || float.IsNaN(R2[s3, b3])) continue; a2 += R2[s3, b3]; c++; } if (c > 0) R2[s2, b] = a2 / c; }
+                var need = new float[NS, NB]; int g0 = Mathf.RoundToInt(0.16f / DT - 0.5f), g1 = Mathf.RoundToInt(0.32f / DT - 0.5f);
+                for (int s2 = 0; s2 < NS; s2++)
+                {
+                    float k = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.15f, 0.55f, Mathf.Cos(AngOf(s2))));
+                    for (int b = g0 + 1; b < g1; b++) need[s2, b] = k * Mathf.Clamp(Mathf.Lerp(R2[s2, g0], R2[s2, g1], (float)(b - g0) / (g1 - g0)) - R2[s2, b], 0f, ArmRaiseMost);
+                }
+                var R2s = new float[NS, NB]; for (int s2 = 0; s2 < NS; s2++) for (int b = 0; b < NB; b++) R2s[s2, b] = R2[s2, b];
+                float filled = 0;
+                foreach (var kv in post)
+                {
+                    var pp = kv.Value; if (pp.t < 0.15f || pp.t > 0.33f) continue;
+                    float sf = SecF(pp.ang), nd = Bil(need, sf, pp.t); if (nd < 1e-5f) continue;
+                    float near = Mathf.Clamp01((pp.r - (Bil(R2s, sf, pp.t) - 0.02f)) / 0.02f), fa = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.25f, 0.6f, place[kv.Key].a));
+                    float up = nd * near * fa; if (up < 1e-5f) continue;
+                    var add = Skin(place[kv.Key].i).inverse.MultiplyVector(pp.rd * up);
+                    dPlace[kv.Key] = dPlace.TryGetValue(kv.Key, out var d0) ? d0 + add : add; filled = Mathf.Max(filled, up);
+                }
+                sb.Append($" {side}: the groove under the cap filled {filled * 1000:F1} mm at the most;");
+            }
+            var wAfter = (Vector3[])w.Clone();
+            for (int i = 0; i < n; i++) if (dPlace.TryGetValue(keys[i], out var d)) { v[i] += d; moved[i] = true; wAfter[i] = w[i] + Skin(i).MultiplyVector(d); }
+            // (the outline of the outer side in the stand, as ArmProbe reads it: the farthest along the outside, square to the axis)
+            string Prof(Vector3[] P, float minA = 0.5f) => string.Join(" ", new[] { 0.10f, 0.15f, 0.19f, 0.22f, 0.26f, 0.30f, 0.35f, 0.40f, 0.45f, 0.50f, 0.55f }.Select(t0 =>
+            { float m = -1; for (int i = 0; i < n; i++) { if (place[keys[i]].a < minA) continue; var dd = P[i] - S; float t = Vector3.Dot(dd, u) / L; if (Mathf.Abs(t - t0) > 0.025f) continue; var r = dd - u * (t * L); if (r.magnitude > 0.13f) continue; m = Mathf.Max(m, Vector3.Dot(r, eo)); } return $"{t0:F2}:{m * 1000:F0}"; }));
+            sb.Append($" {side}: {np} places, the deltoid +{fillMost * 1000:F1} mm, the most moved by the fairing {most * 1000:F1} mm; the outside before {Prof(w)}; after {Prof(wAfter)};");
+        }
+        // the normals again, around what moved, welded across the seams (as SculptFace)
+        var nk = new Vector3Int[n]; for (int i = 0; i < n; i++) nk[i] = key(v[i]);
+        var hotN = new HashSet<Vector3Int>(); for (int i = 0; i < n; i++) if (moved[i]) hotN.Add(nk[i]);
+        var ring = new HashSet<Vector3Int>(hotN);
+        for (int k = 0; k < tris.Count; k += 3) if (hotN.Contains(nk[tris[k]]) || hotN.Contains(nk[tris[k + 1]]) || hotN.Contains(nk[tris[k + 2]])) { ring.Add(nk[tris[k]]); ring.Add(nk[tris[k + 1]]); ring.Add(nk[tris[k + 2]]); }
+        var acc = new Dictionary<Vector3Int, Vector3>();
+        for (int k = 0; k < tris.Count; k += 3)
+        {
+            int a = tris[k], b = tris[k + 1], c = tris[k + 2];
+            if (!ring.Contains(nk[a]) && !ring.Contains(nk[b]) && !ring.Contains(nk[c])) continue;
+            var fn = Vector3.Cross(v[b] - v[a], v[c] - v[a]);
+            foreach (int q in new[] { a, b, c }) if (ring.Contains(nk[q])) { acc.TryGetValue(nk[q], out var wv); acc[nk[q]] = wv + fn; }
+        }
+        var nr = hero.normals; var tg2 = hero.tangents; int renorm = 0;
+        for (int i = 0; i < n; i++)
+        {
+            if (!ring.Contains(nk[i]) || !acc.TryGetValue(nk[i], out var wv) || wv.sqrMagnitude < 1e-14f) continue;
+            var nn = wv.normalized; if (Vector3.Dot(nn, nr[i]) < 0.2f) continue;
+            nr[i] = nn; renorm++;
+            if (tg2 != null && tg2.Length == n) { var t3 = new Vector3(tg2[i].x, tg2[i].y, tg2[i].z); t3 = (t3 - nn * Vector3.Dot(t3, nn)).normalized; tg2[i] = new Vector4(t3.x, t3.y, t3.z, tg2[i].w); }
+        }
+        hero.vertices = v; hero.normals = nr; if (tg2 != null && tg2.Length == n) hero.tangents = tg2; hero.RecalculateBounds();
+        EditorUtility.SetDirty(hero); sb.Append($" {renorm} normals made again"); Debug.Log(sb.ToString());
     }
 
     // THE SHOULDER TURNS ON HIS OWN JOINT (owner, 10 Dec 2026: "the shoulder: the fold stays because the pivot is still the

@@ -604,7 +604,9 @@ public class SquadMateAI : MonoBehaviour
     void AddSwatVisuals()
     {
         // our side's desert camouflage, like the player's (SoldierUniform); with "-urbancamo" the old cool-grey tint
-        if (SoldierUniform.Desert) SoldierUniform.Dress(gameObject);
+        // the commandos (owner, 10 Dec 2026): the hero's own body, the player's uniform and sleeves, each his own head (CharacterHeads)
+        if (!Trooper && Profile != null && CharacterHeads.DressMate(gameObject, Profile.headKey)) { }
+        else if (SoldierUniform.Desert) SoldierUniform.Dress(gameObject);
         else
         foreach (var r in GetComponentsInChildren<Renderer>())
             foreach (var m in r.materials)
@@ -790,6 +792,9 @@ public class SquadMateAI : MonoBehaviour
             UpdateInsertion(dt);
             return;
         }
+
+        // ---- the sea: he swims as every fighter does (heroes-and-legends brief) ----
+        if (SeaUpdate(dt)) return;
 
         if (now >= nextThink)
         {
@@ -1291,6 +1296,8 @@ public class SquadMateAI : MonoBehaviour
     // and locks the left hand onto the rifle's handguard (GripL) with TwoBoneIK — ZERO downward rifles or floating hands!
     void LateUpdate()
     {
+        if (anim && modelKept && !inSea) { anim.transform.localPosition = modelPos; anim.transform.localRotation = modelRot; modelKept = false; }
+        if (inSea && !IsDown && anim) { SeaPose(Mathf.Max(Time.deltaTime, 1e-4f)); return; }
         if (IsDown || !rifle) return;
         float dt = Mathf.Max(Time.deltaTime, 1e-4f);
         recoil = Mathf.Max(0f, recoil - dt * 10f);
@@ -1344,6 +1351,177 @@ public class SquadMateAI : MonoBehaviour
         }
         if (flash && flash.gameObject.activeSelf && Camera.main)
             flash.rotation = Quaternion.LookRotation(flash.position - Camera.main.transform.position) * Quaternion.Euler(0f, 0f, Random.value * 360f);
+    }
+
+    // ============================================================ the sea ============================================================
+    // Every fighter swims (the owner's heroes-and-legends brief: the comrades too). With the player in the water he
+    // goes in after him: walks to where the land ends, wades (slower the deeper), and once the water is over his chest
+    // (PlayerController.SwimDepth) he floats as the player floats (FloatDepth, on SeaWaves) and swims a steady stroke
+    // beside him, his rifle slung across his back; no firing in the water. With the player out of it (or the water
+    // shallow under him) he wades back up and takes his place on the NavMesh again.
+    public bool InSea => inSea;
+    public bool Swimming => inSea && swimBlend > 0.5f;
+    public static int SeaEntries, SeaExits;
+    bool inSea, modelKept; float swimBlend, swimPhase, seaSpeed, seaSince; Vector3 modelPos; Quaternion modelRot;
+    PlayerController pcRef; Vector3? shoreAt; float shoreNext, seaWalk; Vector3 askedEdge = Vector3.one * 1e6f;
+    Transform armR, foreR, handRb, legL, shinL, legR, shinR, hipsB, footLb, footRb;
+
+    // the ground or sea bed under a point: cast from a little over the man (or the sea), never from under the Corniche's deck
+    static float Bed(Vector3 p) =>
+        Physics.Raycast(new Vector3(p.x, Mathf.Max(p.y, PlayerController.WaterLevel) + 1.2f, p.z), Vector3.down, out var h, 40f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) ? h.point.y : -999f;
+    string seaBlock = "";
+
+    public string SeaWhy = "";
+    bool SeaUpdate(float dt)
+    {
+        if (!pcRef && player) pcRef = player.GetComponent<PlayerController>();
+        bool playerIn = pcRef && (pcRef.Swimming || pcRef.WaterDepth > 0.9f);
+        var pos = transform.position; float bed = Bed(pos), depth = Mathf.Max(0f, PlayerController.WaterLevel - bed);
+        SeaWhy = $"player in {playerIn} (pc {(bool)pcRef}), water here {depth:F2} m, pos {pos}, blocked by [{seaBlock}], shore point {(shoreAt.HasValue ? Vector3.Distance(shoreAt.Value, pos).ToString("F0") + " m off" : "none")}, agent {(agent && agent.enabled && agent.isOnNavMesh)}";
+        if (!inSea)
+        {
+            if (!playerIn && depth <= 0.7f) { shoreAt = null; return false; }
+            // the player in the sea: this man leaves what he was doing and walks down to the water's edge nearest him
+            // (the NavMesh point closest to the player), then goes in after him
+            if (depth <= 0.7f)
+            {
+                if (Time.time >= shoreNext || shoreAt == null)
+                {
+                    shoreNext = Time.time + 1f; shoreAt = null;
+                    foreach (var r in new[] { 8f, 25f, 60f, 120f })
+                        if (NavMesh.SamplePosition(player.position, out var sh, r, NavMesh.AllAreas)) { shoreAt = sh.position; break; }
+                }
+                if (shoreAt == null) return false;
+                var edge = shoreAt.Value + Quaternion.Euler(0, 40f * SlotIndex, 0) * Vector3.right * (0.8f * SlotIndex);
+                bool stuck = agent && agent.enabled && agent.velocity.sqrMagnitude < 0.04f && Time.time - seaWalk > 3f;
+                if (agent && agent.enabled && agent.isOnNavMesh)
+                {
+                    agent.isStopped = false; agent.speed = 4.2f;
+                    // (compared with the point asked for, not agent.destination: on an edge he cannot reach - the Corniche's
+                    // wall over the water - the agent clamps it, and asking again every frame kept him "just starting" forever)
+                    if ((askedEdge - edge).sqrMagnitude > 1f) { agent.SetDestination(edge); askedEdge = edge; seaWalk = Time.time; }
+                }
+                currentTarget = null; hasAim = false; wantCrouchNow = false;
+                var flat = edge - pos; flat.y = 0;
+                if (flat.sqrMagnitude > 2.5f * 2.5f && !(stuck && flat.sqrMagnitude < 12f * 12f))
+                {
+                    UpdateAnim(agent && agent.enabled ? agent.velocity : Vector3.zero, false, agent && agent.velocity.magnitude > 5.4f);
+                    return true;
+                }
+            }
+            inSea = true; seaSince = Time.time; SeaEntries++; shoreAt = null; askedEdge = Vector3.one * 1e6f;
+            if (agent && agent.enabled) { if (agent.isOnNavMesh) agent.isStopped = true; agent.enabled = false; }
+            currentTarget = null; hasAim = false;
+        }
+        // where to: beside the player while he is in the water (his own place in the file), out to him when he is ashore
+        Vector3 goal = playerIn ? player.position + Quaternion.Euler(0, 150f + 25f * SlotIndex, 0) * Vector3.forward * (2.5f + 1.3f * SlotIndex) : player.position;
+        var to = goal - pos; to.y = 0f; float dist = to.magnitude;
+        bool afloat = depth > PlayerController.SwimDepth;
+        swimBlend = Mathf.MoveTowards(swimBlend, afloat ? 1f : 0f, dt / 0.45f);
+        float top = afloat ? (dist > 8f ? PlayerController.SwimSprint : PlayerController.SwimSpeed) : Mathf.Lerp(3.0f, 1.2f, Mathf.InverseLerp(0.3f, PlayerController.SwimDepth, depth));
+        seaSpeed = Mathf.MoveTowards(seaSpeed, dist > 1.6f ? top : 0f, dt * (afloat ? 1.4f : 4f));       // water: slow to get going, glides on
+        if (dist > 0.05f) transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(to / dist), dt * (afloat ? 2.2f : 5f));
+        var step = transform.forward * seaSpeed * dt;
+        // nothing walked or swum through: a rock or a wall in front, he goes round it (slides along it)
+        // - unless it is low (a railing, the Corniche's parapet, a rock): he goes over it
+        seaBlock = "";
+        if (Physics.Raycast(pos + Vector3.up * (afloat ? 1.3f : 0.7f), transform.forward, out var hw, 0.6f + step.magnitude, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) && !hw.collider.transform.IsChildOf(transform))
+        {
+            float over = Physics.Raycast(hw.point + transform.forward * 0.25f + Vector3.up * 3f, Vector3.down, out var ht, 6f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) ? ht.point.y - pos.y : 99f;
+            seaBlock = $"{hw.collider.name} (top {over:F1} m over his feet)";
+            if (over < 1.4f) pos.y += Mathf.Max(0f, over) + 0.05f;          // over it
+            else step = Vector3.ProjectOnPlane(step, hw.normal);
+        }
+        pos += step;
+        float bed2 = Bed(pos), floatY = PlayerController.WaterLevel + SeaWaves.Surface(pos.x, pos.z) - PlayerController.FloatDepth;
+        pos.y = bed2 < -900f ? floatY : Mathf.Max(bed2, Mathf.Lerp(bed2, floatY, swimBlend));
+        transform.position = pos;
+        swimPhase += dt * 2f * Mathf.PI * Mathf.Lerp(0.35f, 0.6f, Mathf.Clamp01(seaSpeed / PlayerController.SwimSprint));
+        // out: the player ashore and the water under him shallow, on a NavMesh he can stand on
+        float depthNow = Mathf.Max(0f, PlayerController.WaterLevel - bed2);
+        // (or at a wall with the walk on top of it - the Corniche over the water: he climbs out onto it, as the insertion does)
+        bool outOk = false; NavMeshHit nh = default;
+        if (!playerIn && Time.time - seaSince > 1f)
+        {
+            if (depthNow < 0.35f && NavMesh.SamplePosition(pos, out nh, 2.0f, NavMesh.AllAreas)) outOk = true;
+            else if (NavMesh.SamplePosition(pos + transform.forward * 1.2f + Vector3.up * 2.5f, out nh, 2.5f, NavMesh.AllAreas))
+            {
+                var dh = nh.position - pos; float up = dh.y; dh.y = 0f;
+                outOk = dh.magnitude < 2.6f && up < 4f && nh.position.y > PlayerController.WaterLevel + 0.2f;
+            }
+        }
+        if (outOk)
+        {
+            inSea = false; swimBlend = 0f; seaSpeed = 0f; SeaExits++;
+            if (agent) { agent.enabled = true; agent.Warp(nh.position); agent.isStopped = false; }
+            return false;
+        }
+        UpdateAnim(afloat ? Vector3.zero : transform.forward * seaSpeed, false, false);
+        return true;
+    }
+
+    // his body in the water: flat when he swims, upright as he wades; the arms over and under, the legs beating;
+    // the rifle slung across his back (muzzle over the right shoulder)
+    void SeaPose(float dt)
+    {
+        var model = anim.transform;
+        if (!modelKept) { modelPos = model.localPosition; modelRot = model.localRotation; modelKept = true; }
+        model.localPosition = modelPos; model.localRotation = modelRot;
+        if (!hipsB)
+        {
+            hipsB = anim.GetBoneTransform(HumanBodyBones.Hips);
+            armR = anim.GetBoneTransform(HumanBodyBones.RightUpperArm); foreR = anim.GetBoneTransform(HumanBodyBones.RightLowerArm); handRb = anim.GetBoneTransform(HumanBodyBones.RightHand);
+            legL = anim.GetBoneTransform(HumanBodyBones.LeftUpperLeg); shinL = anim.GetBoneTransform(HumanBodyBones.LeftLowerLeg); footLb = anim.GetBoneTransform(HumanBodyBones.LeftFoot);
+            legR = anim.GetBoneTransform(HumanBodyBones.RightUpperLeg); shinR = anim.GetBoneTransform(HumanBodyBones.RightLowerLeg); footRb = anim.GetBoneTransform(HumanBodyBones.RightFoot);
+        }
+        float k = Mathf.SmoothStep(0f, 1f, swimBlend), mv = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(seaSpeed / (PlayerController.SwimSpeed * 0.75f)));
+        Vector3 right = transform.right, fwd = transform.forward;
+        if (k > 0.001f && hipsB)
+        {
+            model.RotateAround(hipsB.position, right, Mathf.Lerp(24f, 82f, mv) * k);            // treading upright .. flat on the water
+            float roll = -Mathf.Sin(swimPhase) * 30f * mv * k;
+            model.RotateAround(hipsB.position, fwd, roll * 0.45f);
+            float wantY = PlayerController.WaterLevel + SeaWaves.Surface(hipsB.position.x, hipsB.position.z) - Mathf.Lerp(0.46f, 0.13f, mv) + Mathf.Sin(swimPhase * 2f) * 0.012f;
+            model.position += Vector3.up * ((wantY - hipsB.position.y) * k);
+            // the body's own frame now: H to his head, D out of his chest (down when flat)
+            Vector3 H = Quaternion.AngleAxis(Mathf.Lerp(24f, 82f, mv) * k, right) * Vector3.up, D = Quaternion.AngleAxis(Mathf.Lerp(24f, 82f, mv) * k, right) * fwd;
+            // the arms: each a circle about the shoulder - under the water from in front of him to his thigh, then over it
+            // and forward again (half a cycle apart); treading water they scull out to the sides
+            void Arm(Transform a, Transform b, Transform c, float ph, float side)
+            {
+                if (!a || !b || !c) return;
+                float phi = Mathf.Repeat(ph, 2f * Mathf.PI);
+                Vector3 stroke = (Mathf.Cos(phi) * H + Mathf.Sin(phi) * D * (phi < Mathf.PI ? 1f : 0.55f)).normalized + right * side * 0.18f;
+                Vector3 scull = (right * side * 0.8f + D * 0.4f - H * 0.2f + fwd * Mathf.Sin(ph) * 0.3f).normalized;
+                Vector3 dir = Vector3.Slerp(scull, stroke.normalized, mv);
+                a.rotation = Quaternion.FromToRotation(b.position - a.position, dir) * a.rotation;
+                float bend = phi < Mathf.PI ? Mathf.Sin(phi) * 0.5f : 0.15f;         // the elbow gives in the pull
+                Vector3 fdir = Vector3.Slerp(dir, D, bend * mv).normalized;
+                b.rotation = Quaternion.FromToRotation(c.position - b.position, fdir) * b.rotation;
+            }
+            Arm(armR, foreR, handRb, swimPhase, 1f);
+            Arm(armL, foreL, handL, swimPhase + Mathf.PI, -1f);
+            // the legs: a beat, three to each arm cycle, small and from the hip
+            void Leg(Transform a, Transform b, Transform c, float ph)
+            {
+                if (!a || !b || !c) return;
+                Vector3 dir = (-H + D * (Mathf.Sin(ph) * 0.14f * mv + 0.05f) - H * 0f).normalized;
+                Vector3 hang = (-Vector3.up + fwd * Mathf.Sin(ph) * 0.25f).normalized;             // treading: under him, scissoring
+                dir = Vector3.Slerp(hang, dir, mv);
+                a.rotation = Quaternion.FromToRotation(b.position - a.position, dir) * a.rotation;
+                b.rotation = Quaternion.FromToRotation(c.position - b.position, Vector3.Slerp(dir, D, 0.08f)) * b.rotation;
+            }
+            Leg(legL, shinL, footLb, swimPhase * 3f);
+            Leg(legR, shinR, footRb, swimPhase * 3f + Mathf.PI);
+        }
+        // the rifle across his back, muzzle up over the right shoulder (slung as the player slings his in the water)
+        if (rifle && spine != null && spine.Length > 0)
+        {
+            var chest = spine[spine.Length - 1];
+            Vector3 back = -model.forward, up = model.up;          // the body's own frame, as it lies in the water
+            Vector3 along = (up * 0.8f + model.right * 0.55f).normalized;
+            rifle.SetPositionAndRotation(chest.position + back * 0.17f - along * 0.12f, Quaternion.LookRotation(along, back));
+        }
     }
 
     static void TwoBoneIK(Transform a, Transform b, Transform c, Vector3 target, Vector3 pole)

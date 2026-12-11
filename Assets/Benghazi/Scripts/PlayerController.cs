@@ -244,7 +244,8 @@ public class PlayerController : MonoBehaviour
 
         // running slide: crouch at a sprint and he drops on to one hip and slides on, ending on a knee
         slideCool -= dt;
-        if (crouch && !crouchBefore && wasSprinting && cc.isGrounded && slideCool <= 0 && Stamina > 0.1f && !Swimming && !prone)
+        // (the main hero's alone - CharacterRoster.CanAdvancedMoves; the others crouch where they stand. The test harness has every move)
+        if (crouch && !crouchBefore && wasSprinting && cc.isGrounded && slideCool <= 0 && Stamina > 0.1f && !Swimming && !prone && (CharacterRoster.CanAdvancedMoves || HeroRoster.Unrestricted))
         {
             slideT = SlideTime; slideCool = SlideTime + 0.6f; slideSpeed = Mathf.Max(Speed, JogSpeed + 1f);
             slideDir = new Vector3(velocity.x, 0, velocity.z); slideDir = slideDir.sqrMagnitude > 0.01f ? slideDir.normalized : transform.forward;

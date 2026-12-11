@@ -37,7 +37,7 @@ public class SetupProbe : MonoBehaviour
         if (!pc || !an) { L("no player - FAIL"); Finish(); yield break; }
         string rig0 = MissionLoadout.RigPrint(an.gameObject);
         L("rig before anything is chosen: " + rig0);
-        C($"six characters to choose from ({CharacterRoster.Count})", CharacterRoster.Count == 6 && CharacterRoster.All.Length == 6);
+        C($"four heroes to choose from ({CharacterRoster.Count}), each with a head of his own built ({string.Join(", ", System.Array.ConvertAll(CharacterRoster.All, c => c.head + (CharacterHeads.Has(c.head) ? "" : " MISSING")))})", CharacterRoster.Count == 4 && CharacterRoster.All.Length == 4 && System.Array.TrueForAll(CharacterRoster.All, c => CharacterHeads.Has(c.head)));
 
         // ---- the order ----
         GameStart.BeginSetupForTest(); yield return null;
@@ -228,7 +228,7 @@ public class SetupProbe : MonoBehaviour
             CharacterRoster.Select(i); SoldierUniform.DressPlayer(); yield return new WaitForSecondsRealtime(0.4f);
             string worn = SoldierUniform.Worn(an.gameObject); var c = CharacterRoster.All[i];
             bool ok = MissionLoadout.Wears(worn, CharacterRoster.UniformOf(i), CharacterRoster.SleevesOf(i)) && ViewModel.ArmsWear == worn && MissionLoadout.RigPrint(an.gameObject) == rig0;
-            C($"character {i + 1} {c.callEn} ({c.roleEn}): body {worn}, arms {ViewModel.ArmsWear}, rig unchanged {MissionLoadout.RigPrint(an.gameObject) == rig0}", ok);
+            C($"character {i + 1} {c.callEn} (head {CharacterHeads.Worn(an.gameObject) ?? "its own"}): body {worn}, arms {ViewModel.ArmsWear}, rig unchanged {MissionLoadout.RigPrint(an.gameObject) == rig0}", ok);
         }
         // ---- nothing on his thigh and the shirt over his trousers as he moves: standing, kneeling, running, the knife drawn ----
         CharacterRoster.Select(0); SoldierUniform.DressPlayer(); if (wc) wc.SetView(false);

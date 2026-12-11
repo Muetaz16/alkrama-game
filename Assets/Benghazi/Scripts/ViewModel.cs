@@ -2677,7 +2677,9 @@ public class ViewModel : MonoBehaviour
     }
 
     /// <summary>The first-person arms put into the uniform he has on now (SoldierUniform.DressPlayer).</summary>
-    public void Redress() { if (!arms) return; FirstPersonBody.Dress(arms.gameObject); ArmsWear = SoldierUniform.Worn(arms.gameObject); }
+    public void Redress() { if (!arms) return; FirstPersonBody.Dress(arms.gameObject); ArmsWear = SoldierUniform.Worn(arms.gameObject); ToneArms(); }
+    // his forearms and fingers in first person in his face's tone (CharacterHeads; the arms are a copy of the body)
+    void ToneArms() { if (arms) foreach (var r in arms.GetComponentsInChildren<SkinnedMeshRenderer>(true)) CharacterHeads.ToneOn(r, CharacterRoster.Current.head); }
 
     public void BuildArms(Animator src)
     {
@@ -2689,6 +2691,7 @@ public class ViewModel : MonoBehaviour
         // (the hero in his Meshy body: these arms wear the old body, whose hands can hold a gun - FirstPersonBody)
         FirstPersonBody.Apply(go);
         FirstPersonBody.Dress(go); ArmsWear = SoldierUniform.Worn(go);
+        foreach (var hr in go.GetComponentsInChildren<SkinnedMeshRenderer>(true)) if (hr.name.StartsWith("Head ")) Destroy(hr.gameObject); else CharacterHeads.ToneOn(hr, CharacterRoster.Current.head);          // (a head worn on the body is not in front of the lens; the arms in his face's tone)
         foreach (var t in go.GetComponentsInChildren<Transform>(true))
             if (t && (t.name == "Rifle" || t.name == "Sniper" || t.name == "Knife" || t.name == "Launcher" || t.name == "PKM" || t.name == "RPG pack" || t.name == "Vest kit" || t.name == "Collar")) { t.gameObject.SetActive(false); Destroy(t.gameObject); }
         foreach (var c in go.GetComponentsInChildren<Collider>(true)) Destroy(c);

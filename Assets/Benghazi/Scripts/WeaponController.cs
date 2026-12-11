@@ -798,12 +798,19 @@ public class WeaponController : MonoBehaviour
             kSize = combo < 2 ? (Random.value < 0.5f ? 1f : 0.6f) : 0.85f;
             combo++;
         }
+        // what he knows (owner, 10 Dec 2026): the reverse-grip stab down and the backhand rip are the main hero's; the other
+        // heroes slash, cut down and stab (CharacterRoster.KnowsKnife) - the stab in place of the one, the slash of the other
+        if (!CharacterRoster.KnowsKnife(kind)) { kind = kind == ViewModel.StabDown ? ViewModel.Thrust : ViewModel.CutAcross; if (kSide == 0) kSide = 1; }
+        KnifeGated = !CharacterRoster.HasFullClips;
         if (forceKnife >= 0) { kind = forceKnife; forceKnife = -1; kSide = 0; kSize = 1; }
         lastKnife = kind; lastKnifeAt = Time.time; LastKnifeSide = kSide; LastKnifeSize = kSize;
         vm.KnifeAttack(kind, kSide, kSize);
         nextShot = Time.time + ViewModel.KnifeTime(kind, kSize) + 0.03f;
     }
     int combo = 3; bool comboBack; float lastKnifeAt = -9;
+    /// <summary>For the tests: the last knife attack was chosen from the three a hero other than the main one knows.</summary>
+    public bool KnifeGated { get; private set; }
+    public int LastKnifeKind => lastKnife;
     public float LastKnifeSide { get; private set; }
     public float LastKnifeSize { get; private set; } = 1;
     [HideInInspector] public int forceKnife = -1;          // the test asks for one attack by name

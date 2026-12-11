@@ -559,8 +559,10 @@ public static class SoldierUniform
     public static void DressPlayer()
     {
         var pc = Object.FindFirstObjectByType<PlayerController>(); if (!pc) return;
-        var an = pc.GetComponentInChildren<Animator>(); if (an) Dress(an.gameObject, PlayerKind, PlayerRolled);
+        var an = pc.GetComponentInChildren<Animator>(); if (an) { Dress(an.gameObject, PlayerKind, PlayerRolled); CharacterHeads.Wear(an.gameObject, CharacterRoster.Current.head); }          // (his own head: the hero he chose - CharacterHeads)
         var wc = pc.GetComponent<WeaponController>(); if (wc && wc.View) wc.View.Redress();
+        // the commandos in what he wears, always (owner, 10 Dec 2026): a uniform changed or a save loaded with them in the stage
+        foreach (var m in SquadManager.Mates) if (m && CharacterHeads.Body(m.gameObject)) { var ma = m.GetComponentInChildren<Animator>(); if (ma) Dress(ma.gameObject, PlayerKind, PlayerRolled); }
     }
 
     // which of the soldier's two texture sheets this is (1 cloth, 2 kit, gloves and boots), whatever uniform is on it; 0 neither
@@ -575,7 +577,13 @@ public static class SoldierUniform
     {
         var s = new System.Collections.Generic.SortedSet<string>();
         if (root) foreach (var r in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
-            foreach (var m in r.sharedMaterials) { if (!m || !m.HasProperty("_BaseMap")) continue; var t = m.GetTexture("_BaseMap"); if (t && Sheet(t) > 0) s.Add(t.name); }
+            foreach (var m in r.sharedMaterials)
+            {
+                if (!m || !m.HasProperty("_BaseMap")) continue; var t = m.GetTexture("_BaseMap");
+                // the hero's body wears HeroOutfit's own sheets (body_desert_rolled ...), which Sheet() does not know: without
+                // this a test comparing two hero bodies compared "" with "" and passed whatever they wore
+                if (t && (Sheet(t) > 0 || (r.sharedMesh && r.sharedMesh.name.StartsWith(HeroOutfit.MeshName) && t.name.StartsWith("body_")))) s.Add(t.name);
+            }
         return string.Join("+", s);
     }
 

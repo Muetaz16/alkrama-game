@@ -169,6 +169,8 @@ public class StageReport : MonoBehaviour
         var stS = new GUIStyle(UiKit.StHudSmall) { alignment = al, wordWrap = true };
         var stM = new GUIStyle(UiKit.StHudMed) { alignment = al };
         UiKit.LabelShadow(new Rect(x, y, iw, h * 0.05f), Disp(Tx("التقييم التكتيكي للمرحلة", "TACTICAL ASSESSMENT")), stT, UiKit.Gold); y += h * 0.05f;
+        // whose assessment: the name the player gave (or his hero's), joined if Arabic whatever the menu's language
+        UiKit.LabelShadow(new Rect(x, y, iw, h * 0.032f), UiKit.ShapeAny(Loc.T("المقاتل: ", "FIGHTER: ") + CharacterRoster.DisplayPlayerName(Loc.IsArabic)), new GUIStyle(UiKit.StHudSmall) { alignment = al }, UiKit.TextMain); y += h * 0.034f;
         UiKit.LabelShadow(new Rect(x, y, iw, h * 0.03f), Disp(title), stS, UiKit.TextMuted); y += h * 0.04f;
         UiKit.LabelShadow(new Rect(x, y, iw, h * 0.045f), Disp($"{marks.overall} / 100  ·  {StageStats.Grade(marks.overall)}"), stM, marks.overall >= 62 ? UiKit.Emerald : new Color(1f, 0.55f, 0.35f)); y += h * 0.06f;
         void Bar(string name, int v, string detail)

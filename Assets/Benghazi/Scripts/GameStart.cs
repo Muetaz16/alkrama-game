@@ -319,6 +319,7 @@ public class GameStart : MonoBehaviour
             return;
         }
         if (Cursor.lockState != CursorLockMode.None) { Cursor.lockState = CursorLockMode.None; Cursor.visible = true; }
+        if (TypingName) { if (screen != ScreenState.Character) CommitName(); else return; }          // (typing his name: Escape closes the field - OnGUI - and is not a step back)
         if ((k != null && k.escapeKey.wasPressedThisFrame) || (g != null && g.startButton.wasPressedThisFrame))
         {
             if (screen == ScreenState.Pause) ResumeFromPause();
@@ -1315,11 +1316,11 @@ public class GameStart : MonoBehaviour
         HeroRoster.EnsureLoaded();
         float pw = Mathf.Min(w * 0.88f, h * 1.50f), px = (w - pw) * 0.5f;
         DrawTopBar(px, h * 0.03f, pw, h * 0.072f,
-            Tx($"اختيار رفاق المغاوير ({HeroRoster.SelectedSquad.Count} / {HeroRoster.SquadSize} من أصل 100 بطل)", $"SELECT COMMANDOS ({HeroRoster.SelectedSquad.Count} / {HeroRoster.SquadSize} OF 100 HEROES)"), backTarget: BackOf(MissionLoadout.Comrades));
+            Tx($"اختيار رفاق المغاوير ({HeroRoster.SelectedSquad.Count} / {HeroRoster.SquadSize} من أصل {HeroRoster.RosterCapacity} بطل)", $"SELECT COMMANDOS ({HeroRoster.SelectedSquad.Count} / {HeroRoster.SquadSize} OF {HeroRoster.RosterCapacity} HEROES)"), backTarget: BackOf(MissionLoadout.Comrades));
 
         float fy = h * 0.118f, fh = h * 0.054f;
-        string[] fAr = { "الكل (100)", "قيادة", "اقتحام", "قنص", "إسناد", "استطلاع", "إسعاف" };
-        string[] fEn = { "ALL (100)", "COMMAND", "BREACHER", "SNIPER", "SUPPORT", "RECON", "MEDIC" };
+        string[] fAr = { $"الكل ({HeroRoster.RosterCapacity})", "قيادة", "اقتحام", "قنص", "إسناد", "استطلاع", "إسعاف" };
+        string[] fEn = { $"ALL ({HeroRoster.RosterCapacity})", "COMMAND", "BREACHER", "SNIPER", "SUPPORT", "RECON", "MEDIC" };
         float fw = (pw - (fAr.Length - 1) * 6f) / fAr.Length;
         for (int i = 0; i < fAr.Length; i++)
         {
@@ -1351,11 +1352,19 @@ public class GameStart : MonoBehaviour
             string meta = Loc.IsArabic ? UiKit.ShapeAr($"{hp.rankAr} · {HeroRoster.RoleArabic(hp.role)} · {hp.cityAr}") : $"{HeroRoster.RoleEnglish(hp.role)}  ·  #{hp.id + 1}";
             string tag = sel ? Tx("مختار ✓", "SELECTED ✓") : hp.historical ? Tx("بطل تاريخي", "HISTORICAL") : $"#{hp.id + 1}";
             var stName = UiKit.StBodyLead; var stTag = UiKit.StTag; float pd = 26f * UiKit.U;
+            // his portrait (the legends': their own busts, lit as a studio would - CharacterHeads.Portrait); the text beside it
+            var face = CharacterHeads.Portrait(hp.headKey); var whole = r;
+            if (face)
+            {
+                float ps = r.height - 10f; var prr = new Rect(Loc.IsArabic ? r.xMax - ps - 6f : r.x + 6f, r.y + 5f, ps, ps);
+                UiKit.Fill(prr, Color.white, 6f * UiKit.U, face);
+                r = Loc.IsArabic ? new Rect(r.x, r.y, r.width - ps - 8f, r.height) : new Rect(r.x + ps + 8f, r.y, r.width - ps - 8f, r.height);
+            }
             UiKit.LabelShadow(new Rect(r.x + pd, r.y + 4, r.width - pd * 2, r.height * 0.46f), nm, stName, Color.white);
             UiKit.LabelShadow(new Rect(r.x + pd, r.y + 4, r.width - pd * 2, r.height * 0.46f), tag, stTag, sel ? UiKit.Emerald : UiKit.Gold);
             UiKit.LabelShadow(new Rect(r.x + pd, r.y + r.height * 0.52f, r.width - pd * 2, r.height * 0.40f), meta, UiKit.StSmallLead, UiKit.TextMuted);
             GUI.color = Color.white;
-            if (GUI.Button(r, GUIContent.none, GUIStyle.none)) HeroRoster.Toggle(hp.id);
+            if (GUI.Button(whole, GUIContent.none, GUIStyle.none)) HeroRoster.Toggle(hp.id);
         }
 
         float py = gy + gh + h * 0.02f, ph = h * 0.068f;
@@ -1680,7 +1689,44 @@ public class GameStart : MonoBehaviour
     // SoldierUniform.Dress, as in the stage (the body and the first-person sleeves and hands follow it).
     static GUIStyle stPvHint;
     static bool pvDragging;
-    static GUIStyle stPvCap, stCardName;
+    static GUIStyle stPvCap, stCardName, stHeroName, stHeroNote, stNameIn;
+    // the name being typed: kept raw (as the keys gave it), shown joined and turned round when it is Arabic; while it has the
+    // keys nothing else on the screen does (Escape closes it - Update - and no shortcut reads them)
+    public static bool TypingName { get; private set; }
+    static string nameBuf = "";
+    public static void CommitName() { if (!TypingName) return; TypingName = false; CharacterRoster.SetPlayerName(nameBuf); }
+    void DrawNameField(Rect r, float u)
+    {
+        var e = Event.current;
+        if (e.type == EventType.MouseDown)
+        {
+            if (r.Contains(e.mousePosition)) { if (!TypingName) { TypingName = true; nameBuf = CharacterRoster.PlayerName; } e.Use(); }
+            else CommitName();
+        }
+        if (TypingName && e.type == EventType.KeyDown)
+        {
+            if (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter || e.keyCode == KeyCode.Escape || e.keyCode == KeyCode.Tab) CommitName();
+            else if (e.keyCode == KeyCode.Backspace) { if (nameBuf.Length > 0) nameBuf = nameBuf.Substring(0, nameBuf.Length - 1); }
+            else if (e.character != 0 && !char.IsControl(e.character) && nameBuf.Length < CharacterRoster.NameMax && e.character != '<' && e.character != '>') nameBuf += e.character;
+            e.Use();
+        }
+        UiKit.DrawGlassPanel(r, TypingName ? UiKit.ActiveFill : UiKit.ObsidianDeep, TypingName ? UiKit.Gold : UiKit.GoldSoft, UiKit.Gold, borderThick: TypingName ? 2f : 1f);
+        float lw = r.width * 0.30f;
+        var lab = new Rect(Loc.IsArabic ? r.xMax - lw - 12 * u : r.x + 12 * u, r.y, lw, r.height);
+        UiKit.LabelShadow(lab, Tx("اسم المقاتل", "PLAYER NAME"), UiKit.StBtnSmall, UiKit.Gold);
+        var box = new Rect(Loc.IsArabic ? r.x + 12 * u : lab.xMax + 8 * u, r.y + 4 * u, r.width - lw - 32 * u, r.height - 8 * u);
+        UiKit.Fill(box, new Color(0.02f, 0.024f, 0.03f, 0.9f), 6f * u);
+        string raw = TypingName ? nameBuf : CharacterRoster.PlayerName; bool ar = UiKit.HasArabic(raw) || (string.IsNullOrEmpty(raw) && Loc.IsArabic);
+        bool caret = TypingName && (Time.unscaledTime * 2f) % 2f < 1.1f;
+        string shown = string.IsNullOrEmpty(raw)
+            ? (TypingName ? "" : Tx("(فارغ: اسم البطل — " + CharacterRoster.Current.nameAr + ")", "(empty: the hero's name — " + CharacterRoster.Current.nameEn + ")"))
+            : UiKit.ShapeAny(raw);
+        if (caret) shown = ar ? "|" + shown : shown + "|";          // (the end of an Arabic line is on its left)
+        stNameIn ??= new GUIStyle(UiKit.StBtn) { clipping = TextClipping.Clip };
+        stNameIn.alignment = ar ? TextAnchor.MiddleRight : TextAnchor.MiddleLeft;
+        UiKit.LabelShadow(new Rect(box.x + 10 * u, box.y, box.width - 20 * u, box.height), shown, stNameIn, string.IsNullOrEmpty(raw) ? UiKit.TextMuted : Color.white);
+        GUI.color = Color.white;
+    }
     void DrawCharacter(float w, float h)
     {
         float u = UiKit.U, pw = Mathf.Min(w * 0.90f, h * 1.56f), px = (w - pw) * 0.5f;
@@ -1703,9 +1749,37 @@ public class GameStart : MonoBehaviour
                 stPvCap ??= new GUIStyle(UiKit.StSmallLead) { alignment = TextAnchor.MiddleCenter }, UiKit.Gold);
             GUI.color = Color.white;
         }
+        // THE FOUR HEROES (owner, 10 Dec 2026, the AAA heroes-and-legends brief): each his own face on the one body, his portrait,
+        // his name; the main hero first. A mission locked to one of them shows him alone (CharacterRoster.LockedCharacter).
+        float heroH = h * 0.150f, nameH = h * 0.052f;
+        UiKit.Section(new Rect(ax, cy, aw, headH), CharacterRoster.Locked ? Tx("البطل  —  هذه المهمة لبطل واحد", "THE HERO  —  THIS MISSION IS HIS ALONE") : Tx("الأبطال  —  البطل الرئيسي يملك كل المهارات", "THE HEROES  —  THE MAIN HERO HAS EVERY SKILL"));
+        {
+            int nh = CharacterRoster.Count; float hcw = (aw - gp * (nh - 1)) / nh, hy = cy + headH + h * 0.008f;
+            for (int j = 0; j < nh; j++)
+            {
+                var c = CharacterRoster.All[j]; bool sel = CharacterRoster.Selected == j, locked = CharacterRoster.Locked && CharacterRoster.LockedCharacter != j;
+                var r = new Rect(Loc.IsArabic ? ax + (nh - 1 - j) * (hcw + gp) : ax + j * (hcw + gp), hy, hcw, heroH);
+                bool hov = !locked && r.Contains(Event.current.mousePosition);
+                UiKit.DrawGlassPanel(r, sel ? UiKit.ActiveFill : hov ? UiKit.HoverFill : UiKit.Obsidian, sel ? UiKit.Gold : hov ? UiKit.GoldSoft : UiKit.BorderDim, sel ? UiKit.Gold : UiKit.GoldSoft, brackets: sel, borderThick: sel ? 2f : 1f);
+                float ps = Mathf.Min(heroH - 12 * u, hcw * 0.42f); var pr = new Rect(Loc.IsArabic ? r.xMax - ps - 6 * u : r.x + 6 * u, r.y + (heroH - ps) * 0.5f, ps, ps);
+                var pic = CharacterHeads.Portrait(c.head);
+                UiKit.Fill(pr, locked ? new Color(1, 1, 1, 0.25f) : Color.white, 8f * u, pic ? pic : null);
+                if (!pic) UiKit.Fill(pr, new Color(0.03f, 0.034f, 0.04f, 1f), 8f * u);
+                var tr = new Rect(Loc.IsArabic ? r.x + 6 * u : pr.xMax + 6 * u, r.y + 4 * u, hcw - ps - 18 * u, heroH - 8 * u);
+                UiKit.LabelShadow(new Rect(tr.x, tr.y, tr.width, tr.height * 0.5f), Tx(c.nameAr, c.nameEn), stHeroName ??= new GUIStyle(UiKit.StSmallLead) { wordWrap = true }, locked ? UiKit.TextMuted : sel ? Color.white : UiKit.TextMain);
+                UiKit.LabelShadow(new Rect(tr.x, tr.y + tr.height * 0.52f, tr.width, tr.height * 0.46f),
+                    locked ? Tx("مقفل", "LOCKED") : j == 0 ? Tx("البطل الرئيسي · كل المهارات", "MAIN HERO · ALL SKILLS") : Tx("رماية كاملة · لكمتان · 3 طعنات", "FULL GUNPLAY · 2 PUNCHES · 3 KNIFE"),
+                    stHeroNote ??= new GUIStyle(UiKit.StSmallLead) { wordWrap = true, fontSize = Mathf.RoundToInt(UiKit.StSmallLead.fontSize * 0.85f) }, sel ? UiKit.Gold : UiKit.TextMuted);
+                GUI.color = Color.white;
+                if (!locked && GUI.Button(r, GUIContent.none, GUIStyle.none) && CharacterRoster.Selected != j) { CharacterRoster.Select(j); SoldierUniform.DressPlayer(); }
+            }
+            // THE PLAYER'S NAME (owner: "اسم المقاتل / PLAYER NAME"): Arabic or Latin, 24 letters; empty, the hero's own
+            DrawNameField(new Rect(ax, hy + heroH + gp, aw, nameH), u);
+            cy = hy + heroH + gp + nameH + gp * 0.5f;
+        }
         UiKit.Section(new Rect(ax, cy, aw, headH), Tx("البدلات  —  الكمّ والقفاز في منظور الشخص الأول يتبعانها", "THE UNIFORMS  —  SLEEVES AND GLOVES IN FIRST PERSON FOLLOW THEM"));
         var kinds = SoldierUniform.HeroKinds; int nk = kinds.Length;
-        float noteH = h * 0.062f, gy = cy + headH + h * 0.012f, gridH = bottom - gy - noteH - gp;
+        float noteH = h * 0.050f, gy = cy + headH + h * 0.008f, gridH = bottom - gy - noteH - gp;
         float cw = (aw - gp * (nk - 1)) / nk, ch = (gridH - gp) / 2f;
         for (int row = 0; row < 2; row++)
             for (int j = 0; j < nk; j++)

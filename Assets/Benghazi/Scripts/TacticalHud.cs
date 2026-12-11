@@ -83,6 +83,10 @@ public class TacticalHud : MonoBehaviour
 
     public static void PostRadio(string speaker, string text, float pitch = 1f)
     {
+        // the player's own calls go out under his own name (owner, 10 Dec 2026: "اسم المقاتل" - or the hero's, if he gave none);
+        // "{player}" in a call is his name too
+        if (speaker == "أنت" || speaker == "YOU") speaker = CharacterRoster.DisplayPlayerName(Loc.IsArabic);
+        if (text != null && text.Contains("{player}")) text = text.Replace("{player}", CharacterRoster.DisplayPlayerName(Loc.IsArabic));
         var msg = new RadioMsg { speaker = speaker, text = text, until = Time.unscaledTime + 5.2f };
         if (Time.unscaledTime > currentRadio.until) { currentRadio = msg; RadioAudio.PlayChirp(pitch); }
         else if (radioQueue.Count < 4) radioQueue.Enqueue(msg);
@@ -533,7 +537,7 @@ public class TacticalHud : MonoBehaviour
         float lh = stSaid.CalcHeight(new GUIContent(said), rw - 10f); lh = Mathf.Min(lh, stSaid.fontSize * 2.9f);
         float pulse = 0.55f + 0.45f * Mathf.Sin(Time.unscaledTime * 8f);
         UiKit.Fill(new Rect(rx, ry + 2f, 2f, stWho.fontSize + lh + 2f), new Color(UiKit.Emerald.r, UiKit.Emerald.g, UiKit.Emerald.b, 0.5f + 0.4f * pulse), 1f);
-        UiKit.LabelShadow(new Rect(rx + 8f, ry, rw - 10f, stWho.fontSize + 4f), Disp("◉ " + currentRadio.speaker), stWho, new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, 0.92f));
+        UiKit.LabelShadow(new Rect(rx + 8f, ry, rw - 10f, stWho.fontSize + 4f), UiKit.ShapeAny("◉ " + currentRadio.speaker), stWho, new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, 0.92f));
         UiKit.LabelShadow(new Rect(rx + 8f, ry + stWho.fontSize + 4f, rw - 10f, lh), said, stSaid, new Color(1f, 1f, 1f, 0.86f));
     }
 
@@ -548,6 +552,8 @@ public class TacticalHud : MonoBehaviour
         float hp = ph ? Mathf.Clamp01(ph.Health / 100f) : 1f;
         UiKit.Fill(new Rect(sx, sy, sw * 0.6f, 3f), new Color(1f, 1f, 1f, 0.16f), 1f);
         UiKit.Fill(new Rect(sx, sy, sw * 0.6f * hp, 3f), hp > 0.35f ? new Color(0.9f, 0.94f, 0.92f, 0.85f) : new Color(0.96f, 0.22f, 0.18f, 0.95f), 1f);
+        // his own name over his health (owner, 10 Dec 2026: the name he gave, or his hero's)
+        UiKit.LabelShadow(new Rect(sx, sy - lineH - 2f, sw, lineH), UiKit.ShapeAny("◆ " + CharacterRoster.DisplayPlayerName(Loc.IsArabic)), st, new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, 0.9f));
         float curY = sy + 7f;
         if (count > 0)
         {

@@ -1,0 +1,18 @@
+{
+ "note": "The source busts (Meshy .glb, 14-254 MB each) are kept OUTSIDE Assets, under ASCII names, in D:/Alkarama/heads_source; Tools/blender/build_heroes_and_legends.py cuts them to heads (D:/Alkarama/heads_build) and Assets/Editor/HeroHeads.cs fits them on the hero's body (Resources/Heads). Names are the source files' names, one for one.",
+ "heroes": [
+  { "key": "hero_0_main", "nameAr": "بزازة", "nameEn": "BAZAZA", "source": "شخصية البطل الرئيسي/بزازة شخصية البطل الأساسي.glb" },
+  { "key": "hero_1", "nameAr": "أحمد الزوي", "nameEn": "AHMED AL-ZWAY", "source": "شخصيات الأبطال الرئيسية الأخرى/أحمد الزوي.glb" },
+  { "key": "hero_2", "nameAr": "عبد العزيز الصبيحي", "nameEn": "ABDULAZIZ AL-SUBAIHI", "source": "شخصيات الأبطال الرئيسية الأخرى/عبد العزيز الصبيحي.glb" },
+  { "key": "hero_3", "nameAr": "هشام الريشي", "nameEn": "HISHAM AL-RISHI", "source": "شخصيات الأبطال الرئيسية الأخرى/هشام الريشي.glb" }
+ ],
+ "legends": [
+  { "key": "legend_00", "nameAr": "ونيس بوخمادة", "nameEn": "WANIS BUKHAMADA", "source": "شخصية الأساطير رفاق البطل في كل مرحلة/ونيس بوخمادة.glb" },
+  { "key": "legend_01", "nameAr": "سالم عفاريت", "nameEn": "SALEM AFARIT", "source": "شخصية الأساطير رفاق البطل في كل مرحلة/سالم عفاريت.glb" },
+  { "key": "legend_02", "nameAr": "بوبكر الفسي", "nameEn": "BOUBAKER AL-FASSI", "source": "شخصية الأساطير رفاق البطل في كل مرحلة/بوبكر الفسي.glb" },
+  { "key": "legend_03", "nameAr": "خالد حفتر", "nameEn": "KHALED HAFTAR", "source": "شخصية الأساطير رفاق البطل في كل مرحلة/خالد حفتر.glb" },
+  { "key": "legend_04", "nameAr": "سالم كبدي", "nameEn": "SALEM KABDI", "source": "شخصية الأساطير رفاق البطل في كل مرحلة/سالم كبدي.glb" },
+  { "key": "legend_05", "nameAr": "علي الثمن", "nameEn": "ALI AL-THAMAN", "source": "شخصية الأساطير رفاق البطل في كل مرحلة/علي الثمن.glb" },
+  { "key": "legend_06", "nameAr": "محمد النفاثي", "nameEn": "MOHAMMED AL-NAFFATHI", "source": "شخصية الأساطير رفاق البطل في كل مرحلة/محمد النفاثي.glb" }
+ ]
+}

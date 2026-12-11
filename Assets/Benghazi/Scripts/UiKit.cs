@@ -72,6 +72,15 @@ public static class UiKit
     }
 
     public static string ShapeIfArabic(string s) => Loc.IsArabic ? ShapeAr(s) : (s ?? "");
+    /// <summary>A name the player typed, in whatever language the menu is: joined and turned round if it holds Arabic letters,
+    /// as it is if not (the raw string is what is kept and edited - CharacterRoster.PlayerName).</summary>
+    public static string ShapeAny(string s)
+    {
+        if (string.IsNullOrEmpty(s)) return "";
+        foreach (char c in s) if (c >= '\u0600' && c <= '\u06FF') return ShapeAr(s);
+        return s;
+    }
+    public static bool HasArabic(string s) { if (s != null) foreach (char c in s) if (c >= '\u0600' && c <= '\u06FF') return true; return false; }
     public static string Tx(string ar, string en) => Loc.IsArabic ? ShapeAr(ar) : en;
 
     public static void Ensure(float screenH)

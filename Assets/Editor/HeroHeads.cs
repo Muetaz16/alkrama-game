@@ -27,11 +27,13 @@ public static class HeroHeads
     static string Src => System.Environment.GetEnvironmentVariable("HERO_HEADS_SRC") ?? "D:/Alkarama/heads_build";
     public const string HeadOff = "HeadOff";
 
-    [System.Serializable] class SrcInfo { public float[] crown, neck, nose; public float unit, skull_width, neck_width; public float[] skin_linear, skin_lab, skin_srgb; public int source_tris, head_tris; }
+    [System.Serializable] class SrcInfo { public float[] crown, neck, nose; public float unit, skull_width, neck_width; public float[] skin_linear, skin_lab, skin_srgb; public int source_tris, head_tris; public Weld weld; }
+    [System.Serializable] class Weld { public int face_points = -1; }
     [System.Serializable] public class Entry
     {
         public string key; public int tris, points; public float scale, turn, seamGapMm, crownToNoseCm, noseToNeckCm, neckWidthCm;
         public float[] tone, skinLab, bodySkinLab, shiftedBodyLab; public float deltaE, deltaEBefore; public string note;
+        public int facePoints; public bool faceLost;   // (points round the nose left by the decimation; under 40: no face - not worn)
     }
     [System.Serializable] class Manifest { public Entry[] heads; public float bodyNeckY, collarTop, cutY; public float[] bodySkinLinear; }
 
@@ -65,6 +67,7 @@ public static class HeroHeads
             var man = new Manifest { heads = list.ToArray(), bodyNeckY = body.neckY, collarTop = body.collarTop, cutY = body.cutY, bodySkinLinear = new[] { bodyLin.x, bodyLin.y, bodyLin.z } };
             File.WriteAllText("Assets/Benghazi/Resources/Data/heads.json", JsonUtility.ToJson(man, true));
             AssetDatabase.SaveAssets(); AssetDatabase.Refresh();
+            foreach (var e in list) TouchUp(e, body.neckY, body.collarTop);
             Debug.Log($"[hero heads] done: {list.Count} heads");
         }
         finally { PrefabUtility.UnloadPrefabContents(root); }
@@ -80,7 +83,9 @@ public static class HeroHeads
         b.v = b.mesh.vertices; b.bw = b.mesh.boneWeights; b.tri = b.mesh.triangles;
         var hv = Enumerable.Range(0, b.v.Length).Where(i => b.W(i, b.headBone) > 0.5f).ToArray();
         b.crownY = hv.Max(i => b.v[i].y); float cx = (float)hv.Average(i => b.v[i].x);
-        var pr = Profile(b.v, b.tri, b.crownY, 0.45f, 0.004f, x => Mathf.Abs(x - cx) < 0.25f);
+        // (the front half of the head only, as the busts are measured: build_heroes_and_legends.py)
+        float zc = (float)Enumerable.Range(0, b.v.Length).Where(i => b.v[i].y > b.crownY - 0.12f && b.W(i, b.headBone) + b.W(i, b.neckBone) > 0.5f).Average(i => b.v[i].z);
+        var pr = Profile(b.v, b.tri, b.crownY, 0.45f, 0.004f, (x, z) => Mathf.Abs(x - cx) < 0.25f && z > zc);
         Neck(pr, out int ski, out int ni, out int sh);
         b.skull = pr[ski].w; b.neckW = pr[ni].w; b.neckY = pr[ni].y;
         var np = Enumerable.Range(0, b.v.Length).Where(i => Mathf.Abs(b.v[i].y - b.neckY) < 0.006f && Mathf.Abs(b.v[i].x - cx) < 0.12f && b.W(i, b.headBone) + b.W(i, b.neckBone) > 0.3f).ToArray();
@@ -100,7 +105,7 @@ public static class HeroHeads
 
     struct Slice { public float y, w; }
     // the width (x) of the mesh at every 'step' from 'top' down 'depth', where its edges cross each level
-    static Slice[] Profile(Vector3[] v, int[] tri, float top, float depth, float step, System.Func<float, bool> keep)
+    static Slice[] Profile(Vector3[] v, int[] tri, float top, float depth, float step, System.Func<float, float, bool> keep)
     {
         int n = Mathf.CeilToInt(depth / step); var lo = Enumerable.Repeat(1e9f, n).ToArray(); var hi = Enumerable.Repeat(-1e9f, n).ToArray();
         void Edge(Vector3 a, Vector3 c)
@@ -109,8 +114,8 @@ public static class HeroHeads
             int i0 = Mathf.CeilToInt((top - a.y) / step - 0.5f), i1 = Mathf.FloorToInt((top - c.y) / step - 0.5f);
             for (int i = Mathf.Max(0, i0); i <= Mathf.Min(n - 1, i1); i++)
             {
-                float y = top - (i + 0.5f) * step, t = (y - a.y) / (c.y - a.y), x = a.x + (c.x - a.x) * t;
-                if (!keep(x)) continue; if (x < lo[i]) lo[i] = x; if (x > hi[i]) hi[i] = x;
+                float y = top - (i + 0.5f) * step, t = (y - a.y) / (c.y - a.y), x = a.x + (c.x - a.x) * t, z = a.z + (c.z - a.z) * t;
+                if (!keep(x, z)) continue; if (x < lo[i]) lo[i] = x; if (x > hi[i]) hi[i] = x;
             }
         }
         for (int t = 0; t < tri.Length; t += 3) { Edge(v[tri[t]], v[tri[t + 1]]); Edge(v[tri[t + 1]], v[tri[t + 2]]); Edge(v[tri[t + 2]], v[tri[t]]); }
@@ -125,24 +130,95 @@ public static class HeroHeads
     }
 
     // ------------------------------------------------------------------ the body's head folded away
-    static void AddHeadOff(Body b)
+    // (11 Dec 2026, the gate's pictures: the body's shirt collar is a tube closed up to the jaw, and its top is weighted to the
+    // head - folded with the head into the new one it was drawn up into a funnel of stretched shirt from the collar to the
+    // hairline. Only skin and hair fold now: a point is CLOTH where two of his outfits' sheets differ at its UV (the desert and
+    // the woodland: the cloth changes, his skin and hair do not), and cloth stays where it is.)
+    static bool[] Cloth(Body b)
     {
-        var m = b.mesh; if (m.GetBlendShapeIndex(HeadOff) >= 0) { Debug.Log("[hero heads] the body has its HeadOff already"); return; }
-        var d = new Vector3[b.v.Length]; int folded = 0, drawn = 0;
+        Texture2D L(string n) { var t = new Texture2D(2, 2, TextureFormat.RGBA32, false, true); t.LoadImage(File.ReadAllBytes($"Assets/Benghazi/Resources/HeroOutfits/{n}.png")); return t; }
+        var d = L("body_desert_rolled"); var g = L("body_m81_rolled"); var uv = b.mesh.uv; var c = new bool[b.v.Length];
+        for (int i = 0; i < c.Length && i < uv.Length; i++)
+        {
+            Color x = d.GetPixelBilinear(uv[i].x, uv[i].y), y = g.GetPixelBilinear(uv[i].x, uv[i].y);
+            c[i] = Mathf.Abs(x.r - y.r) + Mathf.Abs(x.g - y.g) + Mathf.Abs(x.b - y.b) > 0.12f;
+        }
+        Object.DestroyImmediate(d); Object.DestroyImmediate(g);
+        return c;
+    }
+
+    static void AddHeadOff(Body b, bool redo = false)
+    {
+        var m = b.mesh; int have = m.GetBlendShapeIndex(HeadOff);
+        if (have >= 0 && !redo) { Debug.Log("[hero heads] the body has its HeadOff already"); return; }
+        var cloth = Cloth(b);
+        // (and the neck probe's pictures, the same day: the collar's top ring, left where it was, is joined to points of the
+        // head - folded into its middle they drew a cone of shirt from the collar to the crown. Everything from the collar's
+        // top up with any weight of the head or neck on it is drawn in to 78% of the body's neck: inside the new neck, which
+        // is as wide as the body's at the seam and wider above it. The head's skin and hair still fold into its middle.)
+        var d = new Vector3[b.v.Length]; int folded = 0, drawn = 0, kept = 0; float inner = b.neckW * 0.5f * 0.78f;
         for (int i = 0; i < b.v.Length; i++)
         {
             var p = b.v[i]; float hw = b.W(i, b.headBone), nw = b.W(i, b.neckBone);
-            if (hw > 0.5f) { d[i] = (b.headC - p) * 0.92f; folded++; }
-            else if (hw + nw > 0.45f && p.y > b.cutY + 0.006f)
+            // (third look: a head point folded to the head's middle is still joined to the collar's rim - the cone again. So
+            // above the collar's top every point of the head and neck goes to the neck's axis AT ITS OWN HEIGHT (the head's top
+            // half to its middle): what is left of the body there is a thin spindle inside the new neck, nothing stretched up it;
+            // the collar's rim, below, stays where it was.)
+            // (fourth look: the neck's own skin pulled to the axis tented the shirt's V-neck up after it. Only the head's points
+            // go to the axis; the neck's skin is drawn in 22% under the new neck as before, and the V-neck keeps its shape.)
+            // (fifth: head-weighted points of the throat inside the shirt's V, under the collar's top, still folded up to the head's
+            // middle - the tent at the front. The line is the new head's cut: under it nothing moves - it is his throat, in the V
+            // of the shirt, in his own tone - and over it every point of the head goes to the axis at its height.)
+            if (hw > 0.5f && p.y < b.cutY + 0.004f) continue;
+            if (hw > 0.5f)
+            {
+                var axis = new Vector3(b.neckC.x, Mathf.Min(p.y, b.headC.y), Mathf.Lerp(b.neckC.z, b.headC.z, Mathf.InverseLerp(b.neckY, b.headC.y, p.y)));
+                float k = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((p.y - (b.cutY + 0.004f)) / 0.008f));
+                d[i] = (axis - p) * 0.92f * k; if (hw > 0.5f) folded++; else drawn++; if (cloth[i]) kept++;
+                continue;
+            }
+            if (hw + nw > 0.45f && !cloth[i] && p.y > b.cutY + 0.006f)
             {
                 // the neck above the cut: drawn 22% in toward its middle, so the new neck covers it whatever its girth
                 var c = new Vector3(b.neckC.x, p.y, b.neckC.z); float k = Mathf.Clamp01((p.y - b.cutY - 0.006f) / 0.012f) * 0.22f;
                 d[i] = (c - p) * k; drawn++;
             }
         }
-        m.AddBlendShapeFrame(HeadOff, 100f, d, null, null);
+        if (have < 0) m.AddBlendShapeFrame(HeadOff, 100f, d, null, null);
+        else
+        {
+            // a mesh cannot lose one shape: every shape is read and put back in its own order, HeadOff with its new deltas
+            int n = m.blendShapeCount; var names = new string[n]; var frames = new List<(float w, Vector3[] dv, Vector3[] dn, Vector3[] dt)>[n];
+            for (int sI = 0; sI < n; sI++)
+            {
+                names[sI] = m.GetBlendShapeName(sI); frames[sI] = new();
+                for (int f = 0; f < m.GetBlendShapeFrameCount(sI); f++)
+                {
+                    var dv = new Vector3[m.vertexCount]; var dn = new Vector3[m.vertexCount]; var dt = new Vector3[m.vertexCount];
+                    m.GetBlendShapeFrameVertices(sI, f, dv, dn, dt); frames[sI].Add((m.GetBlendShapeFrameWeight(sI, f), dv, dn, dt));
+                }
+            }
+            m.ClearBlendShapes();
+            for (int sI = 0; sI < n; sI++)
+                if (names[sI] == HeadOff) m.AddBlendShapeFrame(HeadOff, 100f, d, null, null);
+                else foreach (var fr in frames[sI]) m.AddBlendShapeFrame(names[sI], fr.w, fr.dv, fr.dn, fr.dt);
+        }
         EditorUtility.SetDirty(m); AssetDatabase.SaveAssets();
-        Debug.Log($"[hero heads] HeadOff on {m.name}: {folded} points of its head folded into the new one, {drawn} of its neck drawn in");
+        var line = $"HeadOff on {m.name}{(have >= 0 ? " (made again)" : "")}: {folded} points of its head folded into the new one, {drawn} of its neck drawn to its axis ({kept} of the head's and neck's points the shirt's); shapes {m.blendShapeCount}, HeadOff at {m.GetBlendShapeIndex(HeadOff)} (was {have})";
+        Debug.Log("[hero heads] " + line); File.AppendAllText("D:/Alkarama/unity_shots_urp/heads_touchup.log", line + "\n");
+    }
+
+    [MenuItem("Tools/Heroes and legends: the body's HeadOff made again (cloth kept)")]
+    public static void RedoHeadOff()
+    {
+        var root = PrefabUtility.LoadPrefabContents(SoldierSetup.PrefabPath);
+        try
+        {
+            var smr = root.GetComponentsInChildren<SkinnedMeshRenderer>(true).FirstOrDefault(r => r.sharedMesh && r.sharedMesh.name.StartsWith(HeroOutfit.MeshName));
+            if (!smr) { Debug.LogError("[hero heads] the player prefab wears no PlayerBodyHero"); return; }
+            AddHeadOff(Measure(smr), true);
+        }
+        finally { PrefabUtility.UnloadPrefabContents(root); }
     }
 
     // ------------------------------------------------------------------ the skin of his forearms and fingers, as the sheets draw it
@@ -206,7 +282,7 @@ public static class HeroHeads
         var keepT = new List<int>();
         for (int t = 0; t < T.Length; t += 3) if (P[T[t]].y > b.cutY && P[T[t + 1]].y > b.cutY && P[T[t + 2]].y > b.cutY) keepT.AddRange(new[] { T[t], T[t + 1], T[t + 2] });
         // (and what hangs apart from the head - a shoulder of the shirt between collar and cut, a loose shred: only the largest piece stays)
-        keepT = Largest(keepT, P.Length);
+        keepT = Largest(keepT, P);
         var map = Enumerable.Repeat(-1, P.Length).ToArray(); var nP = new List<Vector3>(); var nN = new List<Vector3>(); var nUV = new List<Vector2>();
         foreach (var i in keepT) if (map[i] < 0) { map[i] = nP.Count; nP.Add(P[i]); nN.Add(N[i]); nUV.Add(UV[i]); }
         var nT = keepT.Select(i => map[i]).ToArray();
@@ -261,12 +337,14 @@ public static class HeroHeads
         }
         var alb = Tex("albedo", false, true, 2048); var nrm = Tex("normal", true, false, 2048); var gl = Tex("gloss", false, false, 1024);
         var mat = new Material(AssetDatabase.LoadAssetAtPath<Material>(BodyMat)) { name = "head_" + key };
-        if (alb) mat.SetTexture("_BaseMap", AssetDatabase.LoadAssetAtPath<Texture2D>(alb));
-        if (nrm) mat.SetTexture("_BumpMap", AssetDatabase.LoadAssetAtPath<Texture2D>(nrm));
-        if (gl) mat.SetTexture("_MetallicGlossMap", AssetDatabase.LoadAssetAtPath<Texture2D>(gl)); else { mat.SetTexture("_MetallicGlossMap", null); mat.DisableKeyword("_METALLICSPECGLOSSMAP"); mat.SetFloat("_Smoothness", 0.42f); }
+        if (alb != null) mat.SetTexture("_BaseMap", AssetDatabase.LoadAssetAtPath<Texture2D>(alb));
+        if (nrm != null) mat.SetTexture("_BumpMap", AssetDatabase.LoadAssetAtPath<Texture2D>(nrm));
+        if (gl != null) mat.SetTexture("_MetallicGlossMap", AssetDatabase.LoadAssetAtPath<Texture2D>(gl)); else { mat.SetTexture("_MetallicGlossMap", null); mat.DisableKeyword("_METALLICSPECGLOSSMAP"); mat.SetFloat("_Smoothness", 0.42f); }
         if (mat.HasProperty("_DetailNormalMap")) mat.SetTexture("_DetailNormalMap", null);
         if (mat.HasProperty("_DetailAlbedoMap")) mat.SetTexture("_DetailAlbedoMap", null);
         mat.DisableKeyword("_DETAIL_MULX2"); mat.DisableKeyword("_DETAIL_SCALED");
+        // (both faces drawn was tried for the few holes the Meshy busts have of their own - edges open in the source, not the
+        // weld's: it lit the inner layer of the hair in white flecks, worse than the holes. Back faces stay culled.)
         var matp = $"{Out}/head_{key}.mat"; AssetDatabase.DeleteAsset(matp); AssetDatabase.CreateAsset(mat, matp);
         // ---- the portrait for the pickers
         var port = Path.Combine(Src, key + "_portrait.png");
@@ -279,7 +357,7 @@ public static class HeroHeads
         float cr = nP.Max(p => p.y);
         var e = new Entry
         {
-            key = key, tris = nT.Length / 3, points = nP.Count, scale = s, turn = turn, seamGapMm = gapN > 0 ? gapSum / gapN * 1000f : -1,
+            key = key, tris = nT.Length / 3, points = nP.Count, facePoints = info.weld != null ? info.weld.face_points : -1, faceLost = info.weld != null && info.weld.face_points >= 0 && info.weld.face_points < 40, scale = s, turn = turn, seamGapMm = gapN > 0 ? gapSum / gapN * 1000f : -1,
             crownToNoseCm = (cr - (b.neckC + rot * ((sNose - sNeck) * s)).y) * 100f, noseToNeckCm = (sNose.y - sNeck.y) * s * 100f, neckWidthCm = info.neck_width * s * 100f,
             tone = new[] { tone.x, tone.y, tone.z }, skinLab = faceLab, bodySkinLab = bodyLab, shiftedBodyLab = shiftedLab,
             deltaE = DE(faceLab, shiftedLab), deltaEBefore = DE(faceLab, bodyLab),
@@ -289,10 +367,148 @@ public static class HeroHeads
         return e;
     }
 
-    static List<int> Largest(List<int> tris, int nv)
+    // ------------------------------------------------------------------ the textures made good for the game (11 Dec 2026, the gate's pictures)
+    // 1. PADDING. A Meshy atlas is hundreds of small islands with the hair's texture up against each skin island, no margin of
+    //    its own: mip maps and BC blocks drew the hair into every island's edge, and the faces in the game were crazed with dark
+    //    cracks along their triangles. Every texel no triangle of the head covers now takes the colour of the nearest one that
+    //    a triangle does cover (albedo, normal and gloss alike).
+    // 2. THE NECK. The bust's neck below the jaw is the source's own shirt where Meshy painted it, smeared down the neck, and
+    //    the seam draws it in by 1.6-6 cm: in the game, grey streaks from the chin to the collar. Below the body's neck line
+    //    every texel that is not skin (paler than his skin or greyer, by delta E) is his skin - its mean on the face - with a
+    //    flat normal and the skin's own gloss, blended into the skin round it.
+    [MenuItem("Tools/Heroes and legends: heads' textures made good")]
+    public static void TouchUpAll()
     {
+        var man = JsonUtility.FromJson<Manifest>(File.ReadAllText("Assets/Benghazi/Resources/Data/heads.json"));
+        foreach (var e in man.heads) TouchUp(e, man.bodyNeckY, man.collarTop);
+        AssetDatabase.Refresh();
+    }
+
+    public static string TouchReport = "";
+    static void TouchUp(Entry e, float neckTop, float collarTop)
+    {
+        var mesh = AssetDatabase.LoadAssetAtPath<Mesh>($"{Out}/head_{e.key}.asset"); if (!mesh) { Debug.LogWarning($"[hero heads] touch-up: no mesh for {e.key}"); return; }
+        var src = Src; string Orig(string kind) => Path.Combine(src, $"{e.key}_{kind}.png");          // always from the build's own (so it can run again)
+        string Dst(string kind) => $"{Out}/head_{e.key}_{kind}.png";
+        Texture2D Load(string path) { if (!File.Exists(path)) return null; var t = new Texture2D(2, 2, TextureFormat.RGBA32, false, true); t.LoadImage(File.ReadAllBytes(path)); return t; }
+        var alb = Load(File.Exists(Orig("albedo")) ? Orig("albedo") : Dst("albedo")); if (!alb) return;
+        var nrm = Load(File.Exists(Orig("normal")) ? Orig("normal") : Dst("normal"));
+        var gl = Load(File.Exists(Orig("gloss")) ? Orig("gloss") : Dst("gloss"));
+        var v = mesh.vertices; var uv = mesh.uv; var tri = mesh.triangles;
+
+        // which texel each triangle covers (and which of them lie on the neck below the body's neck line)
+        bool[] bottom = null, lowMask = null;          // the neck's foot, at the collar: the bust's own T-shirt there, whatever its colour, is his skin
+        (bool[] cover, bool[] neck) Raster(int w, int h)
+        {
+            var cov = new bool[w * h]; var nk = new bool[w * h]; var bt = new bool[w * h]; var lw = new bool[w * h];
+            for (int t = 0; t < tri.Length; t += 3)
+            {
+                Vector2 a = Vector2.Scale(uv[tri[t]], new Vector2(w, h)), b = Vector2.Scale(uv[tri[t + 1]], new Vector2(w, h)), c = Vector2.Scale(uv[tri[t + 2]], new Vector2(w, h));
+                bool low = v[tri[t]].y < neckTop && v[tri[t + 1]].y < neckTop && v[tri[t + 2]].y < neckTop;
+                bool toJaw = v[tri[t]].y < neckTop + 0.025f && v[tri[t + 1]].y < neckTop + 0.025f && v[tri[t + 2]].y < neckTop + 0.025f;          // (the T-shirt rises higher at the nape: green is looked for up to the jaw line)
+                float foot = collarTop + 0.012f; bool atFoot = Mathf.Min(v[tri[t]].y, Mathf.Min(v[tri[t + 1]].y, v[tri[t + 2]].y)) < foot;
+                int x0 = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(a.x, Mathf.Min(b.x, c.x)))), x1 = Mathf.Min(w - 1, Mathf.CeilToInt(Mathf.Max(a.x, Mathf.Max(b.x, c.x))));
+                int y0 = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(a.y, Mathf.Min(b.y, c.y)))), y1 = Mathf.Min(h - 1, Mathf.CeilToInt(Mathf.Max(a.y, Mathf.Max(b.y, c.y))));
+                float area = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y); if (Mathf.Abs(area) < 1e-9f) continue;
+                for (int y = y0; y <= y1; y++)
+                    for (int x = x0; x <= x1; x++)
+                    {
+                        float px = x + 0.5f, py = y + 0.5f;
+                        float w0 = ((b.x - px) * (c.y - py) - (c.x - px) * (b.y - py)) / area, w1 = ((c.x - px) * (a.y - py) - (a.x - px) * (c.y - py)) / area, w2 = 1 - w0 - w1;
+                        const float eps = -0.02f;          // (a hair over: a texel half on the edge is the island's)
+                        if (w0 < eps || w1 < eps || w2 < eps) continue;
+                        cov[y * w + x] = true; if (low) { nk[y * w + x] = true; lw[y * w + x] = true; } if (toJaw) nk[y * w + x] = true; if (atFoot) { nk[y * w + x] = true; bt[y * w + x] = true; }
+                    }
+            }
+            if (bottom == null && w == alb.width) { bottom = bt; lowMask = lw; }
+            return (cov, nk);
+        }
+        static Vector3 Lin(Color32 c) { float L(byte u) { float f = u / 255f; return f <= 0.04045f ? f / 12.92f : Mathf.Pow((f + 0.055f) / 1.055f, 2.4f); } return new Vector3(L(c.r), L(c.g), L(c.b)); }
+
+        int W = alb.width, H = alb.height; var (cover, neck) = Raster(W, H);
+        var A = alb.GetPixels32(); var skin = e.skinLab; float skinC = Mathf.Sqrt(skin[1] * skin[1] + skin[2] * skin[2]);
+        // his skin: the mean of the covered texels near his tone
+        double sr = 0, sg = 0, sb = 0; int sn = 0;
+        var lab = new float[A.Length][];
+        for (int i = 0; i < A.Length; i++) if (cover[i]) { lab[i] = Lab(Lin(A[i])); if (DE(lab[i], skin) < 10f) { sr += A[i].r; sg += A[i].g; sb += A[i].b; sn++; } }
+        var skinPx = sn > 0 ? new Color32((byte)(sr / sn), (byte)(sg / sn), (byte)(sb / sn), 255) : new Color32(180, 140, 120, 255);
+        // the neck's texels that are not skin: paler than him or greyer, and not darker (a beard, a shadow under the jaw stay)
+        var paint = new bool[A.Length]; int painted = 0, neckN = 0;
+        for (int i = 0; i < A.Length; i++)
+        {
+            if (!neck[i]) continue; neckN++; var l = lab[i]; float ch = Mathf.Sqrt(l[1] * l[1] + l[2] * l[2]);
+            // (at the neck's foot the bust's T-shirt, grey or green: no red in it, where his skin, lit or shaded, has)
+            // (and anywhere on the lower neck: green or grey - no red at all - is the T-shirt, never his skin, his hair or a shadow)
+            bool lowNeck = lowMask[i] || bottom[i];          // (the pale/grey rule under the neck's line only: on the jaw a highlight is paler than his skin)
+            if ((bottom[i] && l[1] < 6f && DE(l, skin) > 15f) || (l[1] < 0f && DE(l, skin) > 15f) || (lowNeck && l[0] > skin[0] - 8f && (DE(l, skin) > 20f || ch < 0.45f * skinC))) { paint[i] = true; painted++; }
+        }
+        // the paint, softened into the skin round it over a few texels (a box blur of the paint's weight)
+        var wgt = new float[A.Length]; for (int i = 0; i < A.Length; i++) wgt[i] = paint[i] ? 1f : 0f;
+        for (int pass = 0; pass < 3; pass++)
+        {
+            var nw = (float[])wgt.Clone();
+            for (int y = 1; y < H - 1; y++) for (int x = 1; x < W - 1; x++)
+                {
+                    int i = y * W + x; if (!neck[i] || paint[i]) continue;
+                    float m = Mathf.Max(Mathf.Max(wgt[i - 1], wgt[i + 1]), Mathf.Max(wgt[i - W], wgt[i + W])); nw[i] = Mathf.Max(wgt[i], m * 0.6f);
+                }
+            wgt = nw;
+        }
+        for (int i = 0; i < A.Length; i++) if (wgt[i] > 0) A[i] = Color32.Lerp(A[i], skinPx, wgt[i]);
+        // the normal flat and the gloss the skin's where it was painted
+        Color32[] N = null, G = null; int gw = 0, gh = 0; bool[] gcover = null, gpaint = null;
+        if (nrm && nrm.width == W && nrm.height == H)
+        {
+            N = nrm.GetPixels32(); var flat = new Color32(128, 128, 255, 255);
+            for (int i = 0; i < N.Length; i++) if (wgt[i] > 0) N[i] = Color32.Lerp(N[i], flat, wgt[i]);
+        }
+        if (gl)
+        {
+            G = gl.GetPixels32(); gw = gl.width; gh = gl.height; var (gc, _) = Raster(gw, gh); gcover = gc; gpaint = new bool[G.Length];
+            var vals = new List<int>(); for (int y = 0; y < gh; y++) for (int x = 0; x < gw; x++) { int ai = (y * H / gh) * W + (x * W / gw); if (cover[ai] && !paint[ai] && lab[ai] != null && DE(lab[ai], skin) < 10f) vals.Add(G[y * gw + x].r); }
+            vals.Sort(); byte med = (byte)(vals.Count > 0 ? vals[vals.Count / 2] : 90); var gm = new Color32(med, med, med, 255);
+            for (int y = 0; y < gh; y++) for (int x = 0; x < gw; x++) { int ai = (y * H / gh) * W + (x * W / gw); if (wgt[ai] > 0) G[y * gw + x] = Color32.Lerp(G[y * gw + x], gm, wgt[ai]); }
+        }
+        // padding: every texel no triangle covers takes the nearest covered one's (a flood out from the islands' edges)
+        int Pad(Color32[] px, int w, int h, bool[] cov)
+        {
+            var from = new int[px.Length]; var q = new Queue<int>(); int filled = 0;
+            for (int i = 0; i < px.Length; i++) { from[i] = cov[i] ? i : -1; if (cov[i]) q.Enqueue(i); }
+            while (q.Count > 0)
+            {
+                int i = q.Dequeue(), x = i % w, y = i / w;
+                for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++)
+                    {
+                        int nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+                        int j = ny * w + nx; if (from[j] >= 0) continue; from[j] = from[i]; px[j] = px[from[i]]; filled++; q.Enqueue(j);
+                    }
+            }
+            return filled;
+        }
+        int padA = Pad(A, W, H, cover); if (N != null) Pad(N, W, H, cover); if (G != null) Pad(G, gw, gh, gcover);
+        void Save(Texture2D t, Color32[] px, string kind) { if (t == null || px == null) return; t.SetPixels32(px); t.Apply(false); File.WriteAllBytes(Dst(kind), t.EncodeToPNG()); AssetDatabase.ImportAsset(Dst(kind), ImportAssetOptions.ForceUpdate); }
+        Save(alb, A, "albedo"); Save(nrm, N, "normal"); Save(gl, G, "gloss");
+        float covPct = cover.Count(c => c) * 100f / cover.Length;
+        var line = $"{e.key}: {covPct:F0}% of the atlas under the head's triangles, {padA * 100f / cover.Length:F0}% padded from the nearest island; neck below {neckTop:F3}: {neckN} texels, {painted} ({(neckN > 0 ? painted * 100f / neckN : 0):F0}%) not skin, painted his skin RGB({skinPx.r},{skinPx.g},{skinPx.b})";
+        TouchReport += line + "\n"; Debug.Log("[hero heads] touch-up " + line);
+        File.AppendAllText("D:/Alkarama/unity_shots_urp/heads_touchup.log", line + "\n");
+        Object.DestroyImmediate(alb); if (nrm) Object.DestroyImmediate(nrm); if (gl) Object.DestroyImmediate(gl);
+    }
+
+    static List<int> Largest(List<int> tris, Vector3[] pts)
+    {
+        int nv = pts.Length;
         var parent = Enumerable.Range(0, nv).ToArray();
         int F(int a) { while (parent[a] != a) { parent[a] = parent[parent[a]]; a = parent[a]; } return a; }
+        // (11 Dec 2026, the gate's pictures: the points come split at every UV seam, so by index every UV island was a "piece"
+        // of its own and the small ones - a patch of forehead, an eyelid, a lip's corner - went as shreds: black holes in the
+        // faces. Points at the same place are one point here.)
+        var at = new Dictionary<Vector3Int, int>();
+        for (int i = 0; i < nv; i++)
+        {
+            var k = new Vector3Int(Mathf.RoundToInt(pts[i].x * 1e5f), Mathf.RoundToInt(pts[i].y * 1e5f), Mathf.RoundToInt(pts[i].z * 1e5f));
+            if (at.TryGetValue(k, out var j)) parent[F(i)] = F(j); else at[k] = i;
+        }
         for (int t = 0; t < tris.Count; t += 3) { int a = F(tris[t]), b = F(tris[t + 1]), c = F(tris[t + 2]); parent[b] = a; parent[F(c)] = a; }
         var count = new Dictionary<int, int>(); for (int t = 0; t < tris.Count; t += 3) { int r = F(tris[t]); count[r] = count.TryGetValue(r, out var c) ? c + 1 : 1; }
         // (the head's pieces - an ear, an eyebrow's shell - are kept if they are any size: only shreds under 1% go)

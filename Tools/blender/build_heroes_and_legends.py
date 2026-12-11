@@ -59,6 +59,29 @@ for key in files:
     alb, nrm, rgh = image_of(mat, 'Base Color'), image_of(mat, 'Normal'), image_of(mat, 'Roughness')
     tris0 = sum(len(p.vertices) - 2 for p in me.polygons)
 
+    # (11 Dec 2026, the gate's pictures: glTF comes in with every point split where its UV is, so each UV island is a shell
+    # of its own, and Decimate collapsed every shell on its own - their edges drew apart and the faces in the game were crazed
+    # with holes along the islands' borders. The shells are welded into one surface first: the UVs stay, per corner.)
+    bm = bmesh.new(); bm.from_mesh(me)
+    open0 = sum(1 for e in bm.edges if len(e.link_faces) == 1); nv0 = len(bm.verts)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-6 * max(ob.dimensions))          # (2e-5 welds no more: the edges left open are the source's own)
+    open1 = sum(1 for e in bm.edges if len(e.link_faces) == 1); nv1 = len(bm.verts)
+    # (and the source's own holes - an eyelid's corner, a pore of the forehead: up to 12 edges round, never the bust's open
+    # foot - are filled, each new corner taking the UV its point has in the faces round it, so the patch is his own skin)
+    uvl = bm.loops.layers.uv.active
+    before = set(bm.faces)
+    bmesh.ops.holes_fill(bm, edges=[e for e in bm.edges if len(e.link_faces) == 1], sides=12)
+    filled = [f for f in bm.faces if f not in before]
+    if uvl is not None:
+        for f in filled:
+            for l in f.loops:
+                other = next((o for o in l.vert.link_loops if o.face not in filled), None)
+                if other is not None: l[uvl].uv = other[uvl].uv.copy()
+    open1b = sum(1 for e in bm.edges if len(e.link_faces) == 1)
+    bm.to_mesh(me); bm.free(); me.update()
+    print(f'[heads] {key}: welded {nv0 - nv1} points of {nv0}; open edges {open0} -> {open1}; {len(filled)} holes filled -> {open1b} open')
+    weld = {'points_welded': nv0 - nv1, 'open_edges_before': open0, 'open_edges_after': open1, 'holes_filled': len(filled), 'open_edges_after_fill': open1b}
+
     # (a bust of millions of triangles - the curls of one - is brought to 300K first: the measures and the cut need no more)
     if tris0 > 300000:
         dm = ob.modifiers.new('pre', 'DECIMATE'); dm.ratio = 300000 / tris0; bpy.ops.object.modifier_apply(modifier=dm.name); me = ob.data
@@ -69,6 +92,9 @@ for key in files:
     cx = sum(v.x for v in vs) / len(vs)
     # the width (x) of every 1% slice from the crown down, where the mesh's edges cross its plane (not its points: on a
     # light mesh a thin slice holds a few points and reads too narrow): the skull, the narrowest of the neck, the shoulders
+    # (only the FRONT half of the head counts - the face, the jaw, the throat: long hair falls at the sides and behind and hid
+    #  the narrowing of one neck altogether, curls doubled one skull's width; Unity measures the body's the same way)
+    top = [v for v in vs if v.z > zt - 0.25 * H]; ycen = sum(v.y for v in top) / len(top)
     N = 100; lo = [1e9] * N; hi = [-1e9] * N
     for e in me.edges:
         a = me.vertices[e.vertices[0]].co; b = me.vertices[e.vertices[1]].co
@@ -76,6 +102,7 @@ for key in files:
         i0 = int(math.ceil((zt - max(a.z, b.z)) / H * N - 0.5)); i1 = int(math.floor((zt - min(a.z, b.z)) / H * N - 0.5))
         for i in range(max(0, i0), min(N - 1, i1) + 1):
             z = zt - (i + 0.5) / N * H; t = (z - a.z) / (b.z - a.z); x = a.x + (b.x - a.x) * t
+            if a.y + (b.y - a.y) * t > ycen: continue
             if x < lo[i]: lo[i] = x
             if x > hi[i]: hi[i] = x
     w = [hi[i] - lo[i] if hi[i] > lo[i] else 0 for i in range(N)]
@@ -153,6 +180,19 @@ for key in files:
         dm = ob.modifiers.new('dec', 'DECIMATE'); dm.ratio = TARGET_TRIS / t1; dm.use_collapse_triangulate = True
         bpy.ops.object.modifier_apply(modifier=dm.name)
     tm = ob.modifiers.new('tri', 'TRIANGULATE'); bpy.ops.object.modifier_apply(modifier=tm.name)
+    # (Decimate turns a few triangles over - wound against their neighbours, culled in the game: black triangles on a face.
+    # Every face is wound the way the faces round it are.)
+    bm = bmesh.new(); bm.from_mesh(ob.data); bm.normal_update(); was = {f.index: f.normal.copy() for f in bm.faces}
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces); bm.normal_update()
+    weld['faces_turned'] = sum(1 for f in bm.faces if f.normal.dot(was[f.index]) < 0)
+    weld['open_edges_final'] = sum(1 for e in bm.edges if len(e.link_faces) == 1)
+    # (the face that is left: points within 0.35 of a unit round the nose tip. legend_02's curls take every triangle of the
+    # budget - 314 such points at 300K triangles, 15 at 18K, 0 at 14K - and a head with no face is not put on a man)
+    weld['face_points'] = sum(1 for v in bm.verts if (v.co - nose).length < unit * 0.35)
+    # (legend_02 comes wound inside out - 14688 of its 15064 faces: left as it came, the game drew the inside of the back of
+    # his head where his face should be. Turned like the rest.)
+    bm.to_mesh(ob.data); ob.data.update(); bm.free()
+    print(f"[heads] {key}: {weld['faces_turned']} faces turned the way their neighbours face", flush=True)
     me = ob.data; me.calc_loop_triangles()
 
     # ---- written in Unity's frame: (x, y, z) Blender -> (-x, z, -y) Unity - turned to face +z, mirrored for the other
@@ -183,10 +223,10 @@ for key in files:
         def gloss(px):
             for i in range(0, len(px), 4): g = px[i + 1]; px[i] = 0; px[i + 1] = 0; px[i + 2] = 0; px[i + 3] = 1 - g
         save_scaled(rgh, os.path.join(out, key + '_gloss.png'), 1024, gloss)
-    report[key] = dict(
+    report[key] = dict(weld=weld, 
         source_tris=tris0, head_tris=len(T), head_points=len(P),
         bust_height=round(H, 4), crown=U(Vector((cx, 0, zt))), neck=U(neck_c), nose=U(nose), unit=round(unit, 5),
-        skull_width=round(skull, 4), neck_width=round(w[ni], 4),
+        skull_width=round(skull, 4), neck_width=round(w[ni], 4), head_centre_z=round(-ycen, 4),
         textures=dict(albedo=list(alb.size) if alb else None, normal=list(nrm.size) if nrm else None, roughness=list(rgh.size) if rgh else None),
         skin_srgb=[round(c, 4) for c in srgb], skin_linear=[round(c, 4) for c in lin], skin_lab=[round(c, 2) for c in lab], skin_samples=len(skin))
     json.dump(report[key], open(os.path.join(out, key + '.json'), 'w'), indent=1)
