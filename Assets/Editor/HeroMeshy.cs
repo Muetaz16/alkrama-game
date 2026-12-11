@@ -34,7 +34,8 @@ public static class HeroMeshy
         DeltoidFill(AssetDatabase.LoadAssetAtPath<Mesh>(OutMesh)); AssetDatabase.SaveAssets();
         ShoulderPivot(AssetDatabase.LoadAssetAtPath<Mesh>(OutMesh)); AssetDatabase.SaveAssets();
         if (System.Environment.GetEnvironmentVariable("HERO_ARM_ENVELOPE") != "0") { ArmEnvelope(AssetDatabase.LoadAssetAtPath<Mesh>(OutMesh)); AssetDatabase.SaveAssets(); }          // (HERO_ARM_ENVELOPE=0: without it; after the pivot's shapes - it works in the stand they make)
-        for (int i = 0; i < 3; i++) { SlimFingers(AssetDatabase.LoadAssetAtPath<Mesh>(OutMesh)); AssetDatabase.SaveAssets(); }          // (never more than a quarter at a time: three times, to the size)
+        for (int i = 0; i < 3; i++) { SlimFingers(AssetDatabase.LoadAssetAtPath<Mesh>(OutMesh)); AssetDatabase.SaveAssets(); }
+        CleanCollar(AssetDatabase.LoadAssetAtPath<Mesh>(OutMesh)); AssetDatabase.SaveAssets();          // (never more than a quarter at a time: three times, to the size)
         if (System.Environment.GetEnvironmentVariable("HERO_NOFACE") != "1") { SculptFace(AssetDatabase.LoadAssetAtPath<Mesh>(OutMesh)); AssetDatabase.SaveAssets(); }          // (HERO_NOFACE=1: without it, to measure against)
         var mat = AssetDatabase.LoadAssetAtPath<Material>(OutMat);
         mat.SetFloat("_Smoothness", 0.22f); EditorUtility.SetDirty(mat); AssetDatabase.SaveAssets();
@@ -738,6 +739,50 @@ public static class HeroMeshy
             }
         hero.vertices = o; hero.RecalculateBounds(); EditorUtility.SetDirty(hero); Debug.Log(sb.ToString());
     }
+    // HIS COLLAR ONE CLEAN EDGE (the cinema-polish brief: "a crisp tailored edge, no clipping"; 11 Dec 2026, the close-up at
+    // three-quarters: a long flat sliver stood off the left leaf toward his throat and the leaves' edges were torn in teeth).
+    // In the ring round his neck only (1.44-1.60 m, within 17 cm of the neck's line), a point standing more than 8 mm off the
+    // mean of its neighbours - a spike, a tooth - is drawn 70% of the way to that mean, six times. Points that share a place
+    // (the seams of the sheet) move as one. Only places change: the bones, weights, UVs, normals and blend shapes are the mesh's own.
+    public static string CollarInfo = "";
+    public static void CleanCollar(Mesh hero)
+    {
+        if (!hero) return;
+        var v = hero.vertices; var tri = hero.triangles;
+        var nk = Enumerable.Range(0, v.Length).Where(i => v[i].y > 1.57f && v[i].y < 1.59f && Mathf.Abs(v[i].x) < 0.08f).ToArray(); if (nk.Length < 10) { Debug.LogWarning("[hero meshy] collar: no neck"); return; }
+        var axis = new Vector2(nk.Average(i => v[i].x), nk.Average(i => v[i].z));
+        bool In(Vector3 p) => p.y > 1.44f && p.y < 1.60f && (new Vector2(p.x, p.z) - axis).magnitude < 0.17f;
+        // one place, one point
+        var key = new System.Collections.Generic.Dictionary<Vector3Int, int>(); var grp = new int[v.Length];
+        Vector3Int K(Vector3 p) => new Vector3Int(Mathf.RoundToInt(p.x * 1e5f), Mathf.RoundToInt(p.y * 1e5f), Mathf.RoundToInt(p.z * 1e5f));
+        for (int i = 0; i < v.Length; i++) { var k = K(v[i]); if (!key.TryGetValue(k, out var g)) { g = key.Count; key[k] = g; } grp[i] = g; }
+        var pos = new Vector3[key.Count]; for (int i = 0; i < v.Length; i++) pos[grp[i]] = v[i];
+        var nb = new System.Collections.Generic.HashSet<int>[key.Count];
+        for (int t = 0; t < tri.Length; t += 3)
+            for (int k = 0; k < 3; k++)
+            {
+                int a0 = grp[tri[t + k]], a1 = grp[tri[t + (k + 1) % 3]]; if (a0 == a1) continue;
+                (nb[a0] ??= new()).Add(a1); (nb[a1] ??= new()).Add(a0);
+            }
+        var zone = Enumerable.Range(0, pos.Length).Where(g => nb[g] != null && In(pos[g])).ToArray();
+        var moved = new System.Collections.Generic.HashSet<int>(); float most = 0;
+        for (int it = 0; it < 6; it++)
+        {
+            var np = (Vector3[])pos.Clone();
+            foreach (var g in zone)
+            {
+                var m = Vector3.zero; foreach (var n in nb[g]) m += pos[n]; m /= nb[g].Count;
+                float d = (pos[g] - m).magnitude; if (d <= 0.008f) continue;
+                np[g] = Vector3.Lerp(pos[g], m, 0.7f); moved.Add(g); most = Mathf.Max(most, d);
+            }
+            pos = np;
+        }
+        for (int i = 0; i < v.Length; i++) v[i] = pos[grp[i]];
+        hero.vertices = v; hero.RecalculateBounds(); EditorUtility.SetDirty(hero);
+        CollarInfo = $"collar: {zone.Length} places round the neck (its line at {axis.x:F3}, {axis.y:F3}), {moved.Count} spikes and teeth drawn in, the worst {most * 100:F1} cm off its neighbours";
+        Debug.Log("[hero meshy] " + CollarInfo);
+    }
+    public static void CollarOnly() { CleanCollar(AssetDatabase.LoadAssetAtPath<Mesh>(OutMesh)); AssetDatabase.SaveAssets(); }
     public static void FingersOnly() { SlimFingers(AssetDatabase.LoadAssetAtPath<Mesh>(OutMesh)); AssetDatabase.SaveAssets(); }
 
     // HIS ARMS A FIGHTER'S (owner, 9 Dec 2026, his picture beside the game: "the forearms, the biceps and the triceps -

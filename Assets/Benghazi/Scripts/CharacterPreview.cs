@@ -10,7 +10,7 @@ using UnityEngine.Rendering.Universal;
 // What it wears comes through SoldierUniform.Dress, the same call that dresses the body and the first-person arms.
 public static class CharacterPreview
 {
-    static Transform root, pivot; static Camera cam; static RenderTexture rt; static Keeper keeper; static GameObject man; static Animator anim;
+    static Transform root, pivot; static Camera cam, maskCam; static RenderTexture rt, maskRt, outRt; static Material alphaMat; static Keeper keeper; static GameObject man; static Animator anim;
     static int kindOn = -1, rolledOn = -1;
     static readonly Vector3 Home = new(60f, 1500f, 0);
     const float Fov = 15f;
@@ -241,6 +241,7 @@ public static class CharacterPreview
         {
             // nobody asked for the picture this frame or the last: stop photographing
             if (cam && cam.enabled && Time.frameCount > lastAsked + 2) cam.enabled = false;
+            if (cam && cam.enabled) AdaptLight();
             // facing the lens, turning slowly a little either way: the front, and each side of the kit in turn
             // standing on his feet at rest: the animator's own parameters, which the player's scripts would have set
             if (Mirrors && cam && cam.enabled)
@@ -268,6 +269,11 @@ public static class CharacterPreview
             curYaw = !float.IsNaN(HoldYaw) ? HoldYaw : !float.IsNaN(userYaw) ? userYaw : 14f + Mathf.Sin(Time.unscaledTime * 0.45f) * 36f;
             if (pivot) pivot.localRotation = Quaternion.Euler(0, curYaw, 0);
             if (cam && cam.enabled && !aimed) PlaceLens(Time.unscaledDeltaTime);
+            if (maskCam && cam)
+            {
+                maskCam.enabled = cam.enabled; maskCam.fieldOfView = cam.fieldOfView; maskCam.nearClipPlane = cam.nearClipPlane; maskCam.farClipPlane = cam.farClipPlane; maskCam.cullingMask = cam.cullingMask;
+                if (cam.enabled) Composite(rt, maskRt, outRt);      // (last frame's pair: both drawn in the same frame, after this)
+            }
         }
     }
 
@@ -291,6 +297,20 @@ public static class CharacterPreview
         bool fine = !Application.isMobilePlatform && SystemInfo.graphicsMemorySize >= 3000;
         rt = new RenderTexture(fine ? 1200 : 800, fine ? 1920 : 1280, 24, RenderTextureFormat.ARGB32) { name = "Character preview", antiAliasing = 4 };
         cam.targetTexture = rt;
+        // NOTHING BEHIND HIM (owner, 11 Dec 2026, the cinema-polish brief: "the black square behind the player - make it
+        // transparent, the city behind him"). The graded picture has no alpha to give - HDR in the pipeline's 32-bit buffer
+        // (URP_PC) holds none, and 64-bit for the whole game to free one menu picture is not worth its cost - so a second
+        // camera on the same lens draws him plain, no grade, on alpha 0; the two are put together (Resources/Look/PreviewAlpha):
+        // the colour of the graded one, how much of him there is in each pixel from the plain one. Corner alpha 0.
+        if (maskRt) maskRt.Release(); if (outRt) outRt.Release();
+        maskRt = new RenderTexture(rt.width, rt.height, 24, RenderTextureFormat.ARGB32) { name = "Character preview mask", antiAliasing = 4 };
+        outRt = new RenderTexture(rt.width, rt.height, 0, RenderTextureFormat.ARGB32) { name = "Character preview (alpha)" };
+        var sh = Resources.Load<Shader>("Look/PreviewAlpha"); alphaMat = sh && sh.isSupported ? new Material(sh) : null;
+        var mg = new GameObject("Character preview mask camera"); mg.transform.SetParent(cg.transform, false);
+        maskCam = mg.AddComponent<Camera>(); maskCam.CopyFrom(cam); mg.transform.localPosition = Vector3.zero; mg.transform.localRotation = Quaternion.identity;
+        maskCam.clearFlags = CameraClearFlags.SolidColor; maskCam.backgroundColor = new Color(0, 0, 0, 0); maskCam.allowHDR = false; maskCam.allowMSAA = true;
+        maskCam.depth = -52; maskCam.enabled = false; maskCam.targetTexture = maskRt;
+        { var md = maskCam.GetUniversalAdditionalCameraData(); md.SetRenderer(1); md.renderPostProcessing = false; md.antialiasing = AntialiasingMode.None; md.renderShadows = false; }
         // drawn without the stage's ambient occlusion (owner, 9 Dec 2026: the sides of his jaw dark whatever the lamps): its
         // reach (0.9 m, made for streets and rooms) is four heads wide, so on a man seen this close everything that turns
         // away from the lens - his cheeks, his jaw - went dark in hard wedges. The pipeline's second renderer is the
@@ -305,6 +325,7 @@ public static class CharacterPreview
         // (owner, 9 Dec 2026: "light his face better, take the black off his skin": the key came from far to the side with a
         // hard shadow and the fills were held down, so half his face went near black. The key now more in front, its
         // shadow softer, and a broad warm fill from the lens's side)
+        lamps.Clear(); litFor = "?";
         Lamp(new Vector3(1.2f, 2.3f, 3.0f), new Color(1f, 0.955f, 0.90f), 4.6f, true);          // (owner, 7 Dec 2026: lit as a film would light a fighter's face - the key warmer and more from the side, the fills held down so his face has a lit side and a shaded one)
         Lamp(new Vector3(-1.6f, 2.1f, -2.3f), new Color(0.70f, 0.82f, 1f), 5.0f);
         // (owner, 9 Dec 2026: the sides of his cheeks and jaw stayed dark - the fills were in the middle, in front, and
@@ -367,10 +388,30 @@ public static class CharacterPreview
     /// <summary>The set-up screen's camera (CharacterLook draws the street's own light off for it).</summary>
     public static Camera Cam => cam;
 
+    // THE LIGHT FOR HIS SKIN (the cinema-polish brief: "an adaptive studio key and rim"; owner's screenshot, Ahmed's face a dark
+    // mass on the card): the lamps were set on the lighter faces, and a dark skin under them - L* 29 against 52-56 - lost its
+    // planes, his jaw into his neck and his head into the night behind. By his face's L*, from 0 at 56 to 1 at 30 and under:
+    // the key up to x1.3, the fills x1.8 (his shaded side opened, the ratio about 2.5:1), the cold rim x1.5 (his outline
+    // drawn off the dark behind), the catchlight as it is. The lamps' own strengths are kept, so a lighter face is lit as before
+    static readonly System.Collections.Generic.List<(Light l, float p)> lamps = new();
+    static string litFor;
+    public static float LightDark;
+    static void AdaptLight()
+    {
+        string k = srcAnim ? CharacterHeads.Worn(srcAnim.gameObject) : null; if (k == litFor) return; litFor = k;
+        float d = Mathf.Clamp01((56f - CharacterHeads.SkinL(k)) / 26f); LightDark = d;
+        for (int i = 0; i < lamps.Count; i++)
+        {
+            var (l, p) = lamps[i]; if (!l) continue;
+            float f = i == 0 ? 1f + 0.3f * d : i == 1 ? 1f + 0.5f * d : i == 4 ? 1f : 1f + 0.8f * d;
+            l.intensity = p * f;
+        }
+    }
     static void Lamp(Vector3 at, Color c, float power, bool key = false)
     {
         var g = new GameObject("Character preview lamp"); g.transform.SetParent(root, false); g.transform.localPosition = at;
         var l = g.AddComponent<Light>(); l.type = LightType.Point; l.range = 7f; l.color = c; l.intensity = power; l.shadows = LightShadows.None;
+        lamps.Add((l, power));
         // the key throws a shadow (owner, Dec 2026: "flat"): with none, his brow, nose and chin shaded nothing below them and
         // the face had no depth whatever the lamps' strengths. A cone on his head and chest, soft, not full black.
         if (key) { l.type = LightType.Spot; l.spotAngle = 46f; l.innerSpotAngle = 30f; g.transform.LookAt(root.TransformPoint(new Vector3(0, 1.35f, 0))); l.shadows = LightShadows.Soft; l.shadowStrength = 0.45f; l.shadowBias = 0.02f; l.shadowNormalBias = 0.25f; l.shadowNearPlane = 0.3f; }
@@ -504,6 +545,19 @@ public static class CharacterPreview
         t.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0); t.Apply(); RenderTexture.active = was;
         System.IO.File.WriteAllBytes(path, t.EncodeToPNG()); Object.Destroy(t);
     }
+    static void Composite(RenderTexture color, RenderTexture mask, RenderTexture to)
+    {
+        if (!alphaMat || !color || !mask || !to) return;
+        alphaMat.SetTexture("_Mask", mask); Graphics.Blit(color, to, alphaMat);
+    }
+    /// <summary>The alpha of the picture's corner (the cinema-polish gate: under 0.05 - nothing drawn behind him).</summary>
+    public static float CornerAlpha()
+    {
+        if (!outRt) return -1;
+        var was = RenderTexture.active; RenderTexture.active = outRt;
+        var px = new Texture2D(4, 4, TextureFormat.RGBA32, false); px.ReadPixels(new Rect(2, 2, 4, 4), 0, 0); px.Apply();
+        RenderTexture.active = was; float a = px.GetPixel(1, 1).a; Object.Destroy(px); return a;
+    }
     // EVERY OUTFIT AT ONCE (owner, 9 Dec 2026: "the page shows all the suits"): a small picture of him in each, made once
     // with the same lens and lamps, then the man put back in what is chosen.
     static readonly System.Collections.Generic.Dictionary<int, RenderTexture> thumbs = new();
@@ -530,6 +584,13 @@ public static class CharacterPreview
         float dist = WholeHalf / Mathf.Tan(Fov * 0.5f * Mathf.Deg2Rad);
         cam.transform.localPosition = new Vector3(0, WholeHeight + 0.06f, dist); cam.transform.LookAt(root.position + Vector3.up * WholeHeight);
         cam.targetTexture = t; cam.Render(); cam.targetTexture = rt;
+        if (maskCam && alphaMat)
+        {
+            var tm = RenderTexture.GetTemporary(new RenderTextureDescriptor(t.width, t.height, RenderTextureFormat.ARGB32, 24) { msaaSamples = 4 });
+            maskCam.fieldOfView = cam.fieldOfView; maskCam.targetTexture = tm; maskCam.Render(); maskCam.targetTexture = maskRt;
+            var o = new RenderTexture(t.width, t.height, 0, RenderTextureFormat.ARGB32) { name = "Outfit " + key + " (alpha)" };
+            Composite(t, tm, o); RenderTexture.ReleaseTemporary(tm); t.Release(); Object.Destroy(t); t = o;
+        }
         cam.transform.localPosition = keepPos; cam.transform.localRotation = keepRot; if (pivot) pivot.localRotation = keepYaw;
         thumbs[key] = t;
     }
@@ -542,6 +603,7 @@ public static class CharacterPreview
         int r = rolled ? 1 : 0;
         if (kind != kindOn || r != rolledOn) { SoldierUniform.Dress(man, kind, rolled); kindOn = kind; rolledOn = r; Worn = SoldierUniform.Worn(man); }
         keeper.lastAsked = Time.frameCount; cam.enabled = true;
-        return rt;
+        if (maskCam) maskCam.enabled = true;
+        return alphaMat && outRt ? outRt : rt;
     }
 }

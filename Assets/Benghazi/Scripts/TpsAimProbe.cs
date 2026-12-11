@@ -307,7 +307,66 @@ public class TpsAimProbe : MonoBehaviour
         // up at a rooftop, down at a man close and low (the M249 and the AK, both shoulders)
         HeroRoster.Rifle = GunFactory.RifleAk47; wc.ApplyLoadout(); wc.SelectSlot(0); yield return new WaitForSeconds(1.2f);
         var me = pc.transform.position;
-        foreach (var (nm, pitch) in new[] { ("up", -38f), ("down", 40f) })
+        // up at a sniper on a real rooftop (owner, Dec 2026: the open sky was no proof): the roof is found by dropping rays on
+        // the buildings round him - flat, 6-25 m above his feet, 15-60 m off, in sight of the camera - and the man set on it
+        {
+            Vector3 roof = default, spot = default; float bestUp = 0f, bestH = 0f; var eye0 = cam.transform.position;
+            for (int yd = 0; yd < 360; yd += 8)
+                for (float d = 15f; d <= 60f; d += 3f)
+                {
+                    var dir = Quaternion.Euler(0, yd, 0) * Vector3.forward; var top = me + dir * d + Vector3.up * 60f;
+                    if (!Physics.Raycast(top, Vector3.down, out var rh, 80f) || rh.normal.y < 0.9f) continue;
+                    float hgt = rh.point.y - me.y; if (hgt < 6f || hgt > 25f) continue;
+                    // (to the roof's edge on his side: from a point in the middle of a roof the front of the building hides the man -
+                    //  the crosshair stopped on its balconies at 29 m. Walked toward him until the roof drops away, 0.8 m back from there)
+                    var toMe = Vector3.ProjectOnPlane(me - rh.point, Vector3.up).normalized; var edge = rh.point; bool found = false;
+                    for (float st = 0.4f; st < 12f; st += 0.4f)
+                    {
+                        var q = rh.point + toMe * st;
+                        if (!Physics.Raycast(q + Vector3.up * 3f, Vector3.down, out var qh, 6f) || qh.point.y < rh.point.y - 1.5f) { edge = rh.point + toMe * Mathf.Max(0f, st - 0.5f); found = true; break; }
+                    }
+                    if (!found || !Physics.Raycast(edge + Vector3.up * 3f, Vector3.down, out var eh, 6f)) continue;
+                    rh = eh;
+                    // (he walks to where the roof's edge is 28 deg over his eye, on the open ground in front of the building: from
+                    //  where he stood every roof in sight was either hidden by its own front or past the camera's 50 deg)
+                    float hd = (rh.point.y + 1.25f - (me.y + 1.6f)) / Mathf.Tan(28f * Mathf.Deg2Rad);
+                    var stand = rh.point + toMe * hd;
+                    if (!Physics.Raycast(stand + Vector3.up * 40f, Vector3.down, out var gh, 80f) || Mathf.Abs(gh.point.y - me.y) > 1.5f || gh.normal.y < 0.85f) continue;
+                    if (Physics.CheckCapsule(gh.point + Vector3.up * 0.5f, gh.point + Vector3.up * 1.7f, 0.4f, ~0, QueryTriggerInteraction.Ignore) &&
+                        Physics.OverlapCapsule(gh.point + Vector3.up * 0.5f, gh.point + Vector3.up * 1.7f, 0.4f, ~0, QueryTriggerInteraction.Ignore).Any(c => !c.transform.IsChildOf(pc.transform) && !c.transform.IsChildOf(man.transform))) continue;
+                    eye0 = gh.point + Vector3.up * 1.6f;
+                    var head = rh.point + Vector3.up * 1.25f; var to = head - eye0;
+                    if (Physics.Raycast(eye0, to.normalized, out var lh, to.magnitude - 0.6f) && !lh.collider.transform.IsChildOf(pc.transform) && lh.distance < to.magnitude - 1f) continue;      // (a parapet within 1 m of him is allowed: his head shows over it)
+                    float up = Mathf.Atan2(to.y, Vector3.ProjectOnPlane(to, Vector3.up).magnitude) * Mathf.Rad2Deg;
+                    if (up < 12f || up > 40f) continue;            // (the camera looks no more than 50 deg up; 52 left him over the crosshair)
+                    if (bestUp == 0f || Mathf.Abs(up - 28f) + Mathf.Abs(hgt - 12f) * 0.3f < Mathf.Abs(bestUp - 28f) + Mathf.Abs(bestH - 12f) * 0.3f) { bestUp = up; bestH = hgt; roof = rh.point; spot = gh.point; }
+                }
+            if (bestUp == 0f) L("[pictures] no rooftop in sight of him");
+            else
+            {
+                var pcc = pc.GetComponent<CharacterController>(); if (pcc) pcc.enabled = false;
+                var back = pc.transform.position; pc.transform.position = spot; if (pcc) pcc.enabled = true;
+                yield return new WaitForSeconds(0.8f);
+                var cc3 = man.GetComponent<CharacterController>(); if (cc3) cc3.enabled = false;
+                man.transform.SetPositionAndRotation(roof, Quaternion.LookRotation(Vector3.ProjectOnPlane(spot - roof, Vector3.up)));
+                if (cc3) cc3.enabled = true;          // (his collider back: off, the crosshair's ray went through him)
+                Physics.SyncTransforms();
+                L($"[pictures] the sniper on a roof {roof.y - spot.y:F1} m above him, {Vector3.ProjectOnPlane(roof - spot, Vector3.up).magnitude:F0} m off, {bestUp:F0} deg up (he walked {Vector3.Distance(back, spot):F0} m to see him)");
+                foreach (var side in new[] { "right", "left" })
+                    foreach (var st in new[] { "ads", "fire" })
+                    {
+                        Keep(); wc.supportShoulder = side == "left"; var at = man.transform.position + Vector3.up * 1.25f;
+                        wc.aimHeld = pc.aiming = true; yield return Face(at); yield return new WaitForSeconds(0.6f);
+                        if (st == "fire") { wc.fireHeld = true; yield return new WaitForSeconds(0.09f); }
+                        var g = Held(); var m = g ? GunFactory.Find(g, "Muzzle") : null; var aim = AimPoint(out var ad);
+                        var cr = cam.ViewportPointToRay(new Vector3(0.5f, 0.5f)); bool onHim = Physics.Raycast(cr.origin, cr.direction, out var ch, 200f) && ch.collider.transform.IsChildOf(man.transform);
+                        L($"[pictures] ak47 {side} roof {st} (pitch {rig.pitch:+0;-0}): the crosshair {(onHim ? "on the sniper" : "OFF the sniper")} at {ad:F1} m; muzzle {(g && m ? Vector3.Angle(g.forward, aim - m.position) : -1):F1} deg off it; support {PlayerBodyPose.SupportGap * 100f:F1} cm");
+                        yield return Shot($"tpsaim_{tag}_pic_ak47_{side}_roof_{st}.png"); wc.fireHeld = false; wc.aimHeld = pc.aiming = false;
+                    }
+                if (pcc) pcc.enabled = false; pc.transform.position = back; if (pcc) pcc.enabled = true; yield return new WaitForSeconds(0.5f);
+            }
+        }
+        foreach (var (nm, pitch) in new[] { ("down", 40f) })
             foreach (var side in new[] { "right", "left" })
             {
                 wc.supportShoulder = side == "left"; rig.pitch = pitch; wc.aimHeld = pc.aiming = true; yield return new WaitForSeconds(1.0f);

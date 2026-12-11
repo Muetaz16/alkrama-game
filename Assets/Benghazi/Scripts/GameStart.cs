@@ -1719,7 +1719,7 @@ public class GameStart : MonoBehaviour
         string raw = TypingName ? nameBuf : CharacterRoster.PlayerName; bool ar = UiKit.HasArabic(raw) || (string.IsNullOrEmpty(raw) && Loc.IsArabic);
         bool caret = TypingName && (Time.unscaledTime * 2f) % 2f < 1.1f;
         string shown = string.IsNullOrEmpty(raw)
-            ? (TypingName ? "" : Tx("(فارغ: اسم البطل — " + CharacterRoster.Current.nameAr + ")", "(empty: the hero's name — " + CharacterRoster.Current.nameEn + ")"))
+            ? (TypingName ? "" : Tx("اكتب اسمك هنا...", "Enter your name..."))
             : UiKit.ShapeAny(raw);
         if (caret) shown = ar ? "|" + shown : shown + "|";          // (the end of an Arabic line is on its left)
         stNameIn ??= new GUIStyle(UiKit.StBtn) { clipping = TextClipping.Clip };
@@ -1742,7 +1742,9 @@ public class GameStart : MonoBehaviour
         float aw = pw - pvw - gp, ax = Loc.IsArabic ? px : px + pvw + gp, fullX = Loc.IsArabic ? px + aw + gp : px;
         {
             var pv = new Rect(fullX, cy, pvw, bottom - cy);
-            UiKit.DrawGlassPanel(pv, UiKit.ObsidianDeep, UiKit.GoldSoft, UiKit.Gold);
+            // smoked glass, the city through it (owner, 11 Dec 2026, the cinema-polish brief: rgba(12,15,19, 0.35-0.45) - two
+            // panels of 0.80 laid one on the other were the black square behind him)
+            UiKit.DrawGlassPanel(pv, SmokedGlass, UiKit.GoldSoft, UiKit.Gold);
             float m = 6 * u;
             DrawPreviewViewport(new Rect(pv.x, pv.y, pv.width, pv.height - capH - m), u, h);
             UiKit.LabelShadow(new Rect(pv.x, pv.yMax - capH - m * 0.5f, pv.width, capH), UniformName(HeroRoster.Uniform),          // (one phrase: joined with the sleeves the Arabic words came out of order)
@@ -1752,7 +1754,7 @@ public class GameStart : MonoBehaviour
         // THE FOUR HEROES (owner, 10 Dec 2026, the AAA heroes-and-legends brief): each his own face on the one body, his portrait,
         // his name; the main hero first. A mission locked to one of them shows him alone (CharacterRoster.LockedCharacter).
         float heroH = h * 0.150f, nameH = h * 0.052f;
-        UiKit.Section(new Rect(ax, cy, aw, headH), CharacterRoster.Locked ? Tx("البطل  —  هذه المهمة لبطل واحد", "THE HERO  —  THIS MISSION IS HIS ALONE") : Tx("الأبطال  —  البطل الرئيسي يملك كل المهارات", "THE HEROES  —  THE MAIN HERO HAS EVERY SKILL"));
+        UiKit.Section(new Rect(ax, cy, aw, headH), CharacterRoster.Locked ? Tx("المقاتل  —  هذه المهمة لمقاتل واحد", "THE FIGHTER  —  THIS MISSION IS HIS ALONE") : Tx("المقاتل", "THE FIGHTER"));
         {
             int nh = CharacterRoster.Count; float hcw = (aw - gp * (nh - 1)) / nh, hy = cy + headH + h * 0.008f;
             for (int j = 0; j < nh; j++)
@@ -1761,15 +1763,14 @@ public class GameStart : MonoBehaviour
                 var r = new Rect(Loc.IsArabic ? ax + (nh - 1 - j) * (hcw + gp) : ax + j * (hcw + gp), hy, hcw, heroH);
                 bool hov = !locked && r.Contains(Event.current.mousePosition);
                 UiKit.DrawGlassPanel(r, sel ? UiKit.ActiveFill : hov ? UiKit.HoverFill : UiKit.Obsidian, sel ? UiKit.Gold : hov ? UiKit.GoldSoft : UiKit.BorderDim, sel ? UiKit.Gold : UiKit.GoldSoft, brackets: sel, borderThick: sel ? 2f : 1f);
-                float ps = Mathf.Min(heroH - 12 * u, hcw * 0.42f); var pr = new Rect(Loc.IsArabic ? r.xMax - ps - 6 * u : r.x + 6 * u, r.y + (heroH - ps) * 0.5f, ps, ps);
+                // (owner, 11 Dec 2026, the cinema-polish brief: "no names, no skills on the cards - four clean portraits"): the
+                // face alone, large and centred, the gold frame only round the one chosen. What each can do is unchanged
+                // (CharacterRoster.HasFullClips and the rest), only no longer printed here
+                float ps = Mathf.Min(heroH - 10 * u, hcw - 10 * u); var pr = new Rect(r.x + (hcw - ps) * 0.5f, r.y + (heroH - ps) * 0.5f, ps, ps);
                 var pic = CharacterHeads.Portrait(c.head);
-                UiKit.Fill(pr, locked ? new Color(1, 1, 1, 0.25f) : Color.white, 8f * u, pic ? pic : null);
+                UiKit.Fill(pr, locked ? new Color(1, 1, 1, 0.25f) : sel || hov ? Color.white : new Color(0.86f, 0.86f, 0.86f, 1f), 8f * u, pic ? pic : null);
                 if (!pic) UiKit.Fill(pr, new Color(0.03f, 0.034f, 0.04f, 1f), 8f * u);
-                var tr = new Rect(Loc.IsArabic ? r.x + 6 * u : pr.xMax + 6 * u, r.y + 4 * u, hcw - ps - 18 * u, heroH - 8 * u);
-                UiKit.LabelShadow(new Rect(tr.x, tr.y, tr.width, tr.height * 0.5f), Tx(c.nameAr, c.nameEn), stHeroName ??= new GUIStyle(UiKit.StSmallLead) { wordWrap = true }, locked ? UiKit.TextMuted : sel ? Color.white : UiKit.TextMain);
-                UiKit.LabelShadow(new Rect(tr.x, tr.y + tr.height * 0.52f, tr.width, tr.height * 0.46f),
-                    locked ? Tx("مقفل", "LOCKED") : j == 0 ? Tx("البطل الرئيسي · كل المهارات", "MAIN HERO · ALL SKILLS") : Tx("رماية كاملة · لكمتان · 3 طعنات", "FULL GUNPLAY · 2 PUNCHES · 3 KNIFE"),
-                    stHeroNote ??= new GUIStyle(UiKit.StSmallLead) { wordWrap = true, fontSize = Mathf.RoundToInt(UiKit.StSmallLead.fontSize * 0.85f) }, sel ? UiKit.Gold : UiKit.TextMuted);
+                if (locked) UiKit.LabelShadow(pr, Tx("مقفل", "LOCKED"), stHeroNote ??= new GUIStyle(UiKit.StSmallLead) { alignment = TextAnchor.MiddleCenter }, UiKit.TextMuted);
                 GUI.color = Color.white;
                 if (!locked && GUI.Button(r, GUIContent.none, GUIStyle.none) && CharacterRoster.Selected != j) { CharacterRoster.Select(j); SoldierUniform.DressPlayer(); }
             }
@@ -1814,11 +1815,12 @@ public class GameStart : MonoBehaviour
 
     // The large picture of him: drag to turn him (and tilt the view), the wheel to come in, two buttons for his face and the whole man.
 
+    static readonly Color SmokedGlass = new(12f / 255f, 15f / 255f, 19f / 255f, 0.40f);
     void DrawPreviewViewport(Rect pv, float u, float h)
 
     {
 
-        UiKit.DrawGlassPanel(pv, UiKit.ObsidianDeep, UiKit.GoldSoft, UiKit.Gold);
+        UiKit.DrawGlassPanel(pv, new Color(0, 0, 0, 0), UiKit.GoldSoft, UiKit.Gold);
 
         float m = 6 * u, barH = h * 0.052f;
 

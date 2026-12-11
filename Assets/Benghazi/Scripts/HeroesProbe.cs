@@ -94,6 +94,8 @@ public class HeroesProbe : MonoBehaviour
             C($"hero {i} {c.nameEn}: wears {worn}, the man on show {showWorn}, the body's own head folded {(off >= 0 ? body.GetBlendShapeWeight(off) : -1):F0}%, body's rig unchanged {BodyPrint(an.gameObject) == rig0}, the head on the body's own bones {HeadOnBones(an.gameObject)}; {CharacterHeads.Info}",
                 worn == c.head && showWorn == c.head && off >= 0 && body.GetBlendShapeWeight(off) > 99f && BodyPrint(an.gameObject) == rig0 && HeadOnBones(an.gameObject));
             yield return Shot($"heroes_2_character_{i}.png");
+            // the cinema-polish brief: the picture's corner fully clear (alpha under 0.05), and the light for his skin
+            { float ca = CharacterPreview.CornerAlpha(); C($"hero {i}: the preview's corner alpha {ca:F3} (under 0.05: the street shows through), his skin L* {CharacterHeads.SkinL(worn):F0}, the light for dark skin {CharacterPreview.LightDark:F2}", ca >= 0f && ca < 0.05f); }
             // close: face front, three-quarter, side; then the whole man in the desert with the sleeves rolled
             CharacterRoster.Wear(SoldierUniform.Hero, 1); SoldierUniform.DressPlayer(); yield return null;
             foreach (var (tag, yaw) in new[] { ("face", 4f), ("face34", 38f), ("side", 85f), ("nape", 180f) })
@@ -104,6 +106,21 @@ public class HeroesProbe : MonoBehaviour
             CharacterPreview.HoldYaw = 14f; CharacterPreview.Aim(1.25f, 0.45f, 0.18f); yield return null; yield return null; CharacterPreview.Save(Path.Combine(dir, $"heroes_3_{i}_neck_forearm.png"));
             CharacterPreview.Aim(0, 0); yield return null; yield return null; CharacterPreview.Save(Path.Combine(dir, $"heroes_3_{i}_whole.png"));
             CharacterPreview.HoldYaw = float.NaN;
+        }
+        // the legends' contact sheet (the cinema-polish brief: every historical head on the one body, the same lens and lamps)
+        {
+            var legs = CharacterHeads.Legends; CharacterRoster.Wear(SoldierUniform.Hero, 1); SoldierUniform.DressPlayer(); yield return null;
+            for (int j = 0; j < legs.Length; j++)
+            {
+                CharacterHeads.Wear(CharacterPreview.Man, legs[j].key); yield return null;
+                foreach (var (tag, yaw) in new[] { ("face", 4f), ("face34", 38f), ("nape", 180f) })
+                {
+                    CharacterPreview.HoldYaw = yaw; CharacterPreview.Aim(1.58f, 0.2f); CharacterPreview.Picture(HeroRoster.Uniform, true); yield return null; yield return null;
+                    CharacterPreview.Save(Path.Combine(dir, $"heroes_10_legend_{j}_{tag}.png"));
+                }
+                C($"legend {j} {legs[j].key}: worn by the man on show {CharacterHeads.Worn(CharacterPreview.Man) == legs[j].key}, skin L* {CharacterHeads.SkinL(legs[j].key):F0}", CharacterHeads.Worn(CharacterPreview.Man) == legs[j].key);
+            }
+            CharacterPreview.HoldYaw = float.NaN; CharacterHeads.Wear(CharacterPreview.Man, CharacterRoster.All[0].head);
         }
         // the name on the screen, then the weapon on show before and after the armoury changes it
         CharacterRoster.Select(0); SoldierUniform.DressPlayer(); yield return new WaitForSecondsRealtime(0.8f);

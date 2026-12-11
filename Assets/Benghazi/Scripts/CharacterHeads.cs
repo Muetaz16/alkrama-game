@@ -10,7 +10,7 @@ using UnityEngine;
 //   its own head back. Heads are loaded the first time a man wears them (Resources), never all at once.
 public static class CharacterHeads
 {
-    [System.Serializable] public class Entry { public string key; public int tris; public bool faceLost; public float scale, deltaE, deltaEBefore; public float[] tone; }
+    [System.Serializable] public class Entry { public string key; public int tris; public bool faceLost; public float scale, deltaE, deltaEBefore; public float[] tone, skinLab; }
     [System.Serializable] class Manifest { public Entry[] heads; }
     [System.Serializable] public class Person { public string key, nameAr, nameEn, source; }
     [System.Serializable] class People { public Person[] heroes, legends; }
@@ -43,6 +43,8 @@ public static class CharacterHeads
     /// budget): not worn - the man keeps his name and the body's own face until his bust is made again.</summary>
     public static bool FaceLost(string key) { if (string.IsNullOrEmpty(key)) return false; Load(); return entries.TryGetValue(key, out var e) && e.faceLost; }
     public static Entry Get(string key) { Load(); return key != null && entries.TryGetValue(key, out var e) ? e : null; }
+    /// <summary>His face's skin lightness, L* (heads.json, as HeroHeads measured it); 56 when not known.</summary>
+    public static float SkinL(string key) { var e = Get(key); return e?.skinLab != null && e.skinLab.Length == 3 ? e.skinLab[0] : 56f; }
     public static Color Tone(string key) { var e = Get(key); return e?.tone != null && e.tone.Length == 3 ? new Color(e.tone[0], e.tone[1], e.tone[2], 1) : Color.white; }
 
     static readonly Dictionary<string, Texture2D> portraits = new();
