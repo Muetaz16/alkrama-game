@@ -122,9 +122,11 @@ public class TacticalMechanics : MonoBehaviour
             // he has one kind on him: 6, 7 and 8 all throw it (the test harness has all three, one on each key)
             bool k6 = k.digit6Key.wasPressedThisFrame, k7 = k.digit7Key.wasPressedThisFrame, k8 = k.digit8Key.wasPressedThisFrame;
             if (!HeroRoster.Unrestricted && (k6 || k7 || k8)) { k6 = HeroRoster.Grenade == 2; k7 = HeroRoster.Grenade == 1; k8 = HeroRoster.Grenade == 0; }
-            if (k6 && SmokeCount > 0) { SmokeCount--; lastThrow = Time.time; ThrowGrenade(isFlash: false); }
-            else if (k7 && FlashCount > 0) { FlashCount--; lastThrow = Time.time; ThrowGrenade(isFlash: true); }
-            else if (k8) ThrowFrag();
+            // the gun let go on its sling, the pin, the throw from the hand, the gun back (GrenadeThrow, about 0.8 s in all)
+            var wq = GetComponent<WeaponController>();
+            int qk = k6 && SmokeCount > 0 ? 2 : k7 && FlashCount > 0 ? 1 : k8 && FragCount > 0 ? 0 : -1;
+            if (qk >= 0 && wq && wq.QuickNade(qk)) lastThrow = Time.time;
+            else if (qk >= 0 && !wq) { if (qk == 0) ThrowFrag(); else { if (qk == 1) FlashCount--; else SmokeCount--; lastThrow = Time.time; ThrowGrenade(isFlash: qk == 1); } }
         }
     }
 
@@ -215,6 +217,24 @@ public class TacticalMechanics : MonoBehaviour
         return true;
     }
 
+    /// <summary>How many of the kind are left (0 frag, 1 stun, 2 smoke).</summary>
+    public int Count(int kind) => kind == 0 ? FragCount : kind == 1 ? FlashCount : SmokeCount;
+    /// <summary>The grenade let go from the hand (GrenadeThrow): from where the hand is, at the speed it left it.</summary>
+    public GameObject ThrowAt(int kind, Vector3 from, Vector3 vel)
+    {
+        if (Count(kind) <= 0) return null;
+        lastThrow = Time.time;
+        if (kind == 0)
+        {
+            FragCount--;
+            var f = FragGrenade.Launch(from, vel, transform, cc);
+            TacticalHud.PostRadio(Loc.T("أنت", "YOU"), Loc.T("رمانة يدوية! احتموا!", "Frag out! Take cover!"), 1f);
+            return f ? f.gameObject : null;
+        }
+        if (kind == 1) FlashCount--; else SmokeCount--;
+        return ThrowGrenade(kind == 1, from, vel);
+    }
+
     // lying down, the throw is seen: he comes up on an elbow and the arm comes over (the prone throw clip)
     void ArmOver() { if (pc && pc.prone) pc.throwUntil = Time.time + 1.2f; }
 
@@ -222,23 +242,30 @@ public class TacticalMechanics : MonoBehaviour
     {
         if (!cam) return;
         ArmOver();
+        ThrowGrenade(isFlash, cam.transform.position + cam.transform.forward * 0.65f - cam.transform.up * 0.1f, cam.transform.forward * 17f + Vector3.up * 3.8f);
+    }
+    GameObject ThrowGrenade(bool isFlash, Vector3 from, Vector3 vel)
+    {
         var go = GameObject.CreatePrimitive(PrimitiveType.Capsule);
         go.name = isFlash ? "Flashbang" : "SmokeGrenade";
         go.layer = 2;
         if (cc && go.TryGetComponent<Collider>(out var gCol)) Physics.IgnoreCollision(gCol, cc, true);
-        go.transform.position = cam.transform.position + cam.transform.forward * 0.65f - cam.transform.up * 0.1f;
+        go.transform.position = from;
         go.transform.localScale = new Vector3(0.065f, 0.09f, 0.065f);
         var mr = go.GetComponent<MeshRenderer>();
         mr.sharedMaterial = Rp.Lit(go.name, isFlash ? new Color(0.2f, 0.22f, 0.25f) : new Color(0.25f, 0.34f, 0.22f), 0.3f, 0.4f);
         GunFactory.DressGrenade(go, isFlash ? 1 : 2);
         var rb = go.AddComponent<Rigidbody>();
         rb.mass = 0.45f; rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
-        rb.linearVelocity = cam.transform.forward * 17f + Vector3.up * 3.8f;
+        rb.linearVelocity = vel;
         rb.angularVelocity = Random.insideUnitSphere * 8f;
+        // a steel can: it lands with a clank and rolls a little on its side, never bounces high
+        if (go.TryGetComponent<Collider>(out var cCol)) cCol.material = new PhysicsMaterial { bounciness = 0.12f, dynamicFriction = 0.55f, staticFriction = 0.7f, bounceCombine = PhysicsMaterialCombine.Minimum };
         StartCoroutine(Detonate(go, isFlash));
         TacticalHud.PostRadio(Loc.T("أنت", "YOU"),
             isFlash ? Loc.T("فلاش بانغ! غطّوا عيونكم!", "Flashbang out! Cover eyes!")
                     : Loc.T("دخان تكتيكي! تحرّكوا تحت الغطاء!", "Smoke out! Move under cover!"), 1f);
+        return go;
     }
 
     IEnumerator Detonate(GameObject go, bool isFlash)

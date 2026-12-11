@@ -24,6 +24,8 @@ public class ThirdPersonCamera : MonoBehaviour
     [HideInInspector] public float baseFov = 65f;
     public bool firstPerson = true;              // Call of Duty view: only the gun; V switches to over-the-shoulder
     public float eyeHeight = 1.62f, crouchEye = 1.08f, proneEye = 0.34f;
+    /// <summary>The body's own movement in a grenade throw, seen through his eyes (GrenadeThrow): a degree or two of roll and dip.</summary>
+    public static float ThrowRoll, ThrowPitch;
     float sprintFov, roll, startLean, eye = 1.62f, leanOff, leanRoll, turnRoll;
 
     // ---------- over the shoulder (owner, Dec 2026, the third-person brief) ----------
@@ -150,7 +152,7 @@ public class ThirdPersonCamera : MonoBehaviour
         // swimming: the head rolls to the side with each arm and dips a little, as it does in a front crawl
         float sw = target.SwimBlend * Mathf.Clamp01(target.Speed / PlayerController.SwimSpeed);
         float swimRoll = Mathf.Sin(target.SwimPhase) * 5.5f * sw, swimPitch = (1.5f + Mathf.Sin(target.SwimPhase * 2f) * 1.2f) * sw;
-        var rot = Quaternion.Euler(pitch + startLean + swimPitch, yaw, roll + leanRoll + turnRoll + swimRoll);
+        var rot = Quaternion.Euler(pitch + startLean + swimPitch + ThrowPitch, yaw, roll + leanRoll + turnRoll + swimRoll + ThrowRoll);
         if (firstPerson)
         {
             // eyes of the soldier: lower when crouched, a light bob (the gun does most of the moving)

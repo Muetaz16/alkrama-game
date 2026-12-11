@@ -357,8 +357,15 @@ public class FragGrenade : MonoBehaviour
 
     public static FragGrenade Throw(Camera cam, Transform thrower, CharacterController cc)
     {
+        // a full-arm throw: about 19 m/s; looking up lobs it, looking level sends it flat and far
+        return Launch(cam.transform.position + cam.transform.forward * 0.6f + cam.transform.right * 0.18f - cam.transform.up * 0.08f,
+            cam.transform.forward * 19f + Vector3.up * 4.5f + (cc ? cc.velocity * 0.6f : Vector3.zero), thrower, cc);
+    }
+    /// <summary>From where the hand let it go, at the speed it left it (GrenadeThrow); the fuze lit as the spoon flies.</summary>
+    public static FragGrenade Launch(Vector3 from, Vector3 vel, Transform thrower, CharacterController cc)
+    {
         var go = GameObject.CreatePrimitive(PrimitiveType.Sphere); go.name = "Frag grenade"; go.layer = 2;
-        go.transform.position = cam.transform.position + cam.transform.forward * 0.6f + cam.transform.right * 0.18f - cam.transform.up * 0.08f;
+        go.transform.position = from;
         go.transform.localScale = new Vector3(0.058f, 0.075f, 0.058f);
         go.GetComponent<MeshRenderer>().sharedMaterial = Rp.Lit("Frag", new Color(0.17f, 0.21f, 0.12f), 0.4f, 0.3f);
         var lever = GameObject.CreatePrimitive(PrimitiveType.Cylinder); Destroy(lever.GetComponent<Collider>()); lever.transform.SetParent(go.transform, false);
@@ -367,9 +374,9 @@ public class FragGrenade : MonoBehaviour
         var col = go.GetComponent<Collider>(); if (cc && col) Physics.IgnoreCollision(col, cc, true);
         col.material = new PhysicsMaterial { bounciness = 0.28f, dynamicFriction = 0.7f, staticFriction = 0.8f };
         var rb = go.AddComponent<Rigidbody>(); rb.mass = 0.6f; rb.linearDamping = 0.05f; rb.angularDamping = 1.2f; rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
-        // a full-arm throw: about 19 m/s; looking up lobs it, looking level sends it flat and far
-        rb.linearVelocity = cam.transform.forward * 19f + Vector3.up * 4.5f + (cc ? cc.velocity * 0.6f : Vector3.zero);
-        rb.angularVelocity = Random.insideUnitSphere * 12f;
+        rb.linearVelocity = vel;
+        // a ball of cast steel with the fuze on top: it rolls on, slowing, rather than bouncing like rubber
+        rb.angularVelocity = Random.insideUnitSphere * 12f; rb.angularDamping = 0.35f;
         GunFactory.DressGrenade(go, 0);
         var f = go.AddComponent<FragGrenade>(); f.fuse = 3.5f; f.thrower = thrower; Thrown++;
         return f;

@@ -116,17 +116,21 @@ public class BodyGear : MonoBehaviour
         foreach (int s in new[] { 4, 0, 1, 3 })           // the machine gun first, then the second weapon
         {
             var g = wc.GunFor(s); Where[s] = NotOn; if (!g) continue;
-            bool inHand = s == held;
+            bool inHand = s == held, slungNade = s == wc.SlungForNade;
             if (inHand && wc.RifleSlung) continue;          // swimming: on his back on the sling (WeaponController.Sling)
-            bool away = inHand ? hang : OnHim(s);
+            // the grenade in his hands: the gun he let go of hangs on its sling across his chest, where his hands can find it
+            // again - never put away on his back, never gone (owner, 11 Dec 2026, the grenade brief: sling retention)
+            if (slungNade) inHand = true;
+            bool away = inHand ? hang || slungNade : OnHim(s);
             if (!away) { Back(g); if (!inHand && g.gameObject.activeSelf) g.gameObject.SetActive(false); if (inHand) Where[s] = InHand; continue; }
             if (!g.gameObject.activeSelf) g.gameObject.SetActive(true);
             var k = Keep(g);
             float thick = Mathf.Clamp(k.size.x, 0.03f, 0.14f) * 0.5f;
             if (inHand)
             {
-                // hanging on the two-point sling across his chest, muzzle down to his left
-                var along = (-U * 0.78f - R * 0.5f + F * 0.18f).normalized;
+                // hanging on the two-point sling across his chest, muzzle down to his left (for a grenade throw: at 45 deg, the
+                // muzzle well down and to the side, out of the throwing arm's way)
+                var along = slungNade ? (-U * 0.7f - R * 0.68f + F * 0.12f).normalized : (-U * 0.78f - R * 0.5f + F * 0.18f).normalized;
                 Lay(g, k, chest.position + F * (0.17f + thick) - U * 0.2f + R * 0.02f, along);
                 Where[s] = Hung;
             }
@@ -173,7 +177,7 @@ public class BodyGear : MonoBehaviour
             foreach (var r in holster.GetComponentsInChildren<Renderer>()) r.shadowCastingMode = cast;
         }
         var knife = wc.GunFor(2);
-        bool knifeAway = knife && held != 2;
+        bool knifeAway = knife && (held != 2 || wc.GrenadeInHand);          // (the grenade in the knife's hand: the knife in its sheath)
         if (mags) { mags.SetPositionAndRotation(chest.position + F * ChestOut + U * 0.045f, Quaternion.LookRotation(F, U)); foreach (var r in mags.GetComponentsInChildren<Renderer>()) r.shadowCastingMode = cast; }
         Vector3 sheathAt = chest.position + F * ChestOut + R * 0.105f + U * 0.15f;
         Vector3 kF = F, kU = U, kR = R;

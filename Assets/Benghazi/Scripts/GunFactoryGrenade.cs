@@ -13,6 +13,9 @@ using UnityEngine;
 // Built along +z and stood up on the node, so +y is the fuze end. Sizes in metres from the published drawings.
 public static partial class GunFactory
 {
+    /// <summary>For the last Grenade() built, in the returned node's own frame (the fuze along +z, the spoon on the +y side,
+    /// the ring off -x): the ring's middle, the spoon's lower end, the top of the fuze, the body's radius and its bottom.</summary>
+    public static Vector3 RingAt, SpoonTip; public static float FuzeTop, BodyR, BodyLow;
     static MeshPlan nadeYellow, nadeBand, nadeGrey, nadeOlive, nadeSteel, nadeFuze;
 
     static void InitNade()
@@ -90,21 +93,31 @@ public static partial class GunFactory
             });
         }
 
-        // the fuze: threaded into the top, its spoon pressed down the side, the pull ring and its pin
+        // the fuze: threaded into the top; the spoon pressed down the side and the pull ring with its pin are parts of their
+        // own (owner, 11 Dec 2026, the grenade brief): the ring comes off on the support hand's finger, the spoon flies off
+        // as the grenade leaves the hand
         float t0 = top;
         Emit(g, "nade fuze " + kind, nadeFuze, s =>
         {
             s.seg = 24;
             s.Rev(0, 0, t0 - 0.002f, 0f, t0 - 0.002f, 0.0098f, t0 + 0.004f, 0.0098f, t0 + 0.004f, 0.0084f, t0 + 0.019f, 0.0084f, t0 + 0.021f, 0.0062f, t0 + 0.023f, 0f);
-            // the spoon: over the top of the fuze and down the body, in the y direction
+        });
+        // the spoon: over the top of the fuze and down the body, in the y direction
+        Emit(g, "nade spoon " + kind, nadeFuze, s =>
+        {
             s.Slab(Band(P(t0 + 0.0215f, 0.0015f, t0 + 0.0215f, 0.0092f, t0 + 0.017f, 0.0118f, t0 + 0.004f, 0.0120f, t0 - 0.006f, side * 0.80f + 0.002f,
                 t0 - 0.030f, side + 0.0016f), 0.0016f), 0.0105f, 0.0005f, 1);
-            // the pin through the fuze and its ring standing off the side
+        }).gameObject.name = "Spoon";
+        // the pin through the fuze and its ring standing off the side (-x)
+        Emit(g, "nade ring " + kind, nadeFuze, s =>
+        {
             s.Cyl(new Vector3(-0.011f, 0, t0 + 0.012f), new Vector3(0.012f, 0, t0 + 0.012f), 0.0012f, 0.0002f, 8);
             s.At(new Vector3(-0.022f, 0, t0 + 0.012f), new Vector3(90f, 0, 0));
             s.seg = 20; s.Ring(0, 0, -0.0009f, 0.0112f, 0.0009f, 0.0112f, 0.0009f, 0.0094f, -0.0009f, 0.0094f);
             s.Home();
-        });
+        }).gameObject.name = "PinRing";
+        // where they are in the model node's own frame (g: the fuze along +z, the spoon on the +y side, the ring off -x)
+        RingAt = new Vector3(-0.022f, 0f, t0 + 0.012f); SpoonTip = new Vector3(0f, side + 0.0016f, t0 - 0.030f); FuzeTop = t0 + 0.023f; BodyR = side; BodyLow = kind == 0 ? -0.0322f : kind == 1 ? -0.068f : -0.060f;
         return g;
     }
 
@@ -119,5 +132,7 @@ public static partial class GunFactory
         holder.localScale = new Vector3(1f / Mathf.Max(s.x, 1e-4f), 1f / Mathf.Max(s.y, 1e-4f), 1f / Mathf.Max(s.z, 1e-4f));
         var m = Grenade(holder, kind);
         foreach (var r in m.GetComponentsInChildren<Renderer>()) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+        // thrown: the pin is out and the spoon has flown off (GrenadeThrow)
+        foreach (var n in new[] { "Spoon", "PinRing" }) { var t = m.Find(n); if (t) t.gameObject.SetActive(false); }
     }
 }

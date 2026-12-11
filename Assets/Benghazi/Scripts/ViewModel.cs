@@ -2070,21 +2070,159 @@ public class ViewModel : MonoBehaviour
 
     // A grenade in the knife hand instead of the knife (kind 0 frag, 1 stun, 2 smoke; -1 the knife again)
     Transform nadeShown; int nadeKind = -1;
+    // THE GRENADE IN THE HAND, THROUGH HIS OWN EYES (owner, 11 Dec 2026, the grenade brief). GrenadeThrow keeps the time
+    // (draw, pin, held, release, follow-through); here the throwing hand is put where that moment has it and closed round
+    // the grenade - the M67 in the four fingers with the thumb down on the spoon, the M84 and M18 cans gripped like a can
+    // with the top third and the fuze standing out of the fist above the index finger, the thumb on the spoon. The pull
+    // ring is turned to the other hand; that hand's index finger goes into it, twists and pulls, and the ring stays on the
+    // finger. Held overarm the other arm points at the target; underarm the hand is low by the hip. From the left shoulder
+    // it is the mirror: the left hand throws.
+    Transform nadeModel, nadeRing; bool nadeRingOff; Vector3 nadeRingAt; int nadeSide = 1; float nadeR, nadeLow, nadeTop;
+    Vector3 supLocal = new Vector3(-0.12f, -0.42f, 0.22f); Quaternion supRotLocal = Quaternion.identity; float supInit;
+    public static string NadeDebug = "";
+    public int NadeSide => nadeKind >= 0 ? nadeSide : (leftShoulder ? -1 : 1);
+    public Transform NadeModel => nadeModel; public Transform NadeRing => nadeRing; public bool NadeRingOnFinger => nadeRingOff;
+    struct NK { public float u; public Vector3 p, r; public NK(float u, Vector3 p, Vector3 r) { this.u = u; this.p = p; this.r = r; } }
+    static void NEval(NK[] k, float u, out Vector3 p, out Vector3 r)
+    {
+        p = k[0].p; r = k[0].r; if (u <= k[0].u) return;
+        for (int i = 0; i < k.Length - 1; i++)
+            if (u <= k[i + 1].u) { float t = Mathf.SmoothStep(0, 1, (u - k[i].u) / Mathf.Max(1e-4f, k[i + 1].u - k[i].u)); p = Vector3.Lerp(k[i].p, k[i + 1].p, t); r = Vector3.Lerp(k[i].r, k[i + 1].r, t); return; }
+        p = k[k.Length - 1].p; r = k[k.Length - 1].r;
+    }
+    // the throwing hand (camera space, right-handed; mirrored from the left shoulder): where the grenade is at each moment
+    static readonly Vector3 NReadyP = new(0.12f, -0.17f, 0.34f), NReadyR = new(-18f, -10f, -14f);
+    static readonly NK[] NDraw = { new(0, new(0.17f, -0.44f, 0.2f), new(15f, -10f, -32f)), new(1, NReadyP, NReadyR) };
+    static readonly NK[] NPin = { new(0, NReadyP, NReadyR), new(0.3f, new(0.075f, -0.16f, 0.33f), new(-8f, -30f, -8f)), new(0.75f, new(0.08f, -0.16f, 0.33f), new(-8f, -34f, -8f)), new(1, new(0.1f, -0.15f, 0.32f), new(-12f, -22f, -10f)) };
+    static readonly Vector3 NOverP = new(0.25f, -0.01f, 0.13f), NOverR = new(-72f, -6f, 12f), NUnderP = new(0.17f, -0.205f, 0.31f), NUnderR = new(26f, -12f, -24f);          // (low by the hip, but its top and the fuze in the bottom of the picture)
+    static readonly NK[] NRelOver = { new(0, NOverP, NOverR), new(0.45f, new(0.12f, -0.04f, 0.5f), new(8f, -10f, -8f)), new(1, new(0.0f, -0.24f, 0.46f), new(42f, -10f, -20f)) };
+    static readonly NK[] NRelUnder = { new(0, NUnderP, NUnderR), new(0.45f, new(0.1f, -0.2f, 0.52f), new(-38f, -10f, -10f)), new(1, new(0.06f, -0.03f, 0.56f), new(-68f, -10f, -10f)) };
+    float holdBlend; Vector3 lastNadeP, lastNadeR;
+    void NadeHold(ref Vector3 pos, ref Vector3 rot, float dt)
+    {
+        var gt = GrenadeThrow.Me; if (!gt) return;
+        Vector3 p = NReadyP, r = NReadyR; bool under = gt.under;
+        switch (gt.phase)
+        {
+            case GrenadeThrow.Phase.Draw: NEval(NDraw, gt.U, out p, out r); holdBlend = 0; break;
+            case GrenadeThrow.Phase.Pin: NEval(NPin, gt.U, out p, out r); holdBlend = 0; break;
+            case GrenadeThrow.Phase.Hold:
+                holdBlend = Mathf.MoveTowards(holdBlend, 1, dt / 0.2f); float hb = Mathf.SmoothStep(0, 1, holdBlend);
+                NEval(NPin, 1, out var p0, out var r0);
+                p = Vector3.Lerp(p0, under ? NUnderP : NOverP, hb); r = Vector3.Lerp(r0, under ? NUnderR : NOverR, hb);
+                // (held a while: the arm breathes a little, cocked)
+                p.y += Mathf.Sin(Time.time * 1.7f) * 0.004f * hb; break;
+            case GrenadeThrow.Phase.Release:
+                {
+                    // from wherever the hold had got to (a click: straight from the pin) through the release point
+                    var k = under ? NRelUnder : NRelOver; NEval(k, gt.U, out p, out r);
+                    if (holdBlend < 0.99f) { NEval(NPin, 1, out var p1, out var r1); float w0 = (1 - holdBlend) * (1 - Mathf.SmoothStep(0, 1, gt.U / 0.45f)); p = Vector3.Lerp(p, p1, w0 * 0.6f); r = Vector3.Lerp(r, r1, w0 * 0.6f); }
+                    break;
+                }
+            case GrenadeThrow.Phase.Follow: case GrenadeThrow.Phase.ReGrip:
+                { var k = under ? NRelUnder : NRelOver; NEval(k, 1, out p, out r); float f = gt.U; p = Vector3.Lerp(p, new Vector3(0.05f, -0.46f, 0.34f), f * 0.7f); break; }
+        }
+        lastNadeP = p; lastNadeR = r;
+        var hp = HipPos[Knife]; var hr = HipRot[Knife]; float s = nadeSide;
+        pos += new Vector3(p.x * s - hp.x, p.y - hp.y, p.z - hp.z); rot += new Vector3(r.x - hr.x, r.y * s - hr.y, r.z * s - hr.z);
+    }
+    bool NadeArms(Transform ct, float dt)
+    {
+        var gt = GrenadeThrow.Me; if (!gt || !arms) return false;
+        int th = nadeSide > 0 ? 0 : 1, sh = 1 - th; float s = nadeSide;
+        arm[0][0].localScale = arm[1][0].localScale = Vector3.one;
+        var hf = holder[Knife]; Vector3 hfF = hf.forward, hfU = hf.up, hfR = hf.right * s;
+        // (fingers across to the other side, the index on top: the back of the hand to the eye, the fingers round the far side
+        //  of the grenade and its fuze standing above the index finger - as a man sees his own hand holding one)
+        Vector3 kf = -hfR * 0.9f + hfF * 0.25f, ka = hfU * 0.95f - hfF * 0.1f;
+        // the throwing hand, closed round the grenade (a can: as a handle across the fist; the M67: the four fingers round
+        // a ball, a little open). The thumb half way to the cap: down the side of the fuze, on the spoon.
+        float sc = nadeShown ? nadeShown.localScale.x : 1f, R = nadeR * sc * (nadeKind == 0 ? 0.92f : 1f);
+        bool release = gt.phase == GrenadeThrow.Phase.Release && gt.U >= GrenadeThrow.ReleaseAt || gt.phase == GrenadeThrow.Phase.Follow || gt.phase == GrenadeThrow.Phase.ReGrip;
+        float open = release ? Mathf.Clamp01(0.5f + (gt.phase == GrenadeThrow.Phase.Release ? (gt.U - GrenadeThrow.ReleaseAt) * 2f : 0.6f)) : nadeKind == 0 ? 0.12f : 0f;
+        Place(th, new Grip { wrist = hf.position - kf.normalized * 0.07f, rot = Basis(kf, ka), pole = -ct.up + ct.right * (0.7f * s) - ct.forward * 0.2f });
+        if (midH[th] && idxH[th] && litH[th] && KnifeFist(th, Mathf.Max(0.012f, R - 0.006f), open, 0.55f, out var axisAt, out var toIndex, out var knuckles))
+        {
+            // the grenade's frame: the fuze along the fist out of the index side, the spoon to the palm, the ring to the other hand
+            var toPalm = Vector3.ProjectOnPlane(midH[th].position - axisAt, toIndex); if (toPalm.sqrMagnitude < 1e-8f) toPalm = -knuckles;
+            var q = Quaternion.LookRotation(toIndex, toPalm.normalized);
+            var ringDir = q * Vector3.left; var toSup = arm[sh][0].position - axisAt;
+            float mir = Vector3.Dot(ringDir, toSup) >= 0 ? 1f : -1f;
+            // a can stands its top third out of the fist above the index finger; the ball sits in the middle of it
+            float along = nadeKind == 0 ? 0.004f : 0.036f - (nadeTop - 0.006f - (nadeTop - 0.023f - nadeLow) / 3f) * sc;
+            if (!release || gt.phase == GrenadeThrow.Phase.Release)
+            {
+                nadeModel.SetPositionAndRotation(axisAt + toIndex * along, q);
+                nadeModel.localScale = new Vector3(mir, 1, 1);
+            }
+        }
+        // the other hand: rest at the chest, into the ring, the twist and the pull, the arm out at the target, back in
+        var lp = new Vector3(-0.12f * s, -0.42f, 0.22f); var fingersL = new Vector3(0.6f * s, 0.1f, 1f); float ci = 0.5f, cm = 0.6f, cr = 0.65f, cl = 0.7f, ct0 = 0.4f;
+        Vector3 ringW = nadeRing ? nadeRing.position : hf.position;
+        if (gt.phase == GrenadeThrow.Phase.Pin && nadeRing && !nadeRingOff)
+        {
+            float u = gt.U;
+            var ringL = ct.InverseTransformPoint(ringW);
+            var reach = ringL - Vector3.Normalize(new Vector3(0.75f * s, 0.15f, 0.5f)) * 0.085f;          // the wrist, the index finger's length back from the ring
+            lp = Vector3.Lerp(new Vector3(-0.1f * s, -0.3f, 0.28f), reach, Mathf.SmoothStep(0, 1, u / 0.3f));
+            fingersL = new Vector3(0.75f * s, 0.15f, 0.5f); ci = Mathf.Lerp(0.1f, 0.75f, Mathf.SmoothStep(0, 1, (u - 0.25f) / 0.12f)); cm = 0.8f; cr = 0.85f; cl = 0.9f; ct0 = 0.6f;
+        }
+        else if (gt.phase == GrenadeThrow.Phase.Pin || gt.phase == GrenadeThrow.Phase.Hold || gt.phase == GrenadeThrow.Phase.Release && gt.U < 0.3f)
+        {
+            // the pull carried on away from the grenade, the ring on the finger; then the arm out at the target (overarm),
+            // or out a little to the side for balance (underarm)
+            bool hold = gt.phase != GrenadeThrow.Phase.Pin; float hb = hold ? Mathf.SmoothStep(0, 1, Mathf.Min(1f, holdBlend)) : 0f;
+            var pulled = new Vector3(-0.05f * s, -0.2f, 0.3f);
+            var point = gt.under ? new Vector3(-0.24f * s, -0.26f, 0.36f) : new Vector3(-0.1f * s, -0.1f, 0.48f);
+            lp = Vector3.Lerp(pulled, point, hb);
+            fingersL = Vector3.Lerp(new Vector3(-0.4f * s, 0f, 1f), gt.under ? new Vector3(-0.3f * s, -0.3f, 1f) : new Vector3(0.05f * s, 0.05f, 1f), hb);
+            ci = Mathf.Lerp(0.75f, gt.under ? 0.25f : 0.12f, hb); cm = Mathf.Lerp(0.8f, 0.85f, hb); cr = 0.88f; cl = 0.9f; ct0 = 0.55f;
+        }
+        else if (gt.phase == GrenadeThrow.Phase.Release || gt.phase == GrenadeThrow.Phase.Follow)
+        {
+            // the arm pulled back down to the chest as the throwing arm comes over: the two arms are a lever
+            lp = new Vector3(-0.1f * s, -0.4f, 0.2f); fingersL = new Vector3(0.3f * s, -0.2f, 1f); ci = 0.7f; cm = 0.8f; cr = 0.85f; cl = 0.9f; ct0 = 0.5f;
+        }
+        float kS = supInit < 0.5f ? 1f : 1 - Mathf.Exp(-(gt.phase == GrenadeThrow.Phase.Pin ? 26f : 16f) * dt); supInit = 1;
+        supLocal = Vector3.Lerp(supLocal, lp, kS);
+        var fW = ct.TransformDirection(fingersL.normalized);
+        var acrossW = ct.TransformDirection(new Vector3(0f, 1f, -0.25f).normalized);
+        if (gt.phase == GrenadeThrow.Phase.Pin && !nadeRingOff) acrossW = Quaternion.AngleAxis(-80f * s * Mathf.SmoothStep(0, 1, (gt.U - 0.34f) / 0.18f), fW) * acrossW;      // the quarter-turn twist of the ring
+        Place(sh, new Grip { wrist = ct.TransformPoint(supLocal), rot = Basis(fW, acrossW), pole = -ct.up - ct.right * (0.6f * s) - ct.forward * 0.1f, i = ci, m = cm, r = cr, l = cl, t = ct0, support = true });
+        // the twist (a quarter turn of the ring) and the pull: once it is out the ring goes with the finger
+        var fingerTip = fing[sh][0][2] ? fing[sh][0][2] : fing[sh][0][1];
+        if (nadeRing && !nadeRingOff && gt.pinOut && fingerTip)
+        {
+            var at = nadeModel.TransformPoint(nadeRingAt);
+            nadeRing.SetParent(fingerTip, true); nadeRingOff = true;
+            nadeRing.position += fingerTip.position - at;          // the ring round the finger, the pin hanging from it
+        }
+        NadeDebug = $"phase {gt.phase} u {gt.U:F2} under {gt.under} side {s} ring {(nadeRingOff ? "on the finger" : "on the grenade")} ring-to-index {(nadeRing && fingerTip ? Vector3.Distance(nadeRing.position, fingerTip.position) * 1000f : -1):F0} mm";
+        return true;
+    }
     /// <summary>The grenade has left the hand (thrown): hide it until the next one is taken out.</summary>
-    public void GrenadeReleased(bool gone) { if (nadeShown) nadeShown.gameObject.SetActive(!gone); }
+    public void GrenadeReleased(bool gone)
+    {
+        // the next one out of the pouch: a whole grenade again (the last one's ring is still on the other hand's finger)
+        if (!gone && nadeKind >= 0 && (nadeRingOff || !nadeShown)) { int k = nadeKind; nadeKind = -1; GrenadeInHand(k); return; }
+        if (nadeShown) nadeShown.gameObject.SetActive(!gone);
+    }
     public void GrenadeInHand(int kind)
     {
         if (!holder[Knife] || kind == nadeKind) return;
         nadeKind = kind;
         if (nadeShown) { Destroy(nadeShown.gameObject); nadeShown = null; }
+        if (nadeRing) { Destroy(nadeRing.gameObject); nadeRing = null; } nadeRingOff = false; nadeModel = null;
+        nadeSide = leftShoulder ? -1 : 1;           // (from the left shoulder the left hand throws: the whole of it in the mirror)
         if (model[Knife]) model[Knife].gameObject.SetActive(kind < 0);
         if (kind < 0) return;
         nadeShown = new GameObject("Grenade in hand").transform; nadeShown.SetParent(holder[Knife], false);
         // seen this close, at the real size it read as a table-tennis ball in the fist: the frag is drawn the size of
         // the palm or a little more; the stun and smoke cans are long and stand a quarter out above the fingers
         nadeShown.localPosition = kind == 0 ? new Vector3(0f, 0.016f, 0.020f) : new Vector3(0f, 0.034f, 0.018f);
-        nadeShown.localScale = Vector3.one * (kind == 0 ? 1.5f : 1.35f);
-        GunFactory.Grenade(nadeShown, kind);
+        nadeShown.localScale = Vector3.one * (kind == 0 ? 1.22f : 1.12f);          // (11 Dec 2026: 1.5 hid the whole hand behind a melon)
+        nadeModel = GunFactory.Grenade(nadeShown, kind);
+        nadeRing = nadeModel.Find("PinRing"); nadeRingAt = GunFactory.RingAt; nadeR = GunFactory.BodyR; nadeLow = GunFactory.BodyLow; nadeTop = GunFactory.FuzeTop;
         int layer = holder[Knife].gameObject.layer;
         foreach (var t in nadeShown.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = layer;
         foreach (var r in nadeShown.GetComponentsInChildren<Renderer>(true)) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
@@ -2362,6 +2500,7 @@ public class ViewModel : MonoBehaviour
             float s = knifeAnim.side, z = knifeSize;
             pos += new Vector3(p.x * s, p.y, p.z) * z; rot += new Vector3(r.x, r.y * s, r.z * s) * z;
         }
+        if (w == Knife && nadeKind >= 0 && nadeModel) NadeHold(ref pos, ref rot, dt);
         if (switching)
         {
             float t = (Time.time - switchStart) / (raising ? (fastSwitch ? 0.14f : 0.3f) : (fastSwitch ? 0.08f : 0.17f));
@@ -3560,6 +3699,7 @@ public class ViewModel : MonoBehaviour
         //  are in the world now, all the time: with the butt in the shoulder and the gun seen through its own camera the
         //  hand on the grip is under the receiver, and on the sights the support fingers stop on the far side of the wood,
         //  under the line - FingersOverSights measures it, the test reads it)
+        if (w == Knife && nadeKind >= 0 && nadeModel && NadeArms(ct, dt)) return;
         if (w == Knife)
         {
             // the knife: a closed fist placed where the knife animation puts the knife; then the knife is put
