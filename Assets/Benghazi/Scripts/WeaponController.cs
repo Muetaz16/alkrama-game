@@ -283,16 +283,38 @@ public class WeaponController : MonoBehaviour
         // a round being loaded has already left the pack
         int inPack = Mathf.Clamp(w.reserve - (reloading && current == 4 && vm && vm.LauncherRoundOut ? 1 : 0), 0, RpgSpare);
         for (int i = 0; i < RpgSpare; i++) if (packRounds[i] && packRounds[i].gameObject.activeSelf != (i < inPack)) packRounds[i].gameObject.SetActive(i < inPack);
-        // On the shoulder (third person and the shadow): the tube lies on the right shoulder with the heat guard against
-        // the cheek, grips under it in front of the chest, the warhead out ahead - not held out in the hands like a rifle
+        PoseLauncher();
+    }
+
+    // On the shoulder (third person and the shadow): the tube lies on the right shoulder with the heat guard against
+    // the cheek, grips under it in front of the chest, the warhead out ahead - not held out in the hands like a rifle.
+    // Run here and again by PlayerBodyPose after it has posed his arms and back (the tube is the right hand's child: laid
+    // here alone, the back's bend for the pitch carried it 14-21 deg off the aim looking up or down; owner, Dec 2026).
+    public bool LauncherPosed { get; private set; }
+    public void PoseLauncher()
+    {
+        LauncherPosed = false;
         if (launcher && launcher.gameObject.activeSelf && !slung && anim && VmSlot(current) == 3 && !(gear && gear.hang))
         {
+            LauncherPosed = true;
             var sh = anim.GetBoneTransform(HumanBodyBones.RightUpperArm); var head = anim.GetBoneTransform(HumanBodyBones.Head);
             if (sh)
             {
                 var aim = Quaternion.Euler(camRig.pitch * 0.6f, transform.eulerAngles.y, 0);
                 var top = sh.position + Vector3.up * 0.085f - transform.right * 0.045f;
                 if (head) top.y = Mathf.Min(top.y, head.position.y - 0.07f);
+                // over the shoulder the tube is laid on the shared aim point (owner, Dec 2026, the TPS-aim brief: it took 60 % of the
+                // camera's pitch along his feet, not his eyes - the rocket left the tube on a line of its own); twice, the
+                // muzzle moves as the tube turns about the shoulder
+                if (!camRig.firstPerson && TpsAimRay(out var ro, out var rd, out var rdist))
+                {
+                    var at = ro + rd * rdist; var mzL = new Vector3(0, -0.035f, RpgModel.MuzzleZ + 0.02f) - RpgModel.Shoulder;
+                    for (int it = 0; it < 3; it++)
+                    {
+                        var d = at - (top + aim * mzL);
+                        if (d.sqrMagnitude > 1e-4f) aim = Quaternion.LookRotation(d.normalized, Vector3.up);
+                    }
+                }
                 launcher.SetPositionAndRotation(top - aim * RpgModel.Shoulder + aim * new Vector3(0, -0.035f, 0), aim);
             }
         }
@@ -332,6 +354,7 @@ public class WeaponController : MonoBehaviour
         }
         if (Time.unscaledTime - GameStart.MenuClosedUnscaledAt < 0.22f) fireHeld = false;
         if (frozen || player.Swimming) { fireHeld = aimHeld = reloadPressed = quickKnife = false; switchTo = -1; }      // both hands are busy in the water
+        player.combatHold = (aimHeld || fireHeld) && current != 2;        // (the body squares up to the aim: PlayerController)
         if (toggleView) { if (scopeFp) scopeFp = false; else SetView(!camRig.firstPerson); toggleView = false; }
         // I: look the rifle over (first person, the rifle, nothing going on); anything that needs the rifle stops it
         if (inspectPressed && current == 0 && camRig.firstPerson && !reloading && !vm.Busy && !player.Sprinting && !aimHeld && !fireHeld) vm.Inspect();
@@ -424,7 +447,9 @@ public class WeaponController : MonoBehaviour
             if ((fireHeld || aimHeld) && !vm.KnifeBusy && Time.time >= nextShot && quickFrom < 0) Knife(aimHeld && !fireHeld);
             fireHeld = false;
         }
-        else if (fireHeld && ready && !(PlayerBodyPose.ShoulderChanging && !camRig.firstPerson))      // (no shot while the rifle is between the shoulders)
+        // (over the shoulder the first round waits the one frame the barrel takes to come off the low ready's dip onto the aim
+        //  point - fired at once it left the muzzle 2.2 deg off the bore; owner, Dec 2026, the TPS-aim brief)
+        else if (fireHeld && ready && !(PlayerBodyPose.ShoulderChanging && !camRig.firstPerson) && !(!camRig.firstPerson && PlayerBodyPose.DroopNow > 0.3f && W.mag > 0))      // (no shot while the rifle is between the shoulders)
         {
             if (W.mag <= 0) { CombatAudio.DryFire(); nextShot = Time.time + 0.3f; if (W.reserve > 0) StartReload(); }
             else { Fire(); nextShot = Time.time + 60f / W.rpm; }
@@ -604,6 +629,23 @@ public class WeaponController : MonoBehaviour
         if (k != null && k.xKey.wasPressedThisFrame) supportShoulder = !supportShoulder;
     }
 
+    public static Vector3 ShotFrom, ShotLine; public static int ShotAt = -1;
+    // The one aim point over the shoulder (owner, Dec 2026, the TPS-aim brief): what the middle of the screen is on, him left
+    // out, never nearer than 3 m from the camera nor than 0.3 m past the muzzle (0.75 left a long rifle 1.9 deg off looking down at the ground 4 m off). PlayerBodyPose lays the barrel on it and
+    // Fire sends the round there from the muzzle, so the tracer leaves the gun and ends under the crosshair.
+    public const float MinAimDist = 3f;
+    public bool TpsAimRay(out Vector3 origin, out Vector3 dir, out float dist)
+    {
+        origin = dir = default; dist = 0f;
+        if (!cam || !camRig || camRig.firstPerson) return false;
+        var ray = cam.ViewportPointToRay(new Vector3(0.5f, 0.5f)); origin = ray.origin; dir = ray.direction;
+        float range = Mathf.Max(50f, W.range);
+        dist = RayNotSelf(origin, dir, range, out var h) ? h.distance : range;
+        var g = handGun[VmSlot(current)]; var m = g ? GunFactory.Find(g, "Muzzle") : null;
+        float past = m ? Vector3.Dot(m.position - origin, dir) + 0.3f : 0f;
+        dist = Mathf.Max(dist, MinAimDist, past);
+        return true;
+    }
     // where the crosshair points, from the camera
     Vector3 AimPoint(out bool hitSomething)
     {
@@ -627,12 +669,14 @@ public class WeaponController : MonoBehaviour
         if (!camRig.firstPerson)
         {
             var mz = Muzzle(); var body = transform.position + Vector3.up * 1.35f;
-            float far = RayNotSelf(origin, aimDir, W.range, out var th) ? th.distance : zero;
-            float conv = Mathf.Max(far, Vector3.Dot(mz - origin, aimDir) + 3.5f);
+            // (to the shared aim point: it was 3.5 m past the muzzle at the nearest, and looking down at the ground 4 m off the
+            // round went 5-7 deg past the crosshair)
+            if (!TpsAimRay(out _, out _, out var conv)) conv = Mathf.Max(zero, Vector3.Dot(mz - origin, aimDir) + 3.5f);
             start = mz; dir = ((origin + aimDir * conv) - mz).normalized;
             // the muzzle through a wall he stands against: the round meets the wall
             if (RayNotSelf(body, mz - body, Vector3.Distance(body, mz), out var wh)) start = wh.point - (mz - body).normalized * 0.03f;
         }
+        ShotFrom = start; ShotLine = dir; ShotAt = Time.frameCount;      // (for the aim probe: the round's own line, before the zero's lift and the spread)
         float tz = zero / v; float lift = Mathf.Atan2(0.5f * 9.81f * tz * tz, zero) * Mathf.Rad2Deg;
         dir = Quaternion.AngleAxis(-lift, ct.right) * dir;
         // spread: a still, aimed first round goes where the sights are; moving, firing long bursts, a racing

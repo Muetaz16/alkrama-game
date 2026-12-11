@@ -73,20 +73,48 @@ public static class ArmProbe
             Vector3 nOut = (outDir - u * Vector3.Dot(outDir, u)).normalized, nBack = Vector3.ProjectOnPlane(-man.transform.forward, u).normalized, nFront = -nBack;
             var sb = new System.Text.StringBuilder($"   {pose} {side}: upper arm {L * 100:F1} cm; outer / back / front from the axis (mm):");
             var o = new float[Slices.Length]; var bk = new float[Slices.Length]; var where = new string[Slices.Length];
+            // the slice is cut through the triangles, not read off the vertices: on the outer line the mesh has a vertex every
+            // 1-2 cm, so a slice between two read 15 mm short - a groove that is not on the surface (a triangle's edge runs
+            // straight between them)
+            var tri = body.sharedMesh.triangles;
+            (float o, float b, float f, int i) Cut(float t0)
+            {
+                float bo = -1, bb = -1, bf = -1; int bi = -1; float h = t0 * L;
+                for (int k = 0; k < tri.Length; k += 3)
+                {
+                    int i0 = tri[k], i1 = tri[k + 1], i2 = tri[k + 2];
+                    if (Share(bw[i0]) + Share(bw[i1]) + Share(bw[i2]) < 1.5f) continue;
+                    float h0 = Vector3.Dot(w[i0] - S, u) - h, h1 = Vector3.Dot(w[i1] - S, u) - h, h2 = Vector3.Dot(w[i2] - S, u) - h;
+                    if ((h0 > 0 && h1 > 0 && h2 > 0) || (h0 < 0 && h1 < 0 && h2 < 0)) continue;
+                    foreach (var (pa, pb, ha, hb) in new[] { (i0, i1, h0, h1), (i1, i2, h1, h2), (i2, i0, h2, h0) })
+                    {
+                        if ((ha > 0) == (hb > 0) && ha != 0) continue;
+                        var q = Vector3.Lerp(w[pa], w[pb], Mathf.Abs(ha - hb) < 1e-9f ? 0f : ha / (ha - hb));
+                        var r = q - S - u * h; if (r.magnitude > 0.13f) continue;
+                        float a = Vector3.Dot(r, nOut); if (a > bo) { bo = a; bi = pa; }
+                        bb = Mathf.Max(bb, Vector3.Dot(r, nBack)); bf = Mathf.Max(bf, Vector3.Dot(r, nFront));
+                    }
+                }
+                return (bo, bb, bf, bi);
+            }
             for (int k = 0; k < Slices.Length; k++)
             {
-                float bo = -1, bb = -1, bf = -1; int bi = -1;
-                for (int i = 0; i < w.Length; i++)
-                {
-                    if (Share(bw[i]) < 0.5f) continue;
-                    var d = w[i] - S; float t = Vector3.Dot(d, u) / L; if (Mathf.Abs(t - Slices[k]) > 0.025f) continue;
-                    var r = d - u * (t * L); if (r.magnitude > 0.13f) continue;
-                    float a = Vector3.Dot(r, nOut); if (a > bo) { bo = a; bi = i; }
-                    bb = Mathf.Max(bb, Vector3.Dot(r, nBack)); bf = Mathf.Max(bf, Vector3.Dot(r, nFront));
-                }
+                var (bo, bb, bf, bi) = Cut(Slices[k]);
                 o[k] = bo; bk[k] = bb; where[k] = bi >= 0 ? $"uv({uv[bi].x:F3},{uv[bi].y:F3})" : "-";
                 sb.Append($" {Slices[k]:F2}: {bo * 1000:F0}/{bb * 1000:F0}/{bf * 1000:F0}");
             }
+            // every centimetre of t from the cap to past the middle: the outline, its biggest rise under the deltoid (a lump)
+            // and its deepest dip under both its neighbours (a groove)
+            var fine = new List<float>(); for (float t0 = 0.10f; t0 <= 0.605f; t0 += 0.01f) fine.Add(Cut(t0).o);
+            float rise = 0, dip = 0; float tr = 0, td = 0;
+            for (int j = 0; j < fine.Count; j++)
+            {
+                float t0 = 0.10f + 0.01f * j; if (t0 < 0.17f) continue;
+                float peak = fine.Take(j).Skip(5).DefaultIfEmpty(0).Max(); if (fine[j] - peak > rise) { rise = fine[j] - peak; tr = t0; }
+                float before = fine.Skip(Mathf.Max(0, j - 6)).Take(Mathf.Min(6, j)).DefaultIfEmpty(0).Max(), after = fine.Skip(j + 1).Take(6).DefaultIfEmpty(0).Max();
+                float d = Mathf.Min(before, after) - fine[j]; if (d > dip) { dip = d; td = t0; }
+            }
+            log.WriteLine($"   {pose} {side}: the outline every 0.01 from 0.10: {string.Join(" ", fine.Select(x => (x * 1000).ToString("F0")))}; rising over the deltoid {rise * 1000:F1} mm at {tr:F2}; the deepest groove {dip * 1000:F1} mm at {td:F2}");
             log.WriteLine(sb.ToString());
             float del = Mathf.Max(o[1], o[2] * 0f), delB = bk[1];
             var lower = Enumerable.Range(0, Slices.Length).Where(k => Slices[k] >= 0.22f && Slices[k] <= 0.55f).ToArray();

@@ -289,9 +289,14 @@ public static class HeroHeads
         // ---- the seam: the last 3.5 cm of the neck brought to the body's own neck at that height and angle (+2 mm, over it)
         const float Band = 0.035f; const int Bins = 32; float gapSum = 0; int gapN = 0;
         var neckPts = Enumerable.Range(0, b.v.Length).Where(i => b.v[i].y > b.cutY - 0.01f && b.v[i].y < b.cutY + Band + 0.01f && b.W(i, b.headBone) + b.W(i, b.neckBone) > 0.3f).ToArray();
+        // (what of the band stands off the body's neck - the source's own shirt at the neckline, painted skin: the strips seen
+        // over the collar at the nape, their edge cut in steps - is taken away below the collar's top: a point there with no
+        // neck of the body under it, or more than 12 mm outside it, takes its triangles with it)
+        var flare = new bool[nP.Count];
         for (int i = 0; i < nP.Count; i++)
         {
             var p = nP[i]; if (p.y > b.cutY + Band) continue;
+            if (p.y < b.collarTop + 0.004f) flare[i] = true;            // (cleared below where the body's neck is under it, close)
             var c = new Vector3(b.neckC.x, p.y, b.neckC.z); var off = p - c; off.y = 0; float rad = off.magnitude; if (rad < 1e-4f) continue;
             float a = Mathf.Atan2(off.x, off.z);
             // the body's neck at this height, this side: the farthest of its points within 6 mm up or down and 1/32 of a turn round
@@ -302,10 +307,18 @@ public static class HeroHeads
                 br = Mathf.Max(br, qo.magnitude);
             }
             if (br <= 0) continue;
+            if (rad <= br + 0.012f) flare[i] = false;
             float t = 1f - Mathf.Clamp01((p.y - b.cutY) / Band); t = t * t * (3 - 2 * t);
             float target = br + 0.002f; gapSum += Mathf.Abs(rad - target); gapN++;
             nP[i] = c + off / rad * Mathf.Lerp(rad, target, t);
         }
+        int trimmed = 0;
+        {
+            var kt = new List<int>();
+            for (int t = 0; t < nT.Length; t += 3) { if (flare[nT[t]] || flare[nT[t + 1]] || flare[nT[t + 2]]) { trimmed++; continue; } kt.Add(nT[t]); kt.Add(nT[t + 1]); kt.Add(nT[t + 2]); }
+            nT = kt.ToArray();
+        }
+        Debug.Log($"[hero heads] {key}: {trimmed} triangles of the shirt's band off his neck taken away under the collar");
         // ---- skin weights: the nearest point of the body's own head and neck (above the collar's foot)
         var near = Enumerable.Range(0, b.v.Length).Where(i => b.v[i].y > b.cutY - 0.05f && Mathf.Abs(b.v[i].x - b.neckC.x) < 0.2f && b.W(i, b.headBone) + b.W(i, b.neckBone) > 0.05f).ToArray();
         var grid = new Dictionary<Vector3Int, List<int>>(); const float G = 0.03f;

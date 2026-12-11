@@ -17,6 +17,8 @@ src, out = argv[0], argv[1]; keys = argv[2:]
 os.makedirs(out, exist_ok=True)
 files = sorted(f[:-4] for f in os.listdir(src) if f.endswith('.glb') and (not keys or f[:-4] in keys))
 TARGET_TRIS = 14000
+FACE_GUARD = {'legend_02'}        # heads whose face the plain decimation leaves nothing of
+GUARD_OVER = 1.1                   # ... allowed this much over the budget: the face whole, the curls cut (1.4 left him at 18.9K in the game, over the 16K of the heroes check)
 
 def srgb_to_lin(c): return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
 def lin_to_lab(r, g, b):
@@ -177,14 +179,94 @@ for key in files:
     bm.to_mesh(me); bm.free()
     t1 = sum(len(p.vertices) - 2 for p in me.polygons)
     if t1 > TARGET_TRIS:
-        dm = ob.modifiers.new('dec', 'DECIMATE'); dm.ratio = TARGET_TRIS / t1; dm.use_collapse_triangulate = True
-        bpy.ops.object.modifier_apply(modifier=dm.name)
+        # (a head whose curls would take the whole budget - legend_02: 0 points left round the nose - keeps his face: the
+        # points within 0.45 of a unit of the nose tip, in front, are held out of the collapse (a vertex group, weight 0
+        # there, 1 elsewhere, a soft step between), the hair and the back of the head take the cut; then the whole once
+        # more, up to three rounds, to the budget or a little over it - the face is never cut)
+        guard = key in FACE_GUARD
+        if guard:
+            print(f"[heads] {key}: before the cut {t1} triangles, {sum(1 for v in me.vertices if (v.co - nose).length < unit * 0.35)} points round the nose", flush=True)
+            # (what is skin is told by the albedo under the point: not dark, warmer red than blue - the face, the ears, the
+            # neck; the curls and the beard are dark. Skin within 1.8 units of the nose is held - the face, the ears, the neck all
+            # round; held to 1.1 in front only, the round of curls took his neck down to slivers - all else is cut)
+            skinpt = set()
+            if alb:
+                sm2 = alb.copy(); sm2.scale(512, 512); W2, H2 = sm2.size; px2 = sm2.pixels[:]; bpy.data.images.remove(sm2)
+                uvd = me.uv_layers.active.data
+                for p in me.polygons:
+                    for li, vi in zip(p.loop_indices, p.vertices):
+                        uu, vv = uvd[li].uv; k = (int(vv % 1 * H2) * W2 + int(uu % 1 * W2)) * 4
+                        r, g, bb = px2[k], px2[k + 1], px2[k + 2]
+                        if max(r, g, bb) > 0.16 and r > bb: skinpt.add(vi)
+            # (his nape stands 0.54-1.2 units behind the neck's middle at its narrowest: held out to 1.2 behind, 0.7 of the neck's width in front)
+            vg = ob.vertex_groups.new(name='cut')
+            held = 0
+            for v in me.vertices:
+                d = (v.co - nose).length / unit
+                front = v.co.y < nose.y + unit * 0.9
+                wgt = 1.0
+                if front and d < 0.45: wgt = 0.0
+                elif neck_z - unit * 0.3 < v.co.z < neck_z + unit * 0.45 and (Vector((v.co.x, v.co.y)) - Vector((neck_c.x, neck_c.y))).length < (unit * 1.2 if v.co.y > neck_c.y else w[ni] * 0.7): wgt = 0.0   # (his nape and neck all round, whatever its colour - under the curls it is dark - but not the shirt's shoulders)
+                elif v.index in skinpt and d < 1.8: wgt = 0.0            # (the neck too, all round: 1-1.6 units off the nose)
+                elif front and d < 0.8: wgt = (d - 0.45) / 0.35
+                if wgt == 0.0: held += 1
+                vg.add([v.index], wgt, 'REPLACE')
+            print(f"[heads] {key}: {held} points held as his face ({len(skinpt)} on skin)", flush=True)
+            # (then, the curls cut as far as they go, the face itself thinned too - its skin at the 300K density is more
+            # than the budget - all but the nose's own 0.45 of a unit)
+            vg2 = ob.vertex_groups.new(name='cut2')
+            for v in me.vertices:
+                d = (v.co - nose).length / unit
+                vg2.add([v.index], 0.0 if (v.co.y < nose.y + unit * 0.9 and d < 0.45) else 1.0, 'REPLACE')
+            for rnd in range(6):
+                if t1 <= TARGET_TRIS * GUARD_OVER: break
+                dm = ob.modifiers.new('dec_hair', 'DECIMATE'); dm.use_collapse_triangulate = True
+                dm.ratio = TARGET_TRIS / t1 if rnd == 0 else TARGET_TRIS * GUARD_OVER / t1
+                dm.vertex_group = 'cut' if rnd == 0 else 'cut2'; dm.vertex_group_factor = 1000.0
+                bpy.ops.object.modifier_apply(modifier=dm.name)
+                t1 = sum(len(p.vertices) - 2 for p in ob.data.polygons)
+                fp = sum(1 for v in ob.data.vertices if (v.co - nose).length < unit * 0.35)
+                print(f"[heads] {key}: the hair cut, the face held (round {rnd + 1}): {t1} triangles, {fp} points round the nose", flush=True)
+            # (the held rounds stall near 17K - the cut group's weights hold back what is left; the last tenth is taken
+            #  evenly, the face by now coarse enough that a light even pass does not take it away)
+            if t1 > TARGET_TRIS * GUARD_OVER:
+                dm = ob.modifiers.new('dec_last', 'DECIMATE'); dm.use_collapse_triangulate = True; dm.ratio = TARGET_TRIS * GUARD_OVER / t1
+                bpy.ops.object.modifier_apply(modifier=dm.name)
+                t1 = sum(len(p.vertices) - 2 for p in ob.data.polygons)
+                fp = sum(1 for v in ob.data.vertices if (v.co - nose).length < unit * 0.35)
+                print(f"[heads] {key}: the last even pass: {t1} triangles, {fp} points round the nose", flush=True)
+        if not guard and t1 > TARGET_TRIS:
+            dm = ob.modifiers.new('dec', 'DECIMATE'); dm.ratio = TARGET_TRIS / t1; dm.use_collapse_triangulate = True
+            bpy.ops.object.modifier_apply(modifier=dm.name)
     tm = ob.modifiers.new('tri', 'TRIANGULATE'); bpy.ops.object.modifier_apply(modifier=tm.name)
     # (Decimate turns a few triangles over - wound against their neighbours, culled in the game: black triangles on a face.
     # Every face is wound the way the faces round it are.)
     bm = bmesh.new(); bm.from_mesh(ob.data); bm.normal_update(); was = {f.index: f.normal.copy() for f in bm.faces}
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces); bm.normal_update()
     weld['faces_turned'] = sum(1 for f in bm.faces if f.normal.dot(was[f.index]) < 0)
+    # (recalc_face_normals turns each connected piece its own way, guessing outward; on a head open at the neck and full of
+    # curls it can guess inward - legend_02: every face of his face turned in, the game drawing the inside of the back of
+    # his head over it. Each piece is checked on its own: its faces, by their area, must point away from the head's upright
+    # axis (through the neck); a piece that points in is turned round)
+    axis = Vector((neck_c.x, neck_c.y))
+    seen = set(); turned_pieces = 0; turned_faces = 0
+    for f0 in bm.faces:
+        if f0.index in seen: continue
+        piece = []; stack = [f0]; seen.add(f0.index)
+        while stack:
+            f = stack.pop(); piece.append(f)
+            for e in f.edges:
+                for g in e.link_faces:
+                    if g.index not in seen: seen.add(g.index); stack.append(g)
+        outw = 0.0
+        for f in piece:
+            c = f.calc_center_median(); r = Vector((c.x, c.y)) - axis
+            if r.length < 1e-6: continue
+            outw += f.calc_area() * (f.normal.x * r.x + f.normal.y * r.y) / r.length
+        if outw < 0:
+            bmesh.ops.reverse_faces(bm, faces=piece); turned_pieces += 1; turned_faces += len(piece)
+    bm.normal_update(); weld['pieces_turned_outward'] = turned_pieces
+    if turned_pieces: print(f"[heads] {key}: {turned_pieces} pieces ({turned_faces} faces) pointed inward - turned outward", flush=True)
     weld['open_edges_final'] = sum(1 for e in bm.edges if len(e.link_faces) == 1)
     # (the face that is left: points within 0.35 of a unit round the nose tip. legend_02's curls take every triangle of the
     # budget - 314 such points at 300K triangles, 15 at 18K, 0 at 14K - and a head with no face is not put on a man)

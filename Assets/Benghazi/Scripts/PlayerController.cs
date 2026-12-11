@@ -16,6 +16,7 @@ public class PlayerController : MonoBehaviour
     public float accel = 11f, decel = 14f, airControl = 1.5f, jumpHeight = 1.1f, gravity = -22f, turnSpeed = 900f;
 
     [HideInInspector] public float yaw;          // look direction, set by the camera
+    [HideInInspector] public bool combatHold;    // on the sights or the trigger (WeaponController): the body squares up to the aim
     [HideInInspector] public Vector2 moveInput;  // -1..1, from keyboard/stick (or AutoTest)
     [HideInInspector] public bool sprint, walk, crouch, prone, jumpPressed, aiming;
     // how much the stance steadies the rifle: standing 1, kneeling 0.7, prone 0.4 (sway, recoil and spread scale with it)
@@ -361,7 +362,9 @@ public class PlayerController : MonoBehaviour
         else if (onTheMove) { stepping = false; bodyYaw = Mathf.MoveTowardsAngle(bodyYaw, yaw, Mathf.Min(cap, Mathf.Max(240f, Mathf.Abs(offYaw) * 14f)) * dt); }
         else
         {
-            if (Mathf.Abs(offYaw) > (prone ? 25f : 50f)) stepping = true;
+            // on the aim or the trigger he squares up to the threat at once (owner, Dec 2026, the TPS-aim brief): past 12 deg the
+            // feet step round, not past 50 as at ease - the chest and the gun are not left twisted on the hips
+            if (Mathf.Abs(offYaw) > (prone ? 25f : combatHold ? 12f : 50f)) stepping = true;
             if (stepping)
             {
                 // the feet (or elbows) step round in the turn-on-the-spot clip while the body comes round

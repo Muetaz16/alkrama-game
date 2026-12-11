@@ -106,6 +106,12 @@ public class BodyGear : MonoBehaviour
 
         // ---- the long guns ----
         int n = 0;
+        // With a long gun in his hands the one on his back goes over the OTHER shoulder (owner, Dec 2026, the TPS-aim brief: the
+        // M249 in his hands, the rifle on his back went over his right shoulder - the firing shoulder, where the butt goes - and
+        // its strap stood up beside his neck and ear as a thin wire when the arm came up). Nothing in his hands (the knife), the
+        // first one goes over the right shoulder as before.
+        var heldGun = held != 2 ? wc.GunFor(held) : null;
+        int sideFrom = heldGun && heldGun.gameObject.activeSelf && !hang && !wc.RifleSlung ? 1 : 0;
         float backOut = wc.PackShown ? 0.12f : 0f;        // over the RPG pack, when he has it on
         foreach (int s in new[] { 4, 0, 1, 3 })           // the machine gun first, then the second weapon
         {
@@ -132,7 +138,7 @@ public class BodyGear : MonoBehaviour
                 // between those two (the 1.2 m machine gun stands steeper and its muzzle a little above his head, as a
                 // PKM's does on a man's back; the shorter rifle leans more and ends at his shoulder), the grip and the
                 // stock lie on the seat, the belt box on the small of his back.
-                float side = n == 0 ? 1f : -1f, len = Mathf.Max(0.2f, k.size.z);
+                int si = n + sideFrom; float side = si % 2 == 0 ? 1f : -1f, len = Mathf.Max(0.2f, k.size.z);
                 float sin = Mathf.Clamp((ButtAcross + MuzzleOut) / len, 0.2f, 0.6f);
                 // Along his spine, not the world's up (owner, Dec 2026: "the arc floating behind his shoulder"). Stood
                 // upright behind a man who leans into his walk, the gun hung in the air a hand's width off his back and
@@ -149,7 +155,7 @@ public class BodyGear : MonoBehaviour
                 float seat = hips ? Vector3.Dot(chest.position - hips.position, Us) + SeatBelowHips : 0.12f + len * 0.5f * along.y;
                 Vector3 butt = back - Us * seat - R * (side * ButtAcross);
                 Lay(g, k, butt + along * (len * 0.5f), along);
-                Where[s] = n == 0 ? BackFirst : BackSecond;
+                Where[s] = si % 2 == 0 ? BackFirst : BackSecond;
                 n++;
             }
             Stowed++;
