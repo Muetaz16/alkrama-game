@@ -239,12 +239,14 @@ public class PlayerBodyPose : MonoBehaviour
     float rpgW; public static float RpgGapL = -1, RpgGapR = -1; public static string RpgWhy = "";
     void RpgHold(float dt)
     {
-        RpgGapL = RpgGapR = -1;
-        if (!wcRef) return;
+        RpgGapL = RpgGapR = -1; RpgReloadOn = false;
+        if (!wcRef) { RocketProp(false); return; }
         wcRef.PoseLauncher();
-        bool want = wcRef.LauncherPosed && !wcRef.Reloading && !player.ArmsBusy && !player.frozen && !player.Swimming && !player.Vaulting && player.StanceBusy <= 0 && !player.Sprinting && sideT > 0.99f;
+        bool reloadOwn = wcRef.LauncherReloading;
+        bool want = wcRef.LauncherPosed && (!wcRef.Reloading || reloadOwn) && !player.ArmsBusy && !player.frozen && !player.Swimming && !player.Vaulting && player.StanceBusy <= 0 && !player.Sprinting && sideT > 0.99f;
         rpgW = Mathf.MoveTowards(rpgW, want ? 1f : 0f, dt * 5f);
         if (!want && InfoWanted) RpgWhy = $"posed {wcRef.LauncherPosed}, reloading {wcRef.Reloading}, arms busy {player.ArmsBusy}, frozen {player.frozen}, vaulting {player.Vaulting}, stance {player.StanceBusy:F2}, sprinting {player.Sprinting}, side {sideT:F2}";
+        if (!want || !reloadOwn) RocketProp(false);
         if (rpgW < 0.01f || !armL || !foreL || !handL || !armR || !foreR || !handR) return;
         var L = wcRef.GunFor(3); if (!L) return;
         var gr = GunFactory.Find(L, "GripR"); var gl = GunFactory.Find(L, "GripL"); if (!gr || !gl) return;
@@ -270,11 +272,284 @@ public class PlayerBodyPose : MonoBehaviour
                 L.SetPositionAndRotation(lp, lr);
             }
         }
-        Hand(armR, foreR, handR, midR, gr.position, right * 0.4f - up * 1.0f, -right);
-        Hand(armL, foreL, handL, midL, gl.position, -right * 0.5f - up * 1.0f, right);
+        if (reloadOwn && want) { RpgReload(L, gr, gl, k, (a, f, h, m, g, p2, c) => { lp = L.position; lr = L.rotation; Hand(a, f, h, m, g, p2, c); }); return; }
+        // (from the left shoulder - owner, 11 Dec 2026, "the hands change grips 100%": the left hand on the trigger grip, the
+        //  right on the one behind it, each elbow down and in under the tube on its own side)
+        if (!wcRef.LauncherLeft)
+        {
+            Hand(armR, foreR, handR, midR, gr.position, right * 0.4f - up * 1.0f, -right);
+            Hand(armL, foreL, handL, midL, gl.position, -right * 0.5f - up * 1.0f, right);
+        }
+        else
+        {
+            Hand(armL, foreL, handL, midL, gr.position, -right * 0.4f - up * 1.0f, right);
+            Hand(armR, foreR, handR, midR, gl.position, right * 0.5f - up * 1.0f, -right);
+        }
         L.SetPositionAndRotation(lp, lr);
         float Gap(Transform hand, Transform mid, Vector3 grip) => Vector3.Distance(mid ? Vector3.Lerp(hand.position, mid.position, 0.55f) - L.forward * 0.012f : hand.position, grip);
-        RpgGapR = Gap(handR, midR, gr.position); RpgGapL = Gap(handL, midL, gl.position);
+        if (!wcRef.LauncherLeft) { RpgGapR = Gap(handR, midR, gr.position); RpgGapL = Gap(handL, midL, gl.position); }
+        else { RpgGapR = Gap(handL, midL, gr.position); RpgGapL = Gap(handR, midR, gl.position); }          // (R: the firing hand on its grip, L: the other)
+        ShelfWhy = $"k {k:F2}, first person {(rig ? rig.firstPerson : false)}, left {wcRef.LauncherLeft}";
+        if (k > 0.99f && rig && !rig.firstPerson) { RpgShelf(L); RpgHeadClear(L); ShelfFrame = Time.frameCount; }
+    }
+
+    // ---- THE TUBE ON HIS SHOULDER, NOT IN IT (owner, 11 Dec 2026, his picture: the heat guard 2-3 cm into the top of the
+    // shoulder and the strap of the carrier). Measured, not guessed: with the arm up on the grip his shoulder stands 21-23 cm
+    // over the upper arm's joint (TpsAimProbe), and how high depends on the pitch and on how high the grips are. So each
+    // frame the points of his own skin that can come under the tube - the collarbone's, the upper arm's, the neck's and the
+    // upper chest's, high on him at rest - are skinned here as the renderer skins them (the bones and their weights: a few
+    // thousand points, the launcher's side only, only while it is on his shoulder in third person) and the bore is raised or
+    // lowered until the underside of the tube - the heat guard's 3.95 cm, the tube's 3.1, the venturi's cone - lies
+    // WeaponController.RpgGap (4 mm) over the highest of them along its whole length behind the grips: on it, not in it, not
+    // over it. The arms follow the grips, the grips the tube: the shoulder rises a quarter of what the tube does, so it settles
+    // in a few frames. The probe checks it on the whole baked body.
+    SkinnedMeshRenderer shelfR; Transform[] shelfBones; Matrix4x4[] shelfBind, shelfM; Vector3[][] shelfP = new Vector3[2][]; BoneWeight[][] shelfW = new BoneWeight[2][]; int[][] shelfI = new int[2][];
+    // every weight of each point, not Mesh.boneWeights' four: this quality skins with all of them (skinWeights Unlimited) and
+    // the shoulder's points have five and six - with four the shelf put them 6.8 cm under where they are drawn
+    int[][] shelfWo = new int[2][]; int[][] shelfWb = new int[2][]; float[][] shelfWw = new float[2][];
+    readonly Dictionary<int, Vector3[][]> shelfShape = new(); Vector3[] shelfV;          // (the blend shapes on him - HeadOff, the sleeves down, the shoulder's pivot: 3.6 cm at the shoulder without them)
+    bool shelfInit; public static float ShelfDelta, ShelfPts; public static int ShelfN, ShelfDbgIdx = -1, ShelfFrame; public static string ShelfWhy = ""; public static Vector3 ShelfDbgPos; public static SkinnedMeshRenderer ShelfDbgR;
+    void ShelfInit()
+    {
+        shelfInit = true;
+        foreach (var r in GetComponentsInChildren<SkinnedMeshRenderer>(true))
+        {
+            if (!r.sharedMesh || r.name.StartsWith("Head ") || r.name.StartsWith("Sling")) continue;
+            if (r.GetComponent<HeroShoulder>()) { shelfR = r; break; }
+            if (!shelfR || r.sharedMesh.vertexCount > shelfR.sharedMesh.vertexCount) shelfR = r;
+        }
+        if (!shelfR || !shelfR.sharedMesh.isReadable) { shelfR = null; return; }
+        var mesh = shelfR.sharedMesh; shelfBones = shelfR.bones; shelfBind = mesh.bindposes; shelfM = new Matrix4x4[shelfBones.Length];
+        var v = mesh.vertices; var bw = mesh.boneWeights; if (bw.Length != v.Length || shelfBind.Length != shelfBones.Length) { shelfR = null; return; }
+        var bpv = mesh.GetBonesPerVertex(); var allNa = mesh.GetAllBoneWeights(); var allW = allNa.ToArray();
+        var bpvCount = new int[v.Length]; var bpvStart = new int[v.Length]; { int acc = 0; for (int i = 0; i < v.Length; i++) { bpvStart[i] = acc; bpvCount[i] = bpv[i]; acc += bpv[i]; } }
+        int Ix(HumanBodyBones b) { var t = anim.GetBoneTransform(b); return t ? System.Array.IndexOf(shelfBones, t) : -2; }
+        int[][] side = { new[] { Ix(HumanBodyBones.LeftShoulder), Ix(HumanBodyBones.LeftUpperArm) }, new[] { Ix(HumanBodyBones.RightShoulder), Ix(HumanBodyBones.RightUpperArm) } };
+        int[] mid = { Ix(HumanBodyBones.Neck), Ix(HumanBodyBones.UpperChest), Ix(HumanBodyBones.Chest) };
+        float W(BoneWeight w, int[] set)
+        {
+            float t = 0;
+            foreach (var i in set) { if (i < 0) continue; if (w.boneIndex0 == i) t += w.weight0; if (w.boneIndex1 == i) t += w.weight1; if (w.boneIndex2 == i) t += w.weight2; if (w.boneIndex3 == i) t += w.weight3; }
+            return t;
+        }
+        // high on him at rest: within 14 cm under the top of what the upper arms carry (the shoulder caps)
+        float capTop = -9f; for (int i = 0; i < v.Length; i++) if (W(bw[i], side[0]) + W(bw[i], side[1]) > 0.5f) capTop = Mathf.Max(capTop, v[i].y);
+        for (int sd = 0; sd < 2; sd++)
+        {
+            var ps = new List<Vector3>(); var ws = new List<BoneWeight>(); var ix = new List<int>();
+            for (int i = 0; i < v.Length; i++)
+            {
+                if (v[i].y < capTop - 0.14f) continue;
+                if (W(bw[i], side[sd]) < 0.15f && W(bw[i], mid) < 0.5f) continue;
+                ps.Add(v[i]); ws.Add(bw[i]); ix.Add(i);
+            }
+            shelfP[sd] = ps.ToArray(); shelfW[sd] = ws.ToArray(); shelfI[sd] = ix.ToArray();
+            int lim = (int)QualitySettings.skinWeights; if (lim <= 0 || lim > 32) lim = 32;
+            var wo = new int[ix.Count + 1]; var wb = new List<int>(); var ww = new List<float>();
+            for (int j = 0; j < ix.Count; j++)
+            {
+                int i = ix[j], c = Mathf.Min(bpvCount[i], lim); float sum = 0; for (int q = 0; q < c; q++) sum += allW[bpvStart[i] + q].weight;
+                wo[j] = wb.Count;
+                for (int q = 0; q < c; q++) { wb.Add(allW[bpvStart[i] + q].boneIndex); ww.Add(allW[bpvStart[i] + q].weight / Mathf.Max(1e-6f, sum)); }
+            }
+            wo[ix.Count] = wb.Count; shelfWo[sd] = wo; shelfWb[sd] = wb.ToArray(); shelfWw[sd] = ww.ToArray();
+        }
+    }
+    void RpgShelf(Transform L)
+    {
+        if (!shelfInit) ShelfInit();
+        if (!shelfR || !shelfR.enabled) return;
+        int sd = wcRef.LauncherLeft ? 0 : 1; var P = shelfP[sd]; var Wt = shelfW[sd]; if (P == null || P.Length == 0) return;
+        for (int i = 0; i < shelfBones.Length; i++) shelfM[i] = shelfBones[i] ? shelfBones[i].localToWorldMatrix * shelfBind[i] : Matrix4x4.identity;
+        // the shapes as they are set now (their last frame, linear in the weight as Unity blends a one-frame shape)
+        var mesh = shelfR.sharedMesh; if (shelfV == null || shelfV.Length != P.Length) shelfV = new Vector3[P.Length];
+        System.Array.Copy(P, shelfV, P.Length);
+        for (int b = 0; b < mesh.blendShapeCount; b++)
+        {
+            float bwt = shelfR.GetBlendShapeWeight(b); if (bwt < 0.01f) continue;
+            if (!shelfShape.TryGetValue(b, out var dd))
+            {
+                var all = new Vector3[mesh.vertexCount]; int fr = mesh.GetBlendShapeFrameCount(b) - 1; mesh.GetBlendShapeFrameVertices(b, fr, all, null, null);
+                float fw = mesh.GetBlendShapeFrameWeight(b, fr); dd = new Vector3[2][];
+                for (int s2 = 0; s2 < 2; s2++) { var ii = shelfI[s2]; dd[s2] = new Vector3[ii.Length]; for (int j = 0; j < ii.Length; j++) dd[s2][j] = all[ii[j]] / Mathf.Max(1f, fw); }
+                shelfShape[b] = dd;
+            }
+            var d1 = dd[sd]; for (int j = 0; j < d1.Length; j++) shelfV[j] += d1[j] * bwt;
+        }
+        P = shelfV;
+        float sc = Mathf.Max(1e-4f, L.lossyScale.x), gap = WeaponController.RpgGap / sc, need = -9f; var w2l = L.worldToLocalMatrix; int n = 0;
+        for (int i = 0; i < P.Length; i++)
+        {
+            var v = P[i]; var p = Vector3.zero; var wo = shelfWo[sd]; var wb = shelfWb[sd]; var ww = shelfWw[sd];
+            for (int q = wo[i]; q < wo[i + 1]; q++) p += shelfM[wb[q]].MultiplyPoint3x4(v) * ww[q];
+            var lp = w2l.MultiplyPoint3x4(p);
+            if (lp.z < -0.605f || lp.z > -0.16f || lp.y > 0.02f) continue;
+            float r = TubeR(lp.z) + gap; if (lp.x * lp.x >= r * r) continue;
+            n++; float nd = lp.y + Mathf.Sqrt(r * r - lp.x * lp.x); if (nd > need) { need = nd; ShelfDbgIdx = shelfI[sd][i]; ShelfDbgPos = p; ShelfDbgR = shelfR; }
+        }
+        ShelfN = n; ShelfPts = P.Length;
+        if (n == 0) { ShelfDelta = 0; return; }
+        float d = need * sc / Mathf.Max(0.5f, L.up.y); ShelfDelta = d;
+        float cur = wcRef.rpgLiftNow > 0f ? wcRef.rpgLiftNow : WeaponController.RpgLift;
+        wcRef.rpgLiftNow = Mathf.Clamp(cur + (d > 0f ? Mathf.Min(d, 0.08f) : Mathf.Max(d, -0.02f) * 0.8f), 0.10f, 0.36f);          // (up at once - on the shot his shoulder comes up in a frame and the tube was 1.5 cm in it; down slowly)
+    }
+    // ... and off his head: 2 cm from his ear and cheek along the whole tube (owner: "2-3 cm outside the ear"). A fixed half-width
+    // of the head put it 1.7-2.6 cm off; so his head's own points (every third, skinned with all their weights) push the tube out
+    // along his shoulder until the nearest is 2.3 cm from its surface - and let it back in when they are further.
+    SkinnedMeshRenderer headR; Transform[] headBones; Matrix4x4[] headBind, headM; Vector3[] headP; int[] headWo, headWb; float[] headWw; bool headInit;
+    public static float HeadClear = 9f;
+    void HeadInit()
+    {
+        headInit = true;
+        foreach (var r in GetComponentsInChildren<SkinnedMeshRenderer>(true)) if (r.sharedMesh && r.name.StartsWith("Head ") && r.gameObject.activeInHierarchy) { headR = r; break; }
+        if (!headR || !headR.sharedMesh.isReadable) { headR = null; return; }
+        var mesh = headR.sharedMesh; headBones = headR.bones; headBind = mesh.bindposes; headM = new Matrix4x4[headBones.Length]; if (headBind.Length != headBones.Length) { headR = null; return; }
+        var v = mesh.vertices; var bpv = mesh.GetBonesPerVertex(); var all = mesh.GetAllBoneWeights();
+        var ps = new List<Vector3>(); var wo = new List<int>(); var wb = new List<int>(); var ww = new List<float>(); int at = 0;
+        for (int i = 0; i < v.Length; i++)
+        {
+            int c = bpv[i];
+            if (i % 3 == 0 && c > 0)
+            {
+                ps.Add(v[i]); wo.Add(wb.Count); float sum = 0; for (int q = 0; q < c; q++) sum += all[at + q].weight;
+                for (int q = 0; q < c; q++) { wb.Add(all[at + q].boneIndex); ww.Add(all[at + q].weight / Mathf.Max(1e-6f, sum)); }
+            }
+            at += c;
+        }
+        wo.Add(wb.Count); headP = ps.ToArray(); headWo = wo.ToArray(); headWb = wb.ToArray(); headWw = ww.ToArray();
+    }
+    void RpgHeadClear(Transform L)
+    {
+        if (!headInit || headR && !headR.gameObject.activeInHierarchy) { headInit = false; HeadInit(); }
+        if (!headR) return;
+        for (int i = 0; i < headBones.Length; i++) headM[i] = headBones[i] ? headBones[i].localToWorldMatrix * headBind[i] : Matrix4x4.identity;
+        float sc = Mathf.Max(1e-4f, L.lossyScale.x), worst = 9f; var w2l = L.worldToLocalMatrix;
+        for (int i = 0; i < headP.Length; i++)
+        {
+            var p = Vector3.zero; for (int q = headWo[i]; q < headWo[i + 1]; q++) p += headM[headWb[q]].MultiplyPoint3x4(headP[i]) * headWw[q];
+            var lp = w2l.MultiplyPoint3x4(p); if (lp.z < -0.61f || lp.z > 0.36f) continue;
+            worst = Mathf.Min(worst, (new Vector2(lp.x, lp.y).magnitude - TubeR(lp.z)) * sc);
+        }
+        HeadClear = worst; if (worst > 8f) return;
+        float d = 0.023f - worst;          // (> 0: too near - out; < 0: room - back in, never past where the shoulder alone puts it)
+        wcRef.rpgOutNow = Mathf.Clamp(wcRef.rpgOutNow + Mathf.Clamp(d, -0.004f, 0.01f) * 0.7f, 0f, 0.08f);
+    }
+    /// <summary>The launcher's outer radius at z along it (its own frame): the venturi's cone, the tube, the heat guard.</summary>
+    public static float TubeR(float z) => z < -0.59f ? 0.05f : z < -0.5f ? Mathf.Lerp(0.05f, 0.0275f, (z + 0.59f) / 0.09f) : z < -0.44f ? 0.031f : z < -0.185f ? RpgModel.GuardR : z < -0.16f ? 0.031f : 0.0355f;
+
+    // ---- THE LAUNCHER LOADED AT THE MUZZLE (owner, 11 Dec 2026: "the rifle's clip took his left hand to his belt as if for an
+    // AK magazine, the launcher frozen over his neck, the rounds on his back never moving"). One timeline with the first-person
+    // view (ViewModel.LauncherReload): 0-0.18 the launcher comes off the shoulder - out and forward first, clear of his arm and
+    // his back - and is stood muzzle-up (75 deg) in front of him, leaning in, the firing hand never off its grip, the venturi
+    // outside his leg; 0.16-0.36 the trunk turns 14 deg and the support hand goes up over its shoulder to the warhead of the
+    // nearest round in the pack; 0.36 the round is in his hand and gone from the pack; 0.36-0.62 drawn straight up out of its
+    // pocket, then round the outside of the shoulder to stand over the muzzle on the bore's line; 0.62-0.80 down the bore
+    // while the launcher rises 22 cm along itself to meet it (the hand cannot reach a muzzle half a round's length away
+    // otherwise: 0.57 m from the shoulder at the start, 0.62 is his reach) - seated at 0.80 with the lock, the round in his
+    // hand gone and the tube's own shown in the same frame, the launcher kicked 1.5 cm by it; 0.84-1 the hand back to its
+    // grip and the launcher back on the shoulder, on the aim. Mirrored from the left shoulder.
+    Transform rocketProp, rocketBooster; public static bool RpgReloadOn; public static float RpgReloadU, RpgPropHandGap = -1; public static string RpgReloadPhase = "";
+    void RocketProp(bool on)
+    {
+        if (!on) { if (rocketProp && rocketProp.gameObject.activeSelf) rocketProp.gameObject.SetActive(false); return; }
+        if (!rocketProp)
+        {
+            rocketProp = RpgModel.Round(transform, true); rocketProp.name = "Round in hand";
+            rocketBooster = rocketProp.Find("booster");
+            foreach (var c in rocketProp.GetComponentsInChildren<Collider>()) Destroy(c);
+        }
+        if (!rocketProp.gameObject.activeSelf) rocketProp.gameObject.SetActive(true);
+    }
+    const float HoldZ = 0.03f;          // (where on the round the hand is: its nozzle block, just behind the warhead)
+    static float Sm(float x, float a, float b) => Mathf.SmoothStep(0, 1, Mathf.InverseLerp(a, b, x));
+    static Vector3 Arc(Vector3 a, Vector3 c, Vector3 b, float t) => (1 - t) * (1 - t) * a + 2 * t * (1 - t) * c + t * t * b;
+    void RpgReload(Transform L, Transform gr, Transform gl, float k, System.Action<Transform, Transform, Transform, Transform, Vector3, Vector3, Vector3> hand)
+    {
+        float u = wcRef.ReloadU; RpgReloadOn = true; RpgReloadU = u;
+        bool lft = wcRef.LauncherLeft; float sd = lft ? -1f : 1f;
+        Vector3 U = Vector3.up, F = Vector3.ProjectOnPlane(transform.forward, U).normalized, outw = transform.right * sd;
+        Transform fArm = lft ? armL : armR, fFore = lft ? foreL : foreR, fHand = lft ? handL : handR, fMid = lft ? midL : midR;
+        Transform sArm = lft ? armR : armL, sFore = lft ? foreR : foreL, sHand = lft ? handR : handL, sMid = lft ? midR : midL;
+        // the trunk turns towards the hand going back for the round, and back as it brings it round
+        float twist = 14f * Sm(u, 0.14f, 0.3f) * (1 - Sm(u, 0.46f, 0.6f)) - 12f * Sm(u, 0.5f, 0.64f) * (1 - Sm(u, 0.8f, 0.92f));          // (then the other way: the support shoulder forward to the muzzle)
+        var chestT = anim.GetBoneTransform(HumanBodyBones.UpperChest) ?? anim.GetBoneTransform(HumanBodyBones.Chest);
+        if (chestT && Mathf.Abs(twist) > 0.01f) chestT.rotation = Quaternion.AngleAxis(-twist * sd, U) * chestT.rotation;          // (+: the support shoulder back; was the wrong way round)
+        Vector3 J = fArm.position, S = sArm.position;
+        // the launcher: on the shoulder (as PoseLauncher laid it), off it (out and forward), stood up in front of him
+        Vector3 p0 = L.position; Quaternion q0 = L.rotation; var gl0 = gl.position;          // (the grip the support hand leaves, where it was on the shoulder)
+        float slide = Sm(u, 0.62f, ViewModel.RpgSeatAt), kick = u >= ViewModel.RpgSeatAt ? Mathf.Sin(Sm(u, ViewModel.RpgSeatAt, 0.86f) * Mathf.PI) : 0f;
+        // (stood up: the firing hand low by his hip with the trigger grip - an arm's length is all it has, 0.5 m from the
+        //  shoulder - and the muzzle at his chest, so the round can come down into it from over his head: the support hand at
+        //  the start of the push is 0.6 m from its shoulder, its reach; first sweep: 0.72 m and 15-25 cm short of the grip)
+        var dir = (U * 0.985f + F * 0.17f).normalized; dir = (dir - outw * 0.21f).normalized;
+        var qLoad = Quaternion.LookRotation(dir, Vector3.ProjectOnPlane(-outw, dir).normalized);          // (its grips out to his side)
+        var gLoad = J + outw * 0.02f - U * 0.42f + F * 0.27f + dir * (0.30f * slide - 0.015f * kick);          // (0.5 m from the shoulder: his reach is 0.55; the launcher rises 30 cm to meet the round)
+        var pLoad = gLoad - qLoad * new Vector3(0, -0.105f, -0.035f) * L.lossyScale.x;          // (GripR's place in the launcher)
+        float off = Sm(u, 0f, 0.08f) * (1 - Sm(u, 0.9f, 1f)), stand = Sm(u, 0.04f, 0.18f) * (1 - Sm(u, 0.84f, 0.95f));
+        var pOff = p0 + outw * 0.16f + F * 0.18f - U * 0.06f;
+        var lp = Vector3.Lerp(Vector3.Lerp(p0, pOff, off), pLoad, stand); var lq = Quaternion.Slerp(q0, qLoad, stand);
+        L.SetPositionAndRotation(lp, lq);
+        // the firing hand: its grip, the whole time; the elbow down, back and out
+        hand(fArm, fFore, fHand, fMid, gr.position, outw * (0.5f + 0.8f * stand) - U * 1.0f - F * 0.3f * stand, -outw);          // (the elbow out, the forearm off the tube)
+        L.SetPositionAndRotation(lp, lq);
+        var muzzle = L.TransformPoint(new Vector3(0, 0, RpgModel.MuzzleZ)); var bore = L.forward;
+        // the round
+        var take = wcRef.PackRoundNext; float sc = L.lossyScale.x;
+        bool inHand = u >= ViewModel.RpgTakeAt && u < ViewModel.RpgSeatAt;
+        RocketProp(inHand);
+        Vector3 hold;           // where the support hand is to be
+        Vector3 pole = -outw * 0.8f + U * 0.5f - F * 0.2f;
+        if (u < ViewModel.RpgTakeAt)
+        {
+            // off its grip and up over its own shoulder to the warhead of the round in the pack
+            var at = take ? take.TransformPoint(new Vector3(0, 0, 0.16f)) + Vector3.ProjectOnPlane(outw - F, take.forward).normalized * 0.065f : S + U * 0.3f - F * 0.15f;          // (on the warhead's belly - the nozzle block is down in the pocket - from behind it, on the spine's side)
+            float go = Sm(u, 0.03f, 0.34f);
+            hold = Arc(gl0, S + U * 0.34f - outw * 0.16f + F * 0.04f, at, go);          // (off its grip at once, up over its own shoulder)
+            pole = Vector3.Lerp(-outw * 0.5f - U * 1.0f, -outw * 0.8f + U * 0.7f - F * 0.1f, go);
+            RpgReloadPhase = u < 0.16f ? "launcher down" : "reaching for the round";
+        }
+        else if (inHand)
+        {
+            Vector3 o0 = take ? take.position : S + U * 0.1f - F * 0.18f; Quaternion r0 = take ? take.rotation : Quaternion.LookRotation(U, -F);
+            if (take && !take.gameObject.activeInHierarchy) { o0 = take.position; r0 = take.rotation; }
+            var axis0 = r0 * Vector3.forward;
+            float lift = Sm(u, ViewModel.RpgTakeAt, 0.46f), swing = Sm(u, 0.46f, 0.62f), push = slide;
+            var oLift = o0 + axis0 * 0.42f;          // (out of its pocket and up past his shoulder before it swings: at 0.32 its booster brushed his back)
+            var oReady = muzzle + bore * (0.5f + 0.03f) * sc;
+            // round the outside of the shoulder, 40 cm out and over it, the booster hanging clear of his arm and his head
+            var o = Arc(oLift, S - outw * 0.62f + U * 0.56f + F * 0.28f, oReady, swing);
+            o = Vector3.Lerp(o, muzzle, push);
+            if (lift < 1f) o = Vector3.Lerp(o0, oLift, lift);
+            var rq = Quaternion.Slerp(r0, Quaternion.LookRotation(bore, L.up), swing);
+            // (its booster swung out, away from the arm that reaches back for it and from his side, from the moment it is out of
+            //  its pocket until it is over the muzzle - turned about his hand)
+            float tiltK = Sm(u, 0.38f, 0.47f) * (1 - Sm(u, 0.56f, 0.62f));
+            var pivot = o + rq * new Vector3(0, 0, HoldZ) * sc; var tq = Quaternion.AngleAxis(-40f * tiltK * sd, F);          // (34: its motor on the arm 1.7 cm; 50: its nose 2 cm into his head)
+            rq = tq * rq; o = pivot + tq * (o - pivot);
+            rocketProp.SetPositionAndRotation(o, rq); rocketProp.localScale = Vector3.one * (sc / Mathf.Max(1e-4f, transform.lossyScale.x));
+            if (rocketBooster) rocketBooster.gameObject.SetActive(lift > 0.95f);          // (in its pocket the booster is out of sight)
+            // (going down the bore the hand slides along the round from its motor to its nozzle block, hand over hand - the
+            //  whole round's length over the muzzle is past his reach; never nearer the muzzle than 9 cm)
+            float hz = push > 0f ? Mathf.Lerp(-0.20f, HoldZ, push) : lift < 1f ? Mathf.Lerp(0.16f, HoldZ, lift) : Mathf.Lerp(HoldZ, -0.20f, Sm(u, 0.55f, 0.62f));          // (the nozzle block while it comes round, down to the motor just before the push)
+            // (the palm on the inner, back side of it while it comes round - the round outside and ahead of his arm, not
+            //  lying along the inside of it; on his side of it for the push)
+            var palmDir = Vector3.Slerp((outw - F).normalized, (-outw + F * 0.3f).normalized, Sm(u, 0.56f, 0.62f));
+            hold = o + rq * new Vector3(0, 0, hz) * sc + Vector3.ProjectOnPlane(palmDir, rq * Vector3.forward).normalized * Mathf.Lerp(0.065f, 0.06f, lift);          // (the palm round the nozzle block, 2.8 cm out from its axis, the wrist clear)
+            pole = Vector3.Lerp(-outw * 0.8f + U * 0.7f - F * 0.6f, -outw * 0.7f - U * 0.8f, swing);          // (the elbow up, out and back: the upper arm behind the round as it comes up)
+            RpgReloadPhase = swing <= 0f ? "drawn out of the pack" : push <= 0f ? "brought round to the muzzle" : "going down the bore";
+        }
+        else
+        {
+            // seated: the hand comes back from the warhead to its grip
+            var at = muzzle + bore * HoldZ * sc + Vector3.ProjectOnPlane(-outw + F * 0.3f, bore).normalized * 0.06f;
+            hold = Vector3.Lerp(at, gl.position, Sm(u, 0.84f, 0.96f));
+            pole = Vector3.Lerp(-outw * 0.7f - U * 0.8f, -outw * 0.5f - U * 1.0f, Sm(u, 0.84f, 0.96f));
+            RpgReloadPhase = u < 0.9f ? "seated" : "back on the shoulder";
+        }
+        hand(sArm, sFore, sHand, sMid, hold, pole, outw);
+        L.SetPositionAndRotation(lp, lq);
+        RpgPropHandGap = Vector3.Distance(sMid ? Vector3.Lerp(sHand.position, sMid.position, 0.55f) : sHand.position, hold);
+        RpgGapR = Vector3.Distance(fMid ? Vector3.Lerp(fHand.position, fMid.position, 0.55f) : fHand.position, gr.position); RpgGapL = RpgPropHandGap;
     }
 
     // The change of hands on the gun at the far shoulder (see Pose): until the gun is half way across the hands keep their

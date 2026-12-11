@@ -18,7 +18,9 @@ public static class LookStandard
     // ---------------------------------------------------------------- screen-space occlusion (URP_Renderer)
     // a contact shadow where things meet, not a dirty halo: 0.9 m of reach darkened a man's face in wedges and drew a
     // grey cloud a metre round every wall foot; in direct sun it is mostly the sun's own shadow's job
-    public const float SsaoRadius = 0.32f, SsaoIntensity = 1.15f, SsaoDirect = 0.12f, SsaoFalloff = 100f;
+    // (owner, 11 Dec 2026, his close-up over the shoulder: soot on the sunlit top of the shoulder, the neck and the carrier's
+    //  edges. The occlusion is a contact shadow - 22 cm, not 32 - and lets the sun through: direct 0.07, not 0.12)
+    public const float SsaoRadius = 0.22f, SsaoIntensity = 0.90f, SsaoDirect = 0.07f, SsaoFalloff = 100f;
     public const float OldSsaoRadius = 0.9f, OldSsaoIntensity = 1.75f, OldSsaoDirect = 0.45f, OldSsaoFalloff = 120f;
 
     // ---------------------------------------------------------------- shadows (URP_PC)

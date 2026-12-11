@@ -106,6 +106,7 @@ public class TpsAimProbe : MonoBehaviour
         {
             float dl = PlayerBodyPose.RpgGapL, dr = PlayerBodyPose.RpgGapR;
             rpgHands = $"hands from the grips L {dl * 100f:F1} R {dr * 100f:F1} cm{(dl < 0 ? " [" + PlayerBodyPose.RpgWhy + "]" : "")}; "; r.support = Mathf.Max(dl, dr); r.butt = 0f; r.shoulderOn = true;
+            if (!rig.firstPerson) { var (cb, ch) = RpgClearance(pc.gameObject, g); rpgHands += RpgClearInfo + "; "; if (cb < 0f || cb > 0.006f || ch < 0.02f) rpgClash++; if (cb < 0f) rpgIn++; rpgRows++; rpgMin = Mathf.Min(rpgMin, cb); rpgMax = Mathf.Max(rpgMax, cb); }
         }
         r.chest = Mathf.DeltaAngle(PlayerBodyPose.ChestYaw + pc.transform.eulerAngles.y, rig.yaw);
         rows.Add(r);
@@ -143,7 +144,183 @@ public class TpsAimProbe : MonoBehaviour
             wc.aimHeld = false; pc.aiming = false;
             wc.W.mag = wc.W.magSize;
         }
+        if (gun == "rpg")
+            foreach (var side in new[] { "right", "left" })
+            {
+                wc.W.mag = wc.W.magSize; { float tr = Time.time; while (wc.Reloading && Time.time - tr < 8f) yield return null; }
+                foreach (var pz in new[] { 0f, 25f, -25f })
+                {
+                wc.supportShoulder = side == "left"; rig.pitch = pz; wc.aimHeld = true; pc.aiming = true; yield return new WaitForSeconds(0.9f);
+                yield return new WaitForEndOfFrame();
+                { var g6 = Held(); if (g6) { var cl6 = Clearance(pc.gameObject, g6, LauncherR, -0.61f, -0.16f); L($"[rpg contact] {side} pitch {pz:+0;-0}: the underside {cl6.body * 1000f:F1} mm over him ({cl6.who}), {cl6.head * 100f:F1} cm off his head; the bore {wc.rpgLiftNow * 100f:F1} cm over the joint; shelf {PlayerBodyPose.ShelfN}/{PlayerBodyPose.ShelfPts:F0} points under it, last step {PlayerBodyPose.ShelfDelta * 1000f:F1} mm, run {Time.frameCount - PlayerBodyPose.ShelfFrame} frames ago [{PlayerBodyPose.ShelfWhy}; {PlayerBodyPose.RpgWhy}]; the head {PlayerBodyPose.HeadClear * 100f:F1} cm by the hold's own count, pushed out {wc.rpgOutNow * 100f:F1} cm"); } }
+                if (PlayerBodyPose.ShelfDbgR && PlayerBodyPose.ShelfDbgIdx >= 0)
+                {
+                    var sr = PlayerBodyPose.ShelfDbgR; var bm = new Mesh(); sr.BakeMesh(bm, true); var bv = bm.vertices[PlayerBodyPose.ShelfDbgIdx];
+                    var bw = sr.transform.localToWorldMatrix.MultiplyPoint3x4(bv); Destroy(bm);
+                    { var sm = sr.sharedMesh; var sb = new System.Text.StringBuilder(); var dv = new Vector3[sm.vertexCount];
+                      for (int b = 0; b < sm.blendShapeCount; b++) { int fr = sm.GetBlendShapeFrameCount(b) - 1; sm.GetBlendShapeFrameVertices(b, fr, dv, null, null);
+                        sb.Append($" {sm.GetBlendShapeName(b).Split('|')[0]} w{sr.GetBlendShapeWeight(b):F1} frame {sm.GetBlendShapeFrameWeight(b, fr):F1} frames {fr + 1} d{dv[PlayerBodyPose.ShelfDbgIdx] * 100f};"); }
+                      var bm2 = new Mesh(); var keep = new float[sm.blendShapeCount]; for (int b = 0; b < keep.Length; b++) { keep[b] = sr.GetBlendShapeWeight(b); sr.SetBlendShapeWeight(b, 0); }
+                      sr.BakeMesh(bm2, true); var b0 = sr.transform.localToWorldMatrix.MultiplyPoint3x4(bm2.vertices[PlayerBodyPose.ShelfDbgIdx]); Destroy(bm2);
+                      for (int b = 0; b < keep.Length; b++) sr.SetBlendShapeWeight(b, keep[b]);
+                      L($"[shelf check] shapes at the vertex:{sb}; baked with no shapes at {b0} ({(bw - b0) * 100f} cm from with them)"); }
+                    L($"[shelf check] {sr.name} ({sr.sharedMesh.vertexCount} vertices, {sr.sharedMesh.blendShapeCount} shapes, lossy scale {sr.transform.lossyScale.x:F3}, root bone {(sr.rootBone ? sr.rootBone.name : "-")}): vertex {PlayerBodyPose.ShelfDbgIdx} skinned by the shelf at {PlayerBodyPose.ShelfDbgPos}, baked at {bw}: {(bw - PlayerBodyPose.ShelfDbgPos) * 100f} cm apart");
+                }
+                if (pz != 0f) { CloseUps($"tpsaim_{tag}_rpg_{side}_p{pz:+0;-0}", side == "left", false); yield return Shot($"tpsaim_{tag}_rpg_{side}_p{pz:+0;-0}_game.png"); wc.aimHeld = false; pc.aiming = false; continue; }
+                var g = Held(); if (g) { RpgClearance(pc.gameObject, g); L($"[rpg close-ups] {side}: {RpgClearInfo}"); }
+                { var L3 = wc.GunFor(3); var an3 = pc.GetComponentInChildren<Animator>();
+                  if (L3 && an3) { var gR = GunFactory.Find(L3, "GripR"); var gL = GunFactory.Find(L3, "GripL"); var hR = an3.GetBoneTransform(HumanBodyBones.RightHand); var hL = an3.GetBoneTransform(HumanBodyBones.LeftHand);
+                    L($"[rpg close-ups] {side}: held {(g ? g.name : "none")} / the launcher {L3.name} active {L3.gameObject.activeInHierarchy}; gaps L {PlayerBodyPose.RpgGapL * 100f:F1} R {PlayerBodyPose.RpgGapR * 100f:F1} cm [{PlayerBodyPose.RpgWhy}]; " +
+                      $"right hand {Vector3.Distance(hR.position, gR.position) * 100f:F1} / {Vector3.Distance(hR.position, gL.position) * 100f:F1} cm from GripR / GripL, left hand {Vector3.Distance(hL.position, gR.position) * 100f:F1} / {Vector3.Distance(hL.position, gL.position) * 100f:F1}; posed {wc.LauncherPosed}, left {wc.LauncherLeft}"); } }
+                L($"[rpg close-ups] {side}: {ShoulderProfile(side == "left")}");
+                L($"[rpg close-ups] {side}: {AlongTube()}");
+                { var an4 = pc.GetComponentInChildren<Animator>(); var cl = an4.GetBoneTransform(side == "left" ? HumanBodyBones.LeftShoulder : HumanBodyBones.RightShoulder); var ch = an4.GetBoneTransform(HumanBodyBones.UpperChest) ?? an4.GetBoneTransform(HumanBodyBones.Chest);
+                  var ua4 = an4.GetBoneTransform(side == "left" ? HumanBodyBones.LeftUpperArm : HumanBodyBones.RightUpperArm);
+                  L($"[rpg close-ups] {side}: the collarbone {Quaternion.Angle(ch.rotation * Quaternion.Inverse(ch.rotation), cl.rotation * Quaternion.Inverse(ch.rotation)):F0} deg off the chest; the upper arm's joint {Vector3.Dot(ua4.position - ch.position, Vector3.up) * 100f:F1} cm over the chest bone, the arm {Vector3.Angle(ua4.up, Vector3.down):F0} deg from hanging; HeroShoulder on {HeroShoulder.On}: {HeroShoulder.Info}"); }
+                CloseUps($"tpsaim_{tag}_rpg_{side}", side == "left", true); yield return Shot($"tpsaim_{tag}_rpg_{side}_p0_game.png");
+                wc.aimHeld = false; pc.aiming = false;
+                }
+                // the reload, keyframe by keyframe (time stopped at each), from this shoulder
+                yield return ReloadKeys(side);
+            }
+        if (gun == "rpg") yield return ReloadCancel();
         wc.supportShoulder = false; yield return new WaitForSeconds(0.4f);
+    }
+
+    // the top of him across the shoulder that carries it: in 2 cm strips from the neck out past the joint, the highest point of
+    // his body and kit (not his head) within 25 cm before and behind the joint - the shelf the tube is laid on
+    // what of his body lies along the tube in front of the grips (the long strip of shirt under it in the close-ups): the
+    // vertices within 12 cm of the bore from the trigger grip forward, by the bone that carries the most of each
+    string AlongTube()
+    {
+        var L = wc.GunFor(3); if (!L) return ""; var cnt = new Dictionary<string, int>(); var mesh = new Mesh(); float sc = L.lossyScale.x; int n = 0; float far = -9f;
+        foreach (var r in pc.GetComponentsInChildren<SkinnedMeshRenderer>())
+        {
+            if (!r.enabled || r.name.StartsWith("Head ") || !r.sharedMesh || r.transform.IsChildOf(L)) continue;
+            r.BakeMesh(mesh, true); var m = r.transform.localToWorldMatrix; var vs = mesh.vertices; var bw = r.sharedMesh.boneWeights; var bn = r.bones;
+            for (int i = 0; i < vs.Length; i++)
+            {
+                var lp = L.InverseTransformPoint(m.MultiplyPoint3x4(vs[i])); if (lp.z < 0.02f || new Vector2(lp.x, lp.y).magnitude * sc > 0.12f) continue;
+                n++; far = Mathf.Max(far, lp.z);
+                string k = r.name + (bw.Length == vs.Length ? "/" + (bn[bw[i].boneIndex0] ? bn[bw[i].boneIndex0].name : "?") + (bw[i].weight1 > 0.05f && bn[bw[i].boneIndex1] ? "+" + bn[bw[i].boneIndex1].name : "") : "");
+                cnt[k] = cnt.TryGetValue(k, out var c) ? c + 1 : 1;
+            }
+        }
+        Destroy(mesh);
+        // and every other renderer in the world whose bounds reach the tube's line in front of his shoulder
+        var near = new List<string>(); var a0 = L.TransformPoint(new Vector3(0, 0, -0.3f)); var a1 = L.TransformPoint(new Vector3(0, 0, 0.6f));
+        foreach (var r in FindObjectsByType<Renderer>(FindObjectsSortMode.None))
+        {
+            if (!r.enabled || !r.gameObject.activeInHierarchy || r is ParticleSystemRenderer) continue;
+            var c = r.bounds.ClosestPoint(Vector3.Lerp(a0, a1, 0.5f)); var seg = a1 - a0; float tt = Mathf.Clamp01(Vector3.Dot(c - a0, seg) / seg.sqrMagnitude);
+            if (Vector3.Distance(c, a0 + seg * tt) > 0.08f || r.bounds.size.magnitude > 4f) continue;
+            near.Add($"{r.name} ({(r.transform.parent ? r.transform.parent.name : "-")}, {(r.sharedMaterial ? r.sharedMaterial.name : "-")}, {r.bounds.size.x:F2}x{r.bounds.size.y:F2}x{r.bounds.size.z:F2})");
+        }
+        return $"[near the tube: {string.Join("; ", near.Take(30))}] {n} vertices of him within 12 cm of the bore in front of the trigger grip, out to {far:F2} m along it: " + string.Join(", ", cnt.OrderByDescending(kv => kv.Value).Take(8).Select(kv => $"{kv.Key} {kv.Value}"));
+    }
+
+    string ShoulderProfile(bool left)
+    {
+        var an = pc.GetComponentInChildren<Animator>(); var ua = an ? an.GetBoneTransform(left ? HumanBodyBones.LeftUpperArm : HumanBodyBones.RightUpperArm) : null; if (!ua) return "";
+        var t = pc.transform; var outw = t.right * (left ? -1f : 1f); var top = new float[14]; var who = new string[14]; for (int i = 0; i < 14; i++) top[i] = -9f;
+        var grid = new float[10, 7]; for (int i = 0; i < 10; i++) for (int j = 0; j < 7; j++) grid[i, j] = -9f;
+        var mesh = new Mesh();
+        foreach (var r in pc.GetComponentsInChildren<SkinnedMeshRenderer>())
+        {
+            if (!r.enabled || r.name.StartsWith("Head ") || !r.sharedMesh || r.GetComponent<HeroShoulder>() == null && r.name != "Ch15") continue;
+            r.BakeMesh(mesh, true); var m = r.transform.localToWorldMatrix; var vs = mesh.vertices; var bw = r.sharedMesh.boneWeights; var bn = r.bones;
+            for (int i = 0; i < vs.Length; i++)
+            {
+                var d = m.MultiplyPoint3x4(vs[i]) - ua.position; float f = Vector3.Dot(d, t.forward); if (f < -0.25f || f > 0.25f) continue;
+                int b = Mathf.FloorToInt((Vector3.Dot(d, outw) + 0.20f) / 0.02f); if (b < 0 || b >= 14) continue;
+                float h = Vector3.Dot(d, Vector3.up); if (h > top[b]) { top[b] = h; who[b] = bw.Length == vs.Length && bn[bw[i].boneIndex0] ? bn[bw[i].boneIndex0].name.Replace("mixamorig:", "") + $"@{f * 100f:+0;-0}" : "?"; }
+                int fb = Mathf.FloorToInt((f + 0.25f) / 0.05f), lb = b / 2; if (fb >= 0 && fb < 10 && lb < 7) grid[fb, lb] = Mathf.Max(grid[fb, lb], h);
+            }
+        }
+        Destroy(mesh);
+        var sb = new System.Text.StringBuilder("the top of him (cm over the joint) by cm out from it:");
+        for (int i = 0; i < 14; i++) sb.Append($" {i * 2 - 20:+0;-0}:{(top[i] > -8f ? (top[i] * 100f).ToString("F1") + "(" + who[i] + ")" : "-")}");
+        sb.Append("\n      height over the joint, rows 5 cm strips from 25 cm behind it to 25 in front, columns 4 cm strips from 20 cm in to 8 out:");
+        for (int i = 0; i < 10; i++) { sb.Append($"\n      {i * 5 - 25:+0;-0}:"); for (int j = 0; j < 7; j++) sb.Append(grid[i, j] > -8f ? $" {grid[i, j] * 100f,5:F1}" : "     -"); }
+        var hd = an.GetBoneTransform(HumanBodyBones.Head); if (hd) sb.Append($"; the head's centre {Vector3.Dot(hd.position - ua.position, outw) * 100f:F1} cm out, {Vector3.Dot(hd.position - ua.position, Vector3.up) * 100f:F1} up");
+        return sb.ToString();
+    }
+
+    int reloadFails; string reloadInfo = "";
+    // the launcher loaded from the pack at the muzzle: at six points of it time is stopped, and the launcher, the round in his
+    // hand and the pack are measured against him and photographed (his side, from behind over the shoulder, the front)
+    IEnumerator ReloadKeys(string side)
+    {
+        rig.pitch = 0f; wc.aimHeld = false; pc.aiming = false;
+        wc.W.mag = 0; if (wc.W.reserve < 2) wc.W.reserve = 3; int packBefore = PackShown();
+        float t0 = Time.time; while (!wc.Reloading && Time.time - t0 < 3f) yield return null;
+        if (!wc.Reloading) { L($"[reload] {side}: did not start"); reloadFails++; yield break; }
+        L($"[reload] {side}: started, {wc.ReloadDuration:F2} s; the rifle's clip on his arms: {(pc.ArmsBusy ? "YES" : "no")}; {packBefore} rounds on his back");
+        foreach (var ku in new[] { 0.15f, 0.36f, 0.50f, 0.65f, 0.78f, 0.98f })
+        {
+            while (wc.Reloading && wc.ReloadU < ku) yield return null;
+            if (!wc.Reloading) break;
+            Time.timeScale = 0f; yield return null; yield return new WaitForEndOfFrame();
+            var Lr = wc.GunFor(3); var prop = pc.transform.Find("Round in hand");
+            var cl = Clearance(pc.gameObject, Lr, LauncherR, -0.61f, 0.35f);
+            string ps = "";
+            bool propOn = prop && prop.gameObject.activeInHierarchy;
+            if (propOn) { var cp = Clearance(pc.gameObject, prop, RoundR, -0.5f, 0.374f); ps = $"the round in his hand {cp.body * 100f:F1} cm clear of him, {cp.head * 100f:F1} of his head, {cp.pack * 100f:F1} of the pack ({cp.who}); "; if (ku > 0.4f && (cp.body < -0.005f || cp.pack < -0.005f) || cp.head < 0f) reloadFails++; }          // (at the grab the round is still where the pack holds it)          // (at the grab the round is still in its pocket)
+            bool clip = pc.ArmsBusy; if (clip) reloadFails++;
+            if (cl.body < -0.005f || cl.head < 0f || cl.pack < -0.005f) reloadFails++;
+            L($"[reload] {side} u {wc.ReloadU:F2} ({PlayerBodyPose.RpgReloadPhase}): the launcher {cl.body * 100f:F1} cm clear of him ({cl.who}), {cl.head * 100f:F1} of his head, {cl.pack * 100f:F1} of the pack; " + ps +
+              $"round in hand {(propOn ? "yes" : "no")}, on his back {PackShown()}, in the tube {(TubeRound() ? "yes" : "no")}; the support hand {PlayerBodyPose.RpgPropHandGap * 100f:F1} cm off its mark, the firing hand {PlayerBodyPose.RpgGapR * 100f:F1} cm off its grip; rifle clip {(clip ? "YES" : "no")}");
+            CloseUps($"tpsaim_{tag}_reload_{side}_u{Mathf.RoundToInt(ku * 100):00}", side == "left", false);
+            yield return Shot($"tpsaim_{tag}_reload_{side}_u{Mathf.RoundToInt(ku * 100):00}_game.png");
+            Time.timeScale = 1f; yield return null;
+        }
+        t0 = Time.time; while (wc.Reloading && Time.time - t0 < 6f) yield return null;
+        yield return new WaitForSeconds(0.3f);
+        L($"[reload] {side}: done - {wc.W.mag} in the tube, {PackShown()} on his back (reserve {wc.W.reserve}), round in hand {(pc.transform.Find("Round in hand") && pc.transform.Find("Round in hand").gameObject.activeInHierarchy ? "LEFT IN THE AIR" : "none")}");
+    }
+    IEnumerator ReloadCancel()
+    {
+        wc.supportShoulder = false; wc.W.mag = 0; if (wc.W.reserve < 2) wc.W.reserve = 3; yield return new WaitForSeconds(0.2f);
+        float t0 = Time.time; while (!wc.Reloading && Time.time - t0 < 3f) yield return null;
+        while (wc.Reloading && wc.ReloadU < 0.5f) yield return null;
+        int res = wc.W.reserve; var rpgW = wc.W; wc.SelectSlot(0); yield return null; yield return null; yield return new WaitForSeconds(0.1f);
+        var prop = pc.transform.Find("Round in hand"); bool air = prop && prop.gameObject.activeInHierarchy;
+        if (air) reloadFails++;
+        L($"[reload cancel] at u 0.5 the rifle drawn: round in hand {(air ? "LEFT IN THE AIR" : "gone")}, reloading {wc.Reloading}, the launcher's reserve {res} -> {rpgW.reserve} (none spent)"); if (rpgW.reserve != res) reloadFails++;
+        wc.SelectSlot(4); yield return new WaitForSeconds(1.4f);
+        L($"[reload cancel] back on the launcher: {PackShown()} rounds on his back for a reserve of {wc.W.reserve}; reloading {wc.Reloading}");
+        t0 = Time.time; while (wc.Reloading && Time.time - t0 < 6f) yield return null;
+        L($"RELOAD: {(reloadFails == 0 ? "PASS" : "FAIL")} - {reloadFails} faults over the keyframes and the cancel");
+    }
+    int PackShown() { int n = 0; foreach (var t in pc.GetComponentsInChildren<Transform>(false)) if (t.name.StartsWith("Spare round")) n++; return n; }
+    bool TubeRound() { var L = wc.GunFor(3); var r = L ? GunFactory.Find(L, "Rocket") : null; return r && r.gameObject.activeInHierarchy; }
+
+    // three looks at the shoulder that carries the launcher - from his side, from behind over it, from the front at 45 deg -
+    // through a camera of the probe's own, 50 deg, 1.3 m off (the game's own camera stays where it is)
+    void CloseUps(string stem, bool left, bool bare = true)
+    {
+        var an = pc.GetComponentInChildren<Animator>(); var ua = an ? an.GetBoneTransform(left ? HumanBodyBones.LeftUpperArm : HumanBodyBones.RightUpperArm) : null; if (!ua) return;
+        var t = pc.transform; float sd = left ? -1f : 1f; var at = ua.position + Vector3.up * 0.06f + t.forward * 0.12f;
+        var go = new GameObject("RpgCloseUp"); var c = go.AddComponent<Camera>(); c.CopyFrom(cam); c.fieldOfView = 50f; c.nearClipPlane = 0.02f;
+        var rt = new RenderTexture(1600, 900, 24); c.targetTexture = rt; var tex = new Texture2D(1600, 900, TextureFormat.RGB24, false);
+        foreach (var (nm, way) in new[] { ("side", t.right * sd), ("back", -t.forward * 0.85f + t.right * sd * 0.35f + Vector3.up * 0.35f), ("front", t.forward * 0.7f + t.right * sd * 0.7f + Vector3.up * 0.05f) })
+        {
+            go.transform.position = at + way.normalized * 1.3f; go.transform.rotation = Quaternion.LookRotation(at - go.transform.position);
+            c.Render(); RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, 1600, 900), 0, 0); tex.Apply(); RenderTexture.active = null;
+            File.WriteAllBytes(Path.Combine(dir, $"{stem}_{nm}.png"), tex.EncodeToPNG());
+        }
+        // and the same shoulder with the launcher (and its sling) not drawn: what he is under it
+        if (!bare) { c.targetTexture = null; Destroy(rt); Destroy(tex); Destroy(go); return; }
+        var hide = new List<Renderer>(); var L5 = wc.GunFor(3);
+        foreach (var r in FindObjectsByType<Renderer>(FindObjectsSortMode.None)) if (r.enabled && (L5 && r.transform.IsChildOf(L5) || r.name.StartsWith("Sling"))) { r.enabled = false; hide.Add(r); }
+        foreach (var (nm, way) in new[] { ("side_bare", t.right * sd), ("front_bare", t.forward * 0.7f + t.right * sd * 0.7f + Vector3.up * 0.05f), ("top_bare", t.right * sd * 0.3f + Vector3.up * 1f - t.forward * 0.2f) })
+        {
+            go.transform.position = at + way.normalized * 1.0f; go.transform.rotation = Quaternion.LookRotation(at - go.transform.position, nm == "top_bare" ? t.forward : Vector3.up);
+            c.Render(); RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, 1600, 900), 0, 0); tex.Apply(); RenderTexture.active = null;
+            File.WriteAllBytes(Path.Combine(dir, $"{stem}_{nm}.png"), tex.EncodeToPNG());
+        }
+        foreach (var r in hide) r.enabled = true;
+        c.targetTexture = null; Destroy(rt); Destroy(tex); Destroy(go);
     }
 
     IEnumerator Start()
@@ -155,6 +332,10 @@ public class TpsAimProbe : MonoBehaviour
         Application.logMessageReceived += OnLog;
         yield return new WaitForSecondsRealtime(1.5f);
         Loc.Set(Loc.Lang.Arabic); HeroRoster.Unrestricted = true; PlayerBodyPose.InfoWanted = true;
+        float Arg(string k, float d) { int i = System.Array.IndexOf(args, k); return i >= 0 && i + 1 < args.Length && float.TryParse(args[i + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : d; }
+        if (args.Contains("-noshoulderfix")) HeroShoulder.On = false;
+        WeaponController.RpgLift = Arg("-rpglift", WeaponController.RpgLift); WeaponController.RpgIn = Arg("-rpgin", WeaponController.RpgIn); WeaponController.RpgEar = Arg("-rpgear", WeaponController.RpgEar);
+        L($"[rpg] the bore {WeaponController.RpgLift * 100f:F1} cm over the upper arm's joint, {WeaponController.RpgIn * 100f:F1} cm in from it, {WeaponController.RpgEar * 100f:F1} cm off the ear");
         GameStart.DeployForTest(HeroRoster.MissionMode.VerticalSlice, 6);
         yield return new WaitForSeconds(3f);
         pc = FindFirstObjectByType<PlayerController>(); if (!pc) { L("no player"); Finish(); yield break; }
@@ -225,11 +406,91 @@ public class TpsAimProbe : MonoBehaviour
               $"shot worst {gr.Where(r => r.shot >= 0).Select(r => r.shot).DefaultIfEmpty(-1).Max():F2} deg, {gr.Where(r => r.miss >= 0).Select(r => r.miss).DefaultIfEmpty(-1).Max() * 100f:F1} cm; support hand worst {gh.Where(r => r.support >= 0).Select(r => r.support).DefaultIfEmpty(-1).Max() * 100f:F1} cm (off {gh.Count(r => r.support < 0)}x); butt off the shoulder {gr.Count(r => !r.shoulderOn)}x");
         }
         int fails = hot.Count(r => r.muzzle > 1.5f) + rows.Count(r => r.shot > 1.5f) + hot.Count(r => r.support > 0.015f);
+        L($"RPG CLEARANCE: {rpgRows - rpgClash}/{rpgRows} third-person rows with the tube's underside 0-6 mm over his shoulder and carrier and 2 cm or more from his head; {rpgIn} rows into him; the gap {rpgMin * 1000f:F1} to {rpgMax * 1000f:F1} mm");
         L($"VERDICT: {hot.Count(r => r.muzzle <= 1.5f)}/{hot.Count} on the sights or firing within 1.5 deg; shots within 1.5 deg {rows.Count(r => r.shot >= 0 && r.shot <= 1.5f)}/{rows.Count(r => r.shot >= 0)}; support hand within 1.5 cm {hot.Count(r => r.support >= 0 && r.support <= 0.015f)}/{hot.Count(r => r.support >= 0)}; {fails} failures; console {exceptions} exceptions, {errors} errors");
         Finish();
     }
     // -aimshots: the pictures of the brief - each gun on a man on the Corniche, on the sights and firing, from either shoulder;
     // up at a rooftop and down at a man close and low. The man is held where he stands (his AI off) so each gun sees the same.
+    // THE TUBE CLEAR OF HIM (owner, 11 Dec 2026: "zero penetration of the shoulder, the carrier or the head"): every renderer
+    // of his - body, kit, head - baked as he stands, each point measured against the tube's own radius along it (the venturi
+    // 5 cm, the heat guard 3.95, the tube 3.1-3.55): over the length behind the trigger group for the body and the kit (the
+    // hands hold the grips under its front), over the whole length for the head. Negative is inside the tube.
+    public static string RpgClearInfo = "";
+    int rpgClash, rpgRows, rpgIn; float rpgMin = 9f, rpgMax = -9f;
+    // (the hands' own skin - the fingers and palms round the grips - is not "his body" the tube is to clear: they hold it)
+    static bool HandBone(BoneWeight[] bw, Transform[] bn, int i, int n)
+    {
+        if (bw.Length != n) return false; var b = bn.Length > bw[i].boneIndex0 ? bn[bw[i].boneIndex0] : null;
+        return b && b.name.Contains("Hand");          // (the palm and every finger: they wrap what they hold)
+    }
+    // any part of him and his kit (the pack and its rounds) against a body of revolution T (its own z, radius R(z)):
+    // the least clearance to his body (not his hands), to his head, to the pack - negative is inside it
+    public static (float body, float head, float pack, string who) Clearance(GameObject man, Transform T, System.Func<float, float> R, float z0, float z1)
+    {
+        float sc = T.lossyScale.x, body = 9f, head = 9f, pack = 9f; string who = ""; var mesh = new Mesh();
+        foreach (var r in man.GetComponentsInChildren<Renderer>())
+        {
+            if (!r.enabled || !r.gameObject.activeInHierarchy || r.transform.IsChildOf(T) || r is ParticleSystemRenderer) continue;
+            bool isHead = r.name.StartsWith("Head "), isPack = r.transform.parent && (r.transform.parent.name == "RPG pack" || r.transform.parent.name.StartsWith("Spare round"));
+            Vector3[] vs; System.Func<Vector3, Vector3> W; BoneWeight[] bw = null; Transform[] bn = null;
+            if (r is SkinnedMeshRenderer smr && smr.sharedMesh) { if (r.name.StartsWith("Sling")) continue; smr.BakeMesh(mesh, true); vs = mesh.vertices; var m = smr.transform.localToWorldMatrix; W = v => m.MultiplyPoint3x4(v); bw = smr.sharedMesh.boneWeights; bn = smr.bones; }
+            else if (isPack && r.TryGetComponent<MeshFilter>(out var mf) && mf.sharedMesh && mf.sharedMesh.isReadable) { vs = mf.sharedMesh.vertices; var tr = r.transform; W = v => tr.TransformPoint(v); }
+            else continue;
+            for (int i = 0; i < vs.Length; i++)
+            {
+                if (bw != null && !isHead && HandBone(bw, bn, i, vs.Length)) continue;
+                var lp = T.InverseTransformPoint(W(vs[i])); if (lp.z < z0 || lp.z > z1) continue;
+                float c = (new Vector2(lp.x, lp.y).magnitude - R(lp.z)) * sc;
+                if (isHead) head = Mathf.Min(head, c); else if (isPack) pack = Mathf.Min(pack, c);
+                else if (c < body) { body = c; who = (bw != null && bw.Length == vs.Length && bn[bw[i].boneIndex0] ? bn[bw[i].boneIndex0].name.Replace("mixamorig:", "") : r.name) + $" at {lp.z:F2}"; }
+            }
+        }
+        Object.Destroy(mesh);
+        return (body, head, pack, who);
+    }
+    static float LauncherR(float z) => PlayerBodyPose.TubeR(z);
+    static float RoundR(float z) => z < -0.2f ? 0.019f : z < 0f ? 0.0195f : z < 0.035f ? 0.028f : z < 0.1f ? 0.03f : z < 0.165f ? 0.0425f : 0.025f;
+
+    public static (float body, float head) RpgClearance(GameObject man, Transform L)
+    {
+        float R(float z) => z < -0.5f ? 0.05f : z < -0.435f ? 0.031f : z < -0.185f ? RpgModel.GuardR : z < -0.16f ? 0.031f : 0.0355f;
+        float sc = L.lossyScale.x; float body = 9f, head = 9f; Vector3 worstB = default, worstH = default; string whoB = "", whoH = "";
+        var mesh = new Mesh();
+        void Test(Vector3 w, bool isHead, System.Func<string> who)
+        {
+            var lp = L.InverseTransformPoint(w); if (lp.z < -0.61f || lp.z > (isHead ? 0.36f : -0.16f)) return;
+            float c = (new Vector2(lp.x, lp.y).magnitude - R(lp.z)) * sc;
+            if (isHead) { if (c < head) { head = c; worstH = lp; whoH = who(); } } else if (c < body) { body = c; worstB = lp; whoB = who(); }
+        }
+        foreach (var r in man.GetComponentsInChildren<Renderer>())
+        {
+            if (!r.enabled || !r.gameObject.activeInHierarchy || r.transform.IsChildOf(L) || r is ParticleSystemRenderer) continue;
+            if (r.GetComponentInParent<WeaponController>() == null) continue;
+            bool isHead = r.name.StartsWith("Head ");
+            if (r is SkinnedMeshRenderer smr && smr.sharedMesh)
+            {
+                smr.BakeMesh(mesh, true); var m = smr.transform.localToWorldMatrix;
+                var vs = mesh.vertices; var bw = smr.sharedMesh.boneWeights; var bn = smr.bones;
+                for (int i = 0; i < vs.Length; i++) { int ii = i; if (!isHead && HandBone(bw, bn, i, vs.Length)) continue; Test(m.MultiplyPoint3x4(vs[i]), isHead, () => r.name + (bw.Length == vs.Length && bn.Length > bw[ii].boneIndex0 && bn[bw[ii].boneIndex0] ? "/" + bn[bw[ii].boneIndex0].name + $" {bw[ii].weight0:F2}" : "")); }
+            }
+            else if (r is MeshRenderer && r.TryGetComponent<MeshFilter>(out var mf) && mf.sharedMesh && mf.sharedMesh.isReadable && !GunFactory.Find(r.transform.root, "Muzzle"))
+                foreach (var v in mf.sharedMesh.vertices) Test(r.transform.TransformPoint(v), isHead, () => r.name);
+        }
+        Object.Destroy(mesh);
+        var an = man.GetComponentInChildren<Animator>(); var wcm = man.GetComponent<WeaponController>();
+        var ua = an ? an.GetBoneTransform(wcm && wcm.LauncherLeft ? HumanBodyBones.LeftUpperArm : HumanBodyBones.RightUpperArm) : null;
+        string where = "";
+        if (ua)
+        {
+            var wp = L.TransformPoint(worstB) - ua.position; var mt = man.transform;
+            where = $" [{Vector3.Dot(wp, mt.right) * 100f:+0;-0} right {Vector3.Dot(wp, mt.up) * 100f:+0;-0} up {Vector3.Dot(wp, mt.forward) * 100f:+0;-0} fwd cm from the upper arm's joint, " +
+                    $"{(new Vector2(worstB.x, worstB.y)).magnitude * sc * 100f:F1} cm from the bore; the bore {Vector3.Dot(L.position - ua.position, Vector3.up) * 100f:F1} cm over the joint]";
+        }
+        RpgClearInfo = $"the tube {body * 100f:F1} cm clear of his body and kit (closest: {whoB} at {worstB.z:F2} m along it{where}), {head * 100f:F1} cm clear of his head (closest at {worstH.z:F2} m)";
+        return (body, head);
+    }
+
     IEnumerator Pictures()
     {
         board.SetActive(false);

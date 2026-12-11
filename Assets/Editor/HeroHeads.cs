@@ -671,6 +671,82 @@ public static class HeroHeads
             }
             return filled;
         }
+        // ---- THE NAPE'S HAIRLINE (owner, 11 Dec 2026, his close-up over the shoulder: the hair at the back cut off high in a
+        // hard saw-tooth, black streaks running down the neck behind the ears). On every head the hair at the back ends 1.2 cm
+        // under the bottom of the ear and fades into the skin over the 2.5 cm above that line - a barber's taper, broken a
+        // little by a per-texel jitter so it is no ruler's edge; under the line the nape is his skin, filled from the nearest
+        // clean skin of the neck (the streaks with it). Only behind the ears, never on them; the hair's own colour is kept.
+        int napeFaded = 0, napeCleared = 0; float earBot = 0, lineY = 0;
+        {
+            var up0 = v.Where(p => p.y > neckTop + 0.05f).ToArray();
+            if (up0.Length > 100)
+            {
+                var xs = up0.Select(p => p.x).OrderBy(x => x).ToArray(); float cx = xs[xs.Length / 2];
+                float half = up0.Max(p => Mathf.Abs(p.x - cx));
+                var ear = v.Where(p => p.y > neckTop + 0.03f && Mathf.Abs(p.x - cx) > half - 0.012f).ToArray();
+                if (ear.Length > 5)
+                {
+                    earBot = ear.Min(p => p.y); float earZ = ear.Average(p => p.z); lineY = earBot - 0.012f; const float Fade = 0.025f;
+                    var pos = new Vector3[A.Length]; var has = new bool[A.Length];
+                    for (int t = 0; t < tri.Length; t += 3)
+                    {
+                        Vector3 pa = v[tri[t]], pb = v[tri[t + 1]], pc = v[tri[t + 2]];
+                        if (Mathf.Max(pa.y, Mathf.Max(pb.y, pc.y)) < lineY - 0.06f || Mathf.Min(pa.y, Mathf.Min(pb.y, pc.y)) > lineY + Fade + 0.02f) continue;
+                        if (Mathf.Min(pa.z, Mathf.Min(pb.z, pc.z)) > earZ) continue;
+                        Vector2 a2 = Vector2.Scale(uv[tri[t]], new Vector2(W, H)), b2 = Vector2.Scale(uv[tri[t + 1]], new Vector2(W, H)), c2 = Vector2.Scale(uv[tri[t + 2]], new Vector2(W, H));
+                        float area = (b2.x - a2.x) * (c2.y - a2.y) - (c2.x - a2.x) * (b2.y - a2.y); if (Mathf.Abs(area) < 1e-9f) continue;
+                        int x0 = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(a2.x, Mathf.Min(b2.x, c2.x)))), x1 = Mathf.Min(W - 1, Mathf.CeilToInt(Mathf.Max(a2.x, Mathf.Max(b2.x, c2.x))));
+                        int y0 = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(a2.y, Mathf.Min(b2.y, c2.y)))), y1 = Mathf.Min(H - 1, Mathf.CeilToInt(Mathf.Max(a2.y, Mathf.Max(b2.y, c2.y))));
+                        for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++)
+                            {
+                                float px = x + 0.5f, py = y + 0.5f;
+                                float w0 = ((b2.x - px) * (c2.y - py) - (c2.x - px) * (b2.y - py)) / area, w1 = ((c2.x - px) * (a2.y - py) - (a2.x - px) * (c2.y - py)) / area, w2 = 1 - w0 - w1;
+                                if (w0 < -0.02f || w1 < -0.02f || w2 < -0.02f) continue;
+                                var q = pa * w0 + pb * w1 + pc * w2;
+                                if (q.z > earZ - 0.008f || Mathf.Abs(q.x - cx) > half - 0.022f) continue;          // (behind the ears, never on them)
+                                int i = y * W + x; pos[i] = q; has[i] = true;
+                            }
+                    }
+                    bool Hair(int i) { var l = lab[i] ?? Lab(Lin(A[i])); float ch = Mathf.Sqrt(l[1] * l[1] + l[2] * l[2]); return l[0] < skin[0] - 12f || (ch < 0.45f * skinC && DE(l, skin) > 15f); }
+                    // the skin to put there: the nearest texel of the nape that is not hair, flooded over the rest, softened
+                    var fill = (Color32[])A.Clone(); var from = new int[A.Length]; var q2 = new Queue<int>(); var hairAt = new bool[A.Length];
+                    for (int i = 0; i < A.Length; i++) { from[i] = -1; if (!has[i]) continue; hairAt[i] = Hair(i); if (!hairAt[i] && pos[i].y < lineY + Fade && DE(lab[i] ?? Lab(Lin(A[i])), skin) < 22f) { from[i] = i; q2.Enqueue(i); } }          // (seeds his skin only: legend_00's pale grey patches)
+                    while (q2.Count > 0)
+                    {
+                        int i = q2.Dequeue(), x = i % W, y = i / W;
+                        for (int d = 0; d < 4; d++)
+                        {
+                            int nx = x + (d == 0 ? 1 : d == 1 ? -1 : 0), ny = y + (d == 2 ? 1 : d == 3 ? -1 : 0); if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+                            int j = ny * W + nx; if (from[j] >= 0 || !has[j]) continue; from[j] = from[i]; fill[j] = A[from[i]]; q2.Enqueue(j);
+                        }
+                    }
+                    for (int pass = 0; pass < 7; pass++)          // (3 left the flood's streaks along the sheet's lines: legend_03)
+                    {
+                        var nb = (Color32[])fill.Clone();
+                        for (int y = 2; y < H - 2; y++) for (int x = 2; x < W - 2; x++)
+                            {
+                                int i = y * W + x; if (!has[i] || !hairAt[i]) continue; int r = 0, g = 0, bl = 0, n = 0;
+                                for (int dy = -2; dy <= 2; dy++) for (int dx = -2; dx <= 2; dx++) { int j = i + dy * W + dx; if (!has[j]) continue; var c = fill[j]; r += c.r; g += c.g; bl += c.b; n++; }
+                                if (n > 0) nb[i] = new Color32((byte)(r / n), (byte)(g / n), (byte)(bl / n), 255);
+                            }
+                        fill = nb;
+                    }
+                    var flatN = new Color32(128, 128, 255, 255);
+                    for (int i = 0; i < A.Length; i++)
+                    {
+                        if (!has[i] || !hairAt[i] || from[i] < 0) continue;
+                        float f = Mathf.Clamp01((pos[i].y - lineY) / Fade);
+                        uint hsh = (uint)i * 2654435761u; float jit = ((hsh >> 8) & 0xFFFF) / 65535f - 0.5f;
+                        float keep = Mathf.Clamp01(f * f * (3 - 2 * f) + jit * 0.35f * Mathf.Sin(f * Mathf.PI));          // the hair's share here
+                        if (keep >= 0.999f) continue;
+                        var sk2 = Color32.Lerp(fill[i], skinPx, 0.2f + 0.25f * (1f - f));
+                        A[i] = Color32.Lerp(sk2, A[i], keep); if (N != null) N[i] = Color32.Lerp(flatN, N[i], keep);
+                        if (keep < 0.01f) napeCleared++; else napeFaded++;
+                    }
+                }
+            }
+        }
+        Debug.Log($"[hero heads] nape {e.key}: the ear's bottom at {earBot:F3} m, the hairline at {lineY:F3}; {napeCleared} texels of hair under it made skin, {napeFaded} faded");
         int padA = Pad(A, W, H, cover); if (N != null) Pad(N, W, H, cover); if (G != null) Pad(G, gw, gh, gcover);
         void Save(Texture2D t, Color32[] px, string kind) { if (t == null || px == null) return; t.SetPixels32(px); t.Apply(false); File.WriteAllBytes(Dst(kind), t.EncodeToPNG()); AssetDatabase.ImportAsset(Dst(kind), ImportAssetOptions.ForceUpdate); }
         // THE SKIN'S SHINE (the cinema-polish brief: skin smoothness 0.38-0.44; 11 Dec 2026, the legends' sheet: every face wet).

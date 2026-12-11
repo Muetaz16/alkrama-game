@@ -1123,12 +1123,14 @@ public class ViewModel : MonoBehaviour
     // its stud drops into the notch; the launcher goes back on to the shoulder and the thumb draws the hammer back.
     Transform rocket; [HideInInspector] public bool launcherLoaded;
     public bool LauncherRoundOut => Playing(reloadAnim) && reloadAnim.weapon == Launcher && U(reloadAnim) >= RpgTakeAt;
-    public const float RpgTakeAt = 0.3f, RpgSeatAt = 0.64f, RpgCockAt = 0.93f;
+    // (11 Dec 2026, one timeline for first and third person - PlayerBodyPose.RpgReload: the round taken from the pack at 0.36,
+    //  seated with the lock at 0.80, the hammer drawn back at 0.93; was 0.30 / 0.64)
+    public const float RpgTakeAt = 0.36f, RpgSeatAt = 0.80f, RpgCockAt = 0.93f;
     void LauncherReload(float u, ref Vector3 pos, ref Vector3 rot)
     {
-        float down = Sm(u, 0f, 0.14f) * (1 - Sm(u, 0.76f, 0.9f));
+        float down = Sm(u, 0f, 0.16f) * (1 - Sm(u, 0.84f, 0.95f));
         pos += new Vector3(-0.13f, -0.2f, -0.13f) * down; rot += new Vector3(-44f, -13f, 14f) * down;
-        float cock = Mathf.Sin(Sm(u, 0.9f, 0.99f) * Mathf.PI); rot += new Vector3(2.5f, 0, -2.5f) * cock; pos += new Vector3(0, -0.004f, 0) * cock;
+        float cock = Mathf.Sin(Sm(u, 0.93f, 0.995f) * Mathf.PI); rot += new Vector3(2.5f, 0, -2.5f) * cock; pos += new Vector3(0, -0.004f, 0) * cock;
         if (rocket)
         {
             var seated = new Vector3(0, 0, RpgModel.MuzzleZ); bool inHand = u >= RpgTakeAt;
@@ -1138,16 +1140,16 @@ public class ViewModel : MonoBehaviour
                 // from the pack to the mouth of the tube, half a metre out along the bore; then down the bore; then the turn
                 var fromPack = model[Launcher].InverseTransformPoint(cam.transform.TransformPoint(new Vector3(-0.2f, 0.05f, -0.12f)));       // behind the left shoulder, where the pack is
                 var atMouth = seated + new Vector3(0, 0, 0.52f);
-                float bring = Sm(u, RpgTakeAt, 0.5f), push = Sm(u, 0.52f, RpgSeatAt);
+                float bring = Sm(u, RpgTakeAt, 0.6f), push = Sm(u, 0.62f, RpgSeatAt);
                 var p = Arc(fromPack, model[Launcher].InverseTransformPoint(cam.transform.TransformPoint(new Vector3(-0.24f, 0.2f, 0.25f))), atMouth, bring);     // drawn up out of the pack and over the shoulder
                 rocket.localPosition = Vector3.Lerp(p, seated, push);
-                float roll = 40f * (1 - Sm(u, RpgSeatAt, 0.72f));
-                rocket.localRotation = Quaternion.Slerp(Quaternion.Euler(-55f, -20f, 0), Quaternion.identity, Sm(u, 0.36f, 0.5f)) * Quaternion.Euler(0, 0, roll);
+                float roll = 40f * (1 - Sm(u, 0.74f, RpgSeatAt));
+                rocket.localRotation = Quaternion.Slerp(Quaternion.Euler(-55f, -20f, 0), Quaternion.identity, Sm(u, 0.42f, 0.58f)) * Quaternion.Euler(0, 0, roll);
             }
         }
-        if (u < RpgTakeAt) { lhA = 0; lhB = 8; lhK = Sm(u, 0.05f, 0.26f); }
-        else if (u < 0.74f) { lhA = lhB = 7; lhK = 0; }
-        else { lhA = 7; lhB = 0; lhK = Sm(u, 0.74f, 0.9f); }
+        if (u < RpgTakeAt) { lhA = 0; lhB = 8; lhK = Sm(u, 0.16f, 0.33f); }
+        else if (u < 0.84f) { lhA = lhB = 7; lhK = 0; }
+        else { lhA = 7; lhB = 0; lhK = Sm(u, 0.84f, 0.96f); }
     }
 
     void ReloadPose(int w, float u, float a, ref Vector3 pos, ref Vector3 rot)
@@ -3719,7 +3721,7 @@ public class ViewModel : MonoBehaviour
             // The round is in his HAND: where the arm cannot reach the place the round was drawn at (coming over the
             // shoulder out of the pack it was up to an arm's length from the hand, which closed on air beside it), the
             // round comes to the hand - all of the way until it is at the mouth of the tube, none once it is going down the bore
-            int wh = k > 0.5f ? 1 : 0; float keepOn = 1 - Sm(U(reloadAnim), 0.5f, RpgSeatAt);
+            int wh = k > 0.5f ? 1 : 0; float keepOn = 1 - Sm(U(reloadAnim), 0.6f, RpgSeatAt);
             rocket.position += wristMissV[wh] * keepOn; RocketBrought = Mathf.Max(RocketBrought, wristMissV[wh].magnitude * keepOn);
             // ... and the hand is laid on it again where it now is (its fingers had been aimed at the round where it was drawn,
             // half a metre off: they stood out straight)

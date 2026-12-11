@@ -434,7 +434,9 @@ public class PlayerController : MonoBehaviour
         // lying still and firing, the shoulders take the kick
         anim.SetFloat(FireId, lying && ground < 0.2f && Time.time - WeaponController.LastShotTime < 0.18f ? 1f : 0f, 0.06f, dt);
         // the arms: a reload (fitted to the time the gun takes), or a grenade thrown lying down
-        bool reloading = weapon && weapon.Reloading && !Swimming && !Vaulting, throwing = lying && Time.time < throwUntil;
+        // (not the launcher's: the rifle's clip took his left hand to his belt for a magazine - owner, 11 Dec 2026; the round is
+        //  drawn from the pack on his back and loaded at the muzzle by PlayerBodyPose.RpgReload)
+        bool reloading = weapon && weapon.Reloading && !weapon.LauncherReloading && !Swimming && !Vaulting, throwing = lying && Time.time < throwUntil;
         anim.SetBool(ReloadingId, reloading); anim.SetBool(ThrowingId, throwing);
         if (throwing) anim.SetFloat(ActSpeedId, 1.5f);
         else if (reloading) anim.SetFloat(ActSpeedId, Mathf.Clamp((lying ? proneReloadClip : reloadClip) / Mathf.Max(0.5f, weapon.ReloadDuration), 0.4f, 2.5f));

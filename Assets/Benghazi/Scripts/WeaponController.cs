@@ -109,7 +109,7 @@ public class WeaponController : MonoBehaviour
         // 6.4 degrees top to bottom. (The scene's table still held 11 from an early version: a 10 degree view, the
         // reticle half its true size against it.)
         if (weapons.Length > 1) weapons[1].aimFov = 6.4f;
-        if (weapons.Length > 4) { var r = weapons[4]; r.reloadTime = 4.8f; r.reserve = HeroRoster.RpgRounds - 1; r.magSize = 1; r.muzzleVelocity = 190f; r.aimFov = 44f; r.rpm = 60; r.range = 500; }
+        if (weapons.Length > 4) { var r = weapons[4]; r.reloadTime = 3.5f; /* (3.4 s empty: owner, 11 Dec 2026 - the pack, the muzzle, the lock) */ r.reserve = HeroRoster.RpgRounds - 1; r.magSize = 1; r.muzzleVelocity = 190f; r.aimFov = 44f; r.rpm = 60; r.range = 500; }
         // PKM: changing the box and laying the belt takes about twice as long as changing a rifle magazine
         if (weapons.Length > 3) weapons[3].reloadTime = 6.6f;
         foreach (var w in weapons) w.mag = w.magSize;
@@ -259,13 +259,13 @@ public class WeaponController : MonoBehaviour
     // The rounds he carries: four at most, nose-up in the pack on his back behind the left shoulder, plus the one in
     // the tube. Each one drawn for a reload is one fewer standing out of the pack.
     public const int RpgSpare = 4;
-    readonly Transform[] packRounds = new Transform[RpgSpare]; Transform pack;
+    readonly Transform[] packRounds = new Transform[RpgSpare]; Transform pack, tpsRocket; float rpgSndU;
     void BuildRocketPack()
     {
         if (!chest) return;
         pack = new GameObject("RPG pack").transform; pack.SetParent(chest, false);
         float k = 1f / Mathf.Max(0.01f, chest.lossyScale.x); pack.localScale = Vector3.one * k;
-        pack.SetPositionAndRotation(chest.position - transform.forward * 0.135f - transform.right * 0.04f + transform.up * 0.0f, Quaternion.LookRotation(transform.up, -transform.forward));
+        pack.SetPositionAndRotation(chest.position - transform.forward * 0.16f /* (0.135 put its rounds 1.7-3.4 cm into his back) */ - transform.right * 0.04f + transform.up * 0.0f, Quaternion.LookRotation(transform.up, -transform.forward));
         var canvas = Rp.Lit("RPG pack canvas", new Color(0.24f, 0.26f, 0.17f), 0f, 0.15f);
         Shapes.Prim(PrimitiveType.Cube, "pack body", pack, canvas, new Vector3(0, -0.02f, -0.1f), new Vector3(0.31f, 0.09f, 0.4f));
         Shapes.Prim(PrimitiveType.Cube, "pack flap", pack, canvas, new Vector3(0, -0.07f, 0.0f), new Vector3(0.28f, 0.02f, 0.18f));
@@ -280,9 +280,37 @@ public class WeaponController : MonoBehaviour
     {
         if (weapons.Length <= 4) return;
         var w = weapons[4]; if (w.reserve > RpgSpare) w.reserve = RpgSpare;
-        // a round being loaded has already left the pack
-        int inPack = Mathf.Clamp(w.reserve - (reloading && current == 4 && vm && vm.LauncherRoundOut ? 1 : 0), 0, RpgSpare);
-        for (int i = 0; i < RpgSpare; i++) if (packRounds[i] && packRounds[i].gameObject.activeSelf != (i < inPack)) packRounds[i].gameObject.SetActive(i < inPack);
+        // a round being loaded has already left the pack - taken from the side of the hand that takes it: the left hand (the
+        // launcher on the right shoulder, and in first person) the leftmost, the right hand the rightmost (owner, 11 Dec 2026:
+        // "one round gone from his back, in step with the reserve")
+        bool roundOut = reloading && current == 4 && ReloadU >= ViewModel.RpgTakeAt;
+        int had = Mathf.Clamp(w.reserve, 0, RpgSpare), inPack = Mathf.Clamp(w.reserve - (roundOut ? 1 : 0), 0, RpgSpare);
+        bool fromLeft = !LauncherLeft;
+        for (int i = 0; i < RpgSpare; i++)
+        {
+            bool on = fromLeft ? i >= RpgSpare - inPack : i < inPack;
+            if (packRounds[i] && packRounds[i].gameObject.activeSelf != on) packRounds[i].gameObject.SetActive(on);
+        }
+        PackRoundNext = had > 0 ? packRounds[fromLeft ? RpgSpare - had : had - 1] : null;
+        // the round in the tube (third person): there while loaded, and from the moment it is seated
+        if (handGun[3])
+        {
+            if (!tpsRocket) tpsRocket = GunFactory.Find(handGun[3], "Rocket");
+            bool loadedNow = w.mag > 0 && !(reloading && current == 4) || reloading && current == 4 && ReloadU >= ViewModel.RpgSeatAt;
+            if (tpsRocket && tpsRocket.gameObject.activeSelf != loadedNow) tpsRocket.gameObject.SetActive(loadedNow);
+        }
+        // the sounds of the loading, in step with the hands (first and third person): the round drawn out of the pack, the
+        // booster down the bore and the lock as the warhead seats, the hammer drawn back
+        if (reloading && current == 4)
+        {
+            float u = ReloadU;
+            if (rpgSndU < ViewModel.RpgTakeAt && u >= ViewModel.RpgTakeAt) CombatAudio.Reload("swish");
+            if (rpgSndU < ViewModel.RpgSeatAt - 0.1f && u >= ViewModel.RpgSeatAt - 0.1f) CombatAudio.Reload("magout");
+            if (rpgSndU < ViewModel.RpgSeatAt && u >= ViewModel.RpgSeatAt) CombatAudio.Reload("magin");
+            if (rpgSndU < ViewModel.RpgCockAt && u >= ViewModel.RpgCockAt) CombatAudio.Reload("boltback");
+            rpgSndU = u;
+        }
+        else rpgSndU = 0f;
         PoseLauncher();
     }
 
@@ -291,31 +319,57 @@ public class WeaponController : MonoBehaviour
     // Run here and again by PlayerBodyPose after it has posed his arms and back (the tube is the right hand's child: laid
     // here alone, the back's bend for the pitch carried it 14-21 deg off the aim looking up or down; owner, Dec 2026).
     public bool LauncherPosed { get; private set; }
+    // (11 Dec 2026, measured on the baked body - TpsAimProbe close-ups: with the arm up on the grip his shoulder and the strap
+    //  of the carrier stand 21-23 cm over the upper arm's joint, not 11.5-13; at 13 the heat guard was 3.7 cm into it. The
+    //  bore's height is now found each frame by PlayerBodyPose.RpgShelf from his own skinned shoulder, the guard's underside
+    //  RpgGap over its highest point; RpgLift is only where it starts)
+    public static float RpgLift = 0.20f, RpgIn = -0.02f,          /* (2 cm out from the joint: the head 1.8-2.3 cm off it at 0) */ RpgEar = 0.035f, RpgHeadHalf = 0.125f,          /* (half his head at the ear with the ear, measured: at 8.5 the tube was 2-3.5 cm into it) */ RpgGap = 0.003f;
+    [System.NonSerialized] public float rpgLiftNow = -1f, rpgOutNow;          // (both found each frame by PlayerBodyPose: the shoulder under it, the head beside it)
+    /// <summary>How far the reload under way has gone, 0..1 (0 when there is none).</summary>
+    public float ReloadU => reloading ? Mathf.Clamp01(1f - (reloadEnd - Time.time) / Mathf.Max(0.01f, ReloadDuration)) : 0f;
+    /// <summary>The launcher's reload is the body's own (PlayerBodyPose.RpgReload), not the rifle's clip: standing or crouched.</summary>
+    public bool LauncherReloading => reloading && current == 4 && !player.prone && !player.Swimming;
+    /// <summary>The next round to come out of the pack: from the side of the hand that takes it (the support hand).</summary>
+    public Transform PackRoundNext { get; private set; }
+    /// <summary>The launcher over the left shoulder (X, or leaning left) - third person only: in first person it stays right.</summary>
+    public bool LauncherLeft => current == 4 && !camRig.firstPerson && (player.leanInput < -0.5f || (player.leanInput < 0.5f && supportShoulder));
     public void PoseLauncher()
     {
         LauncherPosed = false;
         if (launcher && launcher.gameObject.activeSelf && !slung && anim && VmSlot(current) == 3 && !(gear && gear.hang))
         {
             LauncherPosed = true;
-            var sh = anim.GetBoneTransform(HumanBodyBones.RightUpperArm); var head = anim.GetBoneTransform(HumanBodyBones.Head);
+            // OVER THE SHOULDER, CLEAR OF IT (owner's picture, 11 Dec 2026: the tube went through his shoulder and the strap of
+            // his carrier - laid 8.5 cm over the joint, then 3.5 cm under that, its 3.95 cm heat guard sank into the deltoid).
+            // Now the bore's line runs RpgLift over the upper arm's joint - the guard's underside just clear of the top of the
+            // shoulder and the strap, measured on the baked body (TpsAimProbe: RpgClearance) - and out from the middle of his
+            // head far enough that the tube passes his ear by RpgEar. From either shoulder (X): the left one in third person.
+            bool lsh = LauncherLeft;
+            var sh = anim.GetBoneTransform(lsh ? HumanBodyBones.LeftUpperArm : HumanBodyBones.RightUpperArm); var head = anim.GetBoneTransform(HumanBodyBones.Head);
             if (sh)
             {
                 var aim = Quaternion.Euler(camRig.pitch * 0.6f, transform.eulerAngles.y, 0);
-                var top = sh.position + Vector3.up * 0.085f - transform.right * 0.045f;
-                if (head) top.y = Mathf.Min(top.y, head.position.y - 0.07f);
+                var outw = transform.right * (lsh ? -1f : 1f);
+                var top = sh.position + Vector3.up * (rpgLiftNow > 0f ? rpgLiftNow : RpgLift) - outw * RpgIn;
+                if (head)
+                {
+                    float lat = Vector3.Dot(top - head.position, outw), want = RpgHeadHalf + RpgModel.GuardR + RpgEar;
+                    if (lat < want) top += outw * (want - lat);
+                }
+                top += outw * rpgOutNow;
                 // over the shoulder the tube is laid on the shared aim point (owner, Dec 2026, the TPS-aim brief: it took 60 % of the
                 // camera's pitch along his feet, not his eyes - the rocket left the tube on a line of its own); twice, the
                 // muzzle moves as the tube turns about the shoulder
                 if (!camRig.firstPerson && TpsAimRay(out var ro, out var rd, out var rdist))
                 {
-                    var at = ro + rd * rdist; var mzL = new Vector3(0, -0.035f, RpgModel.MuzzleZ + 0.02f) - RpgModel.Shoulder;
+                    var at = ro + rd * rdist; var mzL = new Vector3(0, 0, RpgModel.MuzzleZ + 0.02f - RpgModel.Shoulder.z);
                     for (int it = 0; it < 3; it++)
                     {
                         var d = at - (top + aim * mzL);
                         if (d.sqrMagnitude > 1e-4f) aim = Quaternion.LookRotation(d.normalized, Vector3.up);
                     }
                 }
-                launcher.SetPositionAndRotation(top - aim * RpgModel.Shoulder + aim * new Vector3(0, -0.035f, 0), aim);
+                launcher.SetPositionAndRotation(top - aim * new Vector3(0, 0, RpgModel.Shoulder.z), aim);          // (the bore's line through the point over his shoulder)
             }
         }
     }
@@ -376,7 +430,7 @@ public class WeaponController : MonoBehaviour
 
         // which shoulder: a corner on the left is taken from the left shoulder, so only the muzzle and one
         // eye show round it; leaning sets it, X keeps it there (or brings it back) when you are not leaning
-        vm.leftShoulder = !W.melee && current != 4 && (player.leanInput < -0.5f || (player.leanInput < 0.5f && supportShoulder));
+        vm.leftShoulder = !W.melee && (current != 4 || !camRig.firstPerson) && (player.leanInput < -0.5f || (player.leanInput < 0.5f && supportShoulder));          // (the launcher too, from the left shoulder in third person: PoseLauncher)
         Aiming = aimHeld && !reloading && !player.Sprinting && !W.melee;
         player.aiming = Aiming;
         // zoom in/out smoothly; while it runs the weapon owns the field of view

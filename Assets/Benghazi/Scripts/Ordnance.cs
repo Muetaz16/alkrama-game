@@ -91,7 +91,7 @@ public static class RpgModel
 {
     static Mesh tube, wood, round, booster, cone;
     static Material steel, timber, bakelite, olive, teal, alu;
-    public const float MuzzleZ = 0.345f;
+    public const float MuzzleZ = 0.345f, GuardR = 0.0395f;
     public static readonly Vector3 GripR = new(0, -0.105f, -0.035f), GripL = new(0, -0.105f, -0.135f), SightAt = new(0, 0.071f, 0.06f), Shoulder = new(0, -0.05f, -0.24f);
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -100,9 +100,11 @@ public static class RpgModel
     static void Make()
     {
         if (tube) return;
-        steel = Rp.Lit("RPG steel", new Color(0.06f, 0.062f, 0.068f), 0.75f, 0.42f);
+        // (owner, 11 Dec 2026, his photograph beside the game: the tube a charcoal 0.06 that took every edge of the steel with
+        //  it. A matt military steel - parkerised, 0.17 - that the light runs along, and the heat guard's warm varnished wood)
+        steel = Rp.Lit("RPG steel", new Color(0.17f, 0.172f, 0.178f), 0.72f, 0.44f);
         // varnished birch heat guard (a deep brown, not orange), dark brown bakelite grips, the warhead in olive drab
-        timber = Rp.Lit("RPG wood", new Color(0.20f, 0.10f, 0.055f), 0f, 0.55f, Grain());
+        timber = Rp.Lit("RPG wood", new Color(0.30f, 0.15f, 0.085f), 0f, 0.55f, Grain());
         bakelite = Rp.Lit("RPG grip", new Color(0.13f, 0.07f, 0.045f), 0f, 0.45f);
         olive = Rp.Lit("PG-7 olive", new Color(0.20f, 0.22f, 0.12f), 0.15f, 0.32f);
         teal = Rp.Lit("PG-7 booster", new Color(0.05f, 0.42f, 0.4f), 0f, 0.3f);
