@@ -112,7 +112,7 @@ public class BodyGear : MonoBehaviour
         // first one goes over the right shoulder as before.
         var heldGun = held != 2 ? wc.GunFor(held) : null;
         int sideFrom = heldGun && heldGun.gameObject.activeSelf && !hang && !wc.RifleSlung ? 1 : 0;
-        float backOut = wc.PackShown ? 0.12f : 0f;        // over the RPG pack, when he has it on
+        float backOut = wc.PackShown ? wc.PackDepth : 0f;        // over the RPG pack, when he has it on (its own measured depth: the two-round pack stands 30 cm off his back, the old box 12)
         foreach (int s in new[] { 4, 0, 1, 3 })           // the machine gun first, then the second weapon
         {
             var g = wc.GunFor(s); Where[s] = NotOn; if (!g) continue;

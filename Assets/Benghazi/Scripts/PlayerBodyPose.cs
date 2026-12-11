@@ -228,6 +228,7 @@ public class PlayerBodyPose : MonoBehaviour
         MirroredNow = mir;
         HandOver(mir);
         RpgHold(dt);
+        wcRef.PackHang();
     }
 
     // The RPG-7 in his hands over the shoulder (owner, Dec 2026, the TPS-aim brief: the tube's own line on the crosshair, the
@@ -242,11 +243,11 @@ public class PlayerBodyPose : MonoBehaviour
         RpgGapL = RpgGapR = -1; RpgReloadOn = false;
         if (!wcRef) { RocketProp(false); return; }
         wcRef.PoseLauncher();
-        bool reloadOwn = wcRef.LauncherReloading;
+        bool reloadOwn = wcRef.LauncherReloading && !(rig && rig.firstPerson);          // (first person: the view model loads it)
         bool want = wcRef.LauncherPosed && (!wcRef.Reloading || reloadOwn) && !player.ArmsBusy && !player.frozen && !player.Swimming && !player.Vaulting && player.StanceBusy <= 0 && !player.Sprinting && sideT > 0.99f;
         rpgW = Mathf.MoveTowards(rpgW, want ? 1f : 0f, dt * 5f);
         if (!want && InfoWanted) RpgWhy = $"posed {wcRef.LauncherPosed}, reloading {wcRef.Reloading}, arms busy {player.ArmsBusy}, frozen {player.frozen}, vaulting {player.Vaulting}, stance {player.StanceBusy:F2}, sprinting {player.Sprinting}, side {sideT:F2}";
-        if (!want || !reloadOwn) RocketProp(false);
+        if (!want || !reloadOwn || rig && rig.firstPerson) RocketProp(false);          // (first person: the view model carries its own round; the body's floated in front of the camera)
         if (rpgW < 0.01f || !armL || !foreL || !handL || !armR || !foreR || !handR) return;
         var L = wcRef.GunFor(3); if (!L) return;
         var gr = GunFactory.Find(L, "GripR"); var gl = GunFactory.Find(L, "GripL"); if (!gr || !gl) return;
@@ -275,23 +276,54 @@ public class PlayerBodyPose : MonoBehaviour
         if (reloadOwn && want) { RpgReload(L, gr, gl, k, (a, f, h, m, g, p2, c) => { lp = L.position; lr = L.rotation; Hand(a, f, h, m, g, p2, c); }); return; }
         // (from the left shoulder - owner, 11 Dec 2026, "the hands change grips 100%": the left hand on the trigger grip, the
         //  right on the one behind it, each elbow down and in under the tube on its own side)
-        if (!wcRef.LauncherLeft)
+        // THE CHEEK ON THE TUBE (owner, 11 Dec 2026, two pictures: aiming, his head stood straight up beside it): on the sights
+        // or firing in third person the head leans to the tube - 40 % at the neck, 60 % at the head, a little down - until
+        // its nearest point is RpgCheekGap from it (RpgHeadClear finds the angle from his own skinned head, each frame);
+        // the tube is not pushed out meanwhile. At rest the head stands clear of it as before.
+        bool cheekWant = rig && !rig.firstPerson && (player.aiming || wcRef.aimHeld || wcRef.fireHeld) && !(wcRef.Reloading && wcRef.ReloadU > 0.02f);
+        cheekK = Mathf.MoveTowards(cheekK, cheekWant ? 1f : 0f, dt * 6f);
+        if (!cheekWant && cheekK <= 0f) cheekTilt = Mathf.MoveTowards(cheekTilt, 0f, dt * 40f);
+        if (!cheekWant) wcRef.cheekIn = Mathf.MoveTowards(wcRef.cheekIn, 0f, dt * 0.2f);          // (the tube back out to its place by his ear)
+        if (head && cheekK * cheekTilt > 0.01f)
         {
-            Hand(armR, foreR, handR, midR, gr.position, right * 0.4f - up * 1.0f, -right);
-            Hand(armL, foreL, handL, midL, gl.position, -right * 0.5f - up * 1.0f, right);
+            var hp0 = head.position;
+            float side = wcRef.LauncherLeft ? -1f : 1f, a = cheekTilt * cheekK; var Fh = Vector3.ProjectOnPlane(transform.forward, Vector3.up).normalized;
+            // (the head's share of the look up or down given back: on the sights his cheek stays down on the tube, which is
+            //  pitched itself - at +30 the look lifted his face 2.4 cm off it)
+            var unLook = Quaternion.AngleAxis(-lookPitch * 0.5f * cheekK, transform.right);
+            if (neck) neck.rotation = unLook * neck.rotation; head.rotation = unLook * head.rotation;
+            if (neck) neck.rotation = Quaternion.AngleAxis(-a * 0.4f * side, Fh) * neck.rotation;
+            head.rotation = Quaternion.AngleAxis(-a * 0.6f * side, Fh) * Quaternion.AngleAxis((4f + 0.35f * a) * cheekK, transform.right) * head.rotation;          // (and down onto it: the cheekbone to the bore's height)
+            wcRef.cheekShift = head.position - hp0; wcRef.cheekFrame = Time.frameCount;          // (the tube, laid again after this, keeps its place by the head as it stood)
         }
-        else
-        {
-            Hand(armL, foreL, handL, midL, gr.position, -right * 0.4f - up * 1.0f, right);
-            Hand(armR, foreR, handR, midR, gl.position, right * 0.5f - up * 1.0f, -right);
-        }
-        L.SetPositionAndRotation(lp, lr);
+        CheekNow = cheekTilt * cheekK;
+        // (twice when the shelf had to lift it: on the shot the recoil pitches the tube about the point over his shoulder and
+        //  its back end dipped 3.8 cm into him for the one frame before the shelf caught up - now it is laid again on the
+        //  same frame and the hands follow it)
         float Gap(Transform hand, Transform mid, Vector3 grip) => Vector3.Distance(mid ? Vector3.Lerp(hand.position, mid.position, 0.55f) - L.forward * 0.012f : hand.position, grip);
-        if (!wcRef.LauncherLeft) { RpgGapR = Gap(handR, midR, gr.position); RpgGapL = Gap(handL, midL, gl.position); }
-        else { RpgGapR = Gap(handL, midL, gr.position); RpgGapL = Gap(handR, midR, gl.position); }          // (R: the firing hand on its grip, L: the other)
-        ShelfWhy = $"k {k:F2}, first person {(rig ? rig.firstPerson : false)}, left {wcRef.LauncherLeft}";
-        if (k > 0.99f && rig && !rig.firstPerson) { RpgShelf(L); RpgHeadClear(L); ShelfFrame = Time.frameCount; }
+        for (int pass = 0; pass < 2; pass++)
+        {
+            if (pass == 1) { wcRef.PoseLauncher(); lp = L.position; lr = L.rotation; }
+            if (!wcRef.LauncherLeft)
+            {
+                Hand(armR, foreR, handR, midR, gr.position, right * 0.4f - up * 1.0f, -right);
+                Hand(armL, foreL, handL, midL, gl.position, -right * 0.5f - up * 1.0f, right);
+            }
+            else
+            {
+                Hand(armL, foreL, handL, midL, gr.position, -right * 0.4f - up * 1.0f, right);
+                Hand(armR, foreR, handR, midR, gl.position, right * 0.5f - up * 1.0f, -right);
+            }
+            L.SetPositionAndRotation(lp, lr);
+            if (!wcRef.LauncherLeft) { RpgGapR = Gap(handR, midR, gr.position); RpgGapL = Gap(handL, midL, gl.position); }
+            else { RpgGapR = Gap(handL, midL, gr.position); RpgGapL = Gap(handR, midR, gl.position); }          // (R: the firing hand on its grip, L: the other)
+            ShelfWhy = $"k {k:F2}, first person {(rig ? rig.firstPerson : false)}, left {wcRef.LauncherLeft}";
+            if (!(k > 0.99f && rig && !rig.firstPerson)) break;
+            float was = wcRef.rpgLiftNow; RpgShelf(L); RpgHeadClear(L); ShelfFrame = Time.frameCount; ShelfPasses = pass + 1;
+            if (wcRef.rpgLiftNow - was < 0.004f) break;
+        }
     }
+    public static int ShelfPasses; public static float RpgCheekGap = 0.004f, CheekNow, CheekAbove, RpgCheekMax = 18f; float cheekK, cheekTilt;
 
     // ---- THE TUBE ON HIS SHOULDER, NOT IN IT (owner, 11 Dec 2026, his picture: the heat guard 2-3 cm into the top of the
     // shoulder and the strap of the carrier). Measured, not guessed: with the arm up on the grip his shoulder stands 21-23 cm
@@ -397,7 +429,7 @@ public class PlayerBodyPose : MonoBehaviour
     // of the head put it 1.7-2.6 cm off; so his head's own points (every third, skinned with all their weights) push the tube out
     // along his shoulder until the nearest is 2.3 cm from its surface - and let it back in when they are further.
     SkinnedMeshRenderer headR; Transform[] headBones; Matrix4x4[] headBind, headM; Vector3[] headP; int[] headWo, headWb; float[] headWw; bool headInit;
-    public static float HeadClear = 9f;
+    public static float HeadClear = 9f, RpgSwU = 0.8f, RpgSwF = 0.6f, RpgSwO = 0f, RpgPoleSide = 1f, RpgLoadO = 0.06f, RpgLoadU = 0.37f, RpgLoadF = 0.29f, RpgRise = 0.15f, RpgGripDown = 0.035f;          // (stood up: the fist 3.5 cm down its 9 cm grip - higher, the back of his wrist lay on the tube 0.3-1.4 cm)          // (the launcher at the load: out from the hips, in reach of the firing hand)
     void HeadInit()
     {
         headInit = true;
@@ -423,14 +455,26 @@ public class PlayerBodyPose : MonoBehaviour
         if (!headInit || headR && !headR.gameObject.activeInHierarchy) { headInit = false; HeadInit(); }
         if (!headR) return;
         for (int i = 0; i < headBones.Length; i++) headM[i] = headBones[i] ? headBones[i].localToWorldMatrix * headBind[i] : Matrix4x4.identity;
-        float sc = Mathf.Max(1e-4f, L.lossyScale.x), worst = 9f; var w2l = L.worldToLocalMatrix;
+        float sc = Mathf.Max(1e-4f, L.lossyScale.x), worst = 9f, above = 9f; var w2l = L.worldToLocalMatrix;
         for (int i = 0; i < headP.Length; i++)
         {
             var p = Vector3.zero; for (int q = headWo[i]; q < headWo[i + 1]; q++) p += headM[headWb[q]].MultiplyPoint3x4(headP[i]) * headWw[q];
             var lp = w2l.MultiplyPoint3x4(p); if (lp.z < -0.61f || lp.z > 0.36f) continue;
-            worst = Mathf.Min(worst, (new Vector2(lp.x, lp.y).magnitude - TubeR(lp.z)) * sc);
+            float c = (new Vector2(lp.x, lp.y).magnitude - TubeR(lp.z)) * sc; worst = Mathf.Min(worst, c);
+            if (lp.y > 0.01f) above = Mathf.Min(above, c);          // (the cheek: his face over the bore's line - the neck under it stays where it is)
         }
         HeadClear = worst; if (worst > 8f) return;
+        if (cheekK > 0.95f)
+        {
+            // on the sights: the head to the tube, the tube where it is (12 cm from the neck to the cheek: 1 deg ~ 2 mm)
+            // the tube in toward his face as far as his neck lets it (3 mm), then the head over and down onto it - a man brings the
+            // launcher to his cheek and lays his cheek on it; neither alone (22 deg of roll left his face 4.6 cm off the tube)
+            float e = Mathf.Min(above - RpgCheekGap, (worst - 0.001f) * 3f);          // (the cheek to RpgCheekGap; nothing of him into the tube)
+            wcRef.cheekIn = Mathf.Clamp(wcRef.cheekIn + Mathf.Clamp(Mathf.Min(worst - 0.003f, above - RpgCheekGap), -0.004f, 0.004f) * 0.7f, 0f, 0.06f);
+            cheekTilt = Mathf.Clamp(cheekTilt + Mathf.Clamp(e / 0.12f * Mathf.Rad2Deg * 0.6f, -1.5f, 2f), 0f, RpgCheekMax); CheekAbove = above;
+            return;
+        }
+        if (cheekK > 0f) return;
         float d = 0.023f - worst;          // (> 0: too near - out; < 0: room - back in, never past where the shoulder alone puts it)
         wcRef.rpgOutNow = Mathf.Clamp(wcRef.rpgOutNow + Mathf.Clamp(d, -0.004f, 0.01f) * 0.7f, 0f, 0.08f);
     }
@@ -460,96 +504,172 @@ public class PlayerBodyPose : MonoBehaviour
         }
         if (!rocketProp.gameObject.activeSelf) rocketProp.gameObject.SetActive(true);
     }
-    const float HoldZ = 0.03f;          // (where on the round the hand is: its nozzle block, just behind the warhead)
+    const float HoldZ = 0.03f;          // (where on the round the hand is going down the bore: its nozzle block, just behind the warhead)
     static float Sm(float x, float a, float b) => Mathf.SmoothStep(0, 1, Mathf.InverseLerp(a, b, x));
     static Vector3 Arc(Vector3 a, Vector3 c, Vector3 b, float t) => (1 - t) * (1 - t) * a + 2 * t * (1 - t) * c + t * t * b;
+    public static float RpgDrawLen = 0.60f, RpgClavDeg = 22f, RpgTwistDeg = 15f, RpgNeckR = 0.045f;
+    public static string RpgHandOff = "";
+    Transform[][] fistL; Transform thumbL0, thumbL1;
+    // the left hand closed round something: each finger bent toward it a knuckle at a time (55, 70, 45 deg), the thumb across
+    void FistL(Vector3 at, float w)
+    {
+        if (w < 0.01f) return;
+        if (fistL == null)
+        {
+            HumanBodyBones[][] ids = {
+                new[] { HumanBodyBones.LeftIndexProximal, HumanBodyBones.LeftIndexIntermediate, HumanBodyBones.LeftIndexDistal },
+                new[] { HumanBodyBones.LeftMiddleProximal, HumanBodyBones.LeftMiddleIntermediate, HumanBodyBones.LeftMiddleDistal },
+                new[] { HumanBodyBones.LeftRingProximal, HumanBodyBones.LeftRingIntermediate, HumanBodyBones.LeftRingDistal },
+                new[] { HumanBodyBones.LeftLittleProximal, HumanBodyBones.LeftLittleIntermediate, HumanBodyBones.LeftLittleDistal } };
+            fistL = new Transform[4][]; for (int i = 0; i < 4; i++) { fistL[i] = new Transform[3]; for (int j = 0; j < 3; j++) fistL[i][j] = anim.GetBoneTransform(ids[i][j]); }
+            thumbL0 = anim.GetBoneTransform(HumanBodyBones.LeftThumbProximal); thumbL1 = anim.GetBoneTransform(HumanBodyBones.LeftThumbIntermediate);
+        }
+        var idx = fistL[0][0]; var lit = fistL[3][0]; var mid = fistL[1][0]; if (!idx || !lit || !mid) return;
+        Vector3 ax = (idx.position - lit.position).normalized, f0 = (mid.position - handL.position).normalized;
+        var n = Vector3.ProjectOnPlane(at - mid.position, ax).normalized;
+        float sgn = Vector3.Dot(Quaternion.AngleAxis(30f, ax) * f0, n) > Vector3.Dot(Quaternion.AngleAxis(-30f, ax) * f0, n) ? 1f : -1f;
+        float[] bend = { 55f, 70f, 45f };
+        for (int i = 0; i < 4; i++)
+        {
+            float acc = 0f;
+            for (int j = 0; j < 3; j++)
+            {
+                var b = fistL[i][j]; if (!b) break; acc += bend[j];
+                var want = Quaternion.AngleAxis(acc * sgn, ax) * f0;
+                var next = j < 2 ? fistL[i][j + 1] : null;
+                var cur = next ? next.position - b.position : b.rotation * Vector3.forward;
+                if (!next) { b.rotation = Quaternion.AngleAxis(bend[j] * sgn * w, ax) * b.rotation; continue; }
+                b.rotation = Quaternion.Slerp(Quaternion.identity, Quaternion.FromToRotation(cur, want), w) * b.rotation;
+            }
+        }
+        if (thumbL0 && thumbL1)
+        {
+            var cur = thumbL1.position - thumbL0.position; var want = (f0 * 0.55f + n * 0.6f + ax * 0.25f).normalized;
+            thumbL0.rotation = Quaternion.Slerp(Quaternion.identity, Quaternion.FromToRotation(cur, want), w) * thumbL0.rotation;
+        }
+    }
+    // ---- THE RPG RELOAD (owner, 11 Dec 2026, twice: the second time with the two-round pack and five pictures - an arm bent
+    // behind his back, a shoulder broken, the trunk stiff as a mannequin). The rounds stand in a pouch on the pack's LEFT side,
+    // behind his left shoulder, so the LEFT hand loads, from either shoulder:
+    //  - from the right shoulder: the right hand keeps the trigger grip and brings the launcher down in front of him, muzzle
+    //    up; the left hand goes up over its own shoulder - the collarbone up RpgClavDeg, the trunk turned RpgTwistDeg to the
+    //    left over three vertebrae, the head with it, the elbow up and forward as one draws from a quiver - closes on the
+    //    round's neck, draws it straight up out of its pocket, swings it round outside the left shoulder over the muzzle,
+    //    slides it down the bore (the lock at 0.80) and comes back to the rear grip as the launcher goes back up;
+    //  - from the left shoulder: a hand-off first - the left hand leaves the trigger grip for the front of the tube, the right
+    //    hand goes from the rear grip to the trigger grip and holds it in front of him as from the right shoulder; then the
+    //    same load; then back: the right hand to the rear grip, the left to the trigger grip, the launcher up onto the left
+    //    shoulder. No hand ever crosses behind his back.
     void RpgReload(Transform L, Transform gr, Transform gl, float k, System.Action<Transform, Transform, Transform, Transform, Vector3, Vector3, Vector3> hand)
     {
-        float u = wcRef.ReloadU; RpgReloadOn = true; RpgReloadU = u;
-        bool lft = wcRef.LauncherLeft; float sd = lft ? -1f : 1f;
-        Vector3 U = Vector3.up, F = Vector3.ProjectOnPlane(transform.forward, U).normalized, outw = transform.right * sd;
-        Transform fArm = lft ? armL : armR, fFore = lft ? foreL : foreR, fHand = lft ? handL : handR, fMid = lft ? midL : midR;
-        Transform sArm = lft ? armR : armL, sFore = lft ? foreR : foreL, sHand = lft ? handR : handL, sMid = lft ? midR : midL;
-        // the trunk turns towards the hand going back for the round, and back as it brings it round
-        float twist = 14f * Sm(u, 0.14f, 0.3f) * (1 - Sm(u, 0.46f, 0.6f)) - 12f * Sm(u, 0.5f, 0.64f) * (1 - Sm(u, 0.8f, 0.92f));          // (then the other way: the support shoulder forward to the muzzle)
-        var chestT = anim.GetBoneTransform(HumanBodyBones.UpperChest) ?? anim.GetBoneTransform(HumanBodyBones.Chest);
-        if (chestT && Mathf.Abs(twist) > 0.01f) chestT.rotation = Quaternion.AngleAxis(-twist * sd, U) * chestT.rotation;          // (+: the support shoulder back; was the wrong way round)
-        Vector3 J = fArm.position, S = sArm.position;
-        // the launcher: on the shoulder (as PoseLauncher laid it), off it (out and forward), stood up in front of him
-        Vector3 p0 = L.position; Quaternion q0 = L.rotation; var gl0 = gl.position;          // (the grip the support hand leaves, where it was on the shoulder)
+        float u = wcRef.ReloadU; RpgReloadOn = true; RpgReloadU = u; RpgHandOff = "";
+        bool lft = wcRef.LauncherLeft;
+        Vector3 U = Vector3.up, F = Vector3.ProjectOnPlane(transform.forward, U).normalized, Rt = transform.right, Lw = -Rt;
+        float sc = L.lossyScale.x;
+        // the trunk: to the left as the hand goes back for the round (over Spine, Chest, UpperChest), a little the other way
+        // as it brings it to the muzzle; the head with it; the left collarbone up while the hand is over the shoulder
+        float tw = RpgTwistDeg * Sm(u, 0.12f, 0.30f) * (1 - Sm(u, 0.46f, 0.60f)) - 7f * Sm(u, 0.52f, 0.64f) * (1 - Sm(u, 0.80f, 0.92f));
+        foreach (var hb in new[] { HumanBodyBones.Spine, HumanBodyBones.Chest, HumanBodyBones.UpperChest })
+        { var b = anim.GetBoneTransform(hb); if (b && Mathf.Abs(tw) > 0.01f) b.rotation = Quaternion.AngleAxis(-tw / 3f, U) * b.rotation; }
+        var headB = anim.GetBoneTransform(HumanBodyBones.Head);
+        if (headB) headB.rotation = Quaternion.AngleAxis(-0.6f * tw, U) * Quaternion.AngleAxis(8f * Sm(u, 0.55f, 0.66f) * (1 - Sm(u, 0.84f, 0.95f)), Rt) * headB.rotation;          // (and down to the muzzle as the round goes in)
+        float clavK = Sm(u, 0.12f, 0.30f) * (1 - Sm(u, 0.50f, 0.66f));
+        var clav = anim.GetBoneTransform(HumanBodyBones.LeftShoulder);
+        if (clav && clavK > 0.001f)
+        {
+            var d = armL.position - clav.position;
+            clav.rotation = Quaternion.FromToRotation(d, Vector3.RotateTowards(d, U, RpgClavDeg * clavK * Mathf.Deg2Rad, 0f)) * clav.rotation;
+        }
+        Vector3 J = armR.position, S = armL.position;
+        // the launcher: off the shoulder it was on, stood up in front of his right side, muzzle up and a little to his left
+        Vector3 p0 = L.position; Quaternion q0 = L.rotation; var gl0 = gl.position;
         float slide = Sm(u, 0.62f, ViewModel.RpgSeatAt), kick = u >= ViewModel.RpgSeatAt ? Mathf.Sin(Sm(u, ViewModel.RpgSeatAt, 0.86f) * Mathf.PI) : 0f;
-        // (stood up: the firing hand low by his hip with the trigger grip - an arm's length is all it has, 0.5 m from the
-        //  shoulder - and the muzzle at his chest, so the round can come down into it from over his head: the support hand at
-        //  the start of the push is 0.6 m from its shoulder, its reach; first sweep: 0.72 m and 15-25 cm short of the grip)
-        var dir = (U * 0.985f + F * 0.17f).normalized; dir = (dir - outw * 0.21f).normalized;
-        var qLoad = Quaternion.LookRotation(dir, Vector3.ProjectOnPlane(-outw, dir).normalized);          // (its grips out to his side)
-        var gLoad = J + outw * 0.02f - U * 0.42f + F * 0.27f + dir * (0.30f * slide - 0.015f * kick);          // (0.5 m from the shoulder: his reach is 0.55; the launcher rises 30 cm to meet the round)
-        var pLoad = gLoad - qLoad * new Vector3(0, -0.105f, -0.035f) * L.lossyScale.x;          // (GripR's place in the launcher)
+        var dir = (U * 0.985f + F * 0.17f).normalized; dir = (dir + Lw * 0.21f).normalized;
+        var qLoad = Quaternion.LookRotation(dir, Vector3.ProjectOnPlane(Lw, dir).normalized);          // (its grips out to his right)
+        var gLoad = J + Rt * RpgLoadO - U * RpgLoadU + F * RpgLoadF + dir * (RpgRise * slide - 0.015f * kick);
+        var pLoad = gLoad - qLoad * new Vector3(0, -0.105f, -0.035f) * sc;          // (GripR's place in the launcher)
         float off = Sm(u, 0f, 0.08f) * (1 - Sm(u, 0.9f, 1f)), stand = Sm(u, 0.04f, 0.18f) * (1 - Sm(u, 0.84f, 0.95f));
-        var pOff = p0 + outw * 0.16f + F * 0.18f - U * 0.06f;
+        var outSh = lft ? Lw : Rt;
+        var pOff = p0 + outSh * 0.16f + F * 0.18f - U * 0.06f;
         var lp = Vector3.Lerp(Vector3.Lerp(p0, pOff, off), pLoad, stand); var lq = Quaternion.Slerp(q0, qLoad, stand);
         L.SetPositionAndRotation(lp, lq);
-        // the firing hand: its grip, the whole time; the elbow down, back and out
-        hand(fArm, fFore, fHand, fMid, gr.position, outw * (0.5f + 0.8f * stand) - U * 1.0f - F * 0.3f * stand, -outw);          // (the elbow out, the forearm off the tube)
+        Vector3 grDown = gr.position - L.up * (RpgGripDown * stand * sc), barrel = L.TransformPoint(new Vector3(0f, -0.055f, 0.08f));
+        // the right hand: the trigger grip the whole time from the right shoulder; from the left it comes to it from the rear
+        // grip once the left hand has let go (0.07-0.16), and goes back at the end (0.88-0.95)
+        float onR = lft ? Sm(u, 0.07f, 0.16f) * (1 - Sm(u, 0.88f, 0.95f)) : 1f;
+        var rTarget = Vector3.Lerp(gl.position, grDown, onR);
+        hand(armR, foreR, handR, midR, rTarget, Rt * (0.5f + 0.8f * stand) - U * 1.0f - F * 0.3f * stand, -Rt);
         L.SetPositionAndRotation(lp, lq);
+        grDown = gr.position - L.up * (RpgGripDown * stand * sc); barrel = L.TransformPoint(new Vector3(0f, -0.055f, 0.08f));
         var muzzle = L.TransformPoint(new Vector3(0, 0, RpgModel.MuzzleZ)); var bore = L.forward;
-        // the round
-        var take = wcRef.PackRoundNext; float sc = L.lossyScale.x;
+        // the round: the next one in the pack (outer first), its neck and its axis
+        int slot = wcRef.PackSlotNext; var gp = wcRef.PackGrab(slot); var tp = wcRef.PackTop(slot); var bp = wcRef.PackBottom(slot);
         bool inHand = u >= ViewModel.RpgTakeAt && u < ViewModel.RpgSeatAt;
         RocketProp(inHand);
-        Vector3 hold;           // where the support hand is to be
-        Vector3 pole = -outw * 0.8f + U * 0.5f - F * 0.2f;
+        Vector3 hold, pole; float fist = 0f; Vector3 fistAt = barrel;
+        // where the left hand starts its reach and ends its return: the rear grip from the right shoulder; the front of the tube
+        // from the left (it has given the trigger grip to the right hand)
+        Vector3 start = lft ? barrel : gl0, end = lft ? barrel : gl.position;
         if (u < ViewModel.RpgTakeAt)
         {
-            // off its grip and up over its own shoulder to the warhead of the round in the pack
-            var at = take ? take.TransformPoint(new Vector3(0, 0, 0.16f)) + Vector3.ProjectOnPlane(outw - F, take.forward).normalized * 0.065f : S + U * 0.3f - F * 0.15f;          // (on the warhead's belly - the nozzle block is down in the pocket - from behind it, on the spine's side)
-            float go = Sm(u, 0.03f, 0.34f);
-            hold = Arc(gl0, S + U * 0.34f - outw * 0.16f + F * 0.04f, at, go);          // (off its grip at once, up over its own shoulder)
-            pole = Vector3.Lerp(-outw * 0.5f - U * 1.0f, -outw * 0.8f + U * 0.7f - F * 0.1f, go);
-            RpgReloadPhase = u < 0.16f ? "launcher down" : "reaching for the round";
+            Vector3 g = gp ? gp.position : S + U * 0.05f - F * 0.12f, a = tp && bp ? (tp.position - bp.position).normalized : U;
+            var grip = g + Vector3.ProjectOnPlane(F * 0.6f + Lw * 0.4f, a).normalized * RpgNeckR;          // (the palm on the front of the neck, out of the pouch's way)
+            float go = lft ? Sm(u, 0.15f, 0.34f) : Sm(u, 0.03f, 0.34f);
+            if (lft && u < 0.15f) { start = Vector3.Lerp(gr.position, barrel, Sm(u, 0.02f, 0.08f)); fist = Sm(u, 0.06f, 0.1f); RpgHandOff = "the left hand to the front of the tube, the right to the trigger grip"; }
+            hold = Arc(start, S + U * 0.32f + Lw * 0.04f + F * 0.14f, grip, go);          // (up over its own shoulder, in front of it)
+            pole = Vector3.Lerp(Lw * 0.5f - U * 1.0f, U * 0.85f + F * 0.65f + Lw * 0.15f, Sm(go, 0f, 0.5f));          // (the elbow up and forward - a quiver, not behind the back)
+            if (go > 0.85f) { fist = Sm(go, 0.85f, 1f); fistAt = g; }
+            RpgReloadPhase = u < 0.16f ? (lft ? "the hand-off" : "launcher down") : "reaching for the round";
         }
         else if (inHand)
         {
-            Vector3 o0 = take ? take.position : S + U * 0.1f - F * 0.18f; Quaternion r0 = take ? take.rotation : Quaternion.LookRotation(U, -F);
-            if (take && !take.gameObject.activeInHierarchy) { o0 = take.position; r0 = take.rotation; }
-            var axis0 = r0 * Vector3.forward;
-            float lift = Sm(u, ViewModel.RpgTakeAt, 0.46f), swing = Sm(u, 0.46f, 0.62f), push = slide;
-            var oLift = o0 + axis0 * 0.42f;          // (out of its pocket and up past his shoulder before it swings: at 0.32 its booster brushed his back)
-            var oReady = muzzle + bore * (0.5f + 0.03f) * sc;
-            // round the outside of the shoulder, 40 cm out and over it, the booster hanging clear of his arm and his head
-            var o = Arc(oLift, S - outw * 0.62f + U * 0.56f + F * 0.28f, oReady, swing);
+            float rsc = sc * WeaponController.PackRoundScale;          // (the round 0.8 of a PG-7, as in the pack)
+            Vector3 top = tp ? tp.position : S + U * 0.25f - F * 0.1f, a = tp && bp ? (tp.position - bp.position).normalized : U;
+            float neckZ = 0.374f - (gp && tp ? Vector3.Distance(tp.position, gp.position) : 0.265f) / rsc;          // (the neck on the round in hand)
+            var r0 = Quaternion.LookRotation(a, Vector3.ProjectOnPlane(-F, a).normalized);
+            var o0 = top - a * 0.374f * rsc;          // (its tip where the pack's round's tip was)
+            float lift = Sm(u, ViewModel.RpgTakeAt, 0.47f), swing = Sm(u, 0.47f, 0.62f), push = slide;
+            var oLift = o0 + a * RpgDrawLen;          // (straight up out of the pocket, its tail clear of the rim)
+            var oReady = muzzle + bore * (0.5f + 0.03f) * rsc;
+            var o = lift < 1f ? Vector3.Lerp(o0, oLift, lift) : Arc(oLift, S + Lw * 0.45f + U * 0.42f + F * 0.30f, oReady, swing);          // (round the outside of his left shoulder)
             o = Vector3.Lerp(o, muzzle, push);
-            if (lift < 1f) o = Vector3.Lerp(o0, oLift, lift);
             var rq = Quaternion.Slerp(r0, Quaternion.LookRotation(bore, L.up), swing);
-            // (its booster swung out, away from the arm that reaches back for it and from his side, from the moment it is out of
-            //  its pocket until it is over the muzzle - turned about his hand)
-            float tiltK = Sm(u, 0.38f, 0.47f) * (1 - Sm(u, 0.56f, 0.62f));
-            var pivot = o + rq * new Vector3(0, 0, HoldZ) * sc; var tq = Quaternion.AngleAxis(-40f * tiltK * sd, F);          // (34: its motor on the arm 1.7 cm; 50: its nose 2 cm into his head)
+            float tiltK = Sm(u, 0.45f, 0.52f) * (1 - Sm(u, 0.56f, 0.62f));
+            var pivot = o + rq * new Vector3(0, 0, neckZ) * rsc;
+            var dSw = (U * RpgSwU + F * RpgSwF).normalized;
+            var tq = Quaternion.Slerp(Quaternion.identity, Quaternion.FromToRotation(rq * Vector3.forward, dSw), tiltK);
             rq = tq * rq; o = pivot + tq * (o - pivot);
-            rocketProp.SetPositionAndRotation(o, rq); rocketProp.localScale = Vector3.one * (sc / Mathf.Max(1e-4f, transform.lossyScale.x));
-            if (rocketBooster) rocketBooster.gameObject.SetActive(lift > 0.95f);          // (in its pocket the booster is out of sight)
-            // (going down the bore the hand slides along the round from its motor to its nozzle block, hand over hand - the
-            //  whole round's length over the muzzle is past his reach; never nearer the muzzle than 9 cm)
-            float hz = push > 0f ? Mathf.Lerp(-0.20f, HoldZ, push) : lift < 1f ? Mathf.Lerp(0.16f, HoldZ, lift) : Mathf.Lerp(HoldZ, -0.20f, Sm(u, 0.55f, 0.62f));          // (the nozzle block while it comes round, down to the motor just before the push)
-            // (the palm on the inner, back side of it while it comes round - the round outside and ahead of his arm, not
-            //  lying along the inside of it; on his side of it for the push)
-            var palmDir = Vector3.Slerp((outw - F).normalized, (-outw + F * 0.3f).normalized, Sm(u, 0.56f, 0.62f));
-            hold = o + rq * new Vector3(0, 0, hz) * sc + Vector3.ProjectOnPlane(palmDir, rq * Vector3.forward).normalized * Mathf.Lerp(0.065f, 0.06f, lift);          // (the palm round the nozzle block, 2.8 cm out from its axis, the wrist clear)
-            pole = Vector3.Lerp(-outw * 0.8f + U * 0.7f - F * 0.6f, -outw * 0.7f - U * 0.8f, swing);          // (the elbow up, out and back: the upper arm behind the round as it comes up)
+            rocketProp.SetPositionAndRotation(o, rq); rocketProp.localScale = Vector3.one * (rsc / Mathf.Max(1e-4f, transform.lossyScale.x));
+            if (rocketBooster) rocketBooster.gameObject.SetActive(lift > 0.5f);          // (in its pocket the booster is under the cloth)
+            // the hand: on the neck as it comes out and round, down to the motor before the push, up to the nozzle block going in
+            float hz = push > 0f ? Mathf.Lerp(-0.20f, HoldZ, push) : Mathf.Lerp(neckZ, -0.20f, Sm(u, 0.55f, 0.62f));
+            var palmDir = Vector3.Slerp((F * 0.6f + Lw * 0.4f).normalized, (Lw + F * 0.3f).normalized, Sm(u, 0.47f, 0.62f));
+            var ax = rq * Vector3.forward;
+            hold = o + ax * hz * rsc + Vector3.ProjectOnPlane(palmDir, ax).normalized * (RpgNeckR + 0.022f * Sm(u, 0.4f, 0.47f) * (1 - Sm(u, 0.58f, 0.64f)));
+            pole = Vector3.Lerp(U * 0.85f + F * 0.65f + Lw * 0.15f, Lw * 0.7f - U * 0.8f, swing);
+            fist = 1f; fistAt = o + ax * hz * rsc;
             RpgReloadPhase = swing <= 0f ? "drawn out of the pack" : push <= 0f ? "brought round to the muzzle" : "going down the bore";
         }
         else
         {
-            // seated: the hand comes back from the warhead to its grip
-            var at = muzzle + bore * HoldZ * sc + Vector3.ProjectOnPlane(-outw + F * 0.3f, bore).normalized * 0.06f;
-            hold = Vector3.Lerp(at, gl.position, Sm(u, 0.84f, 0.96f));
-            pole = Vector3.Lerp(-outw * 0.7f - U * 0.8f, -outw * 0.5f - U * 1.0f, Sm(u, 0.84f, 0.96f));
+            // seated: from the warhead back - to the rear grip (right shoulder), or to the front of the tube and then the
+            // trigger grip as the right hand goes back to the rear one (left shoulder)
+            var at = muzzle + bore * HoldZ * sc + Vector3.ProjectOnPlane(Lw + F * 0.3f, bore).normalized * 0.06f;
+            if (!lft) hold = Vector3.Lerp(at, end, Sm(u, 0.84f, 0.96f));
+            else
+            {
+                hold = Vector3.Lerp(Vector3.Lerp(at, barrel, Sm(u, 0.82f, 0.88f)), gr.position, Sm(u, 0.92f, 0.98f));
+                fist = Sm(u, 0.84f, 0.88f) * (1 - Sm(u, 0.92f, 0.96f)); fistAt = barrel;
+                RpgHandOff = "the right hand back to the rear grip, the left to the trigger grip";
+            }
+            pole = Vector3.Lerp(Lw * 0.7f - U * 0.8f, Lw * 0.5f - U * 1.0f, Sm(u, 0.84f, 0.96f));
             RpgReloadPhase = u < 0.9f ? "seated" : "back on the shoulder";
         }
-        hand(sArm, sFore, sHand, sMid, hold, pole, outw);
+        hand(armL, foreL, handL, midL, hold, pole, Rt);
         L.SetPositionAndRotation(lp, lq);
-        RpgPropHandGap = Vector3.Distance(sMid ? Vector3.Lerp(sHand.position, sMid.position, 0.55f) : sHand.position, hold);
-        RpgGapR = Vector3.Distance(fMid ? Vector3.Lerp(fHand.position, fMid.position, 0.55f) : fHand.position, gr.position); RpgGapL = RpgPropHandGap;
+        FistL(fistAt, fist);
+        RpgPropHandGap = Vector3.Distance(midL ? Vector3.Lerp(handL.position, midL.position, 0.55f) : handL.position, hold);
+        RpgGapR = Vector3.Distance(midR ? Vector3.Lerp(handR.position, midR.position, 0.55f) : handR.position, rTarget); RpgGapL = RpgPropHandGap;
     }
 
     // The change of hands on the gun at the far shoulder (see Pose): until the gun is half way across the hands keep their

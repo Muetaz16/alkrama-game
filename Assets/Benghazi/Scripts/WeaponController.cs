@@ -28,7 +28,7 @@ public class WeaponController : MonoBehaviour
         new Weapon { name = "SVD DRAGUNOV", auto = false, rpm = 110, damage = 130, spread = 4f, aimSpread = 0.012f, recoil = 3.8f, range = 1300, muzzleVelocity = 830, magSize = 10, reserve = 50, reloadTime = 2.7f, aimFov = 6.4f, scope = true },   // self-loading: a round each pull of the trigger; the PSO-1 is 4x with a 6 degree field
         new Weapon { name = "KNIFE", melee = true, rpm = 140, damage = 100, range = 1.05f },
         new Weapon { name = "PKM LMG", auto = true, rpm = 660, damage = 44, spread = 1.6f, aimSpread = 0.14f, recoil = 1.15f, range = 600, muzzleVelocity = 825, magSize = 100, reserve = 300, reloadTime = 4.2f, aimFov = 52 },
-        new Weapon { name = "RPG-7", auto = false, rpm = 20, damage = 260, spread = 0.5f, aimSpread = 0.04f, recoil = 4.5f, range = 350, muzzleVelocity = 95, magSize = 1, reserve = 5, reloadTime = 3.4f, aimFov = 48 },
+        new Weapon { name = "RPG-7", auto = false, rpm = 20, damage = 260, spread = 0.5f, aimSpread = 0.04f, recoil = 4.5f, range = 350, muzzleVelocity = 95, magSize = 1, reserve = 2, reloadTime = 3.4f, aimFov = 48 },
     };
     int VmSlot(int w) => w == 3 ? ViewModel.PKM : w == 4 ? ViewModel.Launcher : Mathf.Clamp(w, 0, 2);
     public int current;
@@ -100,7 +100,7 @@ public class WeaponController : MonoBehaviour
             if (expanded.Count >= 2) { expanded[1].magSize = 10; expanded[1].reserve = Mathf.Max(expanded[1].reserve, 50); }
             while (expanded.Count < 3) expanded.Add(new Weapon { name = "KNIFE", melee = true, rpm = 140, damage = 100, range = 1.05f });
             if (expanded.Count == 3) expanded.Add(new Weapon { name = "PKM LMG", auto = true, rpm = 660, damage = 44, spread = 1.6f, aimSpread = 0.14f, recoil = 1.15f, range = 600, muzzleVelocity = 825, magSize = 100, reserve = 300, reloadTime = 4.2f, aimFov = 52 });
-            if (expanded.Count == 4) expanded.Add(new Weapon { name = "RPG-7", auto = false, rpm = 20, damage = 260, spread = 0.5f, aimSpread = 0.04f, recoil = 4.5f, range = 350, muzzleVelocity = 95, magSize = 1, reserve = 5, reloadTime = 3.4f, aimFov = 48 });
+            if (expanded.Count == 4) expanded.Add(new Weapon { name = "RPG-7", auto = false, rpm = 20, damage = 260, spread = 0.5f, aimSpread = 0.04f, recoil = 4.5f, range = 350, muzzleVelocity = 95, magSize = 1, reserve = 2, reloadTime = 3.4f, aimFov = 48 });
             weapons = expanded.ToArray();
         }
         // RPG-7: one round in the tube and four in the pack; thrown out at 115 m/s, the motor takes it to 295 (the sights
@@ -256,42 +256,281 @@ public class WeaponController : MonoBehaviour
     public bool GrenadeInHand => nadeOut;
     void EndNade() { if (!nadeOut) return; nadeOut = false; nadeBackAt = 0; nadeNextAt = 0; if (vm) vm.GrenadeInHand(-1); }
 
-    // The rounds he carries: four at most, nose-up in the pack on his back behind the left shoulder, plus the one in
-    // the tube. Each one drawn for a reload is one fewer standing out of the pack.
-    public const int RpgSpare = 4;
-    readonly Transform[] packRounds = new Transform[RpgSpare]; Transform pack, tpsRocket; float rpgSndU;
+    // The rounds he carries (owner, 11 Dec 2026: "حقيبة الRBG.glb" - two at most): a tactical pack on his carrier with the two
+    // PG-7V rounds standing nose-up in a pouch on its LEFT side, behind his left shoulder, plus the one in the tube - "1 / 2".
+    // Resources/Gear/rpg_pack_2 (Tools/blender/prep_rpg_pack.py, Assets/Editor/RpgPackAsset.cs): PackBody, RocketSlot_0
+    // (the outer round, drawn first) and RocketSlot_1, EmptyPocket_0/1 (the cloth at each pocket's mouth, seen once its
+    // round is gone) and the anchors GrabPoint_i (the neck under the warhead, where his fist closes), RocketTop_i /
+    // RocketBottom_i (its axis), BackCenter / BackUp / Front / Right (how the pack lies on a back). Each round drawn for a
+    // reload is gone from its pocket; an empty pack stays on him with its two pockets empty until a crate fills them.
+    public const int RpgSpare = 2;
+    public static string RpgSndLog = "";          // (the probe's: each loading sound, at what u, in which view)
+    readonly Transform[] packRounds = new Transform[RpgSpare], packGrab = new Transform[RpgSpare], packTop = new Transform[RpgSpare], packBottom = new Transform[RpgSpare];
+    Transform pack, tpsRocket; float rpgSndU;
+    /// <summary>How far the pack stands out behind his carrier (BodyGear hangs a slung gun over it, not in it).</summary>
+    public float PackDepth { get; private set; } = 0.12f;
+    /// <summary>The probe's: how the pack was laid on him (the gap to his back at the nearest point, the depth, mirrored or not).</summary>
+    public static string PackFitInfo = "";
+    /// <summary>The pack's rounds and the points of them a hand takes, for PlayerBodyPose and the probe.</summary>
+    public Transform PackRound(int i) => i >= 0 && i < RpgSpare ? packRounds[i] : null;
+    public Transform PackGrab(int i) => i >= 0 && i < RpgSpare ? packGrab[i] : null;
+    public Transform PackTop(int i) => i >= 0 && i < RpgSpare ? packTop[i] : null;
+    public Transform PackBottom(int i) => i >= 0 && i < RpgSpare ? packBottom[i] : null;
+    /// <summary>The slot the next reload takes (-1: none left).</summary>
+    public int PackSlotNext { get; private set; } = -1;
+    // (owner, 11 Dec 2026, his picture of it in the game: "the pack must suit the back of the carrier - on the shoulders and
+    //  smaller than the back"; at the Meshy model's own size it was 58 x 43 cm, wider than his back and hanging below it)
+    public static float PackGap = 0.003f, PackUnderNeck = 0.06f, PackOfBackW = 0.85f, PackOfBackH = 0.90f;
+    public static float PackScaleNow = 1f, PackUnderShoulder = 0.075f,          /* (owner, the fourth picture: "down 5-10 cm, the same size") */ PackRoundScale = 0.8f, PackShoulderTop, PackScaleMax = 0.52f;          // (owner, the third picture: "smaller again, its top up to the top of the carrier")
+    // (owner, 11 Dec 2026, the second picture: "the same size or a little less, higher, to cover the back of the carrier; the
+    //  rounds' heads smaller for the man and the screen" - its top now under the top of his shoulders on his own skin, not
+    //  under the neck bone, which sits lower than his shoulders; the rounds 0.8 of a real PG-7)
     void BuildRocketPack()
     {
-        if (!chest) return;
-        pack = new GameObject("RPG pack").transform; pack.SetParent(chest, false);
-        float k = 1f / Mathf.Max(0.01f, chest.lossyScale.x); pack.localScale = Vector3.one * k;
-        pack.SetPositionAndRotation(chest.position - transform.forward * 0.16f /* (0.135 put its rounds 1.7-3.4 cm into his back) */ - transform.right * 0.04f + transform.up * 0.0f, Quaternion.LookRotation(transform.up, -transform.forward));
-        var canvas = Rp.Lit("RPG pack canvas", new Color(0.24f, 0.26f, 0.17f), 0f, 0.15f);
-        Shapes.Prim(PrimitiveType.Cube, "pack body", pack, canvas, new Vector3(0, -0.02f, -0.1f), new Vector3(0.31f, 0.09f, 0.4f));
-        Shapes.Prim(PrimitiveType.Cube, "pack flap", pack, canvas, new Vector3(0, -0.07f, 0.0f), new Vector3(0.28f, 0.02f, 0.18f));
+        if (!chest || !anim) return;
+        var src = Resources.Load<GameObject>("Gear/rpg_pack_2");
+        if (!src) { Debug.LogError("[rpg pack] Resources/Gear/rpg_pack_2 missing - run RpgPackAsset.Build"); return; }
+        pack = new GameObject("RPG pack").transform;
+        var model = Instantiate(src).transform; model.name = "rpg_pack_2";
+        // (the renderers straight under "RPG pack", as the probe and the view model know it: the model's own root dissolved)
+        var kids = new List<Transform>(); foreach (Transform t in model) kids.Add(t);
+        foreach (var t in kids) t.SetParent(pack, true);
+        Destroy(model.gameObject);
+        Vector3 A(string n) { var t = pack.Find(n); return t ? t.localPosition : Vector3.zero; }
+        Vector3 bc = A("BackCenter"), outL = (A("Front") - bc).normalized, upL = (A("BackUp") - bc).normalized, rightL = (A("Right") - bc).normalized;
+        Vector3 U = transform.up, Bk = -transform.forward, Rt = transform.right;
+        var rot = Quaternion.LookRotation(Bk, U) * Quaternion.Inverse(Quaternion.LookRotation(outL, upL));
+        bool mirrored = Vector3.Dot(rot * rightL, Rt) < 0f;
+        if (mirrored)
+        {
+            // (the import turned it over: its rounds would be on his right - mirrored across its own right axis)
+            foreach (Transform t in pack) { var lp = t.localPosition; t.localPosition = Vector3.Reflect(lp - bc, rightL) + bc; }
+            foreach (Transform t in pack) t.localScale = Vector3.Scale(t.localScale, new Vector3(Mathf.Abs(rightL.x) > 0.5f ? -1 : 1, Mathf.Abs(rightL.y) > 0.5f ? -1 : 1, Mathf.Abs(rightL.z) > 0.5f ? -1 : 1));
+        }
+        pack.SetParent(chest, false); pack.localPosition = Vector3.zero; pack.localScale = Vector3.one * 0.01f;          // (out of sight till it is fitted)
+        packFitAt = Time.frameCount + 4; packFitted = false;
+        Debug.Log($"[rpg pack] built, mirrored {mirrored}; fitted on his back in 4 frames, once he is in his own pose");
+    }
+    // THE PACK HANGS FROM ITS STRAPS (the crouch put its foot 1.4 cm into the small of his back: the spine bends, the pack on
+    // his chest did not): as his hips swing back under his chest - crouching, leaning in - the pack turns out about its top
+    // edge by as much, its foot clear of him; standing it lies on him as fitted. Called by PlayerBodyPose after the last of
+    // the spine's bends.
+    public static float PackHangNow;
+    public void PackHang()
+    {
+        if (!pack || !packFitted || !chest || !anim) return;
+        // (how far his hips and the small of his back have come back toward the pack since it was fitted, each for the
+        //  length below its top edge it is: the angle that takes the pack's foot out by as much, and 6 mm more)
+        float ang = 0f;
+        for (int i = 0; i < 2; i++)
+        {
+            var b = anim.GetBoneTransform(i == 0 ? HumanBodyBones.Hips : HumanBodyBones.Spine); if (!b) continue;
+            var p = chest.InverseTransformPoint(b.position) - packPivotL; float down = Mathf.Max(0.2f, -Vector3.Dot(p, packUL));
+            float back = Vector3.Dot(p, packBkL) - (i == 0 ? packHip0.x : packHip0.y);
+            if (back > 0.02f) ang = Mathf.Max(ang, Mathf.Atan2(back - 0.02f + 0.006f, down) * Mathf.Rad2Deg);          // (2 cm of play: the reload's turn of his trunk is not a crouch)
+        }
+        ang = Mathf.Min(ang, 25f); PackHangNow = Mathf.Lerp(PackHangNow, ang, 0.5f);
+        var q = Quaternion.AngleAxis(PackHangNow, packRtL); if (Vector3.Dot(q * (-packUL), packBkL) < 0f) q = Quaternion.AngleAxis(-PackHangNow, packRtL);
+        pack.localPosition = packPivotL + q * (packRestPos - packPivotL); pack.localRotation = q * packRestRot;
+    }
+    Vector3 packRestPos, packPivotL, packRtL, packBkL, packUL, packHip0; Quaternion packRestRot = Quaternion.identity;
+    int packFitAt; bool packFitted; [System.NonSerialized] public Vector3 cheekShift; [System.NonSerialized] public int cheekFrame = -1; [System.NonSerialized] public float cheekIn;
+    // (owner, 11 Dec 2026: "on the shoulders and smaller than the back"; fitted on him as he stands, not in his rest pose at
+    //  Start - there the skeleton is still the import's and the pack came out low and off to his left once he moved)
+    void FitRocketPack()
+    {
+        packFitted = true;
+        Vector3 A(string n) { var t = pack.Find(n); return t ? t.localPosition : Vector3.zero; }
+        Vector3 bc = A("BackCenter"), outL = (A("Front") - bc).normalized, upL = (A("BackUp") - bc).normalized;
+        // his own axes: across his collarbones, up his spine to his neck, out of his back
+        var neck = anim.GetBoneTransform(HumanBodyBones.Neck); var hips = anim.GetBoneTransform(HumanBodyBones.Hips);
+        var clL = anim.GetBoneTransform(HumanBodyBones.LeftUpperArm); var clR = anim.GetBoneTransform(HumanBodyBones.RightUpperArm);
+        Vector3 Rt = clL && clR ? Vector3.ProjectOnPlane(clR.position - clL.position, transform.up).normalized : transform.right;
+        Vector3 U = neck && hips ? Vector3.ProjectOnPlane(neck.position - hips.position, Rt).normalized : transform.up;
+        Vector3 Bk = -Vector3.Cross(Rt, U).normalized;
+        if (Vector3.Dot(Bk, transform.forward) > 0f) Bk = -Bk;
+        pack.SetParent(null, false); pack.localScale = Vector3.one;
+        var rot = Quaternion.LookRotation(Bk, U) * Quaternion.Inverse(Quaternion.LookRotation(outL, upL));
+        pack.SetPositionAndRotation(Vector3.zero, rot);
+        // his back's skin in 2.5 cm cells across it, from his chest (the arms and hands left out: they hang beside it)
+        var back = new Dictionary<(int, int), float>(); var mesh = new Mesh(); var o = chest.position;
+        var topAt = new Dictionary<(int, int), float>(); var trunk = new HashSet<(int, int)>(); var frontAt = new Dictionary<(int, int), float>();          // (his top across x and depth, his front across x and height: the straps)
+        foreach (var r in GetComponentsInChildren<SkinnedMeshRenderer>())
+        {
+            if (!r.sharedMesh || r.name.StartsWith("Head ") || r.name.StartsWith("Sling") || r.transform.IsChildOf(pack)) continue;
+            r.BakeMesh(mesh, true); var m = r.transform.localToWorldMatrix; var vs = mesh.vertices; var bw = r.sharedMesh.boneWeights; var bn = r.bones;
+            for (int i = 0; i < vs.Length; i++)
+            {
+                bool headish = false;
+                if (bw.Length == vs.Length && bn.Length > bw[i].boneIndex0 && bn[bw[i].boneIndex0])
+                { var nm = bn[bw[i].boneIndex0].name; if (nm.Contains("Arm") || nm.Contains("Hand")) continue; headish = nm.Contains("Head") || nm.Contains("Neck"); }
+                var w = m.MultiplyPoint3x4(vs[i]) - o;
+                var key = (Mathf.FloorToInt(Vector3.Dot(w, Rt) / 0.025f), Mathf.FloorToInt(Vector3.Dot(w, U) / 0.025f));
+                float d = Vector3.Dot(w, Bk); if (!back.TryGetValue(key, out var was) || d > was) back[key] = d;
+                if (!headish) trunk.Add(key);
+                if (!frontAt.TryGetValue(key, out var fw) || d < fw) frontAt[key] = d;
+                float yy = Vector3.Dot(w, U); if (!headish) { var tk = (key.Item1, Mathf.FloorToInt(d / 0.02f)); if (!topAt.TryGetValue(tk, out var tw) || yy > tw) topAt[tk] = yy; }
+            }
+        }
+        Destroy(mesh);
+        // the size: no wider than PackOfBackW of his back across the shoulder blades, no taller than PackOfBackH of it from the
+        // shoulders to the belt - smaller than the back it sits on
+        float neckY = neck ? Vector3.Dot(neck.position - o, U) : 0.25f, hipY = hips ? Vector3.Dot(hips.position - o, U) : -0.35f;
+        int bLo = Mathf.FloorToInt((neckY - 0.30f) / 0.025f), bHi = Mathf.FloorToInt((neckY - 0.10f) / 0.025f), xMin = 999, xMax = -999;
+        foreach (var kv in back) if (kv.Key.Item2 >= bLo && kv.Key.Item2 <= bHi) { xMin = Mathf.Min(xMin, kv.Key.Item1); xMax = Mathf.Max(xMax, kv.Key.Item1); }
+        float backW = xMax >= xMin ? (xMax - xMin + 1) * 0.025f : 0.36f, backH = (neckY - PackUnderNeck) - (hipY + 0.05f);
+        float midX = xMax >= xMin ? (xMax + xMin + 1) * 0.5f * 0.025f : 0f;          // (the middle of his back across, from the chest bone)
+        // the top of his shoulders beside his neck (9-16 cm out from his spine): where the pack's straps go over
+        float shTop = -9f;
+        foreach (var c in trunk) { float x = Mathf.Abs((c.Item1 + 0.5f) * 0.025f - midX); if (x >= 0.09f && x <= 0.16f) shTop = Mathf.Max(shTop, (c.Item2 + 1) * 0.025f); }          // (his trunk and carrier only: no head, no neck)
+        if (shTop < -8f) shTop = neckY - 0.02f;
+        PackShoulderTop = shTop; backH = (shTop - PackUnderShoulder) - (hipY + 0.05f);
+        var body = pack.Find("PackBody"); var bodyMesh = body ? body.GetComponent<MeshFilter>()?.sharedMesh : null;
+        var raw = new List<Vector3>();
+        if (bodyMesh && bodyMesh.isReadable) { var vs = bodyMesh.vertices; for (int i = 0; i < vs.Length; i += 3) raw.Add(body.TransformPoint(vs[i])); }
+        float pxMin = 9f, pxMax = -9f, pyMin = 9f, pyMax = -9f;
+        foreach (var p in raw) { float x = Vector3.Dot(p, Rt), y = Vector3.Dot(p, U); pxMin = Mathf.Min(pxMin, x); pxMax = Mathf.Max(pxMax, x); pyMin = Mathf.Min(pyMin, y); pyMax = Mathf.Max(pyMax, y); }
+        float packW = pxMax - pxMin, packH = pyMax - pyMin;
+        PackScaleNow = Mathf.Min(PackScaleMax, PackOfBackW * backW / Mathf.Max(0.05f, packW), PackOfBackH * backH / Mathf.Max(0.05f, packH));
+        pack.localScale = Vector3.one * PackScaleNow;
+        // the rounds keep their own size (an 85 mm warhead - the round that comes out in his hand is that size), grown back
+        // about the bottom of each pocket, their grip, top and bottom marks with them
+        if (Mathf.Abs(PackScaleNow - PackRoundScale) > 0.001f)
+            for (int i = 0; i < RpgSpare; i++)
+            {
+                var slotT = pack.Find("RocketSlot_" + i); var bt = pack.Find("RocketBottom_" + i); if (!slotT || !bt) continue;
+                float k = PackRoundScale / PackScaleNow; var bl = bt.localPosition;
+                slotT.localPosition = bl + (slotT.localPosition - bl) * k; slotT.localScale *= k;
+                foreach (var nm in new[] { "RocketTop_" + i, "GrabPoint_" + i }) { var t = pack.Find(nm); if (t) t.localPosition = bl + (t.localPosition - bl) * k; }
+            }
+        // where: its top PackUnderNeck under the base of his neck (on the shoulders), its body centred on his back, then pushed
+        // back until no point of its back face is in his back or his carrier (PackGap from the nearest), then laid along his
+        // back - turned about its top until its foot is as near him as its top (no pack hanging off him at the bottom)
+        var packPts = new List<Vector3>(); foreach (var p in raw) packPts.Add(p * PackScaleNow);
+        float cx = (pxMin + pxMax) * 0.5f * PackScaleNow, top = pyMax * PackScaleNow, dmin = 9f;
+        foreach (var p in packPts) dmin = Mathf.Min(dmin, Vector3.Dot(p, Bk));
+        var to = o + Rt * (midX - cx) + U * (shTop - PackUnderShoulder - top) - Bk * dmin;
+        pack.position += to; for (int i = 0; i < packPts.Count; i++) packPts[i] += to;
+        float need = -9f, lean = 0f; int cells = 0;
+        for (int pass = 0; pass < 3; pass++)
+        {
+            var front = new Dictionary<(int, int), float>();
+            foreach (var p in packPts)
+            {
+                var w = p - o; var key = (Mathf.FloorToInt(Vector3.Dot(w, Rt) / 0.025f), Mathf.FloorToInt(Vector3.Dot(w, U) / 0.025f));
+                float d = Vector3.Dot(w, Bk); if (!front.TryGetValue(key, out var was) || d < was) front[key] = d;
+            }
+            need = -9f; cells = 0; int yTop = -999, yBot = 999;
+            foreach (var kv in front) if (back.ContainsKey(kv.Key)) { yTop = Mathf.Max(yTop, kv.Key.Item2); yBot = Mathf.Min(yBot, kv.Key.Item2); }
+            float gTop = 9f, gBot = 9f; int yMid = (yTop + yBot) / 2;
+            foreach (var kv in front) if (back.TryGetValue(kv.Key, out var b)) { float g = kv.Value - b; need = Mathf.Max(need, -g); cells++; if (kv.Key.Item2 > yMid) gTop = Mathf.Min(gTop, g); else gBot = Mathf.Min(gBot, g); }
+            if (cells == 0) break;
+            var shift = Bk * (need + PackGap); pack.position += shift; for (int i = 0; i < packPts.Count; i++) packPts[i] += shift;
+            if (pass == 2 || gBot - gTop < 0.004f || yTop <= yBot) break;
+            // turn it about its top edge, its foot in toward him by the difference (the half-heights apart)
+            float arm = Mathf.Max(0.1f, (yTop - yBot) * 0.025f * 0.5f), ang = Mathf.Atan2(gBot - gTop, arm) * Mathf.Rad2Deg;
+            ang = Mathf.Min(ang, 20f - lean); if (ang < 0.2f) break; lean += ang;
+            var pivot = o + U * (shTop - PackUnderShoulder) + Bk * Vector3.Dot(pack.position - o, Bk);
+            var q = Quaternion.AngleAxis(ang, Rt); if (Vector3.Dot(q * (-U), Bk) > 0f) q = Quaternion.AngleAxis(-ang, Rt);          // (the foot toward him, not out)
+            pack.SetPositionAndRotation(pivot + q * (pack.position - pivot), q * pack.rotation);
+            for (int i = 0; i < packPts.Count; i++) packPts[i] = pivot + q * (packPts[i] - pivot);
+        }
+        StrapInfo = ""; BuildStraps(o, Rt, U, Bk, midX, shTop - PackUnderShoulder, topAt, frontAt, packPts);
+        pack.SetParent(chest, true);
+        PackDepth = Vector3.Dot(pack.TransformPoint(A("Front")) - pack.TransformPoint(bc), Bk) + 0.02f;
         for (int i = 0; i < RpgSpare; i++)
         {
-            // the motor tube is down in its pocket; the warhead stands out of the top of the pack
-            var r = RpgModel.Round(pack, false); r.name = "Spare round " + i; r.localPosition = new Vector3(-0.11f + i * 0.073f, 0.045f + (i % 2) * 0.02f, -0.08f); r.localScale = Vector3.one * 0.98f;
-            packRounds[i] = r;
+            packRounds[i] = pack.Find("RocketSlot_" + i); packGrab[i] = pack.Find("GrabPoint_" + i);
+            packTop[i] = pack.Find("RocketTop_" + i); packBottom[i] = pack.Find("RocketBottom_" + i);
+        }
+        var g0 = packGrab[0] ? packGrab[0].position : o;
+        PackFitInfo = $"scaled {PackScaleNow:F2} to {packW * PackScaleNow * 100f:F0} x {packH * PackScaleNow * 100f:F0} cm on a back {backW * 100f:F0} cm across and {backH * 100f:F0} from the shoulders to the belt; laid {lean:F1} deg along it; pushed back {need * 100f:F1} cm onto {cells} cells of his back (gap {PackGap * 1000f:F0} mm at the nearest), depth {PackDepth * 100f:F1} cm, " +
+                      $"top {PackUnderShoulder * 100f:F1} cm under the top of his shoulders ({(neckY - shTop) * 100f:F0} cm under the neck bone), the rounds {PackRoundScale:F2} of a PG-7, centred {(midX) * 100f:F1} cm right of the chest bone; the first round's neck {Vector3.Dot(g0 - chest.position, Rt) * 100f:F0} cm right (left is -), " +
+                      $"{Vector3.Dot(g0 - chest.position, U) * 100f:F0} up, {Vector3.Dot(g0 - chest.position, Bk) * 100f:F0} behind his chest";
+        PackFitInfo += "; " + StrapInfo;
+        // (for the hang: where the pack, its top edge and his hips were, in his chest's frame, as he stood)
+        packRestPos = pack.localPosition; packRestRot = pack.localRotation;
+        packPivotL = chest.InverseTransformPoint(o + U * (shTop - PackUnderShoulder) + Bk * Vector3.Dot(pack.position - o, Bk));
+        packRtL = chest.InverseTransformDirection(Rt); packBkL = chest.InverseTransformDirection(Bk); packUL = chest.InverseTransformDirection(U);
+        { var sp = anim.GetBoneTransform(HumanBodyBones.Spine);
+          packHip0 = new Vector3(hips ? Vector3.Dot(chest.InverseTransformPoint(hips.position) - packPivotL, packBkL) : 0f, sp ? Vector3.Dot(chest.InverseTransformPoint(sp.position) - packPivotL, packBkL) : 0f, 0f); }          // (their depth toward the pack as he stood)
+        Debug.Log("[rpg pack] " + PackFitInfo);
+    }
+    // THE SHOULDER STRAPS (owner, 11 Dec 2026, his third picture: "show that it is held on the carrier's shoulders one way or
+    // another"): two webbing straps from the pack's face under its top, up over each shoulder 11 cm out from his spine,
+    // 1 cm over the highest of his shoulder and carrier there, and down the front of the carrier 13 cm - laid on his skin
+    // as it stands when the pack is fitted, in segments of 2 cm along his back's depth, the pack's own fabric colour
+    void BuildStraps(Vector3 o, Vector3 Rt, Vector3 U, Vector3 Bk, float midX, float yTop, Dictionary<(int, int), float> topAt, Dictionary<(int, int), float> frontAt, List<Vector3> packPts)
+    {
+        var bodyR = pack.Find("PackBody") ? pack.Find("PackBody").GetComponent<Renderer>() : null;
+        if (!strapMat)
+        {
+            var sh = bodyR && bodyR.sharedMaterial ? bodyR.sharedMaterial.shader : Shader.Find("Universal Render Pipeline/Lit");
+            strapMat = new Material(sh) { name = "RPG pack strap" };
+            strapMat.SetColor("_BaseColor", new Color(0.30f, 0.27f, 0.19f)); strapMat.SetFloat("_Smoothness", 0.15f); strapMat.SetFloat("_Metallic", 0f);
+        }
+        Vector3 W(float x, float y, float d) => o + Rt * x + U * y + Bk * d;
+        for (int s = -1; s <= 1; s += 2)
+        {
+            float x = midX + s * 0.11f; int xi = Mathf.FloorToInt(x / 0.025f);
+            // the pack's face at the strap: its nearest point to him within 4 cm across, under its top
+            float pd = 9f; foreach (var p in packPts) { var w = p - o; if (Mathf.Abs(Vector3.Dot(w, Rt) - x) < 0.04f && Vector3.Dot(w, U) > yTop - 0.08f) pd = Mathf.Min(pd, Vector3.Dot(w, Bk)); }
+            if (pd > 8f) continue;
+            var pts = new List<Vector3> { W(x, yTop - 0.04f, pd + 0.004f) };
+            // over the shoulder, from the pack's face toward his front, 2 cm at a time
+            float yFront = yTop - 0.13f; int yfi = Mathf.FloorToInt(yFront / 0.025f);
+            float df = 9f; for (int dx = -1; dx <= 1; dx++) if (frontAt.TryGetValue((xi + dx, yfi), out var f)) df = Mathf.Min(df, f);
+            if (df > 8f) continue;
+            for (float d = pd - 0.01f; d > df + 0.02f; d -= 0.02f)
+            {
+                int zi = Mathf.FloorToInt(d / 0.02f); float y = -9f;
+                for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) if (topAt.TryGetValue((xi + dx, zi + dz), out var t)) y = Mathf.Max(y, t);
+                if (y < -8f) continue;
+                pts.Add(W(x, Mathf.Min(y + 0.01f, yTop + 0.03f), d));
+            }
+            // down the front of the carrier
+            for (float y = yTop - 0.05f; y >= yFront; y -= 0.04f)
+            {
+                int yi = Mathf.FloorToInt(y / 0.025f); float f2 = 9f;
+                for (int dx = -1; dx <= 1; dx++) if (frontAt.TryGetValue((xi + dx, yi), out var f)) f2 = Mathf.Min(f2, f);
+                if (f2 < 8f && (pts.Count == 0 || Vector3.Dot(pts[pts.Count - 1] - o, U) > y)) pts.Add(W(x, y, f2 - 0.008f));
+            }
+            var core = W(x, yTop - 0.12f, (pd + df) * 0.5f);
+            for (int i = 0; i + 1 < pts.Count; i++)
+            {
+                var a = pts[i]; var b = pts[i + 1]; var dir = b - a; float len = dir.magnitude; if (len < 0.005f) continue;
+                var seg = GameObject.CreatePrimitive(PrimitiveType.Cube); seg.name = "Strap " + (s < 0 ? "L" : "R") + i;
+                Destroy(seg.GetComponent<Collider>()); seg.layer = pack.gameObject.layer;
+                var nrm = Vector3.Cross(dir, Rt).normalized; if (Vector3.Dot(nrm, (a + b) * 0.5f - core) < 0f) nrm = -nrm;          // (its face out from the shoulder)
+                seg.transform.SetPositionAndRotation((a + b) * 0.5f, Quaternion.LookRotation(dir, nrm));
+                seg.transform.localScale = new Vector3(0.045f, 0.007f, len + 0.012f);
+                seg.GetComponent<Renderer>().sharedMaterial = strapMat;
+                seg.transform.SetParent(pack, true);
+            }
+            StrapInfo += $"{(s < 0 ? "left" : "right")} strap {pts.Count - 1} segments; ";
         }
     }
+    Material strapMat; public static string StrapInfo = "";
+
     void LateRocketPack()
     {
         if (weapons.Length <= 4) return;
+        if (pack && !packFitted && Time.frameCount >= packFitAt) FitRocketPack();
         var w = weapons[4]; if (w.reserve > RpgSpare) w.reserve = RpgSpare;
         // a round being loaded has already left the pack - taken from the side of the hand that takes it: the left hand (the
         // launcher on the right shoulder, and in first person) the leftmost, the right hand the rightmost (owner, 11 Dec 2026:
         // "one round gone from his back, in step with the reserve")
         bool roundOut = reloading && current == 4 && ReloadU >= ViewModel.RpgTakeAt;
         int had = Mathf.Clamp(w.reserve, 0, RpgSpare), inPack = Mathf.Clamp(w.reserve - (roundOut ? 1 : 0), 0, RpgSpare);
-        bool fromLeft = !LauncherLeft;
+        // (the outer round first, then the inner: slot i is in its pocket while i >= RpgSpare - inPack; the left hand takes
+        //  them from either shoulder - they are on the pack's left side)
         for (int i = 0; i < RpgSpare; i++)
         {
-            bool on = fromLeft ? i >= RpgSpare - inPack : i < inPack;
+            bool on = i >= RpgSpare - inPack;
             if (packRounds[i] && packRounds[i].gameObject.activeSelf != on) packRounds[i].gameObject.SetActive(on);
         }
-        PackRoundNext = had > 0 ? packRounds[fromLeft ? RpgSpare - had : had - 1] : null;
+        PackSlotNext = had > 0 ? RpgSpare - had : -1;
+        PackRoundNext = PackSlotNext >= 0 ? packRounds[PackSlotNext] : null;
         // the round in the tube (third person): there while loaded, and from the moment it is seated
         if (handGun[3])
         {
@@ -304,10 +543,10 @@ public class WeaponController : MonoBehaviour
         if (reloading && current == 4)
         {
             float u = ReloadU;
-            if (rpgSndU < ViewModel.RpgTakeAt && u >= ViewModel.RpgTakeAt) CombatAudio.Reload("swish");
-            if (rpgSndU < ViewModel.RpgSeatAt - 0.1f && u >= ViewModel.RpgSeatAt - 0.1f) CombatAudio.Reload("magout");
-            if (rpgSndU < ViewModel.RpgSeatAt && u >= ViewModel.RpgSeatAt) CombatAudio.Reload("magin");
-            if (rpgSndU < ViewModel.RpgCockAt && u >= ViewModel.RpgCockAt) CombatAudio.Reload("boltback");
+            if (rpgSndU < ViewModel.RpgTakeAt && u >= ViewModel.RpgTakeAt) { CombatAudio.Reload("swish"); RpgSndLog += $"swish u {u:F2} ({(camRig.firstPerson ? "first" : "third")} person, the tube's round {(tpsRocket && tpsRocket.gameObject.activeInHierarchy ? "in" : "out")}); "; }
+            if (rpgSndU < ViewModel.RpgSeatAt - 0.1f && u >= ViewModel.RpgSeatAt - 0.1f) { CombatAudio.Reload("magout"); RpgSndLog += $"magout u {u:F2} ({(camRig.firstPerson ? "first" : "third")} person, the tube's round {(tpsRocket && tpsRocket.gameObject.activeInHierarchy ? "in" : "out")}); "; }
+            if (rpgSndU < ViewModel.RpgSeatAt && u >= ViewModel.RpgSeatAt) { CombatAudio.Reload("magin"); RpgSndLog += $"magin u {u:F2} ({(camRig.firstPerson ? "first" : "third")} person, the tube's round {(tpsRocket && tpsRocket.gameObject.activeInHierarchy ? "in" : "out")}); "; }
+            if (rpgSndU < ViewModel.RpgCockAt && u >= ViewModel.RpgCockAt) { CombatAudio.Reload("boltback"); RpgSndLog += $"boltback u {u:F2} ({(camRig.firstPerson ? "first" : "third")} person, the tube's round {(tpsRocket && tpsRocket.gameObject.activeInHierarchy ? "in" : "out")}); "; }
             rpgSndU = u;
         }
         else rpgSndU = 0f;
@@ -329,10 +568,15 @@ public class WeaponController : MonoBehaviour
     public float ReloadU => reloading ? Mathf.Clamp01(1f - (reloadEnd - Time.time) / Mathf.Max(0.01f, ReloadDuration)) : 0f;
     /// <summary>The launcher's reload is the body's own (PlayerBodyPose.RpgReload), not the rifle's clip: standing or crouched.</summary>
     public bool LauncherReloading => reloading && current == 4 && !player.prone && !player.Swimming;
-    /// <summary>The next round to come out of the pack: from the side of the hand that takes it (the support hand).</summary>
+    /// <summary>The next round to come out of the pack (the outer one first).</summary>
     public Transform PackRoundNext { get; private set; }
     /// <summary>The launcher over the left shoulder (X, or leaning left) - third person only: in first person it stays right.</summary>
-    public bool LauncherLeft => current == 4 && !camRig.firstPerson && (player.leanInput < -0.5f || (player.leanInput < 0.5f && supportShoulder));
+    // A SHOULDER-FIRED LAUNCHER FROM THE RIGHT SHOULDER ONLY - A STANDING RULE (owner, 11 Dec 2026: "for general safety: the
+    // rocket's back-blast falls by the rounds carried on his back and could set them off - any shoulder-fired rocket is fired
+    // from the right hand and the right shoulder only"). The rounds ride on the pack's left; from the left shoulder the
+    // venturi sat over them. X and leaning left keep the launcher on the right shoulder; the rifles still change shoulder.
+    public static bool ShoulderLauncher(int slot) => slot == 4;
+    public bool LauncherLeft => false;
     public void PoseLauncher()
     {
         LauncherPosed = false;
@@ -353,10 +597,10 @@ public class WeaponController : MonoBehaviour
                 var top = sh.position + Vector3.up * (rpgLiftNow > 0f ? rpgLiftNow : RpgLift) - outw * RpgIn;
                 if (head)
                 {
-                    float lat = Vector3.Dot(top - head.position, outw), want = RpgHeadHalf + RpgModel.GuardR + RpgEar;
+                    float lat = Vector3.Dot(top - (cheekFrame == Time.frameCount ? head.position - cheekShift : head.position), outw), want = RpgHeadHalf + RpgModel.GuardR + RpgEar;
                     if (lat < want) top += outw * (want - lat);
                 }
-                top += outw * rpgOutNow;
+                top += outw * (rpgOutNow - cheekIn);          // (on the sights the tube comes in to his cheek: PlayerBodyPose)
                 // over the shoulder the tube is laid on the shared aim point (owner, Dec 2026, the TPS-aim brief: it took 60 % of the
                 // camera's pitch along his feet, not his eyes - the rocket left the tube on a line of its own); twice, the
                 // muzzle moves as the tube turns about the shoulder
@@ -430,7 +674,7 @@ public class WeaponController : MonoBehaviour
 
         // which shoulder: a corner on the left is taken from the left shoulder, so only the muzzle and one
         // eye show round it; leaning sets it, X keeps it there (or brings it back) when you are not leaning
-        vm.leftShoulder = !W.melee && (current != 4 || !camRig.firstPerson) && (player.leanInput < -0.5f || (player.leanInput < 0.5f && supportShoulder));          // (the launcher too, from the left shoulder in third person: PoseLauncher)
+        vm.leftShoulder = !W.melee && !ShoulderLauncher(current) && (player.leanInput < -0.5f || (player.leanInput < 0.5f && supportShoulder));          // (the launcher too, from the left shoulder in third person: PoseLauncher)
         Aiming = aimHeld && !reloading && !player.Sprinting && !W.melee;
         player.aiming = Aiming;
         // zoom in/out smoothly; while it runs the weapon owns the field of view

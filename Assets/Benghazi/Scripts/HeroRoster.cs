@@ -53,7 +53,7 @@ public static class HeroRoster
     static int CmdInt(string flag, int def) { var a = Environment.GetCommandLineArgs(); int i = Array.IndexOf(a, flag); return i >= 0 && i + 1 < a.Length && int.TryParse(a[i + 1], out int v) ? v : def; }
     public static int Sleeves = CmdInt("-sleeves", 0);            // 0 down, 1 rolled above the elbow (the desert and the woodland only: SoldierUniform.CanRoll)
     public static int Grenade = 0;                                // 0 = fragmentation, 1 = stun, 2 = smoke: four of the one kind
-    public const int GrenadeCount = 4, RpgRounds = 4;
+    public const int GrenadeCount = 4, RpgRounds = 3;          // (the one in the tube and the two in the pack - owner, 11 Dec 2026: "1 / 2")
     /// <summary>The test harness alone carries everything (it has to try every weapon in one run).</summary>
     public static bool Unrestricted = System.Environment.CommandLine.Contains("-autotest") || System.Environment.CommandLine.Contains("-fullplaytest")
         || System.Environment.CommandLine.Contains("-threatprobe") || System.Environment.CommandLine.Contains("-squadprobe");

@@ -774,7 +774,7 @@ public class GameStart : MonoBehaviour
 
     static string LoadoutLine()
     {
-        string second = HeroRoster.SecondWeapon == 1 ? Tx("RPG-7 بأربع قذائف", "RPG-7 with 4 rounds") : HeroRoster.SecondWeapon == 2 ? Tx("قناصة SVD" + (HeroRoster.SvdSuppressed ? " بكاتم صوت" : "") + CamoAr(GunFactory.SvdSkin), "SVD rifle" + (HeroRoster.SvdSuppressed ? ", suppressed" : "") + CamoEn(GunFactory.SvdSkin)) : RifleLine(GunFactory.G36 ? "G36" : GunFactory.Fal ? "FAL" : GunFactory.Ak74 ? "AK-74" : "AK-47", GunFactory.RifleSkin);
+        string second = HeroRoster.SecondWeapon == 1 ? Tx("RPG-7 بثلاث قذائف (1 + 2 في الحقيبة)", "RPG-7 with 3 rounds (1 + 2 in the pack)") : HeroRoster.SecondWeapon == 2 ? Tx("قناصة SVD" + (HeroRoster.SvdSuppressed ? " بكاتم صوت" : "") + CamoAr(GunFactory.SvdSkin), "SVD rifle" + (HeroRoster.SvdSuppressed ? ", suppressed" : "") + CamoEn(GunFactory.SvdSkin)) : RifleLine(GunFactory.G36 ? "G36" : GunFactory.Fal ? "FAL" : GunFactory.Ak74 ? "AK-74" : "AK-47", GunFactory.RifleSkin);
         var parts = new[] { Disp(Loc.MgName(HeroRoster.MachineGun, HeroRoster.PkmOptic) + (Loc.IsArabic ? CamoAr(GunFactory.MgSkin) + (HeroRoster.MgCamoFull && GunFactory.MgSkin > 0 ? " كامل" : "") : CamoEn(GunFactory.MgSkin) + (HeroRoster.MgCamoFull && GunFactory.MgSkin > 0 ? " full coat" : ""))),
                             second, Tx(GrenadeNameRaw(HeroRoster.Grenade, true) + " ×4", GrenadeNameRaw(HeroRoster.Grenade, false) + " ×4"), Tx("سكين", "knife") };
         // each piece is shaped on its own and the drawer lays them left to right: in Arabic they go in the other way
@@ -806,7 +806,7 @@ public class GameStart : MonoBehaviour
                 if (GunFactory.RifleSideOn == 1) Add("ليزر", "laser"); else if (GunFactory.RifleSideOn == 2) Add("كشاف", "light");
                 break;
             case WeaponBinding.Svd: if (HeroRoster.SvdSuppressed) Add("كاتم", "suppressed"); Camo(GunFactory.SvdSkin, GunFactory.SvdCamoFull); break;
-            case WeaponBinding.Rpg: Add("4 قذائف", "4 rounds"); break;
+            case WeaponBinding.Rpg: Add("3 قذائف", "3 rounds"); break;
             case WeaponBinding.Grenade: Add("×4", "×4"); break;
         }
         return ar.Count == 0 ? Tx("كما صُنع", "as issued") : Tx(string.Join(" · ", ar), string.Join(" · ", en));
