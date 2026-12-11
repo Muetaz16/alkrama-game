@@ -543,6 +543,8 @@ public static class HeroHeads
         AssetDatabase.Refresh();
     }
 
+    /// <summary>The hair's colour lifted, per head (sRGB factors): Bazaza's chestnut from his photographs.</summary>
+    static readonly Dictionary<string, Vector3> HairLift = new() { { "hero_0_main", new Vector3(1.78f, 1.86f, 1.80f) } };
     public static string TouchReport = "";
     static void TouchUp(Entry e, float neckTop, float collarTop)
     {
@@ -747,6 +749,51 @@ public static class HeroHeads
             }
         }
         Debug.Log($"[hero heads] nape {e.key}: the ear's bottom at {earBot:F3} m, the hairline at {lineY:F3}; {napeCleared} texels of hair under it made skin, {napeFaded} faded");
+        // ---- HIS HAIR'S OWN COLOUR (owner, 11 Dec 2026, the heads-and-collar brief, the set-up screen: "the card shows the new
+        // Bazaza with his light chestnut hair; the man on show still has the old black-haired head"). It was his head - the same
+        // bust, the same face - but the bake's albedo holds his hair at sRGB 45 31 25 where his photographs (the source folder's
+        // three) and the bust's own studio portrait show a chestnut brown near 80 60 46: under the game's lights it read black,
+        // another man's. On his scalp only (above his ears' tops, and behind them down to the nape's line), every texel darker
+        // than skin and not of his skin's colour is lifted to the chestnut, its own grain kept (the same factor on every texel)
+        int hairLifted = 0;
+        if (HairLift.TryGetValue(e.key, out var lift))
+        {
+            var up1 = v.Where(p => p.y > neckTop + 0.05f).ToArray();
+            if (up1.Length > 100)
+            {
+                var xs1 = up1.Select(p => p.x).OrderBy(x => x).ToArray(); float cx1 = xs1[xs1.Length / 2]; float half1 = up1.Max(p => Mathf.Abs(p.x - cx1));
+                var ear1 = v.Where(p => p.y > neckTop + 0.03f && Mathf.Abs(p.x - cx1) > half1 - 0.012f).ToArray();
+                if (ear1.Length > 5)
+                {
+                    float earTop = ear1.Max(p => p.y), earLow = ear1.Min(p => p.y) - 0.012f, earZ1 = ear1.Average(p => p.z);
+                    var scalp = new bool[A.Length];
+                    for (int t = 0; t < tri.Length; t += 3)
+                    {
+                        var cen = (v[tri[t]] + v[tri[t + 1]] + v[tri[t + 2]]) / 3f;
+                        if (!(cen.y > earTop + 0.012f || (cen.z < earZ1 && cen.y > earLow))) continue;
+                        Vector2 a2 = Vector2.Scale(uv[tri[t]], new Vector2(W, H)), b2 = Vector2.Scale(uv[tri[t + 1]], new Vector2(W, H)), c2 = Vector2.Scale(uv[tri[t + 2]], new Vector2(W, H));
+                        float area = (b2.x - a2.x) * (c2.y - a2.y) - (c2.x - a2.x) * (b2.y - a2.y); if (Mathf.Abs(area) < 1e-9f) continue;
+                        int x0 = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(a2.x, Mathf.Min(b2.x, c2.x)))), x1 = Mathf.Min(W - 1, Mathf.CeilToInt(Mathf.Max(a2.x, Mathf.Max(b2.x, c2.x))));
+                        int y0 = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(a2.y, Mathf.Min(b2.y, c2.y)))), y1 = Mathf.Min(H - 1, Mathf.CeilToInt(Mathf.Max(a2.y, Mathf.Max(b2.y, c2.y))));
+                        for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++)
+                            {
+                                float px = x + 0.5f, py = y + 0.5f;
+                                float w0 = ((b2.x - px) * (c2.y - py) - (c2.x - px) * (b2.y - py)) / area, w1 = ((c2.x - px) * (a2.y - py) - (a2.x - px) * (c2.y - py)) / area;
+                                if (w0 < -0.02f || w1 < -0.02f || 1 - w0 - w1 < -0.02f) continue; scalp[y * W + x] = true;
+                            }
+                    }
+                    for (int i = 0; i < A.Length; i++)
+                    {
+                        if (!scalp[i]) continue; var c = A[i]; int mx = Mathf.Max(c.r, Mathf.Max(c.g, c.b));
+                        float dark = 1f - Mathf.Clamp01((mx - 70f) / 45f); if (dark <= 0f) continue;
+                        if (lab[i] != null && DE(lab[i], skin) < 16f) continue;          // (his skin under the fade stays his skin)
+                        var to = new Color32((byte)Mathf.Min(255, c.r * lift.x), (byte)Mathf.Min(255, c.g * lift.y), (byte)Mathf.Min(255, c.b * lift.z), c.a);
+                        A[i] = Color32.Lerp(c, to, dark); hairLifted++;
+                    }
+                }
+            }
+            Debug.Log($"[hero heads] hair {e.key}: {hairLifted} texels of his hair lifted by {lift}");
+        }
         int padA = Pad(A, W, H, cover); if (N != null) Pad(N, W, H, cover); if (G != null) Pad(G, gw, gh, gcover);
         void Save(Texture2D t, Color32[] px, string kind) { if (t == null || px == null) return; t.SetPixels32(px); t.Apply(false); File.WriteAllBytes(Dst(kind), t.EncodeToPNG()); AssetDatabase.ImportAsset(Dst(kind), ImportAssetOptions.ForceUpdate); }
         // THE SKIN'S SHINE (the cinema-polish brief: skin smoothness 0.38-0.44; 11 Dec 2026, the legends' sheet: every face wet).
@@ -765,7 +812,7 @@ public static class HeroHeads
         }
         Save(alb, A, "albedo"); Save(nrm, N, "normal"); Save(gl, G, "gloss");
         float covPct = cover.Count(c => c) * 100f / cover.Length;
-        var line = $"{e.key}: {covPct:F0}% of the atlas under the head's triangles, {padA * 100f / cover.Length:F0}% padded from the nearest island; neck below {neckTop:F3}: {neckN} texels, {painted} ({(neckN > 0 ? painted * 100f / neckN : 0):F0}%) not skin, painted his skin RGB({skinPx.r},{skinPx.g},{skinPx.b})";
+        var line = $"{e.key}: {covPct:F0}% of the atlas under the head's triangles, {padA * 100f / cover.Length:F0}% padded from the nearest island; hair lifted {hairLifted}; neck below {neckTop:F3}: {neckN} texels, {painted} ({(neckN > 0 ? painted * 100f / neckN : 0):F0}%) not skin, painted his skin RGB({skinPx.r},{skinPx.g},{skinPx.b})";
         TouchReport += line + "\n"; Debug.Log("[hero heads] touch-up " + line);
         File.AppendAllText("D:/Alkarama/unity_shots_urp/heads_touchup.log", line + "\n");
         Object.DestroyImmediate(alb); if (nrm) Object.DestroyImmediate(nrm); if (gl) Object.DestroyImmediate(gl);

@@ -121,7 +121,7 @@ public static class CharacterPreview
     // the left hand under the handguard, the elbows down. Only the copy is posed; the gun keeps its own seat in the right
     // hand (the player's: the same grip as in the stage), and is laid with the hand. Off with ReadyWanted = false.
     public static bool ReadyWanted = true;
-    public static Vector3 ReadyButt = new(0.20f, 1.40f, 0.19f), ReadyDir = new(-0.60f, -0.68f, 0.20f);
+    public static Vector3 ReadyButt = new(0.20f, 1.40f, 0.15f), ReadyDir = new(-0.18f, -0.70f, 0.69f);          // (owner, 11 Dec 2026: the low ready at 45 deg - the muzzle forward and down, a touch in; it lay across his chest to the left, and the aim's hold on the grip could not meet that without the wrist broken)
     public static string ReadyInfo = "";
     static Animator srcAnim; static Transform readyGun, readySrc, copySheath;
     // HIS SLINGS ON SHOW (owner, 10 Dec 2026: "the sling in the uniform's camo"; then "the slings on the man on show are
@@ -184,7 +184,39 @@ public static class CharacterPreview
         var gPos = buttW - gRot * Vector3.Scale(c - new Vector3(0, 0, half), sc);
         var gM = Matrix4x4.TRS(gPos, gRot, sc); var hM = gM * rel.inverse;
         Vector3 hPos = hM.GetColumn(3); var hRot = hM.rotation;
-        TwoBone(aR[1], aR[2], aR[3], hPos, R * 0.55f - U * 1.0f - F * 0.35f);
+        // (owner, 11 Dec 2026: "the right hand closed on the pistol grip": the wrist was bent 117 deg off the forearm.) The hand's
+        // turn is the player's own hold on the grip (rel: 23 deg at his wrist in the game), but the gun at the low ready is turned
+        // otherwise to his body than at his aim, and the hand turned with it: the forearm in its line would have needed an elbow
+        // 54 cm from a shoulder whose upper arm is 24. Now: the elbow on the circle the arm's two lengths allow, the one nearest
+        // the hand's own line and low by the ribs; and gun and hand turned together about the grip, as far as is needed to
+        // bring the wrist within 15 deg of that forearm (the gun keeps the hold, its line moves the least it must)
+        Vector3 poleR = R * 0.55f - U * 1.0f - F * 0.35f; var kR = finger[1][2, 0]; WristDiag = "";
+        if (kR)
+        {
+            Vector3 S = aR[1].position; float l1 = Vector3.Distance(S, aR[2].position), l2 = Vector3.Distance(aR[2].position, aR[3].position);
+            var axL = aR[3].InverseTransformDirection(kR.position - aR[3].position).normalized; var axW = hRot * axL;
+            float d = Mathf.Clamp(Vector3.Distance(S, hPos), Mathf.Abs(l1 - l2) + 1e-3f, l1 + l2 - 1e-3f); var nn = (hPos - S).normalized;
+            float x = (l1 * l1 - l2 * l2 + d * d) / (2f * d); float rr = Mathf.Sqrt(Mathf.Max(0f, l1 * l1 - x * x)); var cc = S + nn * x;
+            var want = hPos - axW * l2;
+            Vector3 best = Vector3.zero; float bestS = float.MaxValue;
+            for (int k = 0; k < 72; k++)
+            {
+                var u0 = Vector3.ProjectOnPlane(U, nn).normalized; var u = Quaternion.AngleAxis(k * 5f, nn) * (-u0);
+                var e = cc + u * rr; if (Vector3.Dot(e - S, U) > -0.06f) continue;          // (the elbow kept down by his side)
+                float ang = Vector3.Angle(axW, (hPos - e).normalized);
+                if (ang < bestS) { bestS = ang; best = e; }
+            }
+            if (bestS < float.MaxValue)
+            {
+                var aStar = (hPos - best).normalized; float turn = Mathf.Clamp(bestS - 15f, 0f, 20f);          // (20 deg at most: the gun's line is the pose)
+                if (turn > 0f) { var q = Quaternion.AngleAxis(turn, Vector3.Cross(axW, aStar).normalized); hRot = q * hRot; }
+                poleR = best - S;
+                var sEl = srcAnim.GetBoneTransform(HumanBodyBones.RightLowerArm); var sK = srcAnim.GetBoneTransform(HumanBodyBones.RightMiddleProximal);
+                WristDiag = $"player's own wrist {Bend(sEl, sHand, sK):F0} deg; the hand's line {bestS:F0} deg off the nearest forearm, gun and hand turned {turn:F0} deg about the grip; the elbow {Vector3.Dot(best - S, U) * 100f:F0} cm under the shoulder";
+                ReadyRoll = turn;
+            }
+        }
+        TwoBone(aR[1], aR[2], aR[3], hPos, poleR);
         aR[3].rotation = hRot;
         var g = aR[3].localToWorldMatrix * rel; readyGun.SetPositionAndRotation(g.GetColumn(3), g.rotation);
         // the support hand: the wrist under the handguard at the gun's own mark, palm up against it, the fingers round its right side
@@ -216,8 +248,13 @@ public static class CharacterPreview
         }
         for (int i = 0; i < n0; i++) keepG[i].SetPositionAndRotation(keepP[i], keepR[i]);
         SeatCopyKnife();
+        WristBendR = Bend(aR[2], aR[3], fR[2, 0]); WristBendL = Bend(aL[2], aL[3], fL[2, 0]);
         var lw = aL[3].position; ReadyInfo = $"root right . shoulders {Vector3.Dot(mt.right, R):F2}, slid back {back} cm; " + $"butt at {ReadyButt}, the gun {Vector3.Angle(dir, Vector3.ProjectOnPlane(dir, U)):F0} deg down; right hand {Vector3.Distance(aR[3].position, hPos) * 100f:F1} cm from its seat, left wrist {Vector3.Distance(lw, wrist) * 100f:F1} cm from the handguard, mark {(gl ? "found" : "none")}";
     }
+    /// <summary>For the probes: how far each wrist is bent off the forearm's line at the ready (degrees).</summary>
+    public static float WristBendR, WristBendL, ReadyRoll; public static string WristDiag = "";
+    static float Bend(Transform elbow, Transform wrist, Transform knuckle) => elbow && wrist && knuckle ? Vector3.Angle(wrist.position - elbow.position, knuckle.position - wrist.position) : -1f;
+    static readonly MaterialPropertyBlock twinBlock = new();
     static void TwoBone(Transform a, Transform b, Transform c, Vector3 target, Vector3 pole)
     {
         Vector3 pa = a.position, pb = b.position;
@@ -260,6 +297,11 @@ public static class CharacterPreview
                     if (t.gameObject.activeSelf != f.gameObject.activeSelf && !(t.GetComponent<ParticleSystem>())) t.gameObject.SetActive(f.gameObject.activeSelf);
                 }
                 for (int i = 0; i < rFrom.Length; i++) if (rFrom[i] && rTo[i] && rTo[i].enabled != rFrom[i].enabled) rTo[i].enabled = rFrom[i].enabled;
+                // (owner, 11 Dec 2026, the heads-and-collar brief, Ahmed's picture: a pale triangle of skin in his shirt's V, pale
+                //  forearms under his dark face. His tone is the body renderer's property block (CharacterHeads.Wear), and a copy
+                //  made with Instantiate does not carry a property block: the man on show had the sheet's own pale skin everywhere
+                //  but his own head. Each skinned renderer of the copy now takes its player twin's block - his tone with it)
+                for (int i = 0; i < rFrom.Length; i++) if (rFrom[i] is SkinnedMeshRenderer && rTo[i]) { rFrom[i].GetPropertyBlock(twinBlock); rTo[i].SetPropertyBlock(twinBlock); }
                 AtEase();
                 if (readyGun) ReadyPose(); else SeatCopyKnife();
                 FollowSlings(cur == 3 ? 4 : cur == 4 ? 3 : cur);

@@ -41,6 +41,16 @@ public static class HeroOutfit
                     if (!own) own = mats[0].GetTexture("_BaseMap");
                     var name = BodySheet(kind, rolled); var t = name != null ? Sheet(name) : null;
                     mats[0].SetTexture("_BaseMap", t ? t : own);
+                    // (owner, 11 Dec 2026, the heads-and-collar brief, Ahmed's picture: his desert shirt browned with his dark skin.)
+                    // The skin shader told skin by colour alone, and the tan of the desert cloth passes the colour test: each man's
+                    // tone (CharacterHeads.Wear) darkened his whole uniform. Skin is now what is skin in all three outfit sheets
+                    // of these sleeves - skin coloured in each, and the same texel in each (cloth is a different camouflage in
+                    // each sheet; skin, a hand or a throat, is painted once) - Tools/hero_skinmask.py, HeroOutfits/skinmask_*
+                    if (mats[0].HasProperty("_SkinMaskMode") && t)
+                    {
+                        var mk = Sheet(rolled ? "skinmask_rolled" : "skinmask_long");
+                        if (mk) { mats[0].SetFloat("_SkinMaskMode", 2); mats[0].SetTexture("_SkinMaskMap", mk); }
+                    }
                     // the sleeves down: the forearms' fold map is the cloth's, not the bare skin's (hero_outfits.py, normal_long)
                     if (mats[0].HasProperty("_BumpMap"))
                     {

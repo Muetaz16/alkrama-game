@@ -14,7 +14,9 @@ using UnityEngine;
 [DefaultExecutionOrder(610)]
 public class Slings : MonoBehaviour
 {
-    public const float Width = 0.034f, Margin = 0.016f;
+    public const float Width = 0.036f, Margin = 0.016f;          // (3.6 cm: the heads-and-sling brief, 11 Dec 2026)
+    /// <summary>For the probes: the strap's section and its hardware.</summary>
+    public static string LookInfo = "";
     public static int Shown { get; private set; }               // for the probes: straps drawn this frame
     public static bool Measured { get; private set; }
     public static string BakeReport { get; private set; } = "not yet";
@@ -41,7 +43,7 @@ public class Slings : MonoBehaviour
             var go = new GameObject("Sling " + s); go.transform.SetParent(on.transform, false); go.layer = on.layer;
             var st = new Strap { mf = go.AddComponent<MeshFilter>(), mr = go.AddComponent<MeshRenderer>(), mesh = new Mesh { name = "Sling " + s + " (on show)" } };
             st.mesh.MarkDynamic(); st.mf.sharedMesh = st.mesh; st.mr.sharedMaterial = m.mat; st.mr.enabled = false;
-            st.mr.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off; st.mr.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
+            st.mr.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.BlendProbes; st.mr.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
             m.straps[s] = st;
         }
         return m;
@@ -83,7 +85,7 @@ public class Slings : MonoBehaviour
             var go = new GameObject("Sling " + s); go.transform.SetParent(transform, false);
             var st = new Strap { mf = go.AddComponent<MeshFilter>(), mr = go.AddComponent<MeshRenderer>(), mesh = new Mesh { name = "Sling " + s } };
             st.mesh.MarkDynamic(); st.mf.sharedMesh = st.mesh; st.mr.sharedMaterial = mat; st.mr.enabled = false;
-            st.mr.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off; st.mr.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
+            st.mr.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.BlendProbes; st.mr.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
             straps[s] = st;
         }
         bakeAt = Time.frameCount + 12;     // after his stature and his first poses
@@ -323,7 +325,7 @@ public class Slings : MonoBehaviour
     }
     void Ribbon(Strap st, int where)
     {
-        var path = st.path; int n = path.Count; v.Clear(); nrm.Clear(); tri.Clear(); uv.Clear(); float run = 0f;
+        var path = st.path; int n = path.Count; v.Clear(); nrm.Clear(); tri.Clear(); uv.Clear(); float run = 0f; fW.Clear(); fN.Clear(); fT.Clear(); fRun.Clear();
         var g = st.gun = GunFor(System.Array.IndexOf(straps, st));
         Vector3 axisA = hips ? hips.position : chest.position - transform.up * 0.4f, axisB = chest.position + transform.up * 0.25f;
         // the webbing lies flat on what it goes round: its face looks away from the middle of its own loop (Dec 2026: it
@@ -354,24 +356,116 @@ public class Slings : MonoBehaviour
             prevW = w;
             var nn = Vector3.Cross(w, tan).normalized;
             if (Vector3.Dot(nn, outw) < 0) nn = -nn;
-            var a = transform.InverseTransformPoint(path[i] - w * Width * 0.5f); var b = transform.InverseTransformPoint(path[i] + w * Width * 0.5f);
-            var ln = transform.InverseTransformDirection(nn);
-            v.Add(a); v.Add(b); nrm.Add(ln); nrm.Add(ln);
+            // (the heads-and-sling brief, 11 Dec 2026: "no twist" - the across direction turns at most 9 degrees from one point
+            //  to the next, carried along the strap as a frame is transported; the strap lies flat where it can, never spins)
+            if (i > 0 && fW.Count > 0)
+            {
+                var pw = (fW[i - 1] - tan * Vector3.Dot(fW[i - 1], tan)).normalized;
+                if (pw.sqrMagnitude > 0.5f) { float ang = Vector3.Angle(pw, w); if (ang > MaxTwist) { w = Vector3.Slerp(pw, w, MaxTwist / ang).normalized; nn = Vector3.Cross(w, tan).normalized; if (Vector3.Dot(nn, outw) < 0) nn = -nn; } }
+            }
+            prevW = w; fW.Add(w); fN.Add(nn); fT.Add(tan);
             if (i > 0) run += Vector3.Distance(path[i], path[i - 1]);
-            uv.Add(new Vector2(0f, run / CamoRepeat)); uv.Add(new Vector2(1f, run / CamoRepeat));
+            fRun.Add(run);
         }
-        int f = v.Count;
-        var lift = new List<Vector3>(f);
-        for (int i = 0; i < f; i++) lift.Add(nrm[i] * 0.0015f);
-        for (int i = 0; i < f; i++) { v.Add(v[i] - lift[i]); nrm.Add(-nrm[i]); uv.Add(uv[i]); }
-        for (int i = 0; i < n - 1; i++)
+        // THE STRAP AS WEBBING, NOT A LINE (owner, 11 Dec 2026, the heads-and-sling brief: "a padded two-point tactical sling, 3.6 cm
+        // wide, a 4.8 cm pad over the shoulder, 4 mm thick with soft bevelled edges, QD swivels at the gun's two points and a
+        // tri-glide"). It was a ribbon 1.5 mm thick: seen edge on over the shoulder it was a thread. Now a section of webbing
+        // 3.6 cm x 4 mm with its four edges bevelled 1 mm, drawn whole along the strap; on him (not in his hands) the 16 cm over
+        // his shoulder - the strap's highest stretch - widens to a 4.8 cm pad, 6 mm thick, eased in and out over 4 cm. At each
+        // end, on the gun, a QD swivel (a dark steel loop round the strap and the cup it turns in); a quarter of the way along,
+        // the tri-glide that sets its length. The strap in the uniform's own camo sheet; the steel a second, dark material.
+        int hiAt = 0; for (int i = 1; i < n; i++) if (path[i].y > path[hiAt].y) hiAt = i;
+        bool padded = where != BodyGear.InHand && n > 6;
+        var sec = new List<(Vector2 p, Vector2 nrm, float u)>();
+        for (int i = 0; i < n; i++)
         {
-            int a = i * 2;
-            tri.Add(a); tri.Add(a + 2); tri.Add(a + 1); tri.Add(a + 1); tri.Add(a + 2); tri.Add(a + 3);
-            tri.Add(f + a); tri.Add(f + a + 1); tri.Add(f + a + 2); tri.Add(f + a + 1); tri.Add(f + a + 3); tri.Add(f + a + 2);
+            float d = padded ? Mathf.Abs(fRun[i] - fRun[hiAt]) : 99f; float pad = 1f - Mathf.Clamp01((d - 0.08f) / 0.04f); pad = pad * pad * (3 - 2 * pad);
+            float hw = Mathf.Lerp(Width, PadWidth, pad) * 0.5f, ht = Mathf.Lerp(Thick, PadThick, pad) * 0.5f, ch = Bevel;
+            Section(sec, hw, ht, ch);
+            var o = path[i] + fN[i] * (ht - Thick * 0.5f + 0.0008f);          // (it lies on what it goes round: the pad stands off by its own thickness)
+            foreach (var (sp, sn, su) in sec)
+            {
+                v.Add(transform.InverseTransformPoint(o + fW[i] * sp.x + fN[i] * sp.y));
+                nrm.Add(transform.InverseTransformDirection((fW[i] * sn.x + fN[i] * sn.y).normalized));
+                uv.Add(new Vector2(su, fRun[i] / CamoRepeat));
+            }
         }
-        // which face is out depends on the winding of the path: both faces are there, each with its own normal
-        var m = st.mesh; m.Clear(); m.SetVertices(v); m.SetNormals(nrm); m.SetUVs(0, uv); m.SetTriangles(tri, 0); m.RecalculateBounds();
+        int S = sec.Count;
+        for (int i = 0; i < n - 1; i++)
+            for (int k = 0; k < S; k += 2)
+            {
+                int a = i * S + k, b = a + 1, c = a + S, d = b + S;
+                tri.Add(a); tri.Add(c); tri.Add(b); tri.Add(b); tri.Add(c); tri.Add(d);
+            }
+        // the two ends closed
+        foreach (int i in new[] { 0, n - 1 })
+        {
+            int b0 = v.Count; var cap = (i == 0 ? -fT[i] : fT[i]);
+            float hw = Width * 0.5f, ht = Thick * 0.5f;
+            foreach (var q in new[] { new Vector2(-hw, -ht), new Vector2(hw, -ht), new Vector2(hw, ht), new Vector2(-hw, ht) })
+            { v.Add(transform.InverseTransformPoint(path[i] + fN[i] * 0.0008f + fW[i] * q.x + fN[i] * q.y)); nrm.Add(transform.InverseTransformDirection(cap)); uv.Add(new Vector2(0.5f, fRun[i] / CamoRepeat)); }
+            bool flip = Vector3.Dot(Vector3.Cross(fW[i], fN[i]), cap) < 0;
+            if (!flip) { tri.Add(b0); tri.Add(b0 + 1); tri.Add(b0 + 2); tri.Add(b0); tri.Add(b0 + 2); tri.Add(b0 + 3); }
+            else { tri.Add(b0); tri.Add(b0 + 2); tri.Add(b0 + 1); tri.Add(b0); tri.Add(b0 + 3); tri.Add(b0 + 2); }
+        }
+        // the steel: a QD swivel at each end, the tri-glide a quarter along
+        hw0.Clear(); htri.Clear(); hNrm.Clear();
+        for (int e = 0; e < 2; e++)
+        {
+            int i = e == 0 ? 0 : n - 1, j = e == 0 ? Mathf.Min(n - 1, 1) : Mathf.Max(0, n - 2);
+            var at = path[i] + (path[j] - path[i]).normalized * 0.012f;
+            Box(at, fW[i], fT[i], fN[i], new Vector3(Width * 0.5f + 0.003f, 0.006f, Thick * 0.5f + 0.0025f), true);      // the loop round the webbing
+            Box(path[i] + fN[i] * 0.001f, fW[i], fT[i], fN[i], new Vector3(0.006f, 0.006f, 0.007f), false);                 // the cup it turns in
+        }
+        if (n > 8)
+        {
+            int gi = Mathf.Clamp(Mathf.RoundToInt(n * 0.25f), 2, n - 3);
+            Box(path[gi] + fN[gi] * (Thick * 0.5f + 0.0008f), fW[gi], fT[gi], fN[gi], new Vector3(Width * 0.5f + 0.0035f, 0.0065f, Thick * 0.5f + 0.0018f), true);
+        }
+        var m = st.mesh; m.Clear(); m.subMeshCount = 2;
+        int strapVerts = v.Count; v.AddRange(hw0); nrm.AddRange(hNrm); for (int k = 0; k < hw0.Count; k++) uv.Add(Vector2.zero);
+        for (int k = 0; k < htri.Count; k++) htri[k] += strapVerts;
+        if (v.Count > 65000) m.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+        m.SetVertices(v); m.SetNormals(nrm); m.SetUVs(0, uv); m.SetTriangles(tri, 0); m.SetTriangles(htri, 1); m.RecalculateBounds();
+        if (st.mr.sharedMaterials.Length != 2 || st.mr.sharedMaterials[0] != mat) st.mr.sharedMaterials = new[] { mat, Steel };
+        LookInfo = $"webbing {Width * 1000:F0} x {Thick * 1000:F0} mm bevelled {Bevel * 1000:F0} mm, pad {PadWidth * 1000:F0} x {PadThick * 1000:F0} mm ({(padded ? "over the shoulder" : "none in his hands")}), twist at most {MaxTwist:F0} deg a point, 2 QD swivels{(n > 8 ? " and a tri-glide" : "")}, {v.Count} points";
+    }
+    public const float Thick = 0.004f, PadWidth = 0.048f, PadThick = 0.006f, Bevel = 0.001f, MaxTwist = 9f;
+    readonly List<Vector3> fW = new(), fN = new(), fT = new(), hw0 = new(), hNrm = new(); readonly List<float> fRun = new(); readonly List<int> htri = new();
+    static Material steel;
+    static Material Steel => steel ? steel : steel = Rp.Lit("Sling steel", new Color(0.06f, 0.06f, 0.065f), 0.35f, 0.32f);
+    // the section, round from the outer face: (position across and through, its normal, u across the sheet); pairs of points, each pair one flat face
+    static void Section(List<(Vector2 p, Vector2 nrm, float u)> o, float hw, float ht, float ch)
+    {
+        o.Clear();
+        void F(Vector2 a, Vector2 b, float ua, float ub) { var e = b - a; var nm = new Vector2(e.y, -e.x).normalized; o.Add((a, nm, ua)); o.Add((b, nm, ub)); }
+        Vector2 P(float x, float y) => new Vector2(x, y);
+        F(P(-hw + ch, ht), P(hw - ch, ht), 0.02f, 0.98f);            // the outer face
+        F(P(hw - ch, ht), P(hw, ht - ch), 0.98f, 1f);
+        F(P(hw, ht - ch), P(hw, -ht + ch), 1f, 1f);                  // the edge (its binding)
+        F(P(hw, -ht + ch), P(hw - ch, -ht), 1f, 0.98f);
+        F(P(hw - ch, -ht), P(-hw + ch, -ht), 0.98f, 0.02f);          // the inner face
+        F(P(-hw + ch, -ht), P(-hw, -ht + ch), 0.02f, 0f);
+        F(P(-hw, -ht + ch), P(-hw, ht - ch), 0f, 0f);
+        F(P(-hw, ht - ch), P(-hw + ch, ht), 0f, 0.02f);
+    }
+    // a steel box (a loop round the strap when 'open': its four sides, its two ends - where the webbing runs through - left open)
+    void Box(Vector3 c, Vector3 ax, Vector3 ay, Vector3 az, Vector3 h, bool open)
+    {
+        var faces = new[] { (ax, h.x, ay, h.y, az, h.z), (-ax, h.x, ay, h.y, az, h.z), (az, h.z, ax, h.x, ay, h.y), (-az, h.z, ax, h.x, ay, h.y), (ay, h.y, az, h.z, ax, h.x), (-ay, h.y, az, h.z, ax, h.x) };
+        for (int f = 0; f < 6; f++)
+        {
+            if (open && f >= 4) continue;
+            var (nA, dn, uA, du, vA, dv) = faces[f];
+            var fc = c + nA * dn; int b0 = hw0.Count;
+            var u = uA * du; var w2 = vA * dv;
+            hw0.Add(transform.InverseTransformPoint(fc - u - w2)); hw0.Add(transform.InverseTransformPoint(fc + u - w2)); hw0.Add(transform.InverseTransformPoint(fc + u + w2)); hw0.Add(transform.InverseTransformPoint(fc - u + w2));
+            var ln = transform.InverseTransformDirection(nA); for (int k = 0; k < 4; k++) hNrm.Add(ln);
+            // wound so the face looks along nA (Unity: clockwise seen from the front)
+            bool ccw = Vector3.Dot(Vector3.Cross(u, w2), nA) > 0;
+            if (ccw) { htri.Add(b0); htri.Add(b0 + 2); htri.Add(b0 + 1); htri.Add(b0); htri.Add(b0 + 3); htri.Add(b0 + 2); }
+            else { htri.Add(b0); htri.Add(b0 + 1); htri.Add(b0 + 2); htri.Add(b0); htri.Add(b0 + 2); htri.Add(b0 + 3); }
+        }
     }
 
     static Vector3 ClosestOnSegment(Vector3 a, Vector3 b, Vector3 p)
