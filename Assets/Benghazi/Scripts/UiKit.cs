@@ -12,8 +12,8 @@ public static class UiKit
 {
     public static readonly Color Gold = new(0.91f, 0.77f, 0.44f, 1f);
     public static readonly Color GoldSoft = new(0.91f, 0.77f, 0.44f, 0.55f);
-    public static readonly Color Obsidian = new(0.040f, 0.048f, 0.060f, 0.72f);       // (owner, 8 Dec 2026: translucent black, the picture behind showing through)
-    public static readonly Color ObsidianDeep = new(0.022f, 0.026f, 0.034f, 0.80f);
+    public static readonly Color Obsidian = new(0.038f, 0.046f, 0.058f, 0.62f);       // refined translucent military glass, artwork breathing clearly behind
+    public static readonly Color ObsidianDeep = new(0.020f, 0.025f, 0.033f, 0.72f);
     public static readonly Color HoverFill = new(0.16f, 0.145f, 0.105f, 0.95f);
     public static readonly Color ActiveFill = new(0.22f, 0.185f, 0.112f, 0.97f);
     public static readonly Color BorderDim = new(0.85f, 0.88f, 0.92f, 0.16f);
@@ -33,7 +33,7 @@ public static class UiKit
         StBodyRight, StBodyLeft, StBodyLead, StSmall, StSmallLead, StSmallWrap, StMicroCenter, StMicroLead, StCardTitle, StTag, StBtnSmall, StCta, StHudTitle, StHudMed, StHudSmall, StHudCenter, StAmmoBig, StAmmoSub;
 
     // Procedural anti-aliased UI textures & icons
-    public static Texture2D TexVignette, TexGradV, TexGradH, TexGradFadeBoth, TexChevron;
+    public static Texture2D TexVignette, TexGradV, TexGradH, TexGradFadeBoth, TexChevron, TexSheen, TexFrost, TexFlare;
     public static Texture2D IcStory, IcMulti, IcOptions, IcGlobe, IcSquad, IcRadio, IcPower;
 
     static int styledH;
@@ -46,7 +46,7 @@ public static class UiKit
     {
         ArFont = ArFontBold = EnFont = null;
         styledH = 0; builtTextures = false;
-        shapedCache.Clear(); hoverT.Clear();
+        shapedCache.Clear(); hoverT.Clear(); hoverWas.Clear(); hoverAt.Clear();
     }
 
     public static string ShapeAr(string ar)
@@ -187,6 +187,30 @@ public static class UiKit
         GUI.color = Color.white;
     }
 
+    /// <summary>A stat bar with live preview delta (green gain / crimson reduction) when hovering an attachment in the Armoury.</summary>
+    public static void MeterDelta(Rect r, float baseVal, float previewVal, Color baseCol)
+    {
+        float b = Mathf.Clamp01(baseVal), p = Mathf.Clamp01(previewVal);
+        float rad = r.height * 0.5f;
+        Fill(r, new Color(1f, 1f, 1f, 0.16f), rad);
+        float lo = Mathf.Min(b, p), hi = Mathf.Max(b, p);
+        if (lo > 0.005f)
+        {
+            float wLo = Mathf.Max(r.height, r.width * lo);
+            Fill(new Rect(Loc.IsArabic ? r.xMax - wLo : r.x, r.y, wLo, r.height), baseCol, rad);
+        }
+        if (Mathf.Abs(p - b) > 0.005f)
+        {
+            Color dc = p > b ? Emerald : new Color(0.95f, 0.28f, 0.22f, 1f);
+            float wLo = r.width * lo, wHi = r.width * hi, dw = Mathf.Max(2f, wHi - wLo);
+            float dx = Loc.IsArabic ? r.xMax - wHi : r.x + wLo;
+            Fill(new Rect(dx, r.y, dw, r.height), dc, rad * 0.6f);
+        }
+        float tw = Mathf.Max(1f, r.height * 0.28f);
+        for (int i = 1; i < 4; i++) Fill(new Rect(r.x + r.width * i / 4f - tw * 0.5f, r.y, tw, r.height), new Color(0.03f, 0.035f, 0.04f, 0.85f), 0f);
+        GUI.color = Color.white;
+    }
+
     // ---- AAA Drawing Primitives ----
 
     public static void DrawMenuBackdrop(float w, float h, bool showcaseSide = false, bool light = false, bool pictures = false)
@@ -224,17 +248,53 @@ public static class UiKit
         if (brackets)
         {
             var g = leadingAccent ?? Gold; float o = 3f * U;
-            Stroke(new Rect(r.x - o, r.y - o, r.width + o * 2, r.height + o * 2), new Color(g.r, g.g, g.b, 0.16f), o, rad + o);
+            Stroke(new Rect(r.x - o, r.y - o, r.width + o * 2, r.height + o * 2), new Color(g.r, g.g, g.b, 0.18f), o, rad + o);
         }
-        // the glass: a little lighter at the top
+        // Phase 5: Real GPU Dual-Kawase Frosted Glass refraction slice behind translucent cards
+        if (MenuGlassBlur.Ready && fill.a > 0.25f && fill.a < 0.96f && r.width > 48f * U && r.height > 24f * U)
+            MenuGlassBlur.DrawFrostedSlice(r, Mathf.Clamp01((1f - fill.a) * 1.15f + 0.18f));
+        // the glass: a little lighter at the top + subtle frosted micro-grain surface
         Fill(r, fill, rad, TexGradV);
+        if (TexFrost && fill.a > 0.15f && r.width > 40f * U && r.height > 20f * U)
+        {
+            GUI.color = new Color(1f, 1f, 1f, 0.038f * fill.a);
+            GUI.DrawTextureWithTexCoords(r, TexFrost, new Rect(0f, 0f, r.width / 96f, r.height / 96f));
+        }
+        // top-edge inner specular highlight hairline (AAA glassmorphism depth)
+        if (fill.a > 0.20f && r.width > 24f * U)
+        {
+            float hiInset = Mathf.Min(rad, r.width * 0.25f);
+            Fill(new Rect(r.x + hiInset, r.y + 1f, Mathf.Max(2f, r.width - hiInset * 2f), 1f), new Color(1f, 0.96f, 0.86f, 0.15f * fill.a), 0f);
+        }
         Stroke(r, border, Mathf.Max(1f, Mathf.Round(borderThick * Mathf.Max(1f, U))), rad);
+        // crisp tactical corner brackets when active/selected
+        if (brackets && r.width > 64f * U && r.height > 28f * U)
+        {
+            var g = leadingAccent ?? Gold;
+            float bl = Mathf.Clamp(Mathf.Min(r.width, r.height) * 0.14f, 7f * U, 14f * U);
+            DrawBrackets(new Rect(r.x - 1f, r.y - 1f, r.width + 2f, r.height + 2f), new Color(g.r, g.g, g.b, 0.72f), bl, Mathf.Max(1.5f, 1.8f * U));
+        }
         // the accent on the leading edge (right in Arabic, left in English)
         if (leadingAccent.HasValue)
         {
             float bw = Mathf.Max(3f, 4f * U), inset = Mathf.Max(rad * 0.9f, r.height * 0.2f);
             Fill(new Rect(Loc.IsArabic ? r.xMax - bw - 5f * U : r.x + 5f * U, r.y + inset, bw, r.height - inset * 2f), leadingAccent.Value, bw * 0.5f);
         }
+        GUI.color = Color.white;
+    }
+
+    /// <summary>Draws a diagonal golden light sweep gliding across a hovered card/button.</summary>
+    public static void DrawHoverSheen(Rect r, float sweep01, Color accent)
+    {
+        if (!TexSheen || sweep01 <= 0.001f || sweep01 >= 0.999f || r.width < 20f || r.height < 12f) return;
+        float sw = Mathf.Clamp(r.width * 0.38f, 48f * U, 180f * U);
+        float sx = Mathf.Lerp(r.x - sw, r.xMax, sweep01);
+        float x0 = Mathf.Max(r.x, sx), x1 = Mathf.Min(r.xMax, sx + sw);
+        if (x1 <= x0 + 1f) return;
+        float u0 = (x0 - sx) / sw, u1 = (x1 - sx) / sw;
+        float env = Mathf.Sin(sweep01 * Mathf.PI);
+        GUI.color = new Color(accent.r, accent.g, accent.b, 0.24f * env);
+        GUI.DrawTextureWithTexCoords(new Rect(x0, r.y + 1f, x1 - x0, r.height - 2f), TexSheen, new Rect(u0, 0f, u1 - u0, 1f));
         GUI.color = Color.white;
     }
 
@@ -263,6 +323,13 @@ public static class UiKit
 
     public static void DrawGoldDivider(float x, float y, float width)
     {
+        // Phase 5: Soft horizontal Anamorphic Lens Flare behind the golden emblem
+        if (TexFlare)
+        {
+            float fw = width * 1.65f, fh = Mathf.Max(14f, 18f * U);
+            GUI.color = new Color(Gold.r, Gold.g, Gold.b, 0.34f);
+            GUI.DrawTexture(new Rect(x + width * 0.5f - fw * 0.5f, y - fh * 0.5f + 1f, fw, fh), TexFlare);
+        }
         if (TexGradFadeBoth)
         {
             GUI.color = new Color(Gold.r, Gold.g, Gold.b, 0.85f);
@@ -278,6 +345,17 @@ public static class UiKit
         GUI.color = Color.white;
     }
 
+    /// <summary>Phase 6: Luminous 4K cinema title typography — soft outer glow + deep drop shadow + crisp foreground glyph.</summary>
+    public static void LabelGlow(Rect r, string text, GUIStyle style, Color c, Color glowCol, float glowAlpha = 0.28f)
+    {
+        float g = Mathf.Max(1.5f, 2.2f * U);
+        GUI.color = new Color(glowCol.r, glowCol.g, glowCol.b, glowAlpha * c.a);
+        GUI.Label(new Rect(r.x - g, r.y, r.width, r.height), text, style);
+        GUI.Label(new Rect(r.x + g, r.y, r.width, r.height), text, style);
+        GUI.Label(new Rect(r.x, r.y - g * 0.6f, r.width, r.height), text, style);
+        LabelShadow(r, text, style, c, 2.4f);
+    }
+
     public static void LabelShadow(Rect r, string text, GUIStyle style, Color c, float offset = 1.5f)
     {
         GUI.color = new Color(0f, 0f, 0f, 0.70f * c.a);
@@ -291,21 +369,36 @@ public static class UiKit
     // Under the pointer it eases in (fast) and out (slower) instead of snapping; held down it sinks a pixel and darkens.
 
     static readonly Dictionary<long, float> hoverT = new();
+    static readonly Dictionary<long, bool> hoverWas = new();
+    static readonly Dictionary<long, float> hoverAt = new();
 
-    /// <summary>0..1: how far the control in r has come into its hover look (eased, per control).</summary>
+    static long RectKey(Rect r) =>
+        ((long)Mathf.RoundToInt(r.x) * 73856093L) ^ ((long)Mathf.RoundToInt(r.y) * 19349663L)
+        ^ ((long)Mathf.RoundToInt(r.width) * 83492791L) ^ Mathf.RoundToInt(r.height);
+
+    /// <summary>0..1: how far the control in r has come into its hover look (eased, per control), plus triggers hover audio & sheen sweep.</summary>
     public static float Hover(Rect r, bool on)
     {
-        long key = ((long)Mathf.RoundToInt(r.x) * 73856093L) ^ ((long)Mathf.RoundToInt(r.y) * 19349663L)
-                 ^ ((long)Mathf.RoundToInt(r.width) * 83492791L) ^ Mathf.RoundToInt(r.height);
+        long key = RectKey(r);
         hoverT.TryGetValue(key, out float t);
         if (Event.current.type == EventType.Repaint)
         {
+            hoverWas.TryGetValue(key, out bool was);
+            if (on && !was) { MenuAudio.Hover(); hoverAt[key] = Time.unscaledTime; }
+            hoverWas[key] = on;
             float target = on ? 1f : 0f, tau = on ? 0.05f : 0.11f;
             t = Mathf.Lerp(t, target, 1f - Mathf.Exp(-Time.unscaledDeltaTime / tau));
             if (Mathf.Abs(t - target) < 0.01f) t = target;
             hoverT[key] = t;
         }
         return t;
+    }
+
+    /// <summary>Returns 0..1 sheen sweep progress triggered when pointer enters r (lasts 0.42 s).</summary>
+    public static float HoverSweep(Rect r)
+    {
+        if (!hoverAt.TryGetValue(RectKey(r), out float at)) return 1f;
+        return Mathf.Clamp01((Time.unscaledTime - at) / 0.42f);
     }
 
     public static bool MouseHeld => UnityEngine.InputSystem.Mouse.current != null && UnityEngine.InputSystem.Mouse.current.leftButton.isPressed;
@@ -331,6 +424,7 @@ public static class UiKit
         if (b.down) fill = new Color(fill.r * 0.78f, fill.g * 0.78f, fill.b * 0.78f, fill.a);
         Color bdr = active ? accent : Color.Lerp(action ? A(accent, 0.46f) : BorderDim, A(accent, 0.80f), b.k);
         DrawGlassPanel(r, fill, bdr, active ? accent : (Color?)null, brackets: active, borderThick: active ? 1.8f : 1f);   // hover changes colour only, never size
+        if (b.k > 0.05f) DrawHoverSheen(r, HoverSweep(r), accent);
         b.content = b.down ? new Rect(r.x, r.y + Mathf.Max(1f, U), r.width, r.height) : r;
         Color restText = action ? Color.Lerp(TextMain, accent, 0.30f) : TextMain;
         b.text = active ? Color.white : Color.Lerp(restText, Color.white, b.k);
@@ -438,6 +532,42 @@ public static class UiKit
             cpx[y * 128 + x] = new Color(1, 1, 1, a);
         }
         TexChevron.SetPixels(cpx); TexChevron.Apply();
+
+        // 5b. Diagonal golden sheen streak for hover sweeps
+        TexSheen = new Texture2D(64, 32, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+        var shpx = new Color[64 * 32];
+        for (int y = 0; y < 32; y++) for (int x = 0; x < 64; x++)
+        {
+            float u = (x + 0.5f) / 64f, v = (y + 0.5f) / 32f;
+            float diag = (u - 0.5f) + (v - 0.5f) * 0.42f;
+            float a = Mathf.Clamp01(1f - Mathf.Abs(diag) * 4.2f);
+            shpx[y * 64 + x] = new Color(1f, 0.96f, 0.85f, a * a);
+        }
+        TexSheen.SetPixels(shpx); TexSheen.Apply();
+
+        // 5c. Subtle frosted glass micro-grain tile
+        TexFrost = new Texture2D(64, 64, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Repeat };
+        var frpx = new Color[64 * 64];
+        var frng = new System.Random(9001);
+        for (int i = 0; i < frpx.Length; i++)
+        {
+            float n = 0.35f + 0.65f * (float)frng.NextDouble();
+            frpx[i] = new Color(n, n, n, 1f);
+        }
+        TexFrost.SetPixels(frpx); TexFrost.Apply();
+
+        // 5d. Horizontal Anamorphic Cinema Lens Flare streak (Phase 5)
+        TexFlare = new Texture2D(128, 32, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+        var flpx = new Color[128 * 32];
+        for (int y = 0; y < 32; y++) for (int x = 0; x < 128; x++)
+        {
+            float dx = (x + 0.5f) / 64f - 1f, dy = (y + 0.5f) / 16f - 1f;
+            float streak = Mathf.Exp(-dx * dx * 3.8f) * Mathf.Exp(-dy * dy * 16.0f);
+            float core = Mathf.Exp(-(dx * dx * 28f + dy * dy * 8f));
+            float a = Mathf.Clamp01(streak * 0.65f + core * 0.85f);
+            flpx[y * 128 + x] = new Color(1f, 0.94f, 0.78f, a);
+        }
+        TexFlare.SetPixels(flpx); TexFlare.Apply();
 
         // 6. Crisp 2x2-supersampled tactical icons
         IcStory = MakeIcon(64, (u, v) =>

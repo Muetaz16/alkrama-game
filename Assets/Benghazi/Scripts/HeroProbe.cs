@@ -71,7 +71,7 @@ public class HeroProbe : MonoBehaviour
         // ---- his height ----
         var head = anim.GetBoneTransform(HumanBodyBones.Head); var foot = anim.GetBoneTransform(HumanBodyBones.LeftToes);
         float top = float.MinValue, bottom = float.MaxValue;
-        foreach (var r in anim.GetComponentsInChildren<SkinnedMeshRenderer>()) { var m = new Mesh(); r.BakeMesh(m, true); var tm = Matrix4x4.TRS(r.transform.position, r.transform.rotation, Vector3.one); foreach (var v in m.vertices) { float y = tm.MultiplyPoint3x4(v).y; top = Mathf.Max(top, y); bottom = Mathf.Min(bottom, y); } Destroy(m); }
+        foreach (var r in anim.GetComponentsInChildren<SkinnedMeshRenderer>()) { var m = new Mesh(); r.BakeMesh(m, true); var tm = r.transform.localToWorldMatrix;   /* (12 Dec 2026, the owner's hard-reset brief asks this fix here: row 186) */ foreach (var v in m.vertices) { float y = tm.MultiplyPoint3x4(v).y; top = Mathf.Max(top, y); bottom = Mathf.Min(bottom, y); } Destroy(m); }
         float tall = top - bottom;
         L($"his height standing (top of the head to the soles, as he stands): {tall:F3} m; the body scaled x{PlayerBodyPose.StatureScale:F3} for {PlayerBodyPose.Height:F2} m - {P(Mathf.Abs(PlayerBodyPose.StatureScale - PlayerBodyPose.Height / PlayerBodyPose.ModelHeight) < 0.001f && tall > 1.74f && tall < 1.90f)}");
         var cc = pc.GetComponent<CharacterController>();

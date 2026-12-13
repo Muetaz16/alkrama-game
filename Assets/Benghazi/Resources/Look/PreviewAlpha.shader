@@ -18,8 +18,10 @@ Shader "Hidden/Benghazi/PreviewAlpha"
             fixed4 frag(v2f_img i) : SV_Target
             {
                 float a = saturate(tex2D(_Mask, i.uv).a);
+                // Soft bottom feather so the boots/base blend seamlessly into the smoked glass frame (corners stay 0.0)
+                float edgeY = smoothstep(0.0, 0.045, i.uv.y);
                 float3 c = tex2D(_MainTex, i.uv).rgb;
-                return float4(c, a);
+                return float4(c, a * edgeY);
             }
             ENDCG
         }

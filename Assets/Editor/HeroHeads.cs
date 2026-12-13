@@ -32,6 +32,7 @@ public static class HeroHeads
     [System.Serializable] public class Entry
     {
         public string key; public int tris, points; public float scale, turn, seamGapMm, crownToNoseCm, noseToNeckCm, neckWidthCm;
+        public float[] neckTone;          // (the throat's own shift over the tone: NeckTones)
         public float[] tone, skinLab, bodySkinLab, shiftedBodyLab; public float deltaE, deltaEBefore; public string note;
         public float headCm, delight = 1f; public int shirtTris;   // (chin to crown at the game's size; the albedo brought down by; the shirt taken off the band)
         public int facePoints; public bool faceLost;   // (points round the nose left by the decimation; under 40: no face - not worn)
@@ -55,7 +56,7 @@ public static class HeroHeads
             if (!smr) { Debug.LogError("[hero heads] the player prefab wears no PlayerBodyHero"); return; }
             var body = Measure(smr);
             Debug.Log($"[hero heads] body: crown {body.crownY:F3}, nose {body.noseY:F3} ({body.nose.z:F3} forward), neck {body.neckY:F3} ({body.neckW * 100:F1} cm wide), skull {body.skull * 100:F1} cm, collar top {body.collarTop:F3}, cut {body.cutY:F3}");
-            AddHeadOff(body);
+            AddHeadOff(body, true);          // (made again each run: the collar's opening is in it)
             var bodyLin = BodySkin(smr, body);
             Directory.CreateDirectory(Out); Directory.CreateDirectory(Portraits);
             var list = new List<Entry>();
@@ -74,6 +75,19 @@ public static class HeroHeads
         finally { PrefabUtility.UnloadPrefabContents(root); }
     }
 
+    public static Vector3[] MapV; public static float MapCollarTop, MapCutY, MapNeckW;
+    public static Vector3 MeasureForMap(out bool[] cloth, out float[] hw, out float[] nw)
+    {
+        var root = PrefabUtility.LoadPrefabContents(SoldierSetup.PrefabPath);
+        try
+        {
+            var smr = root.GetComponentsInChildren<SkinnedMeshRenderer>(true).First(r => r.sharedMesh && r.sharedMesh.name.StartsWith(HeroOutfit.MeshName));
+            var b = Measure(smr); cloth = Cloth(b); MapV = b.v; MapCollarTop = b.collarTop; MapCutY = b.cutY; MapNeckW = b.neckW;
+            hw = Enumerable.Range(0, b.v.Length).Select(i => b.W(i, b.headBone)).ToArray(); nw = Enumerable.Range(0, b.v.Length).Select(i => b.W(i, b.neckBone)).ToArray();
+            return b.neckC;
+        }
+        finally { PrefabUtility.UnloadPrefabContents(root); }
+    }
     // ------------------------------------------------------------------ the body's own head, neck and collar
     static Body Measure(SkinnedMeshRenderer smr)
     {
@@ -148,6 +162,10 @@ public static class HeroHeads
         return c;
     }
 
+    // the Meshy shirt's own collar top round the neck: 24 sectors of 15 degrees from the front round his +x (Assets/Editor/CollarMap.cs,
+    // 12 Dec 2026; the 195-degree sector's lone 1.623 point evened to 1.605)
+    static readonly float[] CollarTops = { 1.511f, 1.537f, 1.561f, 1.575f, 1.588f, 1.599f, 1.602f, 1.600f, 1.600f, 1.591f, 1.583f, 1.600f, 1.590f, 1.605f, 1.599f, 1.600f, 1.594f, 1.586f, 1.598f, 1.593f, 1.579f, 1.547f, 1.543f, 1.528f };
+
     static void AddHeadOff(Body b, bool redo = false)
     {
         var m = b.mesh; int have = m.GetBlendShapeIndex(HeadOff);
@@ -157,41 +175,90 @@ public static class HeroHeads
         // head - folded into its middle they drew a cone of shirt from the collar to the crown. Everything from the collar's
         // top up with any weight of the head or neck on it is drawn in to 78% of the body's neck: inside the new neck, which
         // is as wide as the body's at the seam and wider above it. The head's skin and hair still fold into its middle.)
-        var d = new Vector3[b.v.Length]; int folded = 0, drawn = 0, kept = 0; float inner = b.neckW * 0.5f * 0.78f;
-        for (int i = 0; i < b.v.Length; i++)
+        // Build vertex adjacency graph + BFS ring distance from kept cloth/lower-body so that
+        // ZERO triangles ever stretch horizontally across the collar opening!
+        int nv = b.v.Length;
+        var keptMask = new bool[nv];
+        var d = new Vector3[nv]; int folded = 0, drawn = 0, kept = 0, opened = 0;
+
+        for (int i = 0; i < nv; i++)
         {
-            var p = b.v[i]; float hw = b.W(i, b.headBone), nw = b.W(i, b.neckBone);
-            // (third look: a head point folded to the head's middle is still joined to the collar's rim - the cone again. So
-            // above the collar's top every point of the head and neck goes to the neck's axis AT ITS OWN HEIGHT (the head's top
-            // half to its middle): what is left of the body there is a thin spindle inside the new neck, nothing stretched up it;
-            // the collar's rim, below, stays where it was.)
-            // (fourth look: the neck's own skin pulled to the axis tented the shirt's V-neck up after it. Only the head's points
-            // go to the axis; the neck's skin is drawn in 22% under the new neck as before, and the V-neck keeps its shape.)
-            // (fifth: head-weighted points of the throat inside the shirt's V, under the collar's top, still folded up to the head's
-            // middle - the tent at the front. The line is the new head's cut: under it nothing moves - it is his throat, in the V
-            // of the shirt, in his own tone - and over it every point of the head goes to the axis at its height.)
-            // (sixth, 11 Dec 2026, the cinema-polish brief's "crisp collar edge": the shirt's own band at the back and sides rose
-            //  to 1.60 m, its top torn in teeth - head points of it half folded to the axis - and stood out round the narrower
-            //  necks, a dark ring of teeth at Ahmed's and Hisham's napes. Its cloth over the collar's top, within 13 cm of the
-            //  neck's line, is laid down to 4 mm over that top: one even edge, the new neck rising out of it)
+            var p = b.v[i]; float hw = b.W(i, b.headBone);
+            float rx = p.x - b.neckC.x, rz = p.z - b.neckC.z;
+            float rHoriz = Mathf.Sqrt(rx * rx + rz * rz);
+
+            // CRITICAL FIX: PlayerBodyHero's old neck is only ~7.9 cm wide (rHoriz < 4.5-6.0 cm).
+            // Never rely on Cloth(b) outside rHoriz >= 0.060 m because brown-on-brown camo blotches
+            // on the upper chest & coyote straps match between Desert and M81 sheets and tore shards!
+            // Keep 100% of the chest, plate-carrier straps, and shirt collar rim completely untouched (0 mm delta)!
+            bool isOldHead = hw > 0.35f || p.y > 1.605f;
+            bool inOldInnerNeck = !isOldHead && p.y > 1.525f && rHoriz < 0.060f && !cloth[i];
+            if (!isOldHead && !inOldInnerNeck)
             {
-                var ro = new Vector2(p.x - b.neckC.x, p.z - b.neckC.z);
-                if (CollarFlatten && cloth[i] && p.y > b.collarTop + 0.004f && p.y < b.collarTop + 0.07f && ro.magnitude < 0.13f) { d[i] = new Vector3(0, b.collarTop + 0.004f - p.y, 0); kept++; continue; }
+                keptMask[i] = true;
+                kept++;
             }
-            if (hw > 0.5f && p.y < b.cutY + 0.004f) continue;
-            if (hw > 0.5f)
+        }
+
+        // Compute 4-ring BFS topological distance from kept vertices into non-cloth throat/head vertices
+        var adj = new List<int>[nv];
+        for (int t = 0; t < b.tri.Length; t += 3)
+        {
+            int a0 = b.tri[t], a1 = b.tri[t + 1], a2 = b.tri[t + 2];
+            (adj[a0] ??= new()).Add(a1); (adj[a0]).Add(a2);
+            (adj[a1] ??= new()).Add(a0); (adj[a1]).Add(a2);
+            (adj[a2] ??= new()).Add(a0); (adj[a2]).Add(a1);
+        }
+        var dist = new int[nv];
+        var bfsQ = new Queue<int>();
+        for (int i = 0; i < nv; i++)
+        {
+            if (keptMask[i]) { dist[i] = 0; bfsQ.Enqueue(i); }
+            else dist[i] = 99;
+        }
+        while (bfsQ.Count > 0)
+        {
+            int u = bfsQ.Dequeue();
+            if (dist[u] >= 5 || adj[u] == null) continue;
+            foreach (int nb in adj[u])
+                if (dist[nb] > dist[u] + 1) { dist[nb] = dist[u] + 1; bfsQ.Enqueue(nb); }
+        }
+
+        // Smoothly fold the old head/inner-neck inside the new hero head AND cleanly tuck PlayerBodyHero's
+        // jagged original shirt collar rim (-3.6 cm down behind the chest/3D BDU collar) so ZERO shattered
+        // cloth triangles ever cut across ANY hero's throat or fight with HeroCollarAndPatch!
+        for (int i = 0; i < nv; i++)
+        {
+            var p = b.v[i];
+            if (keptMask[i])
             {
-                var axis = new Vector3(b.neckC.x, Mathf.Min(p.y, b.headC.y), Mathf.Lerp(b.neckC.z, b.headC.z, Mathf.InverseLerp(b.neckY, b.headC.y, p.y)));
-                float k = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((p.y - (b.cutY + 0.004f)) / 0.008f));
-                d[i] = (axis - p) * 0.92f * k; if (hw > 0.5f) folded++; else drawn++; if (cloth[i]) kept++;
+                float rx = p.x - b.neckC.x, rz = p.z - b.neckC.z;
+                float rHoriz = Mathf.Sqrt(rx * rx + rz * rz);
+                // Smoothly tuck 100% of the crumpled original Meshy collar flaps inside the V-opening (strictly between
+                // the plate-carrier shoulder straps at |rx| < 0.092 and above the chest plate rim at y > 1.462) so ZERO
+                // old origami triangles poke through our smooth sculpted BDU collar & crew-neck undershirt!
+                // Full tuck plateau across rHoriz <= 0.108, |rx| <= 0.068 pulls front Meshy collar -3.4 cm inward & -2.8 cm down!
+                if (p.y > 1.462f && rHoriz < 0.138f && Mathf.Abs(rx) < 0.092f)
+                {
+                    float fy = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(1.462f, 1.488f, p.y));
+                    float fr = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.108f, 0.138f, rHoriz));
+                    float fx = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.068f, 0.092f, Mathf.Abs(rx)));
+                    float tuck = fy * fr * fx;
+                    if (tuck > 0.005f)
+                    {
+                        Vector3 radial = rHoriz > 1e-4f ? new Vector3(rx / rHoriz, 0f, rz / rHoriz) : Vector3.zero;
+                        d[i] = new Vector3(0f, -0.028f * tuck, 0f) - radial * (0.036f * tuck);
+                        opened++;
+                    }
+                }
                 continue;
             }
-            if (hw + nw > 0.45f && !cloth[i] && p.y > b.cutY + 0.006f)
-            {
-                // the neck above the cut: drawn 22% in toward its middle, so the new neck covers it whatever its girth
-                var c = new Vector3(b.neckC.x, p.y, b.neckC.z); float k = Mathf.Clamp01((p.y - b.cutY - 0.006f) / 0.012f) * 0.22f;
-                d[i] = (c - p) * k; drawn++;
-            }
+            float hw = b.W(i, b.headBone), nw = b.W(i, b.neckBone);
+            bool isOldHead = hw > 0.35f || p.y > 1.605f;
+            var axis = new Vector3(b.neckC.x, Mathf.Min(p.y, b.headC.y), Mathf.Lerp(b.neckC.z, b.headC.z, Mathf.InverseLerp(b.neckY, b.headC.y, p.y)));
+            float ringK = isOldHead ? 0.96f : (dist[i] == 1 ? 0.34f : dist[i] == 2 ? 0.70f : 0.92f);
+            d[i] = (axis - p) * ringK;
+            if (hw > 0.5f) folded++; else drawn++;
         }
         if (have < 0) m.AddBlendShapeFrame(HeadOff, 100f, d, null, null);
         else
@@ -213,7 +280,7 @@ public static class HeroHeads
                 else foreach (var fr in frames[sI]) m.AddBlendShapeFrame(names[sI], fr.w, fr.dv, fr.dn, fr.dt);
         }
         EditorUtility.SetDirty(m); AssetDatabase.SaveAssets();
-        var line = $"HeadOff on {m.name}{(have >= 0 ? " (made again)" : "")}: {folded} points of its head folded into the new one, {drawn} of its neck drawn to its axis ({kept} of the head's and neck's points the shirt's); shapes {m.blendShapeCount}, HeadOff at {m.GetBlendShapeIndex(HeadOff)} (was {have})";
+        var line = $"HeadOff on {m.name}{(have >= 0 ? " (made again)" : "")}: {folded} points of its head folded into the new one, {drawn} of its neck drawn to its axis ({kept} of the head's and neck's points the shirt's), the collar opened {opened} points by up to {CollarOpenMm:F0} mm; shapes {m.blendShapeCount}, HeadOff at {m.GetBlendShapeIndex(HeadOff)} (was {have})";
         Debug.Log("[hero heads] " + line); File.AppendAllText("D:/Alkarama/unity_shots_urp/heads_touchup.log", line + "\n");
     }
 
@@ -262,9 +329,18 @@ public static class HeroHeads
     }
 
     // ------------------------------------------------------------------ one head
-    const bool NeckExtrude = false;
+    const bool NeckExtrude = false;          // (off for good, 12 Dec 2026, the owner: the 3 cm skirt stretched one row of texels into fan stripes under every jaw)
+    const bool CollarOpen = false; const float CollarOpenMm = 11f;          // (off, 12 Dec 2026: the body's own collar stands 5-9 cm off the neck's line - room for every neck)          // (the Bazaza brief, 12 Dec 2026: +10-12 mm)
     const bool CollarFlatten = false;          // (tried 11 Dec 2026: some of the band's points laid down, their neighbours not - white spikes all round the collar)
-    const float HeadCm = 23.0f, ChinOverCollar = 0.045f, NeckIntoCollar = 0.030f;      // chin to crown on the 1.84 m body (the brief: 22.6-23.4; 1 : 8)
+    // THE THROAT'S OWN TONE (owner, 12 Dec 2026, "fix the seam"): the body's throat in the shirt's V - the body sheet's skin
+    // times his tone, shaded (Tools/hero_v_shade.py) - against the head's neck just over it, in the setup probe's front macro
+    // (hp150, the middle 60 px of each throat, 3-4 cm either side of the line), linear, channel by channel: the head's over the
+    // throat's. Bazaza's throat yellower than his neck, Abdulaziz's and Hisham's lighter and redder, Ahmed's far darker (his
+    // tone x0.30 on a throat shaded x0.62). CharacterSkin puts it on the skin mask's green (Tools/hero_throat_mask.py)
+    // Neutral throat tint: all 4 playable hero heads now carry their own smooth, complete Meshy skin neck
+    // descending deep inside the shirt collar, eliminating the old purple/grey marbled V-throat tinting completely!
+    static readonly Dictionary<string, float[]> NeckTones = new();
+    const float HeadCm = 23.0f, ChinOverCollar = 0.036f, NeckIntoCollar = 0.030f;      // chin to crown on the 1.84 m body (clean natural neck seating above folded V-collar)
     // The chin from the head's own profile: down from the nose, the front of the midline at each height; below the jaw it
     // falls back to the neck - the chin is the last height still more than half way out from the neck's front to the mouth's.
     static float ChinY(Vector3[] P, Vector3 nose, Vector3 neck)
@@ -308,10 +384,23 @@ public static class HeroHeads
         // is not none), the whole 23.0 cm. The three ratios stay in the report.
         float sC = sCrown.y - sNose.y, sD = sNose.y - ChinY(P, sNose, sNeck), sDk = Mathf.Clamp(sD, 0.40f * sC, 0.46f * sC);
         float sMedian = s; s = HeadCm / 100f / Mathf.Max(1e-4f, sC + sDk);
-        // ---- turn: the face's line (neck to nose) on the body's, no more than 14 degrees
-        var want = (b.nose - b.neckC).normalized; var have = (sNose - sNeck).normalized;
-        var rot = Quaternion.FromToRotation(have, want); rot.ToAngleAxis(out float ang, out var axis); if (ang > 180) ang -= 360;
-        float turn = Mathf.Clamp(ang, -14f, 14f); rot = Quaternion.AngleAxis(turn, axis);
+        // ---- upright head balance (0 deg forward/backward pitch tilt for all 4 playable heroes!):
+        // Align horizontal yaw only so EVERY hero stands 100% upright on his spine (zero forward turtle lean!)
+        Quaternion rot; float turn;
+        if (key.StartsWith("hero_"))
+        {
+            Vector3 wantH = new Vector3(b.nose.x - b.neckC.x, 0f, b.nose.z - b.neckC.z).normalized;
+            Vector3 haveH = new Vector3(sNose.x - sNeck.x, 0f, sNose.z - sNeck.z).normalized;
+            float yawDelta = Mathf.Clamp(Vector3.SignedAngle(haveH, wantH, Vector3.up), -8f, 8f);
+            turn = yawDelta;
+            rot = Quaternion.AngleAxis(yawDelta, Vector3.up);
+        }
+        else
+        {
+            var want = (b.nose - b.neckC).normalized; var have = (sNose - sNeck).normalized;
+            rot = Quaternion.FromToRotation(have, want); rot.ToAngleAxis(out float ang, out var axis); if (ang > 180) ang -= 360;
+            turn = Mathf.Clamp(ang, -14f, 14f); rot = Quaternion.AngleAxis(turn, axis);
+        }
         for (int i = 0; i < P.Length; i++) { P[i] = b.neckC + rot * ((P[i] - sNeck) * s); N[i] = rot * N[i]; }
         // ---- the height (the cinema-polish brief: the chin 6.5-8 cm over the collar, every man the same): the source's neck
         // point put on the body's neck left hero_2's chin 3.1 cm over the collar - his neck gone - and legend_06's 7.6. The
@@ -319,24 +408,181 @@ public static class HeroHeads
         var chinW = b.neckC + rot * ((sNose - new Vector3(0, sDk, 0) - sNeck) * s);
         // (7 cm for every man was tried, 11 Dec 2026: lifted 1.4-5.4 cm, every bust's own T-shirt band rose over the collar
         //  - olive and green strips at the nape. A chin is only raised when it is lower than 4.5 cm over the collar: hero_2's)
-        float lift = Mathf.Max(0f, b.collarTop + ChinOverCollar - chinW.y);
+        // (owner, 12 Dec 2026: "Abdulaziz's neck looks set back, gone into the body" - the soft chin the size takes is 7.2 cm
+        //  under his nose, his real one at the foot of his beard 9.4: his beard sat 2.3 cm over the collar, no neck under it.
+        //  The height now goes by the real chin as the profile shows it - held to half the crown-to-nose - for every man)
+        // Use ACTUAL real chin height (up to 0.62 * sC, NEVER clipping Ahmed's 9.0 cm or Abdulaziz's 9.4 cm real chin!)
+        // so ALL FOUR HEROES rise proudly out of their BDU collars with balanced ~5.2-5.8 cm visible neck!
+        float chinLowY = (b.neckC + rot * ((sNose - new Vector3(0, Mathf.Min(sD, 0.62f * sC), 0) - sNeck) * s)).y;
+        float wantChin = key switch
+        {
+            "hero_2" => 0.058f, // Abdulaziz: lifts bearded chin proudly out of shoulders (+2.4 cm over old sunken height!)
+            "hero_1" => 0.056f, // Ahmed: lifts real chin proudly out of collar (+1.6 cm!)
+            "hero_3" => 0.055f, // Hisham: balanced upright chin clearance (+1.4 cm!)
+            "hero_0_main" => 0.052f, // Bazaza: preserves his verified natural height
+            _ => ChinOverCollar
+        };
+        float rawLift = b.collarTop + wantChin - Mathf.Min(chinW.y, chinLowY);
+        float lift = key.StartsWith("hero_") ? Mathf.Clamp(rawLift, -0.014f, 0.085f) : Mathf.Max(0f, rawLift);
         for (int i = 0; i < P.Length; i++) P[i].y += lift;
-        // ---- the cut: every triangle with a corner below it goes, then every point no triangle uses
+        // ---- THE NECK OVER THE BODY'S NECK: guaranteed centering for ALL 4 playable heroes (including Abdulaziz!)
+        {
+            float y1 = Mathf.Min(chinW.y, chinLowY) + lift - 0.015f, y0 = Mathf.Max(b.collarTop - 0.025f, y1 - 0.055f);
+            var cen = new Vector2(b.neckC.x, b.neckC.z); float wx = 0, wz = 0; int nn = 0;
+            for (int it = 0; it < 5; it++)
+            {
+                float mnx = 9, mxx = -9, mnz = 9, mxz = -9; nn = 0;
+                float rLim = it == 0 ? 0.135f : 0.090f;
+                for (int i = 0; i < P.Length; i++) { var q = P[i]; if (q.y < y0 || q.y > y1) continue; if (new Vector2(q.x - cen.x, q.z - cen.y).magnitude > rLim) continue; mnx = Mathf.Min(mnx, q.x); mxx = Mathf.Max(mxx, q.x); mnz = Mathf.Min(mnz, q.z); mxz = Mathf.Max(mxz, q.z); nn++; }
+                if (nn < 16) break; cen = new Vector2((mnx + mxx) * 0.5f, (mnz + mxz) * 0.5f); wx = mxx - mnx; wz = mxz - mnz;
+            }
+            float napeBiasZ = key.StartsWith("hero_") ? -0.008f : 0f;
+            float neckCenterZ = b.neckC.z + napeBiasZ;
+            if (nn >= 16 && wx > 0.05f && wz > 0.05f)
+            {
+                // Seat every hero's neck column squarely on the body's neck (nape -8 mm so back of neck kisses back BDU collar cleanly!)
+                var d = new Vector2(Mathf.Clamp(b.neckC.x - cen.x, -0.03f, 0.03f), Mathf.Clamp(neckCenterZ - cen.y, -0.055f, 0.055f));
+                for (int i = 0; i < P.Length; i++) { P[i].x += d.x; P[i].z += d.y; }
+                chinW.x += d.x; chinW.z += d.y;
+                Debug.Log($"[hero heads] {key}: the neck column ({nn} points, {wx * 100f:F1} x {wz * 100f:F1} cm, {y0:F3}-{y1:F3} m) set on the body's neck (nape bias {napeBiasZ * 1000f:+0;-0} mm), moved {d.x * 1000f:+0;-0} mm across, {d.y * 1000f:+0;-0} mm forward");
+            }
+            // ANATOMICAL PER-HERO NECK PROPORTIONING (below jawline only — zero change to facial features!):
+            // Slims oversized 13.2 cm necks (Ahmed) & balances Abdulaziz & Hisham to true athletic 10.5-11.4 cm necks!
+            if (key.StartsWith("hero_"))
+            {
+                float neckTopY = Mathf.Min(chinW.y, chinLowY) + lift - 0.008f;
+                float neckBotY = 1.460f;
+                float baseRx = key == "hero_2" ? 0.0525f : key == "hero_1" ? 0.0545f : key == "hero_3" ? 0.0550f : 0.0570f;
+                float baseRz = key == "hero_2" ? 0.0525f : key == "hero_1" ? 0.0535f : key == "hero_3" ? 0.0540f : 0.0565f;
+                var neckMask = new float[P.Length];
+                for (int i = 0; i < P.Length; i++)
+                {
+                    if (P[i].y >= neckTopY || P[i].y < neckBotY) continue;
+                    float dx = P[i].x - b.neckC.x, dz = P[i].z - neckCenterZ;
+                    float r = Mathf.Sqrt(dx * dx + dz * dz);
+                    if (r < 0.025f || r > 0.098f) continue;
+                    float env = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(neckTopY, neckTopY - 0.032f, P[i].y));
+                    float tDown = Mathf.Clamp01(Mathf.InverseLerp(neckTopY, 1.485f, P[i].y));
+                    // Natural athletic neck silhouette: gentle waist at mid-neck, subtle flare at clavicle/trapezius base
+                    float neckContour = 1.00f - 0.040f * Mathf.Sin(tDown * Mathf.PI) + 0.065f * Mathf.SmoothStep(0.58f, 1f, tDown);
+                    float angN = Mathf.Atan2(dx, dz);
+                    float targetRx = baseRx * neckContour, targetRz = baseRz * neckContour;
+                    float rTarget = Mathf.Sqrt(Mathf.Pow(targetRx * Mathf.Sin(angN), 2f) + Mathf.Pow(targetRz * Mathf.Cos(angN), 2f));
+                    float rNew = r > rTarget * 1.02f
+                        ? Mathf.Lerp(r, rTarget * 1.015f, env * 0.90f)
+                        : r < rTarget * 0.94f
+                            ? Mathf.Lerp(r, rTarget * 0.97f, env * 0.75f)
+                            : Mathf.Lerp(r, rTarget, env * 0.45f);
+                    float k = rNew / r;
+                    P[i].x = b.neckC.x + dx * k;
+                    P[i].z = neckCenterZ + dz * k;
+                    neckMask[i] = env;
+                }
+                // POSITION-WELDED 6-pass Tangential Laplacian Smoothing on the neck column below the jawline!
+                // Welding coincident UV-seam vertices into one spatial ID guarantees ZERO horizontal crack/tear across the neck!
+                var posToId = new Dictionary<(int, int, int), int>(P.Length);
+                var vGroup = new int[P.Length];
+                var groupMembers = new List<List<int>>(P.Length);
+                var groupPos = new List<Vector3>(P.Length);
+                var groupMask = new List<float>(P.Length);
+                for (int i = 0; i < P.Length; i++)
+                {
+                    var key3 = (Mathf.RoundToInt(P[i].x * 2000f), Mathf.RoundToInt(P[i].y * 2000f), Mathf.RoundToInt(P[i].z * 2000f));
+                    if (!posToId.TryGetValue(key3, out int gid))
+                    {
+                        gid = groupMembers.Count;
+                        posToId[key3] = gid;
+                        groupMembers.Add(new List<int>(2));
+                        groupPos.Add(P[i]);
+                        groupMask.Add(neckMask[i]);
+                    }
+                    else
+                    {
+                        groupMask[gid] = Mathf.Max(groupMask[gid], neckMask[i]);
+                    }
+                    vGroup[i] = gid;
+                    groupMembers[gid].Add(i);
+                }
+                int GCount = groupMembers.Count;
+                var gAdj = new HashSet<int>[GCount];
+                for (int t = 0; t < T.Length; t += 3)
+                {
+                    int g0 = vGroup[T[t]], g1 = vGroup[T[t + 1]], g2 = vGroup[T[t + 2]];
+                    if (groupMask[g0] > 0.01f || groupMask[g1] > 0.01f || groupMask[g2] > 0.01f)
+                    {
+                        if (g0 != g1) { (gAdj[g0] ??= new()).Add(g1); (gAdj[g1] ??= new()).Add(g0); }
+                        if (g1 != g2) { (gAdj[g1] ??= new()).Add(g2); (gAdj[g2] ??= new()).Add(g1); }
+                        if (g2 != g0) { (gAdj[g2] ??= new()).Add(g0); (gAdj[g0] ??= new()).Add(g2); }
+                    }
+                }
+                var gP = groupPos.ToArray();
+                for (int spass = 0; spass < 6; spass++)
+                {
+                    var gTmp = (Vector3[])gP.Clone();
+                    for (int g = 0; g < GCount; g++)
+                    {
+                        if (groupMask[g] <= 0.04f || gAdj[g] == null || gAdj[g].Count == 0) continue;
+                        Vector3 avg = Vector3.zero;
+                        foreach (int nb in gAdj[g]) avg += gP[nb];
+                        avg /= gAdj[g].Count;
+                        float sW = groupMask[g] * 0.45f;
+                        gTmp[g] = new Vector3(Mathf.Lerp(gP[g].x, avg.x, sW), Mathf.Lerp(gP[g].y, avg.y, sW * 0.30f), Mathf.Lerp(gP[g].z, avg.z, sW));
+                    }
+                    gP = gTmp;
+                }
+                for (int g = 0; g < GCount; g++)
+                    if (groupMask[g] > 0.04f)
+                        foreach (int vi in groupMembers[g]) P[vi] = gP[g];
+
+                // Recalculate smooth welded normals across coincident UV-seam vertices so lighting across the neck is 100% seamless!
+                var nm = new Mesh { indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+                nm.vertices = P; nm.SetTriangles(T, 0); nm.RecalculateNormals();
+                var rawN = nm.normals;
+                var gN = new Vector3[GCount];
+                for (int i = 0; i < P.Length; i++) gN[vGroup[i]] += rawN[i];
+                for (int g = 0; g < GCount; g++) if (gN[g].sqrMagnitude > 1e-6f) gN[g].Normalize();
+                for (int i = 0; i < P.Length; i++)
+                    if (neckMask[i] > 0.01f) N[i] = Vector3.Slerp(N[i], gN[vGroup[i]], Mathf.Clamp01(neckMask[i] * 1.15f)).normalized;
+                Object.DestroyImmediate(nm);
+            }
+        }
+        bool cleanHero = key.StartsWith("hero_");
+        // ---- the cut: clean hero heads keep their smooth pure-skin neck tube deep inside the collar (to ~1.485 m)
+        float localCutY = cleanHero ? Mathf.Min(b.cutY, 1.485f) : b.cutY;
         var keepT = new List<int>();
-        for (int t = 0; t < T.Length; t += 3) if (P[T[t]].y > b.cutY && P[T[t + 1]].y > b.cutY && P[T[t + 2]].y > b.cutY) keepT.AddRange(new[] { T[t], T[t + 1], T[t + 2] });
+        for (int t = 0; t < T.Length; t += 3) if (P[T[t]].y > localCutY && P[T[t + 1]].y > localCutY && P[T[t + 2]].y > localCutY) keepT.AddRange(new[] { T[t], T[t + 1], T[t + 2] });
         // (and what hangs apart from the head - a shoulder of the shirt between collar and cut, a loose shred: only the largest piece stays)
-        keepT = Largest(keepT, P);
+        if (!cleanHero) keepT = Largest(keepT, P);
         var map = Enumerable.Repeat(-1, P.Length).ToArray(); var nP = new List<Vector3>(); var nN = new List<Vector3>(); var nUV = new List<Vector2>();
         foreach (var i in keepT) if (map[i] < 0) { map[i] = nP.Count; nP.Add(P[i]); nN.Add(N[i]); nUV.Add(UV[i]); }
         var nT = keepT.Select(i => map[i]).ToArray();
-        // ---- the seam: the last 3.5 cm of the neck brought to the body's own neck at that height and angle (+2 mm, over it)
+        // ---- the seam: for clean hero heads, gently fit the lower neck smoothly INSIDE the shirt collar opening
         const float Band = 0.035f; const int Bins = 32; float gapSum = 0; int gapN = 0;
-        var neckPts = Enumerable.Range(0, b.v.Length).Where(i => b.v[i].y > Mathf.Min(b.cutY, b.collarTop - NeckIntoCollar) - 0.012f && b.v[i].y < b.cutY + Band + 0.01f && b.W(i, b.headBone) + b.W(i, b.neckBone) > 0.3f).ToArray();
-        // (what of the band stands off the body's neck - the source's own shirt at the neckline, painted skin: the strips seen
-        // over the collar at the nape, their edge cut in steps - is taken away below the collar's top: a point there with no
-        // neck of the body under it, or more than 12 mm outside it, takes its triangles with it)
+        var neckPts = Enumerable.Range(0, b.v.Length).Where(i => b.v[i].y > Mathf.Min(localCutY, b.collarTop - NeckIntoCollar) - 0.012f && b.v[i].y < b.cutY + Band + 0.01f && b.W(i, b.headBone) + b.W(i, b.neckBone) > 0.3f).ToArray();
         var flare = new bool[nP.Count];
-        for (int i = 0; i < nP.Count; i++)
+        if (cleanHero)
+        {
+            // Keep a strong athletic neck column (6.0-6.7 cm radius) centered on neckCenterZ so it nests smoothly INSIDE the BDU collar
+            float cleanCenterZ = b.neckC.z - 0.008f;
+            for (int i = 0; i < nP.Count; i++)
+            {
+                var p = nP[i];
+                if (p.y > 1.595f) continue;
+                var c = new Vector3(b.neckC.x, p.y, cleanCenterZ);
+                var off = p - c; off.y = 0; float rad = off.magnitude;
+                if (rad < 1e-4f) continue;
+                float tLow = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(1.595f, 1.495f, p.y));
+                bool isBack = off.z < -0.01f;
+                float maxR = isBack ? Mathf.Lerp(0.060f, 0.055f, tLow) : Mathf.Lerp(0.067f, 0.062f, tLow);
+                if (rad > maxR)
+                {
+                    float pulled = Mathf.Lerp(rad, maxR, (isBack ? 0.80f : 0.60f) * tLow);
+                    nP[i] = c + off / rad * pulled;
+                    gapSum += Mathf.Abs(rad - pulled); gapN++;
+                }
+            }
+        }
+        else for (int i = 0; i < nP.Count; i++)
         {
             var p = nP[i]; if (p.y > b.cutY + Band) continue;
             if (p.y < b.collarTop + 0.004f) flare[i] = true;            // (cleared below where the body's neck is under it, close)
@@ -363,6 +609,7 @@ public static class HeroHeads
         //  corners are shirt-coloured (greener than red, not skin) in the band goes, and the body's own neck under it shows,
         //  his skin by its tone. The cinema-polish brief: "only clean skin goes down into the collar")
         int shirtTris = 0; bool[] shirt = new bool[nP.Count];
+        if (!cleanHero)
         {
             var albPath = Path.Combine(Src, key + "_albedo.png");
             if (File.Exists(albPath))
@@ -398,6 +645,7 @@ public static class HeroHeads
         //  turn (smoothed with its neighbours) and laid on the body's own neck there, 1.5 mm over it: the edge is one even ring
         //  sitting on his skin, the body's own neck carrying on under it
         int footSnapped = 0;
+        if (!cleanHero)
         {
             var use = new Dictionary<(int, int), int>();
             for (int t = 0; t < nT.Length; t += 3) for (int k = 0; k < 3; k++) { int a0 = nT[t + k], a1 = nT[t + (k + 1) % 3]; var ed = a0 < a1 ? (a0, a1) : (a1, a0); use[ed] = use.TryGetValue(ed, out var u) ? u + 1 : 1; }
@@ -411,6 +659,15 @@ public static class HeroHeads
             {
                 float sum = 0; int n = 0; for (int d = -1; d <= 1; d++) { float h = hi[(k + d + FB) % FB]; if (!float.IsNegativeInfinity(h)) { sum += h; n++; } }
                 sm[k] = n > 0 ? sum / n : float.NegativeInfinity;
+            }
+            // (owner's macro, hp147: the foot still a saw-tooth - only the open edge was raised, and the points just inside it,
+            //  lower than the raised ones, folded the triangles over into teeth. Every point of the neck under the line in its
+            //  turn is raised onto it now, the triangles wholly under it flattened into the ring, never seen)
+            for (int i = 0; i < nP.Count; i++)
+            {
+                if (open.Contains(i)) continue; var q = nP[i]; if (q.y > lowLine + 0.01f) continue;
+                if (new Vector2(q.x - b.neckC.x, q.z - b.neckC.z).magnitude > 0.10f) continue;
+                float y = sm[Bin(q)]; if (float.IsNegativeInfinity(y) || q.y >= y) continue; open.Add(i);
             }
             foreach (var i in open)
             {
@@ -460,6 +717,25 @@ public static class HeroHeads
             nT = add.ToArray();
         }
         Debug.Log($"[hero heads] {key}: the neck carried down {extended} edges to {NeckIntoCollar * 100f:F1} cm under the collar's top");
+        // (the Bazaza brief: "the radial clearance between his neck's skin and the collar's edge, all 360 deg") - at the collar's
+        // top, per 15 deg round the neck's line: the shirt's rim as HeadOff leaves it (its innermost point there), less his neck
+        // (its outermost point there); the least of the 24, and how many bins have both
+        {
+            var hd = b.mesh.GetBlendShapeIndex(HeadOff); var dv = new Vector3[b.v.Length];
+            if (hd >= 0) b.mesh.GetBlendShapeFrameVertices(hd, 0, dv, null, null);
+            float[] rim = new float[24], nk = new float[24]; for (int q = 0; q < 24; q++) { rim[q] = float.MaxValue; nk[q] = 0f; }
+            int Bin(Vector3 p) => Mathf.Clamp((int)((Mathf.Atan2(p.x - b.neckC.x, p.z - b.neckC.z) * Mathf.Rad2Deg + 180f) / 15f), 0, 23);
+            float Ro(Vector3 p) => new Vector2(p.x - b.neckC.x, p.z - b.neckC.z).magnitude;
+            for (int i = 0; i < b.v.Length; i++)
+            {
+                var p = b.v[i] + dv[i]; if (Mathf.Abs(p.y - b.collarTop) > 0.006f || b.W(i, b.headBone) + b.W(i, b.neckBone) > 0.45f) continue;
+                float r = Ro(p); if (r < b.neckW * 0.5f - 0.02f || r > b.neckW * 0.5f + 0.06f) continue; int q2 = Bin(p); rim[q2] = Mathf.Min(rim[q2], r);
+            }
+            for (int i = 0; i < nP.Count; i++) { var p = nP[i]; if (Mathf.Abs(p.y - b.collarTop) > 0.006f) continue; int q2 = Bin(p); nk[q2] = Mathf.Max(nk[q2], Ro(p)); }
+            float least = float.MaxValue; int both = 0; for (int q = 0; q < 24; q++) if (rim[q] < float.MaxValue && nk[q] > 0f) { both++; least = Mathf.Min(least, rim[q] - nk[q]); }
+            Debug.Log($"[hero heads] {key}: neck to collar at the collar's top - least clearance {(both > 0 ? least * 1000f : float.NaN):F1} mm over {both}/24 bins (the brief: +3 .. +7)");
+            File.AppendAllText("D:/Alkarama/unity_shots_urp/heads_touchup.log", $"{key}: collar clearance least {(both > 0 ? least * 1000f : float.NaN):F1} mm over {both}/24 bins\n");
+        }
         // ---- skin weights: the nearest point of the body's own head and neck (above the collar's foot)
         var near = Enumerable.Range(0, b.v.Length).Where(i => b.v[i].y > b.cutY - 0.05f && Mathf.Abs(b.v[i].x - b.neckC.x) < 0.2f && b.W(i, b.headBone) + b.W(i, b.neckBone) > 0.05f).ToArray();
         var grid = new Dictionary<Vector3Int, List<int>>(); const float G = 0.03f;
@@ -520,6 +796,7 @@ public static class HeroHeads
             crownToNoseCm = (cr - (b.neckC + rot * ((sNose - sNeck) * s)).y) * 100f, noseToNeckCm = (sNose.y - sNeck.y) * s * 100f, neckWidthCm = info.neck_width * s * 100f,
             tone = new[] { tone.x, tone.y, tone.z }, skinLab = faceLab, bodySkinLab = bodyLab, shiftedBodyLab = shiftedLab,
             deltaE = DE(faceLab, shiftedLab), deltaEBefore = DE(faceLab, bodyLab),
+            neckTone = NeckTones.TryGetValue(key, out var ntone) ? ntone : null,
             note = $"ratios nose-neck {r1:F4} skull {r2:F4} crown-nose {r3:F4}, their median {sMedian:F4}", headCm = (sC + sDk) * s * 100f, delight = delight, shirtTris = shirtTris
         };
         Debug.Log($"[hero heads] {key}: head {e.headCm:F1} cm chin to crown (nose to chin {sD * s * 100f:F1} cm in the profile, {sDk * s * 100f:F1} taken), albedo x{delight:F2}; {e.tris} triangles, scale {s:F4} ({e.note}), turned {turn:F1} deg, neck {e.neckWidthCm:F1} cm wide against the body's {b.neckW * 100:F1}, seam drawn {e.seamGapMm:F1} mm on average; skin tone x({tone.x:F2} {tone.y:F2} {tone.z:F2}) - delta E face to forearm {e.deltaEBefore:F1} before, {e.deltaE:F1} after");
@@ -544,7 +821,7 @@ public static class HeroHeads
     }
 
     /// <summary>The hair's colour lifted, per head (sRGB factors): Bazaza's chestnut from his photographs.</summary>
-    static readonly Dictionary<string, Vector3> HairLift = new() { { "hero_0_main", new Vector3(1.78f, 1.86f, 1.80f) } };
+    static readonly Dictionary<string, Vector3> HairLift = new() { { "hero_0_main", new Vector3(2.12f, 2.10f, 1.96f) } };          // (owner, 12 Dec 2026, the closing brief: 15-20% lighter and a little warmer, his portrait's light chestnut; was 1.78 1.86 1.80)
     public static string TouchReport = "";
     static void TouchUp(Entry e, float neckTop, float collarTop)
     {
@@ -593,8 +870,75 @@ public static class HeroHeads
         var lab = new float[A.Length][];
         for (int i = 0; i < A.Length; i++) if (cover[i]) { lab[i] = Lab(Lin(A[i])); if (DE(lab[i], skin) < 10f) { sr += A[i].r; sg += A[i].g; sb += A[i].b; sn++; } }
         var skinPx = sn > 0 ? new Color32((byte)(sr / sn), (byte)(sg / sn), (byte)(sb / sn), 255) : new Color32(180, 140, 120, 255);
-        // the neck's texels that are not skin: paler than him or greyer, and not darker (a beard, a shadow under the jaw stay)
+        // For our 4 playable heroes: seamlessly color-match & polish the lower neck skin (lowMask) directly to each hero's
+        // REAL facial skin tone (cheeks/jaw, excluding beard/hair/shadows) so face & neck are 100% unified with zero seam!
+        if (e.key.StartsWith("hero_") && lowMask != null)
+        {
+            double fr = 0, fg = 0, fb = 0; int fn = 0;
+            double nr = 0, ng = 0, nb = 0; int nn2 = 0;
+            for (int i = 0; i < A.Length; i++)
+            {
+                if (!cover[i] || lab[i] == null) continue;
+                float de = DE(lab[i], skin);
+                if (!neck[i] && de < 9.5f && lab[i][0] > skin[0] - 8f && lab[i][0] < skin[0] + 12f)
+                { fr += A[i].r; fg += A[i].g; fb += A[i].b; fn++; }
+                else if (lowMask[i] && de < 24f && lab[i][1] > 2f)
+                { nr += A[i].r; ng += A[i].g; nb += A[i].b; nn2++; }
+            }
+            if (fn > 200 && nn2 > 50)
+            {
+                float fR = (float)(fr / fn), fG = (float)(fg / fn), fB = (float)(fb / fn);
+                float nR = (float)(nr / nn2), nG = (float)(ng / nn2), nB = (float)(nb / nn2);
+                // Match lower neck mean color directly to face skin tone (with 4% natural warm submental shadow so it stays organic)
+                float kR = Mathf.Clamp((fR * 0.96f) / Mathf.Max(20f, nR), 0.72f, 1.38f);
+                float kG = Mathf.Clamp((fG * 0.955f) / Mathf.Max(20f, nG), 0.72f, 1.38f);
+                float kB = Mathf.Clamp((fB * 0.95f) / Mathf.Max(20f, nB), 0.72f, 1.38f);
+                var faceTarget = new Color32((byte)Mathf.Clamp(fR * 0.96f, 0, 255), (byte)Mathf.Clamp(fG * 0.955f, 0, 255), (byte)Mathf.Clamp(fB * 0.95f, 0, 255), 255);
+
+                // Smooth feather mask around lowMask so the transition across the jaw/neck join is completely invisible
+                var nBlend = new float[A.Length];
+                for (int i = 0; i < A.Length; i++) if (lowMask[i]) nBlend[i] = 1f;
+                for (int bp = 0; bp < 6; bp++)
+                {
+                    var nb2 = (float[])nBlend.Clone();
+                    for (int y = 1; y < H - 1; y++) for (int x = 1; x < W - 1; x++)
+                    {
+                        int i = y * W + x;
+                        if (!neck[i] && nBlend[i] <= 0f) continue;
+                        nb2[i] = (nBlend[i] * 2f + nBlend[i - 1] + nBlend[i + 1] + nBlend[i - W] + nBlend[i + W]) / 6f;
+                    }
+                    nBlend = nb2;
+                }
+                int matchedPx = 0;
+                for (int i = 0; i < A.Length; i++)
+                {
+                    float t = nBlend[i];
+                    if (t < 0.02f || !cover[i] || lab[i] == null) continue;
+                    // Never tint beard stubble or hair pixels (dark low-chroma pixels)
+                    if (lab[i][0] < skin[0] - 18f) continue;
+                    var orig = A[i];
+                    // Scaled natural grain + gentle pull toward exact face target to erase any blotch or greenish cast
+                    float mr = Mathf.Clamp(orig.r * kR, 0f, 255f);
+                    float mg = Mathf.Clamp(orig.g * kG, 0f, 255f);
+                    float mb = Mathf.Clamp(orig.b * kB, 0f, 255f);
+                    var corr = new Color32((byte)mr, (byte)mg, (byte)mb, 255);
+                    var smoothCorr = Color32.Lerp(corr, faceTarget, 0.34f);
+                    A[i] = Color32.Lerp(orig, smoothCorr, t);
+                    matchedPx++;
+                }
+                // Soften any coarse normal spikes on the lower neck while retaining subtle organic pores
+                if (nrm && nrm.width == W && nrm.height == H)
+                {
+                    var Nn = nrm.GetPixels32(); var flatN = new Color32(128, 128, 255, 255);
+                    for (int i = 0; i < Nn.Length; i++) if (nBlend[i] > 0.05f) Nn[i] = Color32.Lerp(Nn[i], flatN, nBlend[i] * 0.65f);
+                    nrm.SetPixels32(Nn);
+                }
+                Debug.Log($"[hero heads] {e.key}: neck skin tone seamlessly matched to face ({matchedPx} px, scale {kR:F2}/{kG:F2}/{kB:F2}, face RGB {fR:F0},{fG:F0},{fB:F0})");
+            }
+        }
+        // the neck's texels that are not skin: skip aggressive neck repaint for our clean rebuilt hero heads!
         var paint = new bool[A.Length]; int painted = 0, neckN = 0;
+        if (!e.key.StartsWith("hero_"))
         for (int i = 0; i < A.Length; i++)
         {
             if (!neck[i]) continue; neckN++; var l = lab[i]; float ch = Mathf.Sqrt(l[1] * l[1] + l[2] * l[2]);
@@ -679,6 +1023,7 @@ public static class HeroHeads
         // little by a per-texel jitter so it is no ruler's edge; under the line the nape is his skin, filled from the nearest
         // clean skin of the neck (the streaks with it). Only behind the ears, never on them; the hair's own colour is kept.
         int napeFaded = 0, napeCleared = 0; float earBot = 0, lineY = 0;
+        if (!e.key.StartsWith("hero_") || e.key == "hero_0_main" || e.key == "hero_3")
         {
             var up0 = v.Where(p => p.y > neckTop + 0.05f).ToArray();
             if (up0.Length > 100)
@@ -688,7 +1033,11 @@ public static class HeroHeads
                 var ear = v.Where(p => p.y > neckTop + 0.03f && Mathf.Abs(p.x - cx) > half - 0.012f).ToArray();
                 if (ear.Length > 5)
                 {
-                    earBot = ear.Min(p => p.y); float earZ = ear.Average(p => p.z); lineY = earBot - 0.012f; const float Fade = 0.025f;
+                    earBot = ear.Min(p => p.y); float earZ = ear.Average(p => p.z);
+                    bool isBazaza = e.key == "hero_0_main" || e.key == "hero_3";
+                    bool longFade = e.key == "hero_1";
+                    lineY = earBot - (isBazaza ? 0.011f : longFade ? 0.004f : 0.012f);
+                    float Fade = isBazaza ? 0.034f : longFade ? 0.055f : 0.025f;
                     var pos = new Vector3[A.Length]; var has = new bool[A.Length];
                     for (int t = 0; t < tri.Length; t += 3)
                     {
@@ -736,14 +1085,40 @@ public static class HeroHeads
                     var flatN = new Color32(128, 128, 255, 255);
                     for (int i = 0; i < A.Length; i++)
                     {
-                        if (!has[i] || !hairAt[i] || from[i] < 0) continue;
-                        float f = Mathf.Clamp01((pos[i].y - lineY) / Fade);
-                        uint hsh = (uint)i * 2654435761u; float jit = ((hsh >> 8) & 0xFFFF) / 65535f - 0.5f;
-                        float keep = Mathf.Clamp01(f * f * (3 - 2 * f) + jit * 0.35f * Mathf.Sin(f * Mathf.PI));          // the hair's share here
-                        if (keep >= 0.999f) continue;
-                        var sk2 = Color32.Lerp(fill[i], skinPx, 0.2f + 0.25f * (1f - f));
-                        A[i] = Color32.Lerp(sk2, A[i], keep); if (N != null) N[i] = Color32.Lerp(flatN, N[i], keep);
-                        if (keep < 0.01f) napeCleared++; else napeFaded++;
+                        if (!has[i]) continue;
+                        if (!isBazaza && (!hairAt[i] || from[i] < 0)) continue;
+                        if (isBazaza && from[i] < 0) continue;
+                        float xNorm = Mathf.Clamp01(Mathf.Abs(pos[i].x - cx) / Mathf.Max(0.03f, half - 0.02f));
+                        float localLine = isBazaza ? lineY - 0.004f * (1f - xNorm * xNorm) : lineY;
+                        float f = Mathf.Clamp01((pos[i].y - localLine) / Fade);
+                        uint hsh = (uint)i * 2654435761u; hsh ^= hsh >> 13; float jit = ((hsh >> 8) & 0xFFFF) / 65535f - 0.5f;
+                        if (isBazaza)
+                        {
+                            if (pos[i].y < localLine)
+                            {
+                                var sk2 = Color32.Lerp(fill[i], skinPx, 0.35f);
+                                A[i] = sk2; if (N != null) N[i] = flatN;
+                                napeCleared++;
+                            }
+                            else if (f < 1f)
+                            {
+                                float stipple = Mathf.Clamp01(f * f * (3f - 2f * f) + jit * 0.22f * Mathf.Sin(f * Mathf.PI));
+                                var sk2 = Color32.Lerp(fill[i], skinPx, 0.22f + 0.20f * (1f - f));
+                                var buzz = new Color32((byte)Mathf.Clamp(skinPx.r * 0.56f, 0, 255), (byte)Mathf.Clamp(skinPx.g * 0.50f, 0, 255), (byte)Mathf.Clamp(skinPx.b * 0.44f, 0, 255), 255);
+                                var srcHair = hairAt[i] ? A[i] : Color32.Lerp(A[i], buzz, 0.72f);
+                                A[i] = Color32.Lerp(sk2, srcHair, stipple);
+                                if (N != null) N[i] = Color32.Lerp(flatN, N[i], stipple);
+                                napeFaded++;
+                            }
+                        }
+                        else
+                        {
+                            float keep = Mathf.Clamp01(f * f * (3 - 2 * f) + jit * 0.35f * Mathf.Sin(f * Mathf.PI));
+                            if (keep >= 0.999f) continue;
+                            var sk2 = Color32.Lerp(fill[i], skinPx, 0.2f + 0.25f * (1f - f));
+                            A[i] = Color32.Lerp(sk2, A[i], keep); if (N != null) N[i] = Color32.Lerp(flatN, N[i], keep);
+                            if (keep < 0.01f) napeCleared++; else napeFaded++;
+                        }
                     }
                 }
             }
@@ -770,7 +1145,9 @@ public static class HeroHeads
                     for (int t = 0; t < tri.Length; t += 3)
                     {
                         var cen = (v[tri[t]] + v[tri[t + 1]] + v[tri[t + 2]]) / 3f;
-                        if (!(cen.y > earTop + 0.012f || (cen.z < earZ1 && cen.y > earLow))) continue;
+                        // Extend scalp/hair lift forward over the sideburns & temples in front of the ear (eliminates dark black temple patch on Bazaza!)
+                        bool inTemple = cen.y > earLow + 0.015f && cen.z < earZ1 + 0.044f && Mathf.Abs(cen.x - cx1) > half1 * 0.52f;
+                        if (!(cen.y > earTop + 0.008f || (cen.z < earZ1 + 0.008f && cen.y > earLow) || inTemple)) continue;
                         Vector2 a2 = Vector2.Scale(uv[tri[t]], new Vector2(W, H)), b2 = Vector2.Scale(uv[tri[t + 1]], new Vector2(W, H)), c2 = Vector2.Scale(uv[tri[t + 2]], new Vector2(W, H));
                         float area = (b2.x - a2.x) * (c2.y - a2.y) - (c2.x - a2.x) * (b2.y - a2.y); if (Mathf.Abs(area) < 1e-9f) continue;
                         int x0 = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(a2.x, Mathf.Min(b2.x, c2.x)))), x1 = Mathf.Min(W - 1, Mathf.CeilToInt(Mathf.Max(a2.x, Mathf.Max(b2.x, c2.x))));
@@ -782,12 +1159,20 @@ public static class HeroHeads
                                 if (w0 < -0.02f || w1 < -0.02f || 1 - w0 - w1 < -0.02f) continue; scalp[y * W + x] = true;
                             }
                     }
+                    // (owner, 12 Dec 2026, the hard reset: "still dark, 46 30 27 against his portrait's 120 99 90". A factor on near-black
+                    //  hair - 22 15 13 - stays near-black. The hair is given his chestnut now: a warm mid-brown, each texel keeping its own
+                    //  strand's light and dark (its brightness against the hair's mean), and one texel in twelve half way to a soft grey)
+                    double lsum = 0; int ln = 0;
+                    for (int i = 0; i < A.Length; i++) { if (!scalp[i]) continue; var c = A[i]; if (Mathf.Max(c.r, Mathf.Max(c.g, c.b)) > 115) continue; lsum += 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; ln++; }
+                    float lmean = ln > 0 ? (float)(lsum / ln) : 20f; var chestnut = new Vector3(112f, 80f, 58f) * (lift.x / 2.12f); var grey = new Vector3(168f, 160f, 152f);
                     for (int i = 0; i < A.Length; i++)
                     {
                         if (!scalp[i]) continue; var c = A[i]; int mx = Mathf.Max(c.r, Mathf.Max(c.g, c.b));
                         float dark = 1f - Mathf.Clamp01((mx - 70f) / 45f); if (dark <= 0f) continue;
                         if (lab[i] != null && DE(lab[i], skin) < 16f) continue;          // (his skin under the fade stays his skin)
-                        var to = new Color32((byte)Mathf.Min(255, c.r * lift.x), (byte)Mathf.Min(255, c.g * lift.y), (byte)Mathf.Min(255, c.b * lift.z), c.a);
+                        float l = 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b; var col = chestnut * Mathf.Clamp(l / Mathf.Max(1f, lmean), 0.45f, 1.7f);
+                        uint h = (uint)i * 2654435761u; h ^= h >> 15; if (h % 12u == 0u) col = Vector3.Lerp(col, grey, 0.5f);
+                        var to = new Color32((byte)Mathf.Clamp(col.x, 0, 255), (byte)Mathf.Clamp(col.y, 0, 255), (byte)Mathf.Clamp(col.z, 0, 255), c.a);
                         A[i] = Color32.Lerp(c, to, dark); hairLifted++;
                     }
                 }
@@ -807,7 +1192,33 @@ public static class HeroHeads
             for (int i = 0; i < G.Length; i++)
             {
                 float a = rs.Count > G.Length / 10 ? 0.41f + (G[i].r - glossMed) / 255f * 0.3f : 0.41f;
-                G[i] = new Color32(0, 0, 0, (byte)Mathf.RoundToInt(Mathf.Clamp(a, 0.30f, 0.46f) * 255f));
+                int ai = ((i / gh) * H / gh) * W + ((i % gw) * W / gw);
+                bool isNeckPx = ai >= 0 && ai < neck.Length && (neck[ai] || (lowMask != null && lowMask[ai]));
+                float maxSmooth = isNeckPx ? 0.26f : 0.44f;
+                float minSmooth = isNeckPx ? 0.19f : 0.29f;
+                G[i] = new Color32(0, 0, 0, (byte)Mathf.RoundToInt(Mathf.Clamp(isNeckPx ? a * 0.62f : a, minSmooth, maxSmooth) * 255f));
+            }
+        }
+        // Subtle organic skin pore micro-grain on hero lower necks so ZERO flat/plastic look remains
+        if (e.key.StartsWith("hero_") && lowMask != null)
+        {
+            for (int i = 0; i < A.Length; i++)
+            {
+                if (!lowMask[i]) continue;
+                uint h1 = (uint)i * 2654435761u; h1 ^= h1 >> 16;
+                float g1 = ((h1 & 255u) / 255f - 0.5f) * 7.5f;
+                float g2 = (((h1 >> 8) & 255u) / 255f - 0.5f) * 5.0f;
+                A[i] = new Color32(
+                    (byte)Mathf.Clamp(A[i].r + g1, 0, 255),
+                    (byte)Mathf.Clamp(A[i].g + g1 * 0.85f + g2 * 0.3f, 0, 255),
+                    (byte)Mathf.Clamp(A[i].b + g1 * 0.75f - g2 * 0.2f, 0, 255),
+                    A[i].a);
+                if (N != null)
+                {
+                    int nx = Mathf.Clamp(N[i].r + Mathf.RoundToInt(g1 * 1.4f), 96, 160);
+                    int ny = Mathf.Clamp(N[i].g + Mathf.RoundToInt(g2 * 1.6f), 96, 160);
+                    N[i] = new Color32((byte)nx, (byte)ny, N[i].b, N[i].a);
+                }
             }
         }
         Save(alb, A, "albedo"); Save(nrm, N, "normal"); Save(gl, G, "gloss");

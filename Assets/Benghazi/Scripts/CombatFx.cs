@@ -288,6 +288,7 @@ public static class CombatFx
     /// <summary>A blast of a given size: 1 a grenade, about 1.6 an RPG-7 or a BTR round, 2.6 a car bomb or an air strike.</summary>
     public static void Explosion(Vector3 p, float power)
     {
+        StreetAnimals.Alert(p, StreetAnimals.BlastReach);          // (the street's cats and dog run from every blast within 45 m)
         if (!Ready()) return;
         var cam = Camera.main; float camD = cam ? Vector3.Distance(cam.transform.position, p) : 0f;
         Shake(camD < BlastShakeRange ? BlastShake * Mathf.Pow(1f - camD / BlastShakeRange, 2f) : 0f, 0.55f);

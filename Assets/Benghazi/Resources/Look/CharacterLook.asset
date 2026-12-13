@@ -19,6 +19,7 @@ MonoBehaviour:
   - _NORMALMAP _ALPHATEST_ON
   - _NORMALMAP _DETAIL_MULX2 _SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A
   - _NORMALMAP _EMISSION
+  - _NORMALMAP _ENVIRONMENTREFLECTIONS_OFF
   - _NORMALMAP _METALLICSPECGLOSSMAP
   - _NORMALMAP _OCCLUSIONMAP
   variants:
@@ -27,6 +28,7 @@ MonoBehaviour:
   - {fileID: 2100000, guid: 7f3e186db4a485143b50b2b916fb0b40, type: 2}
   - {fileID: 2100000, guid: f57c99ecea0d3b24ca1f06cfb674cd8b, type: 2}
   - {fileID: 2100000, guid: f7aae07b9c755b44f8a61713bd3564c4, type: 2}
+  - {fileID: 2100000, guid: 3522661862e3b41459750c86537e61e8, type: 2}
   - {fileID: 2100000, guid: 34e40f4096b4ed3469923438060249a4, type: 2}
   - {fileID: 2100000, guid: 81dde84ac145def45a28f18a930fad91, type: 2}
   maskFor:

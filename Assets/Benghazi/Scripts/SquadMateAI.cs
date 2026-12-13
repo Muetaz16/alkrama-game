@@ -710,9 +710,13 @@ public class SquadMateAI : MonoBehaviour
     public void Heal(float amount) => Health = Mathf.Min(MaxHealth, Health + amount);
 
     float nextGrunt;
+    /// <summary>At the wheel of a taken truck (SeatedCrew.Mate): his standing capsule still stands in the cab, through the
+    /// roof, and took the rounds meant for the truck - he went down "stabilizing" while he drove, and with this component
+    /// off for the drive never got up again. The truck is what can be hit now; thrown from its wreck he is hurt as before.</summary>
+    public bool AtWheel;
     public void TakeDamage(float dmg)
     {
-        if (IsDown) return;
+        if (IsDown || AtWheel) return;
         Health -= dmg;
         if (Trooper && Health <= 0f) { Fall(); return; }
         if (Time.time >= nextGrunt) { nextGrunt = Time.time + Random.Range(1.4f, 2.6f); HitFeedback.MateHit(transform.position, Profile.voicePitch); }
@@ -783,6 +787,14 @@ public class SquadMateAI : MonoBehaviour
             if (face.sqrMagnitude > 0.01f) transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(face), dt * 5f);
             hasAim = true; aimPoint = transform.position + face.normalized * 12f + Vector3.up * 1.2f; wantCrouchNow = true;
             UpdateAnim(agent && agent.enabled ? agent.velocity : Vector3.zero, true, false);
+            return;
+        }
+
+        // ---- a friendly vehicle braking for him (VehicleDrive.ManAhead): he steps off its path, then goes on as before ----
+        if (VehicleDrive.YieldFor(transform, out var yieldTo))
+        {
+            if (agent && agent.enabled && agent.isOnNavMesh) { agent.isStopped = false; agent.speed = 4.2f; if ((agent.destination - yieldTo).sqrMagnitude > 0.3f) agent.SetDestination(yieldTo); }
+            UpdateAnim(agent && agent.enabled ? agent.velocity : Vector3.zero, false, false);
             return;
         }
 
@@ -1318,12 +1330,20 @@ public class SquadMateAI : MonoBehaviour
 
         if (spine != null && spine.Length > 0)
         {
+            float spd = agent && agent.enabled ? agent.velocity.magnitude : 0f;
+            float idleK = (1f - Mathf.Clamp01(spd / 1.2f)) * (hasAim ? 0.40f : 1.0f);
+            var bs = TacticalBreath.Evaluate(Time.time, seed: (GetHashCode() & 255) * 0.27f, exertion: Mathf.Clamp01(spd / 5.5f), gazeScale: hasAim ? 0f : 0.7f);
+            float breathPitch = (-bs.chest * 1.65f + bs.weightZ * 0.35f) * idleK;
+            float breathRoll  = (-bs.weightX * 0.65f) * idleK;
             float down = (-aimPitch - recoil * 0.035f) / spine.Length * Mathf.Rad2Deg;
             float turn = twist / spine.Length;
-            foreach (var b in spine)
+            for (int si = 0; si < spine.Length; si++)
             {
+                var b = spine[si];
+                float ribW = spine.Length == 3 ? (si == 0 ? 0.22f : si == 1 ? 0.36f : 0.42f) : (1f / spine.Length);
                 b.rotation = Quaternion.AngleAxis(turn, Vector3.up) * b.rotation;
-                b.rotation = Quaternion.AngleAxis(down, transform.right) * b.rotation;
+                b.rotation = Quaternion.AngleAxis(down + breathPitch * ribW, transform.right) * b.rotation;
+                b.rotation = Quaternion.AngleAxis(breathRoll * ribW, transform.forward) * b.rotation;
             }
         }
 

@@ -128,7 +128,7 @@ public class WeaponController : MonoBehaviour
             sniper = Sibling("Sniper"); builtSvd = (HeroRoster.SvdSuppressed ? 1 : 0) + 2 * GunFactory.SvdSkinKey; handGun[1] = GunFactory.Sniper(sniper);
             knife = Sibling("Knife"); handGun[2] = GunFactory.Knife(knife); handGun[2].localPosition = new Vector3(0, -0.04f, 0.0f);
             launcher = Sibling("Launcher"); handGun[3] = RpgModel.Build(launcher, false);
-            pkm = Sibling("PKM"); builtMg = Mathf.Clamp(HeroRoster.MachineGun, 0, 1); builtMgSkin = GunFactory.MgSkinKey; handGun[4] = GunFactory.MG(pkm, builtMg);
+            pkm = Sibling("PKM"); builtMg = Mathf.Clamp(HeroRoster.MachineGun, 0, GunFactory.MgCount - 1); builtMgSkin = GunFactory.MgSkinKey; handGun[4] = GunFactory.MG(pkm, builtMg);
             BuildRocketPack();
         }
 
@@ -158,10 +158,17 @@ public class WeaponController : MonoBehaviour
     public void ApplyLoadout()
     {
         if (weapons == null || weapons.Length < 5 || startReserve == null) return;
-        int kind = Mathf.Clamp(HeroRoster.MachineGun, 0, 1); var m = weapons[3];
-        // M249: 5.56 x 45 - lighter round, faster gun, less kick, a little less reach; PKM: 7.62 x 54R
-        if (kind == 1) { m.name = "M249 SAW"; m.rpm = 800; m.damage = 31; m.spread = 1.4f; m.aimSpread = 0.11f; m.recoil = 0.82f; m.range = 500; m.muzzleVelocity = 915; m.reloadTime = 5.8f; }
-        else { m.name = "PKM LMG"; m.rpm = 660; m.damage = 44; m.spread = 1.6f; m.aimSpread = 0.14f; m.recoil = 1.15f; m.range = 600; m.muzzleVelocity = 825; m.reloadTime = 6.6f; }
+        int kind = Mathf.Clamp(HeroRoster.MachineGun, 0, GunFactory.MgCount - 1); var m = weapons[3];
+        // Authentic manufacturer ballistic & reload specs for all 5 GPMGs:
+        // 0 PKM (7.62x54R), 1 M249 SAW (5.56x45), 2 HK MG5 (7.62x51), 3 M240B (7.62x51), 4 PKP Pecheneg (7.62x54R)
+        switch (kind)
+        {
+            case 1: m.name = "M249 SAW";      m.rpm = 800; m.damage = 31; m.spread = 1.35f; m.aimSpread = 0.110f; m.recoil = 0.78f; m.range = 520; m.muzzleVelocity = 915; m.reloadTime = 5.6f; break;
+            case 2: m.name = "HK MG5";        m.rpm = 720; m.damage = 43; m.spread = 1.25f; m.aimSpread = 0.095f; m.recoil = 0.96f; m.range = 700; m.muzzleVelocity = 840; m.reloadTime = 5.8f; break;
+            case 3: m.name = "M240B FN MAG";  m.rpm = 650; m.damage = 46; m.spread = 1.45f; m.aimSpread = 0.115f; m.recoil = 1.04f; m.range = 750; m.muzzleVelocity = 853; m.reloadTime = 6.2f; break;
+            case 4: m.name = "PKP PECHENEG";  m.rpm = 650; m.damage = 46; m.spread = 1.38f; m.aimSpread = 0.105f; m.recoil = 1.02f; m.range = 700; m.muzzleVelocity = 825; m.reloadTime = 6.2f; break;
+            default: m.name = "PKM";          m.rpm = 650; m.damage = 45; m.spread = 1.55f; m.aimSpread = 0.130f; m.recoil = 1.12f; m.range = 650; m.muzzleVelocity = 825; m.reloadTime = 6.4f; break;
+        }
         if (kind != builtMg || GunFactory.MgSkinKey != builtMgSkin)          // the other gun, or the same in another finish
         {
             builtMg = kind; builtMgSkin = GunFactory.MgSkinKey;
@@ -182,14 +189,15 @@ public class WeaponController : MonoBehaviour
             if (camRig && vm) SetView(camRig.firstPerson);
         }
         weapons[1].name = HeroRoster.SvdSuppressed ? "SVD DRAGUNOV (SUPPRESSED)" : "SVD DRAGUNOV";
-        // the rifle he chose. AK-74, 5.45x39: a faster, lighter round - a little less hit, less kick, a flatter path and
-        // a brake that holds the muzzle down; the same 30 rounds. FAL, 7.62x51: a full-power round - more hit and reach,
-        // a hard kick, 20 rounds and a slower reload. G36, 5.56x45: light, quick (750 rpm) and steady, a red dot on
-        // top - the easiest to hold on target, the least hit of them.
+        // the rifle he chose (the AK arsenal, the owner's figures of 13 Dec 2026). AK-74, 5.45x39, 650 rpm, 880 m/s: a
+        // faster, lighter round - a little less hit, less kick, a flatter path and a brake that holds the muzzle down.
+        // AK-12, 5.45x39, 700 rpm, 900 m/s: the same round, a little quicker and steadier. AK-103, 7.62x39, 600 rpm,
+        // 715 m/s: the AK-47's round and hit in a modern rifle - a little less kick and spread than the old one.
+        // All 30 rounds. (The stock chosen changes the weight carried, not these.)
         int ak = GunFactory.Rifle; var a = weapons[0];
         if (ak == GunFactory.RifleAk74) { a.name = "AK-74"; a.rpm = 650; a.damage = 30; a.spread = 1.0f; a.aimSpread = 0.055f; a.recoil = 0.72f; a.range = 500; a.muzzleVelocity = 880; a.magSize = 30; a.reloadTime = 3.2f; }
-        else if (ak == GunFactory.RifleFal) { a.name = "FN FAL"; a.rpm = 650; a.damage = 46; a.spread = 1.25f; a.aimSpread = 0.05f; a.recoil = 1.3f; a.range = 700; a.muzzleVelocity = 840; a.magSize = 20; a.reloadTime = 3.4f; }
-        else if (ak == GunFactory.RifleG36) { a.name = "G36"; a.rpm = 750; a.damage = 30; a.spread = 0.95f; a.aimSpread = 0.045f; a.recoil = 0.7f; a.range = 550; a.muzzleVelocity = 920; a.magSize = 30; a.reloadTime = 3.0f; }
+        else if (ak == GunFactory.RifleAk12) { a.name = "AK-12"; a.rpm = 700; a.damage = 30; a.spread = 0.95f; a.aimSpread = 0.05f; a.recoil = 0.68f; a.range = 520; a.muzzleVelocity = 900; a.magSize = 30; a.reloadTime = 3.1f; }
+        else if (ak == GunFactory.RifleAk103B || ak == GunFactory.RifleAk103G) { a.name = "AK-103"; a.rpm = 600; a.damage = 34; a.spread = 1.05f; a.aimSpread = 0.058f; a.recoil = 0.86f; a.range = 470; a.muzzleVelocity = 715; a.magSize = 30; a.reloadTime = 3.2f; }
         else { a.name = "AK-47"; a.rpm = 600; a.damage = 34; a.spread = 1.1f; a.aimSpread = 0.06f; a.recoil = 0.9f; a.range = 450; a.muzzleVelocity = 715; a.magSize = 30; a.reloadTime = 3.2f; }
         // its accessories (GunRifleKit): the suppressor's weight at the muzzle and its gas held back take a little off
         // the kick; the laser's dot puts the rounds fired from the hip closer to where it lies
@@ -203,16 +211,15 @@ public class WeaponController : MonoBehaviour
             if (camRig && vm) SetView(camRig.firstPerson);
         }
         for (int i = 0; i < weapons.Length; i++) { weapons[i].mag = weapons[i].magSize; weapons[i].reserve = startReserve[i]; }
-        if (ak == GunFactory.RifleFal) weapons[0].reserve = 160;           // eight 20-round magazines, as eight of the AK's thirty
         reloading = false;
         if (pack) pack.gameObject.SetActive(HeroRoster.Carries(4));
-        if (!HeroRoster.Carries(current)) switchTo = HeroRoster.StartWeapon;
+        if (!HeroRoster.Carries(current)) { switchTo = HeroRoster.StartWeapon; if (GameStart.MenuOpen) HoldForTest(HeroRoster.StartWeapon); }
     }
     public bool IsM249 => builtMg == 1;
     // the gun in his hands fires through a suppressor: the SVD with its can, or the rifle with its own
     bool Quiet => (W.scope && HeroRoster.SvdSuppressed) || (current == 0 && GunFactory.RifleQuiet);
     // the rifle as built: which one, its finish, the full coat, its optic - any change builds it anew
-    static int RifleKey => GunFactory.Rifle * 1000 + GunFactory.RifleSkin * 100 + (GunFactory.RifleCamoFull ? 10 : 0) + GunFactory.RifleOpt + (GunFactory.RifleQuiet ? 10000 : 0) + GunFactory.RifleSideOn * 100000;
+    static int RifleKey => GunFactory.Rifle * 1000 + GunFactory.RifleSkin * 100 + (GunFactory.RifleCamoFull ? 10 : 0) + GunFactory.RifleOpt + (GunFactory.RifleQuiet ? 10000 : 0) + GunFactory.RifleSideOn * 100000 + GunFactory.RifleStockOn * 1000000;
     // for BodyGear: the guns on the body, which one is in his hand, and whether the RPG pack is on his back
     BodyGear gear;
     public BodyGear Gear => gear;
@@ -662,7 +669,7 @@ public class WeaponController : MonoBehaviour
             return;
         }
         if (!externalInput) ReadInput();
-        if (cycleOptic) { cycleOptic = false; if (current == 3 && !reloading && !vm.Busy) { HeroRoster.PkmOptic = (HeroRoster.PkmOptic + 1) % (HeroRoster.MachineGun == 1 ? 4 : 3); nextShot = Mathf.Max(nextShot, Time.time + 0.35f); CombatAudio.Reload("magin"); } }
+        if (cycleOptic) { cycleOptic = false; if (current == 3 && !reloading && !vm.Busy) { HeroRoster.PkmOptic = (HeroRoster.PkmOptic + 1) % 4; nextShot = Mathf.Max(nextShot, Time.time + 0.35f); CombatAudio.Reload("magin"); } }
         if (shownOptic != HeroRoster.PkmOptic && !reloading)
         {
             shownOptic = HeroRoster.PkmOptic; vm.SetPkmOptic(shownOptic);
@@ -827,7 +834,7 @@ public class WeaponController : MonoBehaviour
             dof.mode.Override(DepthOfFieldMode.Off);
         }
         if (dof == null) return;
-        bool on = camRig.firstPerson && aimT > 0.5f && !W.melee && !(W.scope && aimT > 0.88f);
+        bool on = GraphicsQuality.AdsDofEnabled && camRig.firstPerson && aimT > 0.5f && !W.melee && !(W.scope && aimT > 0.88f);
         if (on)
         {
             var ray = cam.ViewportPointToRay(new Vector3(0.5f, 0.5f));
@@ -847,8 +854,8 @@ public class WeaponController : MonoBehaviour
     /// <summary>The sight in use on the gun in the hands: the machine gun's or the rifle's (0 its own sights).</summary>
     int OpticNow => current == 3 ? HeroRoster.PkmOptic : current == 0 ? GunFactory.RifleOpt : 0;
     bool RifleAcog => current == 0 && GunFactory.RifleOpt == 3;     // the 4x sight: a 7 degree field
-    /// <summary>The M249 with its 4x sight on it.</summary>
-    bool Acog => current == 3 && HeroRoster.MachineGun == 1 && HeroRoster.PkmOptic == 3;
+    /// <summary>Any of the 5 GPMGs with its 4x prismatic sight mounted.</summary>
+    bool Acog => current == 3 && HeroRoster.PkmOptic == 3;
     bool tacticalReload;
     public bool LastReloadTactical => tacticalReload;
     // timed from the AK video the owner gave: about 3.5 s with the magazine empty (racking included), nearer
@@ -902,8 +909,8 @@ public class WeaponController : MonoBehaviour
         // PKM: from the shoulder a long burst walks off the target - short bursts of three to five; lying behind it
         // on the bipod it hardly moves
         if (current == 3) k *= player.prone ? 0.35f : 0.8f + Mathf.Clamp(burstCount - 5, 0, 20) * 0.045f;
-        // M249: the 5.56 round kicks about half as hard as the 7.62x54R - it climbs less, even at 800 rounds a minute
-        if (current == 3 && builtMg == 1) k *= 0.55f;
+        // Authentic per-GPMG recoil scaling (5.56 M249 softest; HK MG5 & heavy-barrel PKP/M240B tighter than PKM)
+        if (current == 3) k *= builtMg == 1 ? 0.55f : builtMg == 2 ? 0.80f : builtMg == 4 ? 0.86f : builtMg == 3 ? 0.90f : 1.0f;
         k *= mult;
         camRig.lookDelta += k; recoilDebt += k * 0.7f;               // 70% of it is pulled back down
     }
@@ -1009,8 +1016,7 @@ public class WeaponController : MonoBehaviour
         {
             var muzzleR = Muzzle();
             CombatFx.Muzzle(muzzleR, dir, true, true);
-            CombatAudio.Shot(1, muzzleR, true);
-            CombatAudio.Explosion(muzzleR + dir * 1.5f);
+            WarAudio.RpgLaunch(muzzleR, true);           // the booster, the backblast, the sustainer (there was a grenade blast at the muzzle here)
             Kick();
             vm.Fire(VmSlot(current), Aiming);
             Backblast(dir);
@@ -1020,7 +1026,7 @@ public class WeaponController : MonoBehaviour
             return;
         }
 
-        bool heavyRound = W.scope || (current == 3 && builtMg == 0); // Sniper & PKM 7.62x54R punch harder through glass & car interiors
+        bool heavyRound = W.scope || (current == 3 && builtMg != 1); // Sniper & 7.62 GPMGs (PKM/PKP/HK MG5/M240B) punch harder through glass & vehicles
         var muzzle = Muzzle();
         if (camRig.firstPerson && vm) muzzle = vm.AsWorldSees(muzzle);      // (the gun is drawn by its own camera: the tracer and the flame start where the muzzle is SEEN)
         bool hit = Ballistic(start, dir * v, out var h);
@@ -1211,10 +1217,16 @@ public class WeaponController : MonoBehaviour
         // (8 Dec 2026) in first person the port is a hand's breadth from the eye: a case seen there fills a quarter of the
         // screen. It is let out where it has already flown clear of the port - out to the side and a little ahead (at 2-3 m/s
         // that is the first 60 ms of its flight, which a real eye does not catch either)
-        if (camRig.firstPerson) at = vm.AsWorldSees(at) + ct.right * 0.13f * (w == ViewModel.PKM && builtMg == 0 ? -1f : 1f) + ct.forward * 0.12f - ct.up * 0.02f;
+        // Authentic manufacturer ejection direction: PKM/PKP -> LEFT (-1), M249/HK MG5 -> RIGHT (+1), M240B -> BOTTOM (0)
+        int ejSide = w == ViewModel.PKM ? GunFactory.GpmgInfo(builtMg).ejectSide : 1;
+        Vector3 ejOut = ejSide == 0 ? (-ct.up * 0.85f + ct.right * 0.25f) : (ct.right * ejSide);
+        if (camRig.firstPerson) at = vm.AsWorldSees(at) + ejOut * 0.13f + ct.forward * 0.12f - ct.up * 0.02f;
         sh.gameObject.SetActive(true);
         sh.transform.SetPositionAndRotation(at, ct.rotation * Quaternion.Euler(0, 90 + Random.Range(-20, 20), 0));
-        sh.Init(cc.velocity + ct.right * Random.Range(1.6f, 2.6f) * (w == ViewModel.PKM && builtMg == 0 ? -1f : 1f) + ct.up * Random.Range(0.7f, 1.2f) + ct.forward * Random.Range(0.25f, 0.6f),      // (8 Dec 2026: out to the side and a little forward, away from the lens - thrown up and back it crossed close in front of the eye and looked huge)
+        Vector3 ejVel = ejSide == 0
+            ? (cc.velocity - ct.up * Random.Range(1.4f, 2.2f) + ct.right * Random.Range(-0.35f, 0.55f) + ct.forward * Random.Range(0.2f, 0.5f))
+            : (cc.velocity + ct.right * Random.Range(1.6f, 2.6f) * ejSide + ct.up * Random.Range(0.7f, 1.2f) + ct.forward * Random.Range(0.25f, 0.6f));
+        sh.Init(ejVel,
                 Random.insideUnitSphere * 720f, 0f, transform); // 0f lifetime = pooled, never destroyed
         CombatFx.ShellSmoke(sh.transform);
         CombatAudio.ShellDrop(at, transform.position.y, w == 1);
@@ -1607,7 +1619,7 @@ public class RpgRocket : MonoBehaviour
     void Update()
     {
         float dt = Time.deltaTime; life -= dt;
-        if (!motor && flown > 11f) { motor = true; CombatFx.Muzzle(transform.position - vel.normalized * 0.4f, -vel.normalized, true, true); CombatAudio.Shot(1, transform.position, true); }
+        if (!motor && flown > 11f) { motor = true; CombatFx.Muzzle(transform.position - vel.normalized * 0.4f, -vel.normalized, true, true); WarAudio.Rocket(transform, false); }   // its pop is in the launch recording; its roar now goes with it
         if (motor && vel.magnitude < 295f) vel += vel.normalized * 330f * dt;
         vel += Vector3.down * 9.81f * dt;
         Vector3 step = vel * dt;

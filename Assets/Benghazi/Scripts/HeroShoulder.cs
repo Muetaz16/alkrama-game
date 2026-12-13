@@ -19,7 +19,9 @@ public class HeroShoulder : MonoBehaviour
     // the trapezius in front - HeroMeshy.ShoulderCap's eased weights already carry part of it; 0.7 lifts it 5 cm, level)
     // (the wings, 10 Dec 2026: with Meshy's own shoulder weights - HeroMeshy.ShoulderMeshyWeights - the top of the shoulder is
     // shared with the collarbone as Meshy rigged it, and the full turn about his joint is Meshy's own shoulder)
-    public static float Gain = 1.0f;
+    // Tamed from 1.0 -> 0.18: at 1.0 the Pivot blendshapes shifted the deltoid cap 7.1 cm past the upper arm,
+    // creating a protruding horizontal shelf/flap above the bicep! 0.18 keeps smooth joint compensation with zero shelf.
+    public static float Gain = 0.18f;
     public static string Info = "";       // for the test: the last weights, left then right
 
     public static void Attach(SkinnedMeshRenderer sr)

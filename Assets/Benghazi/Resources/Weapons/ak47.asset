@@ -23,6 +23,7 @@ MonoBehaviour:
   optics: 1
   muzzle: 1
   side: 1
+  stocks: 0
   weightKg: 10.88
   modelResource: 
   explodeCuts: {x: 0.3, y: 0.62, z: 0.93}

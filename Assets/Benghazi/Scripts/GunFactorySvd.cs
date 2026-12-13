@@ -35,7 +35,7 @@ public static partial class GunFactory
         var tSvdWood = Upload(WoodData(1024, 512, 73, 9, 0.12f, 0.85f), "SvdWood");
         mSvdWood = Pbr("SvdWood", tSvdWood, new Color(0.88f, 0.56f, 0.40f), 1f, 1f);      // deeper: under the armory's warm lamps 1/0.7/0.52 read orange
         mSvdCheek = new Material(mPoly) { name = "SvdCheek" }; mSvdCheek.SetColor("_BaseColor", new Color(0.95f, 0.72f, 0.62f));   // dark brown leatherette
-        mSvdCan = Pbr("SvdCan", tSvd, new Color(0.78f, 0.78f, 0.80f), 0.7f, 0.25f);                                                // the suppressor: flat black
+        mSvdCan = Pbr("SvdCan", tSvd, new Color(0.78f, 0.78f, 0.80f), 0.85f, 0.25f);                                                // the suppressor: flat black
         MeshPlan Plan(Material mat, float su, float sv, bool metal) { var p = One(su, sv, 2, metal); p.mats[0] = mat; return p; }
         svSteel = Plan(mSvdSteel, 0.16f, 0.16f, true); svWood = Plan(mSvdWood, 0.40f, 0.10f, false); svCheek = Plan(mSvdCheek, 0.09f, 0.09f, false);
         svCan = Plan(mSvdCan, 0.16f, 0.16f, true); svRubber = Plan(rubber, 0.08f, 0.08f, false);
@@ -44,7 +44,8 @@ public static partial class GunFactory
     /// <summary>The sniper rifle: the SVD, with or without its suppressor (by default the one the player chose).</summary>
     public static Transform Sniper(Transform parent) { var t = Svd(parent, HeroRoster.SvdSuppressed); SetSkin(t, SvdSkin, SvdCamoFull); return t; }      // the player's: in the finish he chose
 
-    public static Transform Svd(Transform parent, bool suppressed)
+    public static Transform Svd(Transform parent, bool suppressed) => Finish(SvdMake(parent, suppressed));
+    static Transform SvdMake(Transform parent, bool suppressed)
     {
         InitSvd();
         var g = Node(parent, "Sniper", Vector3.zero);

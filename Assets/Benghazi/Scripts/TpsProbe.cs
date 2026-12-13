@@ -269,11 +269,11 @@ public class TpsProbe : MonoBehaviour
         {
             wc.aimHeld = true; yield return State("aim_r"); yield return Around("aim_r");
             wc.supportShoulder = true; yield return State("aim_l", 1.6f); yield return Around("aim_l"); wc.supportShoulder = false; wc.aimHeld = false;
-            if (GunFactory.RifleInstalled(GunFactory.RifleG36))
+            if (GunFactory.RifleInstalled(GunFactory.RifleAk12))
             {
-                int was = HeroRoster.Rifle; HeroRoster.Rifle = GunFactory.RifleG36; wc.ApplyLoadout(); wc.SelectSlot(0); yield return new WaitForSeconds(1.2f);
-                wc.aimHeld = true; yield return State("aim_g36", 1.4f); yield return Around("aim_g36");
-                wc.supportShoulder = true; yield return State("aim_g36_l", 1.6f); yield return Around("aim_g36_l"); wc.supportShoulder = false; wc.aimHeld = false;
+                int was = HeroRoster.Rifle; HeroRoster.Rifle = GunFactory.RifleAk12; wc.ApplyLoadout(); wc.SelectSlot(0); yield return new WaitForSeconds(1.2f);
+                wc.aimHeld = true; yield return State("aim_ak12", 1.4f); yield return Around("aim_ak12");
+                wc.supportShoulder = true; yield return State("aim_ak12_l", 1.6f); yield return Around("aim_ak12_l"); wc.supportShoulder = false; wc.aimHeld = false;
                 HeroRoster.Rifle = was; wc.ApplyLoadout(); wc.SelectSlot(0); yield return new WaitForSeconds(1.2f);
             }
             wc.SelectSlot(1); yield return new WaitForSeconds(1.2f);
@@ -296,11 +296,11 @@ public class TpsProbe : MonoBehaviour
         yield return Around("aim_l");
         wc.aimHeld = false; yield return State("ready_l_body", 1.2f, false); yield return Around("ready_l");
         wc.supportShoulder = false; yield return State("ready_r_body", 1.2f, false); yield return Around("ready_r");
-        // the G36 (its own grip and handguard)
-        if (GunFactory.RifleInstalled(GunFactory.RifleG36))
+        // the AK-12 (its own grip and handguard)
+        if (GunFactory.RifleInstalled(GunFactory.RifleAk12))
         {
-            int was = HeroRoster.Rifle; HeroRoster.Rifle = GunFactory.RifleG36; wc.ApplyLoadout(); wc.SelectSlot(0); yield return new WaitForSeconds(1.2f);
-            wc.aimHeld = true; yield return State("aim_g36", 1.4f); yield return Around("aim_g36"); wc.aimHeld = false;
+            int was = HeroRoster.Rifle; HeroRoster.Rifle = GunFactory.RifleAk12; wc.ApplyLoadout(); wc.SelectSlot(0); yield return new WaitForSeconds(1.2f);
+            wc.aimHeld = true; yield return State("aim_ak12", 1.4f); yield return Around("aim_ak12"); wc.aimHeld = false;
             HeroRoster.Rifle = was; wc.ApplyLoadout(); wc.SelectSlot(0); yield return new WaitForSeconds(1.2f);
         }
         // the other guns on the sights: hands on them

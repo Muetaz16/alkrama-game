@@ -23,9 +23,10 @@ MonoBehaviour:
   optics: 1
   muzzle: 1
   side: 1
-  weightKg: 9.7
+  stocks: 1
+  weightKg: 8.25
   modelResource: 
-  explodeCuts: {x: 0.31, y: 0.6, z: 0.9}
+  explodeCuts: {x: 0.3, y: 0.6, z: 0.915}
   variants:
   - key: rifle
     previewEntry: 14
@@ -35,8 +36,8 @@ MonoBehaviour:
     subEn: "Assault rifle  \xB7  5.45\xD739  \xB7  30 rounds"
     line1Ar: "\u0627\u0644\u0643\u0644\u0627\u0634\u0646\u064A\u0643\u0648\u0641 \u0628\u0639\u064A\u0627\u0631 \u0623\u0635\u063A\u0631 \u0648\u0623\u0633\u0631\u0639: \u0627\u0631\u062A\u062F\u0627\u062F \u0623\u062E\u0641 \u0648\u0645\u0633\u0627\u0631 \u0623\u0643\u062B\u0631 \u0627\u0633\u062A\u0642\u0627\u0645\u0629."
     line1En: 'The Kalashnikov in a smaller, faster calibre: lighter recoil, a flatter path.'
-    line2Ar: "\u0645\u062E\u0632\u0646 \u0628\u0648\u0644\u064A\u0645\u0631 \u0648\u0643\u0627\u0628\u062D \u0641\u0648\u0647\u0629 \u0643\u0628\u064A\u0631: \u064A\u0628\u0642\u0649 \u0639\u0644\u0649 \u0627\u0644\u0647\u062F\u0641 \u0641\u064A \u0627\u0644\u0631\u0634\u0642\u0627\u062A."
-    line2En: 'A polymer magazine and a big muzzle brake: it stays on target in bursts.'
+    line2Ar: "\u0623\u062B\u0627\u062B \u062E\u0634\u0628\u064A \u0645\u0635\u0641\u0651\u062D \u0648\u0643\u0627\u0628\u062D \u0641\u0648\u0647\u0629 \u0643\u0628\u064A\u0631: \u064A\u0628\u0642\u0649 \u0639\u0644\u0649 \u0627\u0644\u0647\u062F\u0641 \u0641\u064A \u0627\u0644\u0631\u0634\u0642\u0627\u062A."
+    line2En: 'Laminated wood furniture and a big muzzle brake: it stays on target in bursts.'
     sightAr: "\u0645\u0647\u062F\u0627\u0641 \u062D\u062F\u064A\u062F\u064A"
     sightEn: Iron sights
     stats: {x: 0.48, y: 0.56, z: 0.72}

@@ -74,6 +74,10 @@ Shader "Benghazi/CharacterSkin"
         // the skin of a body brought to the head it wears (CharacterHeads, per man by MaterialPropertyBlock: the forearms and the
         // fingers out of the gloves take his face's tone - one body sheet for every man, no copy per man and outfit)
         [HideInInspector] _SkinToneShift("Skin tone shift (CharacterHeads, per man)", Color) = (1, 1, 1, 1)
+        // (owner, 12 Dec 2026, "fix the seam": the body's throat in the shirt's V, under the head's neck, its own shift on top -
+        //  the skin mask's green, Tools/hero_throat_mask.py; per man from HeroHeads' render match, CharacterHeads)
+        [HideInInspector] _NeckToneShift("Throat tone shift (CharacterHeads, per man)", Color) = (1, 1, 1, 1)
+        [HideInInspector] _ThroatMask("The mask's green is the throat (HeroOutfit, the hero sheets only)", Float) = 0
 
         // SRP batching compatibility for Clear Coat (Not used in Lit)
         [HideInInspector] _ClearCoatMask("_ClearCoatMask", Float) = 0.0
@@ -301,6 +305,11 @@ Shader "Benghazi/CharacterSkin"
             #endif
                 half skin = CharacterSkinMask(surfaceData.albedo, input.uv);
                 surfaceData.albedo = lerp(surfaceData.albedo, saturate(surfaceData.albedo * _SkinToneShift.rgb), skin);
+                if (_SkinMaskMode > 1.5 && _ThroatMask > 0.5)
+                {
+                    half throat = SAMPLE_TEXTURE2D(_SkinMaskMap, sampler_BaseMap, input.uv).g;
+                    surfaceData.albedo = lerp(surfaceData.albedo, saturate(surfaceData.albedo * _NeckToneShift.rgb), throat);
+                }
                 half hair =(1.0h - skin) * (1.0h - smoothstep(0.03h, 0.10h, max(surfaceData.albedo.r, max(surfaceData.albedo.g, surfaceData.albedo.b))));
                 // (LookProbe: what is skin, white, unlit - a mask or a shemagh is told from a face by its texture, not by the light on it)
                 if (_SkinDebug > 0.5h)

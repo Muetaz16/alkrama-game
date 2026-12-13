@@ -35,12 +35,13 @@ public static class HeroRoster
 
     // Player pre-mission deployment choices
     public static int PrimaryWeapon = 0;                          // 0 = AK-47, 1 = SVD Dragunov, 3 = PKM, 4 = RPG-7
-    public static int PkmOptic = 0;                               // the machine gun's sight: 0 iron sights, 1 holographic sight, 2 red-dot sight, 3 the 4x sight (the M249 only)
+    public static int PkmOptic = 0;                               // the machine gun's sight: 0 iron sights, 1 holographic sight, 2 red-dot sight, 3 4x prismatic (all 5 GPMGs)
     // THE STRICT RULE OF WHAT ONE MAN CARRIES (README 8a): a machine gun, ONE second weapon, ONE kind of grenade, a knife.
     //   machine gun + assault rifle | machine gun + RPG-7 with four rounds | machine gun + sniper rifle
-    public static int MachineGun = 0;                             // 0 = PKM, 1 = M249 SAW (PkmOptic is the sight on whichever it is)
+    public static int MachineGun = 0;                             // 0 = PKM, 1 = M249 SAW, 2 = HK MG5, 3 = M240B, 4 = PKP Pecheneg
     public static int SecondWeapon = 0;                           // 0 = AK-47, 1 = RPG-7 with four rounds, 2 = SVD Dragunov
-    public static int Rifle = 0;                                  // the assault rifle he takes: 0 = AK-47, 1 = AK-74, 2 = FAL (each when its model is installed: GunFactory.RifleInstalled)
+    public static int Rifle = 0;                                  // the assault rifle he takes: 0 = AK-47, 1 = AK-74, 2 = AK-12, 3 = AK-103 black, 4 = AK-103 green (each when its model is installed: GunFactory.RifleInstalled)
+    public static int RifleStock = 0;                             // the stock on a rifle of the arsenal (1-4): 0 its own, 1 EVO, 2 tactical, 3 wire folder, 4 triangle folder (GunFactoryAk)
     public static int RifleCamo = 0;                              // the AK-74's, FAL's or G36's finish: 0 black polymer, 1 Saiqa desert, 2 woodland, 3 three-colour desert, 4 desert earth (GunCamo)
     public static int SvdCamo = 0, MgCamo = 0;                    // the SVD's and the machine gun's: 0 their own finish, then the same four
     public static bool RifleCamoFull = false;
@@ -92,7 +93,7 @@ public static class HeroRoster
     static void ResetStatics()
     {
         All = null; SelectedSquad.Clear();
-        PrimaryWeapon = 0; MachineGun = 0; SecondWeapon = 0; Rifle = 0; RifleCamo = 0; SvdCamo = 0; MgCamo = 0; RifleCamoFull = false; MgCamoFull = false; SvdCamoFull = false; RifleOptic = 0; RifleSuppressed = false; RifleSide = 0; SvdSuppressed = false; Grenade = 0; PkmOptic = 0; TacticalEquipment = 0; StartTimeOfDay = 0; Mode = MissionMode.VerticalSlice;
+        PrimaryWeapon = 0; MachineGun = 0; SecondWeapon = 0; Rifle = 0; RifleStock = 0; RifleCamo = 0; SvdCamo = 0; MgCamo = 0; RifleCamoFull = false; MgCamoFull = false; SvdCamoFull = false; RifleOptic = 0; RifleSuppressed = false; RifleSide = 0; SvdSuppressed = false; Grenade = 0; PkmOptic = 0; TacticalEquipment = 0; StartTimeOfDay = 0; Mode = MissionMode.VerticalSlice;
     }
 
     public static void EnsureLoaded()

@@ -31,6 +31,8 @@ public static class CharacterPreview
     static WeaponController srcWc; static readonly System.Collections.Generic.Dictionary<Transform, Transform> map = new();
     static readonly Transform[][] arm = { new Transform[4], new Transform[4] };              // shoulder, upper arm, forearm, hand; left then right
     static readonly Transform[][,] finger = { new Transform[5, 3], new Transform[5, 3] };
+    static Transform spineB, chestB, upperChestB, neckB, headB;
+    static TacticalBreath.Sample liveBreath;
     static readonly System.Collections.Generic.List<(Transform t, Quaternion rest)> chain = new(), trunk = new();
     static readonly System.Collections.Generic.List<Transform> loose = new(); static Vector3[] loosePos; static Quaternion[] looseRot;
     public static string EaseInfo = "";
@@ -53,8 +55,13 @@ public static class CharacterPreview
             // collarbones and chest as he holds a rifle in the stage, rolled forward, and only the arm below was stood at
             // ease. The collarbones and the chest go back to the rest pose too, and are then squared: see AtEase)
             if (arm[s][0] && idx.TryGetValue(arm[s][0], out int ci) && arm[s][0].parent && idx.TryGetValue(arm[s][0].parent, out int cpi)) trunk.Add((arm[s][0], (bind[cpi] * bind[ci].inverse).rotation));
-            if (s == 0) foreach (var hb in new[] { HumanBodyBones.Chest, HumanBodyBones.UpperChest })
-            { var tb = B(hb); if (tb && idx.TryGetValue(tb, out int ti) && tb.parent && idx.TryGetValue(tb.parent, out int tpi)) trunk.Add((tb, (bind[tpi] * bind[ti].inverse).rotation)); }
+            if (s == 0)
+            {
+                spineB = B(HumanBodyBones.Spine); chestB = B(HumanBodyBones.Chest); upperChestB = B(HumanBodyBones.UpperChest);
+                neckB = B(HumanBodyBones.Neck); headB = B(HumanBodyBones.Head);
+                foreach (var hb in new[] { HumanBodyBones.Spine, HumanBodyBones.Chest, HumanBodyBones.UpperChest, HumanBodyBones.Neck, HumanBodyBones.Head })
+                { var tb = B(hb); if (tb && idx.TryGetValue(tb, out int ti) && tb.parent && idx.TryGetValue(tb.parent, out int tpi)) trunk.Add((tb, (bind[tpi] * bind[ti].inverse).rotation)); }
+            }
             foreach (var t in arm[s][1].GetComponentsInChildren<Transform>(true))
             {
                 if (idx.TryGetValue(t, out int bi)) { if (t.parent && idx.TryGetValue(t.parent, out int pi)) chain.Add((t, (bind[pi] * bind[bi].inverse).rotation)); }
@@ -112,6 +119,14 @@ public static class CharacterPreview
                 for (int j = 0; j < 3; j++) if (fg[f, j]) fg[f, j].rotation = Quaternion.AngleAxis((j == 0 ? 10f : j == 1 ? 14f : 7f) * c * sgn, axis) * fg[f, j].rotation;
             }
         }
+        // Upright Special Forces cervical balance: neutralize Mixamo rest-pose neck forward lean
+        // while keeping the head & gaze dead-level (0 deg pitch) and bringing the nape cleanly to the back collar.
+        if (neckB) neckB.rotation = Quaternion.AngleAxis(-4.5f, R) * neckB.rotation;
+        if (headB) headB.rotation = Quaternion.AngleAxis(4.5f, R) * headB.rotation;
+        // Living tactical breathing, clavicle rise, subtle weight balance & calm watchful micro-glance on the preview hero
+        float gazeK = 1f - Mathf.SmoothStep(0f, 1f, zoom) * 0.72f;
+        liveBreath = TacticalBreath.Evaluate(Time.unscaledTime, seed: CharacterRoster.Selected * 1.37f, exertion: 0.08f, gazeScale: gazeK);
+        TacticalBreath.ApplyToUpperBody(man.transform, spineB, chestB, upperChestB, arm[0][0], arm[1][0], neckB, headB, in liveBreath, intensity: 1.0f, shoulderWeight: 1.0f);
         for (int i = 0; i < loose.Count; i++) if (loose[i]) loose[i].SetPositionAndRotation(loosePos[i], looseRot[i]);
     }
 
@@ -121,8 +136,16 @@ public static class CharacterPreview
     // the left hand under the handguard, the elbows down. Only the copy is posed; the gun keeps its own seat in the right
     // hand (the player's: the same grip as in the stage), and is laid with the hand. Off with ReadyWanted = false.
     public static bool ReadyWanted = true;
-    public static Vector3 ReadyButt = new(0.20f, 1.40f, 0.15f), ReadyDir = new(-0.18f, -0.70f, 0.69f);          // (owner, 11 Dec 2026: the low ready at 45 deg - the muzzle forward and down, a touch in; it lay across his chest to the left, and the aim's hold on the grip could not meet that without the wrist broken)
+    // (owner, 12 Dec 2026, with a photograph of a soldier at the ready: the gun lies ACROSS his chest at 40-45 deg, the butt
+    //  high on the right of his chest, the muzzle down to his left hip, close to the carrier - not out toward the lens, as
+    //  the forward low ready of 11 Dec had it, which the lens saw as a gun stood upright at his right side)
+    // Reference-locked to real soldier photo (Reference Image 7: ~45° diagonal across chest):
+    // Buttstock high on right pectoral/collarbone, right hand at mid-chest on pistol grip (ONLY index finger on trigger),
+    // left hand seated squarely underneath FORWARD wooden handguard / gas tube (or around G36 vertical foregrip)!
+    public static Vector3 ReadyButt = new(0.152f, 1.500f, 0.160f), ReadyDir = new(-0.67f, -0.71f, 0.19f);
     public static string ReadyInfo = "";
+    /// <summary>For the probes: the head the man on show wears, and how often it was put on him.</summary>
+    public static string CopyHead = ""; public static int HeadsPutOnCopy; static string headWant; static GameObject headMan;
     static Animator srcAnim; static Transform readyGun, readySrc, copySheath;
     // HIS SLINGS ON SHOW (owner, 10 Dec 2026: "the sling in the uniform's camo"; then "the slings on the man on show are
     // off"): the straps are drawn on the player's root as the stage poses him, so a copy of those meshes stood 5-10 cm off
@@ -136,10 +159,13 @@ public static class CharacterPreview
     }
     public static bool SlingsOnShow = true;
     public static int SlingsShownOnShow => slingMirror ? slingMirror.ShownHere : 0;
+    /// <summary>For the probes: how far the straps on the man on show are off him (Slings.Clearance).</summary>
+    public static string SlingClearanceOnShow => slingMirror ? slingMirror.Clearance() : "";
     static void FollowSlings(int heldSlot)
     {
         if (!slingMirror) return;
         if (!SlingsOnShow) { foreach (var r in slingMirror.GetComponentsInChildren<MeshRenderer>()) if (r.name.StartsWith("Sling ") && r.enabled) r.enabled = false; return; }
+        slingMirror.ReadyStrapOnly = readyGun;
         slingMirror.Tick();
     }
     static readonly Transform[] keepG = new Transform[5]; static readonly Vector3[] keepP = new Vector3[5]; static readonly Quaternion[] keepR = new Quaternion[5];
@@ -164,6 +190,32 @@ public static class CharacterPreview
         float sgn = plus >= minus ? 1f : -1f; float[] an = { a0, a1, a2 };
         for (int j = 0; j < 3; j++) if (fg[f, j]) fg[f, j].rotation = Quaternion.AngleAxis(an[j] * sgn, axis) * fg[f, j].rotation;
     }
+    static void StraightenFinger(Transform[,] fg, int f, Vector3 targetDir, float tipCurlDeg = 0f, Vector3 curlAxis = default, Vector3 curlPalm = default)
+    {
+        targetDir.Normalize();
+        for (int j = 0; j < 2; j++)
+        {
+            var b = fg[f, j];
+            var nxt = fg[f, j + 1];
+            if (!b || !nxt) continue;
+            Vector3 cur = (nxt.position - b.position);
+            if (cur.sqrMagnitude < 1e-7f) continue;
+            b.rotation = Quaternion.FromToRotation(cur.normalized, targetDir) * b.rotation;
+        }
+        if (fg[f, 2])
+        {
+            fg[f, 2].localRotation = Quaternion.Slerp(fg[f, 2].localRotation, Quaternion.identity, 0.85f);
+            if (tipCurlDeg > 1f && curlAxis.sqrMagnitude > 0.5f && fg[f, 1])
+            {
+                var before = fg[f, 2].rotation;
+                fg[f, 2].rotation = Quaternion.AngleAxis(tipCurlDeg, curlAxis) * before;
+                float pPlus = Vector3.Dot((fg[f, 2].rotation * Vector3.forward), curlPalm);
+                fg[f, 2].rotation = Quaternion.AngleAxis(-tipCurlDeg, curlAxis) * before;
+                float pMinus = Vector3.Dot((fg[f, 2].rotation * Vector3.forward), curlPalm);
+                fg[f, 2].rotation = Quaternion.AngleAxis(pPlus >= pMinus ? tipCurlDeg : -tipCurlDeg, curlAxis) * before;
+            }
+        }
+    }
     static void ReadyPose()
     {
         if (!readyGun.gameObject.activeSelf) readyGun.gameObject.SetActive(true);
@@ -178,19 +230,55 @@ public static class CharacterPreview
         int n0 = 0; for (int s = 0; s < 5; s++) { var sg = srcWc ? srcWc.GunFor(s) : null; if (sg && map.TryGetValue(sg, out var cg) && cg != readyGun && cg.IsChildOf(aR[3])) { keepG[n0] = cg; cg.GetPositionAndRotation(out keepP[n0], out keepR[n0]); n0++; } }
         BodyGear.MeasureLocal(readyGun, out var c, out var size);
         var sc = readyGun.lossyScale; float half = size.z * 0.5f / Mathf.Max(1e-4f, sc.z);
-        var dir = (R * ReadyDir.x + U * ReadyDir.y + F * ReadyDir.z).normalized; var upW = Vector3.ProjectOnPlane(U, dir).normalized;
+        // Heavy machine guns (PKM / M249) & long rifles (SVD) are carried lower & more horizontal across the lower chest/waist
+        // so the long buttstock rests cleanly at the right ribs and NEVER rises up in front of the hero's face!
+        bool isG36Top = srcWc && srcWc.current == 0 && GunFactory.G36;
+        // Only slot 1 (SVD sniper) and slot 4 (Heavy GPMGs) use low-heavy carriage; slot 0 assault rifles (AK-47, AK-74, FAL, G36)
+        // ALWAYS use the crisp high diagonal low-ready pose so the left hand reaches the forward gas tube/handguard/foregrip at 0.0 cm!
+        bool longHeavy = srcWc && srcWc.current != 0;
+        Vector3 useButt = isG36Top
+            ? new Vector3(0.155f, 1.502f, 0.158f) // G36 carried cleanly on right chest at ~43° so black vertical foregrip sits DEAD-CENTER in left fist!
+            : longHeavy
+                ? new Vector3(0.135f, 1.275f, 0.148f) // Heavy GPMGs / SVD carried low & close to carrier so they NEVER clip face macro camera!
+                : ReadyButt;
+        Vector3 useDir = isG36Top
+            ? new Vector3(-0.71f, -0.68f, 0.19f)
+            : longHeavy
+                ? new Vector3(-0.55f, -0.81f, 0.18f)
+                : ReadyDir;
+        // Organic breathing & weight-shift coupling: held weapon rides smoothly on the expanding chest & settles with soft inertia
+        float massK = longHeavy ? 0.72f : 1.0f;
+        useButt += new Vector3(
+            liveBreath.weightX * 0.0038f,
+            liveBreath.chest * 0.0092f * massK + liveBreath.gearLagLift * 0.55f,
+            liveBreath.chest * 0.0044f * massK);
+        var dir = (R * useDir.x + U * useDir.y + F * useDir.z).normalized;
+        var breathTilt = Quaternion.AngleAxis(liveBreath.gearLagPitch * 0.65f * massK, R)
+                       * Quaternion.AngleAxis(liveBreath.gearLagRoll * 0.55f * massK, U)
+                       * Quaternion.AngleAxis(liveBreath.gearLagRoll * 0.35f * massK, F);
+        dir = (breathTilt * dir).normalized;
+        // its left side to his chest, its right side to the lens, the magazine down and a little to his right (the photograph)
+        var upW = Vector3.ProjectOnPlane(Vector3.Cross(dir, F), dir).normalized; if (Vector3.Dot(upW, U) < 0f) upW = -upW;
         var gRot = Quaternion.LookRotation(dir, upW);
-        var buttW = Pt(ReadyButt);
+        var buttW = Pt(useButt);
         var gPos = buttW - gRot * Vector3.Scale(c - new Vector3(0, 0, half), sc);
         var gM = Matrix4x4.TRS(gPos, gRot, sc); var hM = gM * rel.inverse;
         Vector3 hPos = hM.GetColumn(3); var hRot = hM.rotation;
+        // Cap upward slide to 8 cm max so long buttstocks never slide up across the hero's chin or face!
+        float armR = Vector3.Distance(aR[1].position, aR[2].position) + Vector3.Distance(aR[2].position, aR[3].position);
+        float over = Vector3.Distance(aR[1].position, hPos) - armR * 0.95f; ReadyShift = 0f;
+        for (int it = 0; it < 20 && over > 0f && ReadyShift < 0.08f; it++)
+        {
+            var step = -dir * Mathf.Min(over, 0.008f); gPos += step; hPos += step; ReadyShift += step.magnitude;
+            over = Vector3.Distance(aR[1].position, hPos) - armR * 0.95f;
+        }
         // (owner, 11 Dec 2026: "the right hand closed on the pistol grip": the wrist was bent 117 deg off the forearm.) The hand's
         // turn is the player's own hold on the grip (rel: 23 deg at his wrist in the game), but the gun at the low ready is turned
         // otherwise to his body than at his aim, and the hand turned with it: the forearm in its line would have needed an elbow
         // 54 cm from a shoulder whose upper arm is 24. Now: the elbow on the circle the arm's two lengths allow, the one nearest
         // the hand's own line and low by the ribs; and gun and hand turned together about the grip, as far as is needed to
         // bring the wrist within 15 deg of that forearm (the gun keeps the hold, its line moves the least it must)
-        Vector3 poleR = R * 0.55f - U * 1.0f - F * 0.35f; var kR = finger[1][2, 0]; WristDiag = "";
+        Vector3 poleR = R * 0.18f - U * 1.0f - F * 0.35f; var kR = finger[1][2, 0]; WristDiag = "";
         if (kR)
         {
             Vector3 S = aR[1].position; float l1 = Vector3.Distance(S, aR[2].position), l2 = Vector3.Distance(aR[2].position, aR[3].position);
@@ -198,61 +286,194 @@ public static class CharacterPreview
             float d = Mathf.Clamp(Vector3.Distance(S, hPos), Mathf.Abs(l1 - l2) + 1e-3f, l1 + l2 - 1e-3f); var nn = (hPos - S).normalized;
             float x = (l1 * l1 - l2 * l2 + d * d) / (2f * d); float rr = Mathf.Sqrt(Mathf.Max(0f, l1 * l1 - x * x)); var cc = S + nn * x;
             var want = hPos - axW * l2;
-            Vector3 best = Vector3.zero; float bestS = float.MaxValue;
+            Vector3 best = Vector3.zero; float bestCost = float.MaxValue, bestAng = float.MaxValue;
             for (int k = 0; k < 72; k++)
             {
                 var u0 = Vector3.ProjectOnPlane(U, nn).normalized; var u = Quaternion.AngleAxis(k * 5f, nn) * (-u0);
-                var e = cc + u * rr; if (Vector3.Dot(e - S, U) > -0.06f) continue;          // (the elbow kept down by his side)
+                var e = cc + u * rr;
+                float drop = Vector3.Dot(e - S, U);
+                if (drop > -0.17f) continue;          // keep right elbow firmly tucked low beside ribs (zero horizontal chicken-wing!)
+                float outR = Mathf.Max(0f, Vector3.Dot(e - S, R) - 0.008f);
+                float fwdF = Mathf.Max(0f, Vector3.Dot(e - S, F) - 0.005f);
                 float ang = Vector3.Angle(axW, (hPos - e).normalized);
-                if (ang < bestS) { bestS = ang; best = e; }
+                float cost = ang + outR * 620f + fwdF * 150f;
+                if (cost < bestCost) { bestCost = cost; bestAng = ang; best = e; }
             }
-            if (bestS < float.MaxValue)
+            if (bestCost < float.MaxValue)
             {
-                var aStar = (hPos - best).normalized; float turn = Mathf.Clamp(bestS - 15f, 0f, 20f);          // (20 deg at most: the gun's line is the pose)
+                var aStar = (hPos - best).normalized; float turn = Mathf.Clamp(bestAng - 15f, 0f, 20f);
                 if (turn > 0f) { var q = Quaternion.AngleAxis(turn, Vector3.Cross(axW, aStar).normalized); hRot = q * hRot; }
                 poleR = best - S;
                 var sEl = srcAnim.GetBoneTransform(HumanBodyBones.RightLowerArm); var sK = srcAnim.GetBoneTransform(HumanBodyBones.RightMiddleProximal);
-                WristDiag = $"player's own wrist {Bend(sEl, sHand, sK):F0} deg; the hand's line {bestS:F0} deg off the nearest forearm, gun and hand turned {turn:F0} deg about the grip; the elbow {Vector3.Dot(best - S, U) * 100f:F0} cm under the shoulder";
+                WristDiag = $"player's own wrist {Bend(sEl, sHand, sK):F0} deg; the hand's line {bestAng:F0} deg off the nearest forearm, gun and hand turned {turn:F0} deg about the grip; the elbow {Vector3.Dot(best - S, U) * 100f:F0} cm under the shoulder, {Vector3.Dot(best - S, R) * 100f:F0} cm out";
                 ReadyRoll = turn;
             }
         }
         TwoBone(aR[1], aR[2], aR[3], hPos, poleR);
         aR[3].rotation = hRot;
         var g = aR[3].localToWorldMatrix * rel; readyGun.SetPositionAndRotation(g.GetColumn(3), g.rotation);
-        // the support hand: the wrist under the handguard at the gun's own mark, palm up against it, the fingers round its right side
-        var gl = GunFactory.Find(readyGun, "GripL"); var gr = readyGun.rotation;
+        var gr = readyGun.rotation;
         Vector3 gU = gr * Vector3.up, gRt = gr * Vector3.right, gF = gr * Vector3.forward;
-        var mark = gl ? gl.position : readyGun.position + gF * 0.3f;
-        var wrist = mark - gU * 0.045f - gRt * 0.012f - gF * 0.02f;
-        // out of his reach: the hand comes back along the handguard toward the receiver, up to 12 cm, the arm never locked
-        float reach = Vector3.Distance(aL[1].position, aL[2].position) + Vector3.Distance(aL[2].position, aL[3].position); int back = 0;
-        while (back < 12 && Vector3.Distance(aL[1].position, wrist) > reach * 0.94f) { wrist -= gF * 0.01f; back++; }
-        TwoBone(aL[1], aL[2], aL[3], wrist, -R * 0.45f - U * 1.0f - F * 0.15f);
+
+        // Seat right (firing) hand flush around the pistol grip tang (eliminates any backward gap behind the wooden/polymer grip!)
+        var gripRNode = GunFactory.Find(readyGun, "GripR");
+        Vector3 gripSeatShift = gripRNode
+            ? (gripRNode.position - readyGun.TransformPoint(new Vector3(0f, -0.048f, -0.008f))) * 0.55f + gF * 0.026f
+            : (gF * 0.030f + gU * 0.006f);
+        Vector3 hPosSeated = hPos + gripSeatShift;
+        TwoBone(aR[1], aR[2], aR[3], hPosSeated, poleR);
+        aR[3].rotation = hRot;
+        // Keep weapon firmly anchored at its reference diagonal pose while the firing palm hugs the grip
+        readyGun.SetPositionAndRotation(g.GetColumn(3), g.rotation);
+
+        // Support (left) hand:
+        //  - If weapon has a vertical foregrip (GripFore / Foregrip or G36): find its exact 3D center and wrap tightly around it!
+        //  - Otherwise (AK-47 / AK-74 / FAL / SVD / all 5 GPMGs): grip FORWARD beneath the gas tube / wooden handguard
+        //    (at z ~ +0.34m on AK, well AHEAD of the curved magazine at z ~ 0.18m — NEVER on the magazine or receiver!)
+        var gFore = GunFactory.Find(readyGun, "GripFore") ?? GunFactory.Find(readyGun, "foregrip") ?? GunFactory.Find(readyGun, "Foregrip");
+        bool isG36Rifle = srcWc && srcWc.current == 0 && GunFactory.G36;
+        bool hasForegrip = (gFore && gFore.gameObject.activeInHierarchy) || isG36Rifle;
+        var gl = (gFore && gFore.gameObject.activeInHierarchy) ? gFore : GunFactory.Find(readyGun, "GripL");
+        Vector3 mark;
+        if (gFore && gFore.gameObject.activeInHierarchy)
+            mark = gFore.position;
+        else if (isG36Rifle)
+        {
+            // Measure the actual black vertical foregrip cluster on the G36 mesh (lowest vertices ahead of the magazine!)
+            Vector3 fgLocal = new Vector3(0f, -0.072f, 0.44f);
+            float minY = 9f; Vector3 acc = Vector3.zero; int cnt = 0;
+            var toGun = readyGun.worldToLocalMatrix;
+            foreach (var mf in readyGun.GetComponentsInChildren<MeshFilter>(false))
+            {
+                var mm = mf.sharedMesh; if (!mm || !mm.isReadable) continue;
+                var m2g = toGun * mf.transform.localToWorldMatrix;
+                foreach (var vv in mm.vertices)
+                {
+                    var lp = m2g.MultiplyPoint3x4(vv);
+                    if (lp.z > 0.22f && lp.z < 0.68f && Mathf.Abs(lp.x) < 0.045f && lp.y < minY) minY = lp.y;
+                }
+            }
+            if (minY < -0.03f)
+            {
+                foreach (var mf in readyGun.GetComponentsInChildren<MeshFilter>(false))
+                {
+                    var mm = mf.sharedMesh; if (!mm || !mm.isReadable) continue;
+                    var m2g = toGun * mf.transform.localToWorldMatrix;
+                    foreach (var vv in mm.vertices)
+                    {
+                        var lp = m2g.MultiplyPoint3x4(vv);
+                        if (lp.z > 0.22f && lp.z < 0.68f && Mathf.Abs(lp.x) < 0.045f && lp.y < minY + 0.075f)
+                        { acc += lp; cnt++; }
+                    }
+                }
+                if (cnt > 4) fgLocal = acc / cnt + new Vector3(0f, 0.022f, 0f);
+            }
+            mark = readyGun.TransformPoint(fgLocal);
+        }
+        else if (srcWc && srcWc.current == 0)
+        {
+            // Assault/battle rifles without foregrip (AK-47 / AK-74 / FAL): center of forward wooden handguard / gas tube!
+            Vector3 hgLocal = new Vector3(0f, 0.006f, 0.345f);
+            if (gl)
+            {
+                var glL = readyGun.InverseTransformPoint(gl.position);
+                hgLocal = new Vector3(0f, Mathf.Max(glL.y, 0.004f), Mathf.Max(glL.z, 0.345f));
+            }
+            mark = readyGun.TransformPoint(hgLocal);
+        }
+        else if (gl)
+            mark = gl.position;
+        else
+            mark = readyGun.TransformPoint(new Vector3(0f, 0.006f, 0.345f));
+
+        // Exact biomechanically-aligned wrist & palm target for vertical foregrip vs forward gas-tube/handguard!
+        var palmW = hasForegrip
+            ? (gF * 0.72f - gRt * 0.68f).normalized      // palm hugs vertical foregrip; Cross(palmW, alongW) == +gU (index top, pinky bottom!)
+            : (gU * 0.90f - gRt * 0.42f).normalized;     // palm cups directly underneath wooden handguard / gas tube!
+        var alongW = hasForegrip
+            ? Vector3.ProjectOnPlane(gF * 0.68f + gRt * 0.72f, palmW).normalized
+            : Vector3.ProjectOnPlane(gRt * 0.42f + gF * 0.90f, palmW).normalized;
+
+        var wrist = hasForegrip
+            ? mark - alongW * 0.048f - palmW * 0.022f
+            : mark - gU * 0.032f - gRt * 0.014f - gF * 0.026f;
+
+        // Gentle natural left-clavicle reach assist (up to 14 deg) so left arm reaches forward handguard/foregrip comfortably
+        float reach = Vector3.Distance(aL[1].position, aL[2].position) + Vector3.Distance(aL[2].position, aL[3].position);
+        if (aL[0] && Vector3.Distance(aL[1].position, wrist) > reach * 0.86f)
+        {
+            var c2s = aL[1].position - aL[0].position;
+            var toW = (wrist - aL[0].position).normalized;
+            var clavRot = Quaternion.FromToRotation(c2s.normalized, Vector3.RotateTowards(c2s.normalized, toW, 14f * Mathf.Deg2Rad, 0f));
+            aL[0].rotation = clavRot * aL[0].rotation;
+        }
+        int back = 0;
+        while (back < 3 && Vector3.Distance(aL[1].position, wrist) > reach * 0.97f) { wrist -= gF * 0.01f; back++; }
+        TwoBone(aL[1], aL[2], aL[3], wrist, -R * 0.16f - U * 1.0f - F * 0.22f);
         var fL = finger[0]; var fR = finger[1];
         if (fL[1, 0] && fL[4, 0] && fL[2, 0])
         {
             Vector3 along0 = (fL[2, 0].position - aL[3].position).normalized, axis0 = (fL[1, 0].position - fL[4, 0].position).normalized;
             var palm0 = -Vector3.Cross(along0, axis0).normalized;
-            var palmW = (gU * 0.85f - gRt * 0.35f).normalized; var alongW = Vector3.ProjectOnPlane(gRt * 0.75f + gF * 0.65f, palmW).normalized;
             aL[3].rotation = Quaternion.LookRotation(alongW, palmW) * Quaternion.Inverse(Quaternion.LookRotation(along0, palm0)) * aL[3].rotation;
-            Vector3 axis = (fL[1, 0].position - fL[4, 0].position).normalized, along = (fL[2, 0].position - aL[3].position).normalized; var palm = -Vector3.Cross(along, axis).normalized;
-            for (int f = 1; f < 5; f++) Curl(fL, 0, f, axis, palm, 32f + f * 3f, 58f + f * 4f, 30f);
-            Curl(fL, 0, 0, axis, palm, 8f, 10f, 6f);
+            Vector3 axis = (fL[1, 0].position - fL[4, 0].position).normalized, along = (fL[2, 0].position - aL[3].position).normalized;
+            // Ensure curl direction ALWAYS bends INWARD toward the weapon surface (palmW), NEVER outward into empty air!
+            var palmIn = Vector3.Cross(along, axis).normalized;
+            if (Vector3.Dot(palmIn, palmW) < 0f) palmIn = -palmIn;
+            if (hasForegrip)
+                for (int f = 1; f < 5; f++) Curl(fL, 0, f, axis, palmIn, 66f + f * 2f, 92f + f * 2f, 52f);
+            else
+                for (int f = 1; f < 5; f++) Curl(fL, 0, f, axis, palmIn, 56f + f * 3f, 84f + f * 3f, 48f);
+            // Left thumb: wrap snugly INWARD along the top/chest side of the gas tube or vertical foregrip (ZERO sticking-out thumb!)
+            if (fL[0, 0])
+            {
+                Vector3 thumbLTarget = hasForegrip
+                    ? mark + gU * 0.026f - gRt * 0.022f - gF * 0.012f
+                    : mark + gU * 0.024f - gRt * 0.018f + gF * 0.048f;
+                Vector3 toThumbL = (thumbLTarget - fL[0, 0].position).normalized;
+                StraightenFinger(fL, 0, toThumbL, 20f, Vector3.Cross(palmIn, along).normalized, palmIn);
+            }
         }
         if (fR[1, 0] && fR[4, 0] && fR[2, 0])
         {
             Vector3 axis = (fR[1, 0].position - fR[4, 0].position).normalized, along = (fR[2, 0].position - aR[3].position).normalized; var palm = Vector3.Cross(along, axis).normalized;
-            Curl(fR, 1, 1, axis, palm, -9f, -13f, -6f);                     // the index straight along the receiver, off the trigger
-            for (int f = 2; f < 5; f++) Curl(fR, 1, f, axis, palm, 52f + f * 3f, 80f, 42f);
-            Curl(fR, 1, 0, axis, palm, 14f, 18f, 10f);
+            // Firing Hand Rule: ONLY the right index finger extends forward onto the trigger (tip cleanly resting on trigger);
+            // middle, ring, and little fingers wrap tightly around the pistol grip; thumb locks smoothly over upper backstrap!
+            Vector3 trigLocal = gripRNode
+                ? (readyGun.InverseTransformPoint(gripRNode.position) + new Vector3(0f, 0.048f, 0.068f))
+                : new Vector3(0f, -0.018f, 0.052f);
+            Vector3 trigW = readyGun.TransformPoint(trigLocal);
+            Vector3 toTrig = (trigW - fR[1, 0].position).normalized;
+            StraightenFinger(fR, 1, toTrig, 26f, axis, palm);
+            for (int f = 2; f < 5; f++) Curl(fR, 1, f, axis, palm, 66f + f * 2f, 94f, 52f);
+            if (fR[0, 0])
+            {
+                Vector3 thumbRTarget = gripRNode
+                    ? gripRNode.position + gU * 0.030f - gRt * 0.022f + gF * 0.028f
+                    : readyGun.TransformPoint(new Vector3(-0.022f, -0.020f, 0.024f));
+                Vector3 toThumbR = (thumbRTarget - fR[0, 0].position).normalized;
+                StraightenFinger(fR, 0, toThumbR, 18f, Vector3.Cross(palm, along).normalized, palm);
+            }
         }
-        for (int i = 0; i < n0; i++) keepG[i].SetPositionAndRotation(keepP[i], keepR[i]);
+        // Back-slung secondary weapons follow the breathing chest & exhibit subtle damped inertial settle
+        Vector3 pivotBack = chestB ? chestB.position : mt.position + U * 1.32f;
+        Quaternion backSway = Quaternion.AngleAxis(liveBreath.gearLagPitch * 0.85f, R)
+                            * Quaternion.AngleAxis(liveBreath.gearLagRoll * 0.80f, F);
+        Vector3 backLift = U * (liveBreath.chest * 0.0052f + liveBreath.gearLagLift * 0.65f)
+                         + R * (liveBreath.weightX * 0.0022f);
+        for (int i = 0; i < n0; i++)
+        {
+            if (!keepG[i]) continue;
+            Vector3 pOut = pivotBack + backSway * (keepP[i] - pivotBack) + backLift;
+            Quaternion rOut = backSway * keepR[i];
+            keepG[i].SetPositionAndRotation(pOut, rOut);
+        }
         SeatCopyKnife();
         WristBendR = Bend(aR[2], aR[3], fR[2, 0]); WristBendL = Bend(aL[2], aL[3], fL[2, 0]);
-        var lw = aL[3].position; ReadyInfo = $"root right . shoulders {Vector3.Dot(mt.right, R):F2}, slid back {back} cm; " + $"butt at {ReadyButt}, the gun {Vector3.Angle(dir, Vector3.ProjectOnPlane(dir, U)):F0} deg down; right hand {Vector3.Distance(aR[3].position, hPos) * 100f:F1} cm from its seat, left wrist {Vector3.Distance(lw, wrist) * 100f:F1} cm from the handguard, mark {(gl ? "found" : "none")}";
+        var lw = aL[3].position; ReadyInfo = $"root right . shoulders {Vector3.Dot(mt.right, R):F2}, slid back {back} cm, gun drawn up {ReadyShift * 100f:F0} cm; " + $"butt at {ReadyButt}, the gun {Vector3.Angle(dir, Vector3.ProjectOnPlane(dir, U)):F0} deg down; right hand {Vector3.Distance(aR[3].position, hPos) * 100f:F1} cm from its seat, left wrist {Vector3.Distance(lw, wrist) * 100f:F1} cm from the handguard, mark {(gl ? "found" : "none")}";
     }
     /// <summary>For the probes: how far each wrist is bent off the forearm's line at the ready (degrees).</summary>
-    public static float WristBendR, WristBendL, ReadyRoll; public static string WristDiag = "";
+    public static float WristBendR, WristBendL, ReadyRoll, ReadyShift; public static string WristDiag = "";
     static float Bend(Transform elbow, Transform wrist, Transform knuckle) => elbow && wrist && knuckle ? Vector3.Angle(wrist.position - elbow.position, knuckle.position - wrist.position) : -1f;
     static readonly MaterialPropertyBlock twinBlock = new();
     static void TwoBone(Transform a, Transform b, Transform c, Vector3 target, Vector3 pole)
@@ -283,9 +504,11 @@ public static class CharacterPreview
             // standing on his feet at rest: the animator's own parameters, which the player's scripts would have set
             if (Mirrors && cam && cam.enabled)
             {
-                // the long gun in his hands is carried at the ready (ReadyPose); the knife or the launcher in them is left out
-                Transform heldNow = null; int cur = srcWc ? srcWc.current : -1;
-                var hf = srcWc ? srcWc.GunFor(cur == 3 ? 4 : cur == 4 ? 3 : cur) : null; if (hf) map.TryGetValue(hf, out heldNow);
+                // Hold the weapon currently seated in the player's hand (ApplyLoadout ensures StartWeapon is held in menu!)
+                Transform heldNow = null;
+                int cur = srcWc ? srcWc.current : -1;
+                int heldSlot = cur == 3 ? 4 : cur == 4 ? 3 : cur;
+                var hf = srcWc ? srcWc.GunFor(heldSlot) : null; if (hf) map.TryGetValue(hf, out heldNow);
                 bool ready = ReadyWanted && heldNow && hf && (cur == 0 || cur == 1 || cur == 3) && hf.childCount > 0;
                 if (ready) { readyGun = heldNow; readySrc = hf; heldNow = null; } else readyGun = null;
                 for (int i = 1; i < from.Length; i++)
@@ -296,11 +519,40 @@ public static class CharacterPreview
                     if (t.localScale != f.localScale) t.localScale = f.localScale;
                     if (t.gameObject.activeSelf != f.gameObject.activeSelf && !(t.GetComponent<ParticleSystem>())) t.gameObject.SetActive(f.gameObject.activeSelf);
                 }
-                for (int i = 0; i < rFrom.Length; i++) if (rFrom[i] && rTo[i] && rTo[i].enabled != rFrom[i].enabled) rTo[i].enabled = rFrom[i].enabled;
+                // Strictly hide any gun on the preview copy that is NOT in the player's selected loadout!
+                if (srcWc && !HeroRoster.Unrestricted)
+                {
+                    for (int s = 0; s < 5; s++)
+                    {
+                        if (s == 2) continue;
+                        var sg = srcWc.GunFor(s);
+                        if (sg && map.TryGetValue(sg, out var cg) && !HeroRoster.Carries(BodyGear.WeaponOf(s)))
+                            if (cg.gameObject.activeSelf) cg.gameObject.SetActive(false);
+                    }
+                }
+                for (int i = 0; i < rFrom.Length; i++)
+                {
+                    if (!rFrom[i] || !rTo[i]) continue;
+                    bool wantEn = rTo[i].name == "HeroLongCuffs" ? (rolledOn == 0 && rFrom[i].enabled) : rFrom[i].enabled;
+                    if (rTo[i].enabled != wantEn) rTo[i].enabled = wantEn;
+                }
                 // (owner, 11 Dec 2026, the heads-and-collar brief, Ahmed's picture: a pale triangle of skin in his shirt's V, pale
                 //  forearms under his dark face. His tone is the body renderer's property block (CharacterHeads.Wear), and a copy
                 //  made with Instantiate does not carry a property block: the man on show had the sheet's own pale skin everywhere
                 //  but his own head. Each skinned renderer of the copy now takes its player twin's block - his tone with it)
+                // (owner, 12 Dec 2026, the Bazaza brief: "the old hero's dark-haired head still shows when Bazaza is chosen". The copy
+                //  is made once, with whatever head the player had then - often none yet, his body's own head showing - and a hero
+                //  chosen afterwards went onto the player, never onto the copy. Now every frame both wear the chosen man's head:
+                //  the player's first (his body's tone with it, taken below), then the copy the same)
+                // (only when the choice or the copy is new: another head put on him on purpose - the legends' parade - stays)
+                var want = CharacterRoster.Current.head;
+                if (want != headWant || man != headMan)
+                {
+                    headWant = want; headMan = man;
+                    if (srcAnim && CharacterHeads.Worn(srcAnim.gameObject) != want) CharacterHeads.Wear(srcAnim.gameObject, want);
+                    if (CharacterHeads.Worn(man) != want) { CharacterHeads.Wear(man, want); HeadsPutOnCopy++; }
+                }
+                CopyHead = CharacterHeads.Worn(man);
                 for (int i = 0; i < rFrom.Length; i++) if (rFrom[i] is SkinnedMeshRenderer && rTo[i]) { rFrom[i].GetPropertyBlock(twinBlock); rTo[i].SetPropertyBlock(twinBlock); }
                 AtEase();
                 if (readyGun) ReadyPose(); else SeatCopyKnife();
@@ -337,7 +589,8 @@ public static class CharacterPreview
         // it - 1200 x 1920, the picture's own size on a 1440p screen - and as it was on a phone or a small card (the brief asked
         // 2000 x 3200 with 8 x MSAA: 200 MB for one picture in a menu; this is 37)
         bool fine = !Application.isMobilePlatform && SystemInfo.graphicsMemorySize >= 3000;
-        rt = new RenderTexture(fine ? 1200 : 800, fine ? 1920 : 1280, 24, RenderTextureFormat.ARGB32) { name = "Character preview", antiAliasing = 4 };
+        // Crisp 2K portrait resolution (1280 x 2048) on desktop GPUs
+        rt = new RenderTexture(fine ? 1280 : 800, fine ? 2048 : 1280, 24, RenderTextureFormat.ARGB32) { name = "Character preview", antiAliasing = 4 };
         cam.targetTexture = rt;
         // NOTHING BEHIND HIM (owner, 11 Dec 2026, the cinema-polish brief: "the black square behind the player - make it
         // transparent, the city behind him"). The graded picture has no alpha to give - HDR in the pipeline's 32-bit buffer
@@ -525,6 +778,9 @@ public static class CharacterPreview
         kindOn = rolledOn = -1;
         if (Mirrors) BuildEase(an);
         CopySlings(pc.GetComponent<Slings>(), an.transform);
+        // Ensure the player holds their selected StartWeapon before mirroring!
+        if (srcWc && !HeroRoster.Unrestricted && srcWc.current != 2 && !HeroRoster.Carries(srcWc.current))
+            srcWc.ApplyLoadout();
         printOn = WeaponFingerprint;
         Info = $"copy of {an.name}: follows the player's pose {Mirrors} ({to.Length} of {from.Length} transforms), at ease: {EaseInfo}, {skinned} skinned, {rigid} rigid ({names.ToString().Trim()})";
         return true;
@@ -620,7 +876,7 @@ public static class CharacterPreview
         int key = pending[0]; pending.RemoveAt(0); int kind = key / 2; bool rolled = (key & 1) == 1;
         var t = new RenderTexture(320, 512, 24, RenderTextureFormat.ARGB32) { name = "Outfit " + key, antiAliasing = 4 };
         SoldierUniform.Dress(man, kind, rolled); kindOn = -1;
-        if (Mirrors) { AtEase(); if (readyGun) ReadyPose(); if (slingMirror && SlingsOnShow) slingMirror.Tick(); }
+        if (Mirrors) { AtEase(); if (readyGun) ReadyPose(); if (slingMirror && SlingsOnShow) { slingMirror.ReadyStrapOnly = readyGun; slingMirror.Tick(); } }
         var keepPos = cam.transform.localPosition; var keepRot = cam.transform.localRotation; var keepYaw = pivot ? pivot.localRotation : Quaternion.identity;
         if (pivot) pivot.localRotation = Quaternion.Euler(0, 12f, 0);
         float dist = WholeHalf / Mathf.Tan(Fov * 0.5f * Mathf.Deg2Rad);

@@ -1,0 +1,51 @@
+{
+ "name": "cat_b",
+ "kind": "cat",
+ "raw_tris": 2969312,
+ "tris": 4453,
+ "scale": 0.22523,
+ "shoulder": 0.272,
+ "nose_rump": 0.43,
+ "size": [
+  0.41,
+  0.427,
+  0.376
+ ],
+ "legs": {
+  "FL": 0.214,
+  "FR": 0.214,
+  "HL": 0.224,
+  "HR": 0.23
+ },
+ "dropped": 28,
+ "uv_fill": 0.469,
+ "takes": {
+  "Walk_Trot": {
+   "frames": 21,
+   "loop": true,
+   "speed": 0.413
+  },
+  "Panic_Run": {
+   "frames": 18,
+   "loop": true,
+   "speed": 5.196
+  },
+  "Idle_Look": {
+   "frames": 120,
+   "loop": true,
+   "speed": 0.0
+  },
+  "Idle_Sit": {
+   "frames": 120,
+   "loop": true,
+   "speed": 0.0,
+   "pitch": 35.0
+  },
+  "Startle": {
+   "frames": 10,
+   "loop": false,
+   "speed": 0.0
+  }
+ },
+ "bones": 23
+}

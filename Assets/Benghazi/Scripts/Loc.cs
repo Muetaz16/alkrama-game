@@ -21,24 +21,38 @@ public static class Loc
 
     public static string T(string ar, string en) => IsArabic ? ar : en;
 
-    public static string PkmName(int optic) => optic switch
-    {
-        1 => T("رشاش PKM · هولوغرافي", "PKM · HOLOGRAPHIC"),
-        2 => T("رشاش PKM · نقطة حمراء", "PKM · RED DOT"),
-        _ => T("رشاش PKM · بدون ناظور", "PKM · IRON SIGHTS")
-    };
+    public static string PkmName(int optic) => MgName(0, optic);
 
-    public static string MgName(int kind, int optic) => kind != 1 ? PkmName(optic) : optic switch
+    public static string MgName(int kind, int optic)
     {
-        1 => T("رشاش M249 · هولوغرافي", "M249 SAW · HOLOGRAPHIC"),
-        2 => T("رشاش M249 · نقطة حمراء", "M249 SAW · RED DOT"),
-        3 => T("رشاش M249 · ناظور 4×", "M249 SAW · 4x SIGHT"),
-        _ => T("رشاش M249 · بدون ناظور", "M249 SAW · IRON SIGHTS")
-    };
+        string baseAr = kind switch
+        {
+            1 => "رشاش M249",
+            2 => "رشاش HK MG5",
+            3 => "رشاش M240B",
+            4 => "رشاش PKP بيتشينيغ",
+            _ => "رشاش PKM"
+        };
+        string baseEn = kind switch
+        {
+            1 => "M249 SAW",
+            2 => "HK MG5",
+            3 => "M240B",
+            4 => "PKP PECHENEG",
+            _ => "PKM"
+        };
+        return optic switch
+        {
+            1 => T(baseAr + " · هولوغرافي", baseEn + " · HOLOGRAPHIC"),
+            2 => T(baseAr + " · نقطة حمراء", baseEn + " · RED DOT"),
+            3 => T(baseAr + " · ناظور 4×", baseEn + " · 4x SIGHT"),
+            _ => T(baseAr + " · بدون ناظور", baseEn + " · IRON SIGHTS")
+        };
+    }
 
     public static string WeaponName(int index, string fallback) => index switch
     {
-        0 => GunFactory.G36 ? T("بندقية G36", "G36 ASSAULT RIFLE") : GunFactory.Fal ? T("بندقية FN FAL", "FN FAL BATTLE RIFLE") : GunFactory.Ak74 ? T("بندقية AK-74", "AK-74 ASSAULT RIFLE") : T("بندقية AK-47", "AK-47 ASSAULT RIFLE"),
+        0 => GunFactory.Rifle == GunFactory.RifleAk74 ? T("بندقية AK-74", "AK-74 ASSAULT RIFLE") : GunFactory.Rifle == GunFactory.RifleAk12 ? T("بندقية AK-12", "AK-12 ASSAULT RIFLE") : GunFactory.Rifle >= GunFactory.RifleAk103B ? T("بندقية AK-103", "AK-103 ASSAULT RIFLE") : T("بندقية AK-47", "AK-47 ASSAULT RIFLE"),
         1 => HeroRoster.SvdSuppressed ? T("قناصة دراغونوف SVD · بكاتم صوت", "SVD DRAGUNOV · SUPPRESSED") : T("قناصة دراغونوف SVD", "SVD DRAGUNOV SNIPER RIFLE"),
         2 => T("سكين قتالي", "COMBAT KNIFE"),
         3 => MgName(HeroRoster.MachineGun, HeroRoster.PkmOptic),
@@ -76,10 +90,10 @@ public static class Loc
 
     public static string QualityName(int level) => level switch
     {
-        0 => T("منخفض", "LOW"),
-        1 => T("متوسط", "MEDIUM"),
-        2 => T("عالٍ (موصى به)", "HIGH (RECOMMENDED)"),
-        3 => T("فائق (سينمائي)", "ULTRA (CINEMATIC)"),
-        _ => T("عالٍ", "HIGH")
+        0 => T("الدنيا (HD)", "LOW (HD 720p)"),
+        1 => T("القياسية (FHD)", "STANDARD (FHD)"),
+        2 => T("العليا (2K)", "HIGH (2K)"),
+        3 => T("الفائقة (4K)", "ULTRA (4K)"),
+        _ => T("العليا (2K)", "HIGH (2K)")
     };
 }

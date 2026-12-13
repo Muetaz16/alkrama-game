@@ -126,7 +126,7 @@ public class ShoulderProbe : MonoBehaviour
         var smr = man.GetComponentsInChildren<SkinnedMeshRenderer>(true).FirstOrDefault(r => r.sharedMesh && r.sharedMesh.name.StartsWith("PlayerBodyHero"));
         if (!smr) { L(what + ": no hero body"); return; }
         var mesh = smr.sharedMesh; var baked = new Mesh(); smr.BakeMesh(baked, true);
-        var root = man.transform; var toMan = root.worldToLocalMatrix * Matrix4x4.TRS(smr.transform.position, smr.transform.rotation, Vector3.one);
+        var root = man.transform; var toMan = root.worldToLocalMatrix * smr.transform.localToWorldMatrix;   // (12 Dec 2026: BakeMesh(m, true) is in the renderer's local frame - row 186)
         var pv = baked.vertices; for (int i = 0; i < pv.Length; i++) pv[i] = toMan.MultiplyPoint3x4(pv[i]);
         Destroy(baked);
         var bones = smr.bones; string Bn(int b) { var n = b >= 0 && b < bones.Length && bones[b] ? bones[b].name : "?"; int c = n.LastIndexOf(':'); return c >= 0 ? n.Substring(c + 1) : n; }

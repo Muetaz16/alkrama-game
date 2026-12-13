@@ -23,7 +23,10 @@ public static partial class GunFactory
 {
     const float KitBoreY = 0.061f;
     // the end of the front sight block (the can starts past it) and the middle of the bare barrel (the clamp)
-    static (float sightEnd, float clampZ) KitFor(int rk) => rk == RifleFal ? (0.530f, 0.600f) : rk == RifleG36 ? (0.600f, 0.610f) : rk == RifleAk74 ? (0.600f, 0.520f) : (0.604f, 0.525f);
+    // (the arsenal, off each model: the AK-74's and the AK-103's front sight stands near the muzzle - the clamp on the bare
+    //  barrel behind it; the AK-12's stands on its gas block - the clamp on the barrel ahead of it)
+    static (float sightEnd, float clampZ) KitFor(int rk) => ArsenalRifle(rk) ? (AkInfo(rk).FrontSightV.z + 0.012f, AkInfo(rk).FrontSightV.z + (rk == RifleAk12 ? 0.055f : -0.065f))
+        : rk == RifleFal ? (0.530f, 0.600f) : rk == RifleG36 ? (0.600f, 0.610f) : (0.604f, 0.525f);
     static Material mLensLight;
 
     /// <summary>The suppressor and the barrel clamp with the laser and the light on a rifle (all off).</summary>

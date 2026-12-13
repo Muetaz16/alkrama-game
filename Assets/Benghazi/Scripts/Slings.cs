@@ -14,7 +14,7 @@ using UnityEngine;
 [DefaultExecutionOrder(610)]
 public class Slings : MonoBehaviour
 {
-    public const float Width = 0.036f, Margin = 0.016f;          // (3.6 cm: the heads-and-sling brief, 11 Dec 2026)
+    public const float Width = 0.036f, Margin = 0.009f;          // snug 9 mm webbing clearance on carrier & shoulders
     /// <summary>For the probes: the strap's section and its hardware.</summary>
     public static string LookInfo = "";
     public static int Shown { get; private set; }               // for the probes: straps drawn this frame
@@ -28,7 +28,7 @@ public class Slings : MonoBehaviour
     // strap is laid on the copy as it stands, at ease or at the ready, not on the player as the stage poses him.
     Slings src; System.Func<Transform, Transform> map; bool mirrored;
     Transform GunFor(int s) => src ? map(src.wc.GunFor(s)) : wc.GunFor(s);
-    int WhereOf(int s) => src ? src.gear.Where[s] : gear.Where[s];
+    int WhereOf(int s) => src && src.gear ? src.gear.Where[s] : gear ? gear.Where[s] : BodyGear.InHand;
     bool IsMeasured => src ? mirrored : Measured;
     public static Slings Mirror(Slings source, GameObject on, System.Func<Transform, Transform> mapTo)
     {
@@ -55,6 +55,7 @@ public class Slings : MonoBehaviour
         origin = src.origin; hipsOrigin = src.hipsOrigin; shOriginL = src.shOriginL; shOriginR = src.shOriginR;
         OnHim[] M(OnHim[] a) { if (a == null) return null; var o = new OnHim[a.Length]; for (int i = 0; i < a.Length; i++) o[i] = new OnHim { bone = map(a[i].bone), local = a[i].local }; return o; }
         backRight = M(src.backRight); backLeft = M(src.backLeft); hung = M(src.hung);
+        ready = M(src.ReadyRoute());          // (laid out in the player's own frame and bones, then put on the copy's - made in the copy's frame from the player's measure it hung 1.5 m off)
         mirrored = true;
     }
     /// <summary>A mirror's straps drawn this frame (for the probe).</summary>
@@ -69,7 +70,7 @@ public class Slings : MonoBehaviour
 
     // points on him for each way of carrying: (bone, offset in the bone's frame)
     struct OnHim { public Transform bone; public Vector3 local; public Vector3 At => bone.TransformPoint(local); }
-    OnHim[] backRight, backLeft, hung;
+    OnHim[] backRight, backLeft, hung, ready;
 
     public void Init(BodyGear g, WeaponController w, Transform chestBone)
     {
@@ -97,6 +98,7 @@ public class Slings : MonoBehaviour
         if (src)
         {
             ShownHere = 0;
+            src.Camo();          // keep mirrored preview slings synced immediately when uniform camo changes
             if (!mirrored && Measured && src.backRight != null) TakeMeasure();
             if (!mirrored || !chest) { foreach (var st in straps) if (st != null && st.mr.enabled) st.mr.enabled = false; return; }
         }
@@ -114,6 +116,7 @@ public class Slings : MonoBehaviour
         {
             var st = straps[s]; if (st == null) continue;
             var g = GunFor(s); int where = WhereOf(s);
+            // Show BOTH primary front rifle sling AND secondary back-weapon sling cleanly in Preview & Gameplay!
             bool show = IsMeasured && s != Skip && g && g.gameObject.activeInHierarchy && where != BodyGear.NotOn && Path(st, g, where);
             if (show)
             {
@@ -138,6 +141,12 @@ public class Slings : MonoBehaviour
         Vector3 front = g.TransformPoint(st.c + new Vector3(-side, -st.half.y * 0.25f, st.half.z * (where == BodyGear.InHand ? 0.62f : 0.22f)));
         Vector3 rear = g.TransformPoint(st.c + new Vector3(-side, -st.half.y * 0.30f, -st.half.z * 0.84f));
         var p = st.pts; p.Clear();
+        if (where == BodyGear.InHand && src && ReadyStrapOnly && ready != null && ready.Length > 0 && ready[0].bone)
+        {
+            front = g.TransformPoint(st.c + new Vector3(-side, -st.half.y * 0.25f, st.half.z * 0.30f));          // (the swivel half way up the handguard, behind his support hand)
+            p.Add(front); foreach (var q in ready) { if (!q.bone) return false; p.Add(q.At); } p.Add(rear);
+            st.path = CatmullRom(p, 5); Clear(st.path, 1, false); HugSurface(st.path); return true;
+        }
         if (where == BodyGear.InHand)
         {
             // cinched up along the gun's left side, as it is carried in a fight (Dec 2026: it hung slack under the gun as a
@@ -171,7 +180,8 @@ public class Slings : MonoBehaviour
         // every point but the two swivels on the gun is kept out of him (Dec 2026: the first and last five, the stretch
         // from each swivel, were left alone - with the gun carried higher the one from the front swivel dipped 5 cm into
         // his upper back and kinked out again, and stood up behind his shoulder as a loop)
-        st.path = CatmullRom(p, 5); Clear(st.path, 1); return true;
+        // On preview in ready pose, keep back-weapon sling hugging the carrier/shoulders snugly UNDER crossed forearms
+        st.path = CatmullRom(p, 5); Clear(st.path, 1, !(src && ReadyStrapOnly)); if (src) HugSurface(st.path); return true;
     }
 
     // the strap kept off his front and back as he moves: each point (but the ends on the gun) in the frame of the bone
@@ -183,7 +193,7 @@ public class Slings : MonoBehaviour
         Vector3 a = ul.position, ab = ll.position - a; float t = Vector3.Dot(p - a, ab) / ab.sqrMagnitude; var d = p - (a + ab * t); var hp = transform.InverseTransformPoint(a); var kp = transform.InverseTransformPoint(ll.position);
         return $"; left thigh: {t:F2} of the way down it, {d.magnitude * 100f:F1} cm from its bone, hip ({hp.x:F2},{hp.y:F2},{hp.z:F2}) knee ({kp.x:F2},{kp.y:F2},{kp.z:F2})";
     }
-    void Clear(List<Vector3> path, int ends)
+    void Clear(List<Vector3> path, int ends, bool armsToo = true)
     {
         if (gFront == null) return;
         // his upper arms are not in the measure (they move): each is a tapered capsule from the shoulder joint to the
@@ -191,7 +201,7 @@ public class Slings : MonoBehaviour
         // up (Dec 2026: straight up in the world, it drove the strap into his chest when he leaned forward to run), and
         // that before the strap is laid on his front and back, so those have the last word (pushed out sideways, it was driven in against his neck)
         Vector3 up = (chest.rotation * chestRest) * Vector3.up; Vector3 back = (chest.rotation * chestRest) * Vector3.back;
-        if (anim && anim.isHuman)
+        if (armsToo && anim && anim.isHuman)          // (not for the strap across his chest at the ready: his arms are in front of it, and lifted out round them it stood off him)
             for (int sd = 0; sd < 2; sd++)
             {
                 var ua = anim.GetBoneTransform(sd == 0 ? HumanBodyBones.LeftUpperArm : HumanBodyBones.RightUpperArm); var la = anim.GetBoneTransform(sd == 0 ? HumanBodyBones.LeftLowerArm : HumanBodyBones.RightLowerArm);
@@ -530,14 +540,15 @@ public class Slings : MonoBehaviour
         if (anim)
             foreach (var smr in anim.GetComponentsInChildren<SkinnedMeshRenderer>())
             {
-                var sm = smr.sharedMesh; if (!sm) continue;
+                var sm = smr.sharedMesh; if (!sm || smr.name.StartsWith("Head ")) continue;          // (not the worn head: its bust's shoulders and T-shirt lie inside his shirt, 12 Dec 2026)
                 smr.BakeMesh(baked, true); var vs = baked.vertices; var ns = baked.normals;
                 BoneWeight[] bw = sm.isReadable ? sm.boneWeights : null; var bones = smr.bones;
-                var drawn = Drawn(sm);
-                var toWorld = Matrix4x4.TRS(smr.transform.position, smr.transform.rotation, Vector3.one);
+                var drawn = Drawn(sm); var folded = Folded(smr);
+                var toWorld = smr.transform.localToWorldMatrix;
                 for (int i = 0; i < vs.Length; i++)
                 {
                     if (drawn != null && i < drawn.Length && !drawn[i]) { hidden++; continue; }
+                    if (folded != null && i < folded.Length && folded[i]) { hidden++; continue; }
                     bool ofNeck = false;
                     if (bw != null && bw.Length == vs.Length)
                     {
@@ -580,6 +591,40 @@ public class Slings : MonoBehaviour
     // the sci-fi shoulder armour are taken off it by their triangles alone (PlayerBody) - measured, those unseen pads
     // laid the strap 10 cm above his shoulder (Dec 2026)
     static readonly Dictionary<Mesh, bool[]> drawnOf = new();
+    // (12 Dec 2026: the body's own head, folded by HeadOff into a thin line up the neck's axis to the crown when a hero's head
+    //  is worn, is no surface of his: measured and laid on as one, the straps hugged a line in the air over his shoulder and the
+    //  probe called a strap 9 cm off him "1 cm")
+    static readonly Dictionary<Mesh, bool[]> foldedOf = new();
+    static bool[] Folded(SkinnedMeshRenderer smr)
+    {
+        var sm = smr.sharedMesh; int off = sm ? sm.GetBlendShapeIndex("HeadOff") : -1; if (off < 0 || smr.GetBlendShapeWeight(off) < 50f || !sm.isReadable) return null;
+        if (!foldedOf.TryGetValue(sm, out var f))
+        {
+            var d = new Vector3[sm.vertexCount]; sm.GetBlendShapeFrameVertices(off, sm.GetBlendShapeFrameCount(off) - 1, d, null, null);
+            f = new bool[d.Length]; for (int i = 0; i < d.Length; i++) f[i] = d[i].sqrMagnitude > 0.02f * 0.02f; foldedOf[sm] = f;
+        }
+        return f;
+    }
+    // (12 Dec 2026, THE FRAME: SkinnedMeshRenderer.BakeMesh(m, true) gives the points in the renderer's own scaled space - they
+    //  go to the world by its localToWorldMatrix, scale and all. They were taken there by its position and rotation alone, and
+    //  with the hero's body at 0.936 every surface measured was 7% larger about his feet: his shoulders 10 cm over themselves,
+    //  the straps laid over them standing in the air. What follows was written before that was found:)
+    // (12 Dec 2026: on the man on show at the ready a few of the body's vertices by the left shoulder - v51783, v50313, the top of
+    //  his trapezius, 1.46 m in the bind pose - are baked 17-19 cm up beside his neck, behind the strap, where nothing of him is
+    //  drawn; the strap was laid on them and stood up behind his ear. Nothing of his body or carrier is more than 4 cm over his
+    //  neck's joint and 9 cm out from it: such points are not his surface, for the strap or its measure)
+    static bool Stray(Animator an, Vector3 w)
+    {
+        var nk = an && an.isHuman ? an.GetBoneTransform(HumanBodyBones.Neck) : null; if (!nk) return false;
+        var up = an.transform.up; var q = w - nk.position; float h = Vector3.Dot(q, up);
+        return h > 0.035f;          // (and his body's own neck, unfolded inside the hero's - v46766 at 1.64 m: his shoulders and the carrier's pads are no higher than 2 cm over the neck's joint)
+    }
+    static int SubOf(Mesh sm, int v) { if (!sm.isReadable) return -1; for (int k = 0; k < sm.subMeshCount; k++) { var d = sm.GetSubMesh(k); if (v >= d.firstVertex && v < d.firstVertex + d.vertexCount) return k; } return -1; }
+    static float FoldOf(SkinnedMeshRenderer smr, int v)
+    {
+        var sm = smr.sharedMesh; int off = sm ? sm.GetBlendShapeIndex("HeadOff") : -1; if (off < 0 || !sm.isReadable) return -1f;
+        var d = new Vector3[sm.vertexCount]; sm.GetBlendShapeFrameVertices(off, sm.GetBlendShapeFrameCount(off) - 1, d, null, null); return d[v].magnitude * smr.GetBlendShapeWeight(off) / 100f;
+    }
     static bool[] Drawn(Mesh sm)
     {
         if (!sm.isReadable) return null;
@@ -590,7 +635,8 @@ public class Slings : MonoBehaviour
     }
 
     // a point on him in the body frame of the measure -> world, then kept on the bone under it
-    OnHim Pin(Vector3 q)
+    OnHim Pin(Vector3 q) => Pin(q, false);
+    OnHim Pin(Vector3 q, bool chestOnly)
     {
         var w = origin + bodyRot * q;
         var bone = q.y < -0.16f && hips ? hips : chest;
@@ -598,7 +644,7 @@ public class Slings : MonoBehaviour
         // hang on - when he runs and pumps his arms they roll forward and up, and a strap held by the chest was left
         // 4-5 cm inside them (Dec 2026)
         var sh = q.x > 0 ? shoulderR : shoulderL;
-        if (sh && q.y > 0.06f && Mathf.Abs(q.x) > 0.06f) bone = sh;
+        if (!chestOnly && sh && q.y > 0.06f && Mathf.Abs(q.x) > 0.06f) bone = sh;          // (not at the ready: his arms forward roll the shoulder bone up, and a strap held by it rose to his cheek)
         return new OnHim { bone = bone, local = bone.InverseTransformPoint(w) };
     }
     Vector3 Front(float r, float u, float extra) => new(r, u, gFront.At(r, u, 0.17f) + Margin + extra);
@@ -646,6 +692,90 @@ public class Slings : MonoBehaviour
     }
 
     // hung in front: up to both shoulders and round the back of his neck
+    // THE STRAP LAID ON HIM (owner, 12 Dec 2026, the closing brief: "every point of the strap within 8 mm of the carrier or
+    // the shoulder, from the front, the side and the back; no fin over the shoulder"). The route's points are laid out on the
+    // player's measure at his sides; at the ready, the carrier's pad and his shoulder are elsewhere and the strap bowed 6-10 cm
+    // off them. On the man on show each point of the strap but those by the swivels is put on the drawn surface nearest it -
+    // his body and carrier as they are baked, not his arms (in front of it) nor his head - 6 mm out along its normal, then
+    // smoothed and pushed out again where the smoothing took it in. The surface is baked twice a second (the screen only).
+    Vector3[] hugP, hugN; Dictionary<Vector3Int, List<int>> hugHash; float hugAt = -9f; Transform hugFrame;
+    const float HugOff = 0.007f, HugCell = 0.05f;
+    void HugSurface(List<Vector3> path)
+    {
+        if (!anim || path.Count < 8) return;
+        if (hugHash == null || Time.unscaledTime - hugAt > 0.5f)
+        {
+            hugAt = Time.unscaledTime; hugFrame = chest ? chest : anim.transform;
+            var arms = new HashSet<Transform>();
+            if (anim.isHuman) foreach (var hb in new[] { HumanBodyBones.LeftUpperArm, HumanBodyBones.RightUpperArm }) { var t = anim.GetBoneTransform(hb); if (t) foreach (var c in t.GetComponentsInChildren<Transform>(true)) arms.Add(c); }
+            var pos = new List<Vector3>(); var nor = new List<Vector3>(); var baked = new Mesh();
+            foreach (var smr in anim.GetComponentsInChildren<SkinnedMeshRenderer>())
+            {
+                var sm = smr.sharedMesh; if (!sm || smr.name.StartsWith("Head ") || !smr.enabled) continue; smr.BakeMesh(baked, true);
+                var vs = baked.vertices; var ns = baked.normals; var bw = sm.isReadable ? sm.boneWeights : null; var bones = smr.bones; var drawn = Drawn(sm); var folded = Folded(smr);
+                var m = smr.transform.localToWorldMatrix;
+                for (int i = 0; i < vs.Length; i += 2)
+                {
+                    if (drawn != null && i < drawn.Length && !drawn[i]) continue;
+                    if (folded != null && i < folded.Length && folded[i]) continue;
+                    if (bw != null && bw.Length == vs.Length) { int bi = bw[i].boneIndex0; if (bi >= 0 && bi < bones.Length && bones[bi] && arms.Contains(bones[bi]) && !OnShoulderTop(m.MultiplyPoint3x4(vs[i]))) continue; }
+                    if (Stray(anim, m.MultiplyPoint3x4(vs[i]))) continue;
+                    pos.Add(hugFrame.InverseTransformPoint(m.MultiplyPoint3x4(vs[i]))); nor.Add(hugFrame.InverseTransformDirection(ns.Length == vs.Length ? m.MultiplyVector(ns[i]) : Vector3.up).normalized);
+                }
+            }
+            Destroy(baked);
+            hugP = pos.ToArray(); hugN = nor.ToArray(); hugHash = new Dictionary<Vector3Int, List<int>>();
+            for (int i = 0; i < hugP.Length; i++) { var k = Vector3Int.FloorToInt(hugP[i] / HugCell); if (!hugHash.TryGetValue(k, out var l)) hugHash[k] = l = new List<int>(); l.Add(i); }
+        }
+        bool Near(Vector3 w, out Vector3 sp, out Vector3 sn)
+        {
+            var q = hugFrame.InverseTransformPoint(w); var k0 = Vector3Int.FloorToInt(q / HugCell); float best = float.MaxValue; int bi = -1;
+            for (int x = -3; x <= 3; x++) for (int y = -3; y <= 3; y++) for (int z = -3; z <= 3; z++)
+                if (hugHash.TryGetValue(k0 + new Vector3Int(x, y, z), out var l)) foreach (var j in l) { float d = (hugP[j] - q).sqrMagnitude; if (d < best) { best = d; bi = j; } }
+            if (bi < 0) { sp = sn = Vector3.zero; return false; }
+            sp = hugFrame.TransformPoint(hugP[bi]); sn = hugFrame.TransformDirection(hugN[bi]); return true;
+        }
+        int a0 = 3, a1 = path.Count - 4;
+        // Blend gently toward surface (not hard-snapping into concave pouch crevices) + 6 Laplacian smoothing passes
+        for (int i = a0; i <= a1; i++) if (Near(path[i], out var sp, out var sn)) path[i] = Vector3.Lerp(path[i], sp + sn * HugOff, 0.72f);
+        for (int pass = 0; pass < 6; pass++)
+        {
+            var sm2 = new List<Vector3>(path);
+            for (int i = a0; i <= a1; i++) sm2[i] = (path[i - 1] + path[i] * 2f + path[i + 1]) * 0.25f;
+            for (int i = a0; i <= a1; i++) { var p = sm2[i]; if (Near(p, out var sp, out var sn)) { float d = Vector3.Dot(p - sp, sn); if (d < HugOff * 0.65f) p += sn * (HugOff - d); } path[i] = p; }
+        }
+    }
+
+    // THE GUN AT THE READY ON THE MAN ON SHOW (owner, 12 Dec 2026, with a photograph: "one strap, taut and flat, from the
+    // gun up across his chest over his LEFT shoulder, behind his collar, down under his right arm to the gun's other swivel -
+    // no loop round his belly or over his shoulder"). The two-point sling as it is worn across the chest at the low ready:
+    // up the left of his chest to the top of the left shoulder, round behind the collar, down the right of his upper back
+    // and under the right arm to the swivel by the butt, which sits high on the right of his chest.
+    OnHim[] ReadyRoute()
+    {
+        // Reference-locked diagonal 2-point tactical sling (Reference Image 1):
+        // taut flat camo strap rising diagonally across the plate carrier to the left shoulder pad,
+        // neatly behind the collar, and snugly down under the right arm to the butt swivel.
+        var pts = new List<Vector3> {
+            Front(-0.04f, -0.02f, -0.003f),
+            Front(-0.09f, 0.05f, -0.003f),
+            Front(-0.13f, 0.12f, -0.003f),
+            Top(-0.145f, 0.05f, -0.003f),
+            Top(-0.145f, -0.01f, -0.003f),
+            Top(-0.135f, -0.07f, -0.003f),
+            Back(-0.09f, 0.11f, -0.003f),
+            Back(0.01f, 0.095f, -0.003f),
+            Back(0.105f, 0.085f, -0.003f),
+            Side(1f, 0.085f, 0.025f, -0.004f),
+            Front(0.130f, 0.095f, -0.004f)
+        };
+        return pts.ConvertAll(q => Pin(q, true)).ToArray();
+    }
+    /// <summary>A mirror at the ready: only the gun in his hands keeps a strap, laid across his chest (ReadyRoute); the
+    /// straps of the guns on his back are not drawn (their measure is of his arms at his sides: round his arms crossed
+    /// in front they stood off him as loops).</summary>
+    public bool ReadyStrapOnly;
+
     OnHim[] Hung()
     {
         var pts = new List<Vector3> { Front(-0.12f, 0.10f, 0), Top(-0.12f, 0.0f, 0), Back(0f, 0.16f, 0), Top(0.12f, 0.0f, 0), Front(0.12f, 0.10f, 0) };
@@ -653,6 +783,21 @@ public class Slings : MonoBehaviour
     }
 
     // ---- for the probes: how far each drawn strap is outside his skin (signed, the nearest vertex's normal) ----
+    // (owner, 12 Dec 2026, the hard reset: "the strap's measure does not see the carrier's rigid pads". The pads over his
+    //  shoulders are skinned to the upper arm, and every point of the arms was left out of the surface the strap is laid on
+    //  and measured from - so a strap lying ON the pad measured 3.2-3.6 cm off the shirt under it. A point of the arm over the
+    //  top of its shoulder joint, within 9 cm of it across, is the pad and the shoulder's top, and counts)
+    bool OnShoulderTop(Vector3 w)
+    {
+        if (!anim || !anim.isHuman) return false;
+        foreach (var hb in new[] { HumanBodyBones.LeftUpperArm, HumanBodyBones.RightUpperArm })
+        {
+            var t = anim.GetBoneTransform(hb); if (!t) continue; var d = w - t.position;
+            if (d.y > -0.005f && new Vector2(d.x, d.z).magnitude < 0.09f) return true;
+        }
+        return false;
+    }
+
     public string Clearance()
     {
         if (!anim) return "no body";
@@ -663,14 +808,16 @@ public class Slings : MonoBehaviour
         {
             var sm = smr.sharedMesh; if (!sm) continue; smr.BakeMesh(baked, true);
             var vs = baked.vertices; var ns = baked.normals; var bw = sm.isReadable ? sm.boneWeights : null; var bones = smr.bones;
-            var drawn = Drawn(sm);
-            var m = Matrix4x4.TRS(smr.transform.position, smr.transform.rotation, Vector3.one);
+            var drawn = Drawn(sm); var folded = Folded(smr);
+            var m = smr.transform.localToWorldMatrix;
             for (int i = 0; i < vs.Length; i++)
             {
                 if (drawn != null && i < drawn.Length && !drawn[i]) continue;
+                if (folded != null && i < folded.Length && folded[i]) continue;
                 string bn = "?";
-                if (bw != null && bw.Length == vs.Length) { int bi = bw[i].boneIndex0; if (bi >= 0 && bi < bones.Length && bones[bi] && arms.Contains(bones[bi])) continue; if (bi >= 0 && bi < bones.Length && bones[bi]) bn = bones[bi].name; }
-                who.Add(bn); pos.Add(m.MultiplyPoint3x4(vs[i])); nor.Add(ns.Length == vs.Length ? m.MultiplyVector(ns[i]).normalized : Vector3.up);
+                if (bw != null && bw.Length == vs.Length) { int bi = bw[i].boneIndex0; if (bi >= 0 && bi < bones.Length && bones[bi] && arms.Contains(bones[bi]) && !OnShoulderTop(m.MultiplyPoint3x4(vs[i]))) continue; if (bi >= 0 && bi < bones.Length && bones[bi]) bn = bones[bi].name; }
+                if (Stray(anim, m.MultiplyPoint3x4(vs[i]))) continue;
+                who.Add(smr.name + ":" + bn + (smr.enabled ? "" : "(off)") + $" v{i} sub{SubOf(sm, i)} fold{FoldOf(smr, i) * 100f:F1}cm w{(bw != null && bw.Length == vs.Length ? bw[i].weight0 : -1f):F2}"); pos.Add(m.MultiplyPoint3x4(vs[i])); nor.Add(ns.Length == vs.Length ? m.MultiplyVector(ns[i]).normalized : Vector3.up);
             }
         }
         Destroy(baked);
@@ -680,19 +827,21 @@ public class Slings : MonoBehaviour
         for (int s = 0; s < 5; s++)
         {
             var st = straps[s]; if (st == null || !st.mr.enabled) continue;
-            float least = float.MaxValue, far = 0; string where = "", farAt = ""; int free = 0; const int skip = 1;    // the ends are the swivels on the gun (in his hands the rear one is at the butt, in his shoulder)
+            float least = float.MaxValue, far = 0, topY = float.MinValue; string where = "", farAt = "", topAt = ""; int free = 0; const int skip = 1;    // the ends are the swivels on the gun (in his hands the rear one is at the butt, in his shoulder)
             for (int i = skip; i < st.path.Count - skip; i++)
             {
                 var p = st.path[i]; var k0 = Vector3Int.FloorToInt(p / h); float best = float.MaxValue; int bi = -1;
-                for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++)
+                for (int x = -3; x <= 3; x++) for (int y = -3; y <= 3; y++) for (int z = -3; z <= 3; z++)          /* (15 cm round: a strap standing off him further was "clear of him", not far) */
                     if (hash.TryGetValue(k0 + new Vector3Int(x, y, z), out var l)) foreach (var j in l) { float d = (pos[j] - p).sqrMagnitude; if (d < best) { best = d; bi = j; } }
                 if (bi < 0) { free++; continue; }
                 if (best > far * far && i > 2 && i < st.path.Count - 3 && transform.InverseTransformPoint(p).y > 1.4f) { far = Mathf.Sqrt(best); var fp = transform.InverseTransformPoint(p); farAt = $" pt {i} ({fp.x:F2},{fp.y:F2},{fp.z:F2})"; }
-                float sd = Vector3.Dot(p - pos[bi], nor[bi]); samples++; if (gear.Where[s] == BodyGear.BackFirst && i <= 12) { var vq = Quaternion.Inverse(chest.rotation * chestRest) * (pos[bi] - chest.position); sb.Append($" <{i}: {Mathf.Sqrt(best) * 100f:F1} cm from {who[bi]} ({vq.x:F2},{vq.y:F2},{vq.z:F2}) signed {sd * 100f:F1}>"); }
+                { var tp = transform.InverseTransformPoint(p); if (tp.y > topY) { topY = tp.y; var sp = transform.InverseTransformPoint(pos[bi]); topAt = $" top pt {i} ({tp.x:F2},{tp.y:F2},{tp.z:F2}) on {who[bi]} at ({sp.x:F2},{sp.y:F2},{sp.z:F2}) {Mathf.Sqrt(best) * 100f:F1} cm;"; } }
+                float sd = Vector3.Dot(p - pos[bi], nor[bi]); samples++; if (WhereOf(s) == BodyGear.BackFirst && i <= 12) { var vq = Quaternion.Inverse(chest.rotation * chestRest) * (pos[bi] - chest.position); sb.Append($" <{i}: {Mathf.Sqrt(best) * 100f:F1} cm from {who[bi]} ({vq.x:F2},{vq.y:F2},{vq.z:F2}) signed {sd * 100f:F1}>"); }
                 if (sd < 0 && best < 0.03f * 0.03f) { inside++; var ip = transform.InverseTransformPoint(p); sb.Append($" !inside slot {s} pt {i}/{st.path.Count} ({ip.x:F2},{ip.y:F2},{ip.z:F2}) {sd * 100f:F1} cm on {who[bi]}{ThighInfo(p)}!"); }
                 if (sd < least) { least = sd; var lp = transform.InverseTransformPoint(p); where = $" at ({lp.x:F2},{lp.y:F2},{lp.z:F2}) on {who[bi]} pt {i}/{st.path.Count}{OnChest(p)}"; }
             }
-            sb.Append($"slot {s} ({(gear.Where[s] == BodyGear.InHand ? "in hand" : gear.Where[s] == BodyGear.Hung ? "hung" : "on the back")}){Highest(st)} closest {(least == float.MaxValue ? "-" : (least * 100f).ToString("F1") + " cm")}{(least < 0.003f ? where : "")}, farthest off him above 1.4 m {far * 100f:F1} cm{farAt}, {free} pts clear of him; ");
+            if (topAt != "" && anim.isHuman) { foreach (var hb in new[] { HumanBodyBones.Hips, HumanBodyBones.UpperChest, HumanBodyBones.Neck, HumanBodyBones.Head, HumanBodyBones.LeftShoulder, HumanBodyBones.LeftUpperArm }) { var bt = anim.GetBoneTransform(hb); if (bt) { var bp = transform.InverseTransformPoint(bt.position); topAt += $" {hb} ({bp.x:F2},{bp.y:F2},{bp.z:F2})"; } } topAt += $" frame {transform.name} scale {transform.lossyScale.y:F2};"; }
+            sb.Append(topAt); sb.Append($"slot {s} ({(WhereOf(s) == BodyGear.InHand ? "in hand" : WhereOf(s) == BodyGear.Hung ? "hung" : "on the back")}){Highest(st)} closest {(least == float.MaxValue ? "-" : (least * 100f).ToString("F1") + " cm")}{(least < 0.003f ? where : "")}, farthest off him above 1.4 m {far * 100f:F1} cm{farAt}, {free} pts clear of him; ");
             if (least != float.MaxValue) worst = Mathf.Min(worst, least);
         }
         Worst = worst; Inside = inside; Samples = samples;
@@ -714,9 +863,9 @@ public class Slings : MonoBehaviour
             if (ua && la) arm = $", {(ClosestOnSegment(ua.position, la.position, st.path[hi]) - st.path[hi]).magnitude * 100f:F1} cm off the upper arm (elbow {(cr * (la.position - chest.position)).y:F2} up)";
         }
         var run = new System.Text.StringBuilder();
-        if (gear.Where[System.Array.IndexOf(straps, st)] == BodyGear.BackSecond)
+        if (WhereOf(System.Array.IndexOf(straps, st)) == BodyGear.BackSecond)
             for (int i = 0; i < Mathf.Min(st.path.Count, 20); i += 2) { var r = cr * (st.path[i] - chest.position); run.Append($" {i}:({r.x:F2},{r.y:F2},{r.z:F2})"); }
-        if (gear.Where[System.Array.IndexOf(straps, st)] == BodyGear.BackFirst)
+        if (WhereOf(System.Array.IndexOf(straps, st)) == BodyGear.BackFirst)
             for (int i = 0; i < Mathf.Min(st.path.Count, 13); i++) { var r = cr * (st.path[i] - chest.position); run.Append($" {i}:({r.x:F3},{r.y:F3},{r.z:F3} back {gBack.At(r.x, r.y, -9f, 0.02f):F3}/{gBack.At(r.x, r.y, -9f):F3})"); }
         return $" [swivel ({sw.x:F2},{sw.y:F2},{sw.z:F2}), highest pt {hi}/{st.path.Count} ({q.x:F2},{q.y:F2},{q.z:F2}), shoulder top there {top:F2}{arm};{run}]";
     }

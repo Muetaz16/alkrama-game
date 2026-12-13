@@ -17,7 +17,9 @@ src, out = argv[0], argv[1]; keys = argv[2:]
 os.makedirs(out, exist_ok=True)
 files = sorted(f[:-4] for f in os.listdir(src) if f.endswith('.glb') and (not keys or f[:-4] in keys))
 TARGET_TRIS = 14000
+HERO_TRIS = 13800                  # (12 Dec 2026: 13.8K, the closed holes add up to ~1.5K; the four playable heroes: his face and neck held whole, the hair taking the cut; x1.1 at most = 15.95K, under the heroes check's 16K)
 FACE_GUARD = {'legend_02'}        # heads whose face the plain decimation leaves nothing of
+FACE_MIN, FACE_MAX, FACE_AIM = 3500, 5000, 4400   # (owner, 12 Dec 2026, the closing brief: every hero's face 3,500-5,000 triangles - Hisham had 2,853, Ahmed 7,306)
 GUARD_OVER = 1.1                   # ... allowed this much over the budget: the face whole, the curls cut (1.4 left him at 18.9K in the game, over the 16K of the heroes check)
 
 def srgb_to_lin(c): return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
@@ -45,6 +47,260 @@ def save_scaled(img, path, size, transform=None):
     if transform:
         px = list(im.pixels); transform(px); im.pixels = px
     im.filepath_raw = path; im.file_format = 'PNG'; im.save(); bpy.data.images.remove(im)
+
+def region(me, nose, unit, neck_c, neck_z, neck_w):
+    """Per point: his face and neck (True) - in front within 1.05 units of the nose tip (the forehead, brows, eyes, nose,
+    mouth, cheeks, jaw, ears), and the neck all round from its narrowest up 0.45 and down to the cut - or hair and skull."""
+    out = []
+    for v in me.vertices:
+        d = (v.co - nose).length / unit; front = v.co.y < nose.y + unit * 0.9
+        neck = v.co.z < neck_z + unit * 0.45 and (Vector((v.co.x, v.co.y)) - Vector((neck_c.x, neck_c.y))).length < max(neck_w * 0.75, unit * 0.9)
+        out.append((front and d < 1.05) or neck)
+    return out
+
+def face_tris(ob, nose, unit):
+    me = ob.data; return sum(1 for p in me.polygons if (me.vertices[p.vertices[0]].co - nose).length < unit * 1.05 and me.vertices[p.vertices[0]].co.y < nose.y + unit * 0.9)
+
+def round_skull(bm, key, nose, unit):
+    # (owner, 12 Dec 2026, the hard reset, the back views of the first fill: Bazaza's and Hisham's scans end at the back of the
+    #  skull in a flat slab with the hole in it - closed, the hole is a lid on a slab. The skull is rounded: an ellipsoid on his
+    #  own axes is fitted to the parts of his head the scan has right - the sides, the crown, the forehead - and every point of
+    #  the back of the head inside it, from the ear's bottom up, goes out onto it (all of it over the ear's bottom, easing to
+    #  nothing 0.3 of a unit lower, so the nape stays his), then is eased among its neighbours)
+    import numpy as np
+    vs = [v for v in bm.verts if v.link_faces]; top = [v for v in vs if v.co.z > nose.z]
+    if len(top) < 200: return 0
+    xs = sorted(v.co.x for v in top); cx = xs[len(xs) // 2]; half = max(abs(x - cx) for x in xs)
+    ys = [v.co.y for v in top]; cy = (min(ys) + max(ys)) * 0.5; zmax = max(v.co.z for v in top)
+    good = [v for v in top if abs(v.co.x - cx) > 0.6 * half or v.co.z > zmax - 0.15 * unit or (v.co.y < cy and v.co.z > nose.z + 0.35 * unit)]
+    if len(good) < 100: return 0
+    # (the free fit of a half skull came out with a negative axis: the axes are read off the head instead - across from its
+    #  widest band, up from that band to the crown, forward from the sides' middle to the forehead at that height)
+    bands = {}
+    for v in top: bands.setdefault(int((v.co.z - nose.z) / (0.04 * unit)), []).append(v)
+    zb = max(bands, key=lambda k: max(abs(v.co.x - cx) for v in bands[k]) if len(bands[k]) > 20 else 0); band = bands[zb]
+    zw = nose.z + (zb + 0.5) * 0.04 * unit; a = max(abs(v.co.x - cx) for v in band)
+    side = [v for v in band if abs(v.co.x - cx) > 0.85 * a]; cyy = sum(v.co.y for v in side) / max(1, len(side))
+    front = [v for v in band if abs(v.co.x - cx) < 0.25 * a]
+    if not side or not front: print(f"[heads] {key}: the skull fit failed", flush=True); return 0
+    c = Vector((cx, cyy, zw)); ax = Vector((a, cyy - min(v.co.y for v in front), zmax - zw))
+    lo = nose.z - 0.3 * unit; moved = []
+    for v in vs:
+        if v.co.y < c.y or v.co.z < lo: continue
+        d = v.co - c; s = math.sqrt((d.x / ax.x) ** 2 + (d.y / ax.y) ** 2 + (d.z / ax.z) ** 2)
+        if s >= 1 or s < 1e-6: continue
+        w = min(1.0, (v.co.z - lo) / (0.3 * unit)); w = w * w * (3 - 2 * w)
+        v.co = v.co.lerp(c + d / s, w); moved.append(v)
+    ms = set(moved)
+    for it in range(4):
+        for v in moved:
+            nb = [e.other_vert(v).co for e in v.link_edges]
+            if nb: v.co = v.co.lerp(sum(nb, Vector()) / len(nb), 0.5)
+    bm.normal_update()
+    print(f"[heads] {key}: the skull rounded - {len(moved)} points of the back of the head out onto its ellipsoid (axes {ax.x:.3f} {ax.y:.3f} {ax.z:.3f})", flush=True)
+    return len(moved)
+
+def close_holes(bm, key, foot):
+    # every ring of open edges not touching the foot (z < foot) is filled; faces on edges shared by 3+ faces, and at points
+    # where two holes touch, go first so each hole is a clean ring; each new corner takes its point's UV from the faces round it
+    uvl = bm.loops.layers.uv.active; before = set(bm.faces)
+    for _ in range(6):
+        bad = set(f for e in bm.edges if len(e.link_faces) > 2 for f in e.link_faces)
+        for v in bm.verts:
+            if v.co.z < foot: continue
+            be = [e for e in v.link_edges if len(e.link_faces) == 1]
+            if len(be) > 2: bad.update(v.link_faces)
+        if not bad: break
+        bmesh.ops.delete(bm, geom=list(bad), context='FACES_ONLY')
+        bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS')
+        bmesh.ops.delete(bm, geom=[e for e in bm.edges if not e.link_faces], context='EDGES')
+    open_e = [e for e in bm.edges if len(e.link_faces) == 1]; seen = set(); rings = []
+    for e0 in open_e:
+        if e0 in seen: continue
+        ring = []; st = [e0]; seen.add(e0)
+        while st:
+            e = st.pop(); ring.append(e)
+            for v in e.verts:
+                for e2 in v.link_edges:
+                    if e2 not in seen and len(e2.link_faces) == 1: seen.add(e2); st.append(e2)
+        rings.append(ring)
+    holes = [r for r in rings if min(min(e.verts[0].co.z, e.verts[1].co.z) for e in r) > foot]
+    for r in holes:
+        bmesh.ops.holes_fill(bm, edges=r, sides=0)
+        left = [e for e in r if e.is_valid and len(e.link_faces) == 1]
+        if not left: continue
+        # (a ring holes_fill will not take - it crosses itself: closed by a fan from its middle when every point of it has two
+        #  of its edges, else the faces at its odd points go and the next pass sees a cleaner ring)
+        vs = set(v for e in left for v in e.verts); deg = {v: sum(1 for e in v.link_edges if e in left) for v in vs}
+        if all(d == 2 for d in deg.values()) and len(vs) >= 3:
+            c = bm.verts.new(sum((v.co for v in vs), Vector()) / len(vs))
+            for e in left:
+                f0 = e.link_faces[0]; l0 = next(l for l in f0.loops if l.edge == e); a0, b0 = l0.vert, l0.link_loop_next.vert
+                try: bm.faces.new((b0, a0, c))
+                except ValueError: pass
+        else:
+            odd = [v for v, d in deg.items() if d != 2]
+            if odd: bmesh.ops.delete(bm, geom=list(set(f for v in odd for f in v.link_faces)), context='FACES_ONLY')
+    print(f"[heads] {key}: {len(rings)} rings of open edges, {len(holes)} clear of the foot", flush=True)
+    filled = [f for f in bm.faces if f not in before]
+    if uvl is not None:
+        for f in filled:
+            for l in f.loops:
+                other = next((o for o in l.vert.link_loops if o.face not in filled), None)
+                if other is not None: l[uvl].uv = other[uvl].uv.copy()
+    if filled: bmesh.ops.triangulate(bm, faces=filled)
+    # (owner, 12 Dec 2026, the game's back view after the first fill: the back of Bazaza's skull - missing in the scan - came
+    #  back as a flat black lid with shards sticking up from it. Each patch is cut finer (its inner edges over 6% of a unit halved,
+    #  up to three times - finer took hero_3 over his 16K budget), its inner points laid on the sphere that best fits the skull round the hole (the ring and two rows of points
+    #  beyond it) and eased, and their UVs spread evenly from the ring's (each the mean of its neighbours', 80 rounds), so
+    #  the bake reads a curve of his own hair, not a lid)
+    import numpy as np
+    for _ in range(3):
+        new = set(f for f in bm.faces if f not in before)
+        inner = [e for e in bm.edges if len(e.link_faces) == 2 and all(f in new for f in e.link_faces) and e.calc_length() > unit * 0.06]
+        if not inner: break
+        bmesh.ops.subdivide_edges(bm, edges=inner, cuts=1, use_grid_fill=False)
+        bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if f not in before and len(f.verts) > 3])
+    new = set(f for f in bm.faces if f not in before)
+    ins = [v for v in bm.verts if v.link_faces and all(f in new for f in v.link_faces)]
+    seen = set(); pieces = []
+    for v0 in ins:
+        if v0 in seen: continue
+        pc = []; st = [v0]; seen.add(v0)
+        while st:
+            v = st.pop(); pc.append(v)
+            for e in v.link_edges:
+                o = e.other_vert(v)
+                if o not in seen and o.link_faces and all(f in new for f in o.link_faces): seen.add(o); st.append(o)
+        pieces.append(pc)
+    for pc in pieces:
+        pcs = set(pc); ring = set(o for v in pc for e in v.link_edges for o in [e.other_vert(v)] if o not in pcs)
+        # (second look: a sphere fitted to the ring alone - a near-flat circle - came out on either side of it: the lid dished
+        #  in. A hole in the top of the head is laid on the sphere of the whole skull cap - every point of the head over half
+        #  a unit under its crown; one lower down is only eased flat between its edges)
+        zmax = max(v.co.z for v in bm.verts); rz = sum(v.co.z for v in ring) / max(1, len(ring))
+        band = [v for v in bm.verts if v.co.z > zmax - 0.5 * unit and v not in pcs and v.link_faces and not all(f in new for f in v.link_faces)] if rz > zmax - 0.6 * unit else []
+        if not band:
+            for it in range(12):
+                for v in pc: v.co = sum((e.other_vert(v).co for e in v.link_edges), Vector()) / max(1, len(v.link_edges))
+        if len(ring) >= 8 and len(band) >= 20:
+            A = np.array([[*(2 * np.array(v.co)), 1.0] for v in band]); bb = np.array([v.co.length_squared for v in band])
+            sol = np.linalg.lstsq(A, bb, rcond=None)[0]; c = Vector(sol[:3]); R = math.sqrt(max(1e-9, sol[3] + c.length_squared))
+            if 0.25 * unit < R < 2.5 * unit:
+                for it in range(12):
+                    for v in pc: v.co = sum((e.other_vert(v).co for e in v.link_edges), Vector()) / max(1, len(v.link_edges))
+                    for v in pc:
+                        d = v.co - c
+                        if d.length > 1e-9: v.co = c + d.normalized() * R * 1.05          # (5% out: the hair round the hole stands proud of the skull)
+        if uvl is not None:
+            uv = {v: sum((l[uvl].uv for l in v.link_loops), Vector((0, 0))) / max(1, len(v.link_loops)) for v in pc}
+            ruv = {}
+            for v in ring:
+                ol = [l for l in v.link_loops if l.face not in new]; ruv[v] = (ol[0][uvl].uv.copy() if ol else v.link_loops[0][uvl].uv.copy())
+            for it in range(80):
+                for v in pc:
+                    acc = Vector((0, 0)); n = 0
+                    for e in v.link_edges:
+                        o = e.other_vert(v); acc += uv[o] if o in uv else ruv.get(o, Vector((0, 0))); n += 1
+                    if n: uv[v] = acc / n
+            for v in pc:
+                for l in v.link_loops: l[uvl].uv = uv[v]
+            for f in new:
+                for l in f.loops:
+                    if l.vert in ruv: l[uvl].uv = ruv[l.vert]
+    bm.normal_update()
+    return [f for f in bm.faces if f not in before]
+
+def rebake(lo, hi, nose, unit, neck_c, neck_z, neck_w, out, key):
+    """His own UVs (the face and neck islands scaled up before the packing, so they take >= 60% of the sheet) and his
+    colour, normal and roughness baked onto them from the full head (hi). Returns the face and neck's share of the sheet."""
+    me = lo.data; reg = region(me, nose, unit, neck_c, neck_z, neck_w)
+    for o in bpy.context.view_layer.objects: o.select_set(False)
+    bpy.context.view_layer.objects.active = lo; lo.select_set(True)
+    while me.uv_layers: me.uv_layers.remove(me.uv_layers[0])
+    me.uv_layers.new(name='UVMap')
+    bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT')
+    bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=0.003, area_weight=0.0, scale_to_bounds=False)
+    bpy.ops.object.mode_set(mode='OBJECT')
+    bm = bmesh.new(); bm.from_mesh(me); uvl = bm.loops.layers.uv.active; bm.faces.ensure_lookup_table()
+    # the islands: faces joined across an edge whose two corners keep their UVs on both sides
+    def same(a, b): return (a - b).length < 1e-6
+    isl = [-1] * len(bm.faces); n = 0
+    for f0 in bm.faces:
+        if isl[f0.index] >= 0: continue
+        st = [f0]; isl[f0.index] = n
+        while st:
+            f = st.pop()
+            for l in f.loops:
+                e = l.edge
+                for g in e.link_faces:
+                    if g is f or isl[g.index] >= 0: continue
+                    lg = next((x for x in g.loops if x.vert is l.vert), None); lg2 = next((x for x in g.loops if x.vert is l.link_loop_next.vert), None)
+                    if lg and lg2 and same(lg[uvl].uv, l[uvl].uv) and same(lg2[uvl].uv, l.link_loop_next[uvl].uv): isl[g.index] = n; st.append(g)
+        n += 1
+    votes = [[0.0, 0.0] for _ in range(n)]
+    for f in bm.faces:
+        r = sum(1 for v in f.verts if reg[v.index]) * 2 >= len(f.verts); votes[isl[f.index]][1 if r else 0] += f.calc_area()
+    isface = [v[1] >= v[0] for v in votes]
+    Af = sum(v[0] + v[1] for i, v in enumerate(votes) if isface[i]); Ar = sum(v[0] + v[1] for i, v in enumerate(votes) if not isface[i])
+    k = math.sqrt(max(1.0, 0.64 / 0.36 * Ar / max(Af, 1e-9)))
+    # (scaled, packed, measured; again with more if short of 60%: the packing does not keep 3D areas - Hisham's curls are
+    #  hundreds of little islands that pack loose - so the share is measured on the sheet itself)
+    base = None
+    for attempt in range(4):
+        bm = bmesh.new(); bm.from_mesh(me); uvl = bm.loops.layers.uv.active; bm.faces.ensure_lookup_table()
+        if base is None: base = [[l[uvl].uv.copy() for l in f.loops] for f in bm.faces]
+        else:
+            for f, uvs in zip(bm.faces, base):
+                for l, u in zip(f.loops, uvs): l[uvl].uv = u.copy()
+        cen = [Vector((0, 0)) for _ in range(n)]; cnt = [0] * n
+        for f in bm.faces:
+            for l in f.loops: cen[isl[f.index]] += l[uvl].uv; cnt[isl[f.index]] += 1
+        for f in bm.faces:
+            i = isl[f.index]
+            if not isface[i]: continue
+            c = cen[i] / cnt[i]
+            for l in f.loops: l[uvl].uv = c + (l[uvl].uv - c) * k
+        bm.to_mesh(me); bm.free(); me.update()
+        bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.select_all(action='SELECT')
+        try: bpy.ops.uv.pack_islands(rotate=True, scale=True, margin=0.004, shape_method='CONCAVE', margin_method='FRACTION')
+        except TypeError: bpy.ops.uv.pack_islands(rotate=True, margin=0.004)
+        bpy.ops.object.mode_set(mode='OBJECT')
+        me.calc_loop_triangles(); uvd = me.uv_layers.active.data; fa = ra = 0.0
+        for t in me.loop_triangles:
+            a = abs((uvd[t.loops[1]].uv - uvd[t.loops[0]].uv).cross(uvd[t.loops[2]].uv - uvd[t.loops[0]].uv)) / 2
+            if sum(1 for vi in t.vertices if reg[vi]) >= 2: fa += a
+            else: ra += a
+        share = fa / max(fa + ra, 1e-9)
+        if share >= 0.62: break
+        k *= math.sqrt(0.66 / 0.34 * (1 - share) / max(share, 1e-3))
+    print(f"[heads] {key}: his own UVs - face and neck islands x{k:.2f}, {share * 100:.0f}% of the sheet's used area (sheet {(fa + ra) * 100:.0f}% filled)", flush=True)
+    # the bake: selected (hi) to active (lo)
+    sc = bpy.context.scene; sc.render.engine = 'CYCLES'; sc.cycles.samples = 4
+    try:
+        prefs = bpy.context.preferences.addons['cycles'].preferences; prefs.compute_device_type = 'OPTIX'; prefs.get_devices()
+        for d in prefs.devices: d.use = True
+        sc.cycles.device = 'GPU'
+    except Exception: pass
+    bk = sc.render.bake; bk.use_selected_to_active = True; bk.cage_extrusion = unit * 0.06; bk.max_ray_distance = unit * 0.2; bk.margin = 16
+    mat = bpy.data.materials.new('baked'); mat.use_nodes = True; me.materials.clear(); me.materials.append(mat)
+    nt = mat.node_tree; node = nt.nodes.new('ShaderNodeTexImage'); nt.nodes.active = node
+    def one(kind, btype, size, cs, **kw):
+        img = bpy.data.images.new(f'{key}_{kind}', size, size, alpha=False); img.colorspace_settings.name = cs; node.image = img
+        for o in bpy.context.view_layer.objects: o.select_set(False)
+        hi.select_set(True); lo.select_set(True); bpy.context.view_layer.objects.active = lo
+        bpy.ops.object.bake(type=btype, **kw); return img
+    alb = one('albedo', 'DIFFUSE', 2048, 'sRGB', pass_filter={'COLOR'})
+    alb.filepath_raw = os.path.join(out, key + '_albedo.png'); alb.file_format = 'PNG'; alb.save()
+    nrm = one('normal', 'NORMAL', 2048, 'Non-Color')
+    nrm.filepath_raw = os.path.join(out, key + '_normal.png'); nrm.file_format = 'PNG'; nrm.save()
+    rg = one('rough', 'ROUGHNESS', 1024, 'Non-Color')
+    px = list(rg.pixels)
+    for i in range(0, len(px), 4): r = px[i]; px[i] = 0; px[i + 1] = 0; px[i + 2] = 0; px[i + 3] = 1 - r
+    gl = bpy.data.images.new(f'{key}_gloss', 1024, 1024, alpha=True); gl.pixels = px
+    gl.filepath_raw = os.path.join(out, key + '_gloss.png'); gl.file_format = 'PNG'; gl.save()
+    bpy.data.objects.remove(hi, do_unlink=True)
+    return round(share, 3)
 
 report = {}
 for key in files:
@@ -176,14 +432,33 @@ for key in files:
     cut = neck_z - unit * 0.62
     bm = bmesh.new(); bm.from_mesh(me)
     bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.z < cut], context='VERTS')
+    # (owner, 12 Dec 2026, the hard reset: "a big black hole in the back of Bazaza's head" - the source's own holes over 12
+    #  edges round were left open: 543 open edges over his neck. Every hole clear of the foot - the cut's own ring - is
+    #  filled now, any size, each new corner taking the UV of its point in the faces round it, and the patch triangulated)
+    #  (second look, the same day: nothing was filled - the open edges run into edges shared by 3-4 faces and points where two
+    #  holes touch, so no hole was a clean ring. Those faces go first, then every ring of open edges not touching the foot is
+    #  filled on its own)
+    filled = close_holes(bm, key, cut + unit * 0.03)
+    # (round_skull, tried 12 Dec 2026: the scans have no colour there, and a rounder back only showed more of the bare lid - off)
+    # if key.startswith('hero_'): round_skull(bm, key, nose, unit)
+    print(f"[heads] {key}: {len(filled)} holes over the foot filled; {sum(1 for e in bm.edges if len(e.link_faces) == 1)} open edges left (the foot's ring)", flush=True)
     bm.to_mesh(me); bm.free()
     t1 = sum(len(p.vertices) - 2 for p in me.polygons)
-    if t1 > TARGET_TRIS:
+    # (owner, 12 Dec 2026, the Bazaza brief: "107 points for the whole face" - the four heroes went through the plain even
+    #  decimation, 300K to 14K, and the hair took the budget; and their texture is Meshy's own, 85% of it hair, the face in
+    #  scraps. Now a hero keeps the full head as it is here to bake from (hi), is decimated with his face and neck held, and
+    #  gets UVs of his own where the face and neck take over 60% of the sheet - baked from hi: colour, normal, roughness)
+    hero = key.startswith('hero_'); hi = None
+    if hero:
+        hi = ob.copy(); hi.data = ob.data.copy(); hi.name = 'hi'; bpy.context.scene.collection.objects.link(hi)
+        hi.hide_render = False
+    budget = HERO_TRIS if hero else TARGET_TRIS
+    if t1 > budget:
         # (a head whose curls would take the whole budget - legend_02: 0 points left round the nose - keeps his face: the
         # points within 0.45 of a unit of the nose tip, in front, are held out of the collapse (a vertex group, weight 0
         # there, 1 elsewhere, a soft step between), the hair and the back of the head take the cut; then the whole once
         # more, up to three rounds, to the budget or a little over it - the face is never cut)
-        guard = key in FACE_GUARD
+        guard = key in FACE_GUARD or hero
         if guard:
             print(f"[heads] {key}: before the cut {t1} triangles, {sum(1 for v in me.vertices if (v.co - nose).length < unit * 0.35)} points round the nose", flush=True)
             # (what is skin is told by the albedo under the point: not dark, warmer red than blue - the face, the ears, the
@@ -217,11 +492,11 @@ for key in files:
             vg2 = ob.vertex_groups.new(name='cut2')
             for v in me.vertices:
                 d = (v.co - nose).length / unit
-                vg2.add([v.index], 0.0 if (v.co.y < nose.y + unit * 0.9 and d < 0.45) else 1.0, 'REPLACE')
+                vg2.add([v.index], 0.0 if (v.co.y < nose.y + unit * 0.9 and d < (0.8 if hero else 0.45)) else 1.0, 'REPLACE')          # (a hero's face held to 0.8 of a unit: at 0.45 the later rounds thinned Hisham's to 2.9K triangles)
             for rnd in range(6):
-                if t1 <= TARGET_TRIS * GUARD_OVER: break
+                if t1 <= budget * GUARD_OVER: break
                 dm = ob.modifiers.new('dec_hair', 'DECIMATE'); dm.use_collapse_triangulate = True
-                dm.ratio = TARGET_TRIS / t1 if rnd == 0 else TARGET_TRIS * GUARD_OVER / t1
+                dm.ratio = budget / t1 if rnd == 0 else budget * GUARD_OVER / t1
                 dm.vertex_group = 'cut' if rnd == 0 else 'cut2'; dm.vertex_group_factor = 1000.0
                 bpy.ops.object.modifier_apply(modifier=dm.name)
                 t1 = sum(len(p.vertices) - 2 for p in ob.data.polygons)
@@ -229,12 +504,29 @@ for key in files:
                 print(f"[heads] {key}: the hair cut, the face held (round {rnd + 1}): {t1} triangles, {fp} points round the nose", flush=True)
             # (the held rounds stall near 17K - the cut group's weights hold back what is left; the last tenth is taken
             #  evenly, the face by now coarse enough that a light even pass does not take it away)
-            if t1 > TARGET_TRIS * GUARD_OVER:
-                dm = ob.modifiers.new('dec_last', 'DECIMATE'); dm.use_collapse_triangulate = True; dm.ratio = TARGET_TRIS * GUARD_OVER / t1
+            if t1 > budget * GUARD_OVER:
+                dm = ob.modifiers.new('dec_last', 'DECIMATE'); dm.use_collapse_triangulate = True; dm.ratio = budget * GUARD_OVER / t1
                 bpy.ops.object.modifier_apply(modifier=dm.name)
                 t1 = sum(len(p.vertices) - 2 for p in ob.data.polygons)
                 fp = sum(1 for v in ob.data.vertices if (v.co - nose).length < unit * 0.35)
                 print(f"[heads] {key}: the last even pass: {t1} triangles, {fp} points round the nose", flush=True)
+        if hero:
+            # (and the face brought into 3.5-5K: too many - Ahmed's face is wide - is thinned on the face alone, the rest kept)
+            ft = face_tris(ob, nose, unit)
+            if ft > FACE_MAX:
+                vg3 = ob.vertex_groups.new(name='face_only')
+                for v in ob.data.vertices:
+                    d = (v.co - nose).length / unit
+                    vg3.add([v.index], 1.0 if (v.co.y < nose.y + unit * 0.9 and d < 1.05) else 0.0, 'REPLACE')
+                for rnd in range(4):
+                    ft = face_tris(ob, nose, unit)
+                    if ft <= FACE_MAX: break
+                    dm = ob.modifiers.new('dec_face', 'DECIMATE'); dm.use_collapse_triangulate = True
+                    dm.ratio = max(0.05, (t1 - (ft - FACE_AIM)) / t1); dm.vertex_group = 'face_only'; dm.vertex_group_factor = 1000.0
+                    bpy.ops.object.modifier_apply(modifier=dm.name)
+                    t1 = sum(len(p.vertices) - 2 for p in ob.data.polygons)
+                print(f"[heads] {key}: the face thinned to {face_tris(ob, nose, unit)} triangles, {t1} in all", flush=True)
+            print(f"[heads] {key}: face {face_tris(ob, nose, unit)} triangles (wanted {FACE_MIN}-{FACE_MAX})", flush=True)
         if not guard and t1 > TARGET_TRIS:
             dm = ob.modifiers.new('dec', 'DECIMATE'); dm.ratio = TARGET_TRIS / t1; dm.use_collapse_triangulate = True
             bpy.ops.object.modifier_apply(modifier=dm.name)
@@ -267,6 +559,10 @@ for key in files:
             bmesh.ops.reverse_faces(bm, faces=piece); turned_pieces += 1; turned_faces += len(piece)
     bm.normal_update(); weld['pieces_turned_outward'] = turned_pieces
     if turned_pieces: print(f"[heads] {key}: {turned_pieces} pieces ({turned_faces} faces) pointed inward - turned outward", flush=True)
+    # (the hair cut and the thinning open new holes: closed again, the foot being the lowest 3% of a unit)
+    bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=unit * 0.002)
+    for _ in range(5): close_holes(bm, key, min(v.co.z for v in bm.verts) + unit * 0.03)
+    bm.normal_update()
     weld['open_edges_final'] = sum(1 for e in bm.edges if len(e.link_faces) == 1)
     # (the face that is left: points within 0.35 of a unit round the nose tip. legend_02's curls take every triangle of the
     # budget - 314 such points at 300K triangles, 15 at 18K, 0 at 14K - and a head with no face is not put on a man)
@@ -275,6 +571,7 @@ for key in files:
     # his head where his face should be. Turned like the rest.)
     bm.to_mesh(ob.data); ob.data.update(); bm.free()
     print(f"[heads] {key}: {weld['faces_turned']} faces turned the way their neighbours face", flush=True)
+    if hero: face_share = rebake(ob, hi, nose, unit, neck_c, neck_z, w[ni], out, key); weld['face_uv_share'] = face_share; weld['face_tris'] = face_tris(ob, nose, unit)
     me = ob.data; me.calc_loop_triangles()
 
     # ---- written in Unity's frame: (x, y, z) Blender -> (-x, z, -y) Unity - turned to face +z, mirrored for the other
@@ -299,9 +596,10 @@ for key in files:
         for a in T: f.write(struct.pack('<3i', *a))
     U = lambda v: [-v.x, v.z, -v.y]
     # ---- the textures, made light: colour and normal 2048, the gloss 1024 (A = 1 - roughness, R = 0: not metal) ----
-    if alb: save_scaled(alb, os.path.join(out, key + '_albedo.png'), 2048)
-    if nrm: save_scaled(nrm, os.path.join(out, key + '_normal.png'), 2048)
-    if rgh:
+    if hero: pass          # (rebake wrote his own three)
+    elif alb: save_scaled(alb, os.path.join(out, key + '_albedo.png'), 2048)
+    if nrm and not hero: save_scaled(nrm, os.path.join(out, key + '_normal.png'), 2048)
+    if rgh and not hero:
         def gloss(px):
             for i in range(0, len(px), 4): g = px[i + 1]; px[i] = 0; px[i + 1] = 0; px[i + 2] = 0; px[i + 3] = 1 - g
         save_scaled(rgh, os.path.join(out, key + '_gloss.png'), 1024, gloss)

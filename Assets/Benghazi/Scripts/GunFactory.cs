@@ -70,18 +70,18 @@ public static partial class GunFactory
         cube = Prim(PrimitiveType.Cube); cyl = Prim(PrimitiveType.Cylinder); sphere = Prim(PrimitiveType.Sphere);
         var noise = Noise(128, 0.08f, 3);
         // colours are sRGB: gun steel is a dark grey that still reflects, not black (0.16 sRGB is 2% reflectance)
-        steel = Lit(new Color(0.31f, 0.32f, 0.35f), 0.85f, 0.46f, noise, "Steel");
-        steelWorn = Lit(new Color(0.56f, 0.56f, 0.57f), 0.95f, 0.6f, noise, "SteelWorn");
+        steel = Lit(new Color(0.31f, 0.32f, 0.35f), 0.52f, 0.32f, noise, "Steel");
+        steelWorn = Lit(new Color(0.46f, 0.46f, 0.47f), 0.58f, 0.36f, noise, "SteelWorn");
         black = Lit(new Color(0.02f, 0.02f, 0.02f), 0.2f, 0.2f, null, "Black");
-        wood = Lit(new Color(0.45f, 0.26f, 0.16f), 0f, 0.5f, Grain(512, 128, 9), "Wood");
-        bakelite = Lit(new Color(0.34f, 0.16f, 0.09f), 0f, 0.5f, noise, "Bakelite");
-        polymer = Lit(new Color(0.12f, 0.12f, 0.13f), 0f, 0.32f, noise, "Polymer");
+        wood = Lit(new Color(0.45f, 0.26f, 0.16f), 0f, 0.30f, Grain(512, 128, 9), "Wood");
+        bakelite = Lit(new Color(0.34f, 0.16f, 0.09f), 0f, 0.32f, noise, "Bakelite");
+        polymer = Lit(new Color(0.12f, 0.12f, 0.13f), 0.02f, 0.20f, noise, "Polymer");
         olive = Lit(new Color(0.30f, 0.30f, 0.21f), 0f, 0.22f, Noise(128, 0.12f, 5), "Olive");
         rubber = Lit(new Color(0.05f, 0.05f, 0.05f), 0f, 0.12f, noise, "Rubber");
-        brass = Lit(Color.white, 1f, 0.64f, BrassTex(), "Brass");
-        glass = Lit(new Color(0.05f, 0.09f, 0.12f), 0.6f, 0.97f, null, "Glass");
-        blade = Lit(new Color(0.52f, 0.53f, 0.55f), 1f, 0.62f, noise, "Blade");
-        edge = Lit(new Color(0.85f, 0.86f, 0.88f), 1f, 0.85f, null, "Edge");
+        brass = Lit(Color.white, 0.68f, 0.42f, BrassTex(), "Brass");
+        glass = Lit(new Color(0.05f, 0.09f, 0.12f), 0.05f, 0.85f, null, "Glass");
+        blade = Lit(new Color(0.42f, 0.43f, 0.45f), 0.58f, 0.36f, noise, "Blade");
+        edge = Lit(new Color(0.70f, 0.71f, 0.73f), 0.60f, 0.38f, null, "Edge");
         dot = new Material(Rp.Fx) { name = "RedDot", mainTexture = Dot(64) };
     }
 
@@ -195,6 +195,11 @@ public static partial class GunFactory
         var scr = new float[n * n]; Scratches(scr, n, n, Mathf.Max(1, (int)(n * 0.2f * (0.4f + Mathf.Min(wearAmt, 1f)) * scratchScale)), 6, n / 4, 0.8f, 0.5f * Mathf.Min(1f, 0.4f + scratchScale), rnd);   // a finish kept in good order: fewer, fainter scratches
         var pit = new float[n * n]; Dots(pit, n, n, n / 6, 2.2f, rnd);
         float th = 0.80f - 0.52f * wearAmt;
+        // (13 Dec 2026, the arsenal's one table of metals: a finished steel is 0.44-0.58 metal / 0.24-0.36 smooth, a black
+        //  anodised aluminium - the callers that ask for less than half metal - 0.36-0.48 / 0.22-0.32, the steel rubbed
+        //  bare 0.65 / 0.42: never the chrome of metal 1 and smoothness 0.8 these maps used to hold)
+        bool alu = finishMetal < 0.5f;
+        float fm = alu ? Mathf.Lerp(0.36f, 0.48f, finishMetal * 2f) : Mathf.Lerp(0.44f, 0.58f, (finishMetal - 0.5f) * 2f), fs0 = alu ? 0.22f : 0.24f, fs1 = alu ? 0.32f : 0.36f;
         var d = new TexData { w = n, h = n, albedo = new Color32[n * n], ms = new Color32[n * n] }; var hgt = new float[n * n];
         for (int i = 0; i < hgt.Length; i++)
         {
@@ -208,8 +213,8 @@ public static partial class GunFactory
             float g = (finish.g * fin + ((bareTone - 1f) * br - finish.g * fin) * bare + 10f * rust) * dark;
             float b = (finish.b * fin + ((bareTone + 2f) * br - finish.b * fin) * bare - 8f * rust) * dark;
             d.albedo[i] = new Color32(B8(r), B8(g), B8(b), 255);
-            float a0 = finishSmooth + 0.20f * oil[i], sm = a0 + (0.66f + 0.16f * streak[i] - a0) * bare - p * 0.25f - rust * 0.15f;
-            d.ms[i] = new Color32(B8((finishMetal + (1f - finishMetal) * bare - rust * 0.3f) * 255f), 255, 0, B8(sm * 255f));
+            float a0 = fs0 + (fs1 - fs0) * oil[i], sm = a0 + (0.33f + 0.03f * streak[i] - a0) * bare - p * 0.10f - rust * 0.08f;
+            d.ms[i] = new Color32(B8((fm + (0.58f - fm) * bare - rust * 0.3f) * 255f), 255, 0, B8(sm * 255f));
             hgt[i] = (m - 0.5f) * (1 - 0.7f * bare) - s * 0.8f - wear * 0.2f - p;
         }
         d.normal = NormalMap(hgt, n, n, 0.9f);
@@ -242,7 +247,7 @@ public static partial class GunFactory
             float wk = lw * 0.42f, pale = 0.72f + 0.4f * t;                                     // worn through the lacquer: paler, greyer
             r += (150f * pale * (1 - 0.3f * po) - r) * wk; g += (116f * pale * (1 - 0.3f * po) - g) * wk; b += (88f * pale * (1 - 0.3f * po) - b) * wk;
             d.albedo[i] = new Color32(B8(r), B8(g), B8(b), 255);
-            float sm = (0.62f + (0.24f - 0.62f) * lw - po * 0.25f - glue * 0.04f + (bnd - 0.5f) * 0.06f) * gloss;
+            float sm = (0.34f + (0.22f - 0.34f) * lw - po * 0.10f - glue * 0.02f + (bnd - 0.5f) * 0.03f) * (0.6f + 0.4f * gloss);     // (13 Dec 2026: wood 0.22-0.34, a lacquer worn by hands, not a varnished table)
             d.ms[i] = new Color32(0, 255, 0, B8(sm * 255f));
             hgt[i] = ((fib - 0.5f) * 0.9f - po * 0.9f - glue * 0.3f) * (0.4f + 0.6f * lw);
         }
@@ -263,7 +268,7 @@ public static partial class GunFactory
             float p = peb[i], rub = SS(0.55f, 0.75f, low[i]), s = scr[i];
             float v = (38f + 12f * p + 10f * low[i]) * (1 + 0.5f * s);
             d.albedo[i] = new Color32(B8(v * cr), B8(v * cg), B8(v * cb), 255);
-            d.ms[i] = new Color32(0, 255, 0, B8((0.30f + 0.26f * rub - 0.08f * p - 0.1f * s) * 255f));
+            d.ms[i] = new Color32(0, 255, 0, B8((0.16f + 0.08f * rub - 0.02f * p - 0.03f * s) * 255f));     // (13 Dec 2026: polymer 0.14-0.24)
             hgt[i] = p * (1 - 0.65f * rub) - s * 0.6f;
         }
         d.normal = NormalMap(hgt, n, n, 1.8f);
@@ -299,6 +304,22 @@ public static partial class GunFactory
         return px;
     }
 
+    internal static (Color32[] albedo, Color32[] ms) EdgeSet(int w, int h)
+    {
+        var rnd = new System.Random(21);
+        var run = Fbm(w, 1, 8, 1, 4, 0.6f, 2.4f, rnd);
+        var rag = Fbm(w, h, 64, 8, 2, 0.5f, 1.6f, rnd);
+        var al = new Color32[w * h]; var ms = new Color32[w * h];
+        for (int y = 0, i = 0; y < h; y++) for (int x = 0; x < w; x++, i++)
+        {
+            float v = y / (h - 1f), a = 0.5f + (run[x] - 0.54f - v * 0.5f + (rag[i] - 0.5f) * 0.22f) * 5f, k = SS(0.35f, 0.65f, a);
+            float fin = 36f + 8f * rag[i], bare = 68f + 26f * rag[i], g = fin + (bare - fin) * k;
+            al[i] = new Color32(B8(g), B8(g), B8(g + 2), 255);
+            ms[i] = new Color32(B8((0.48f + 0.10f * k) * 255f), 255, 0, B8((0.26f + 0.10f * k) * 255f));      // (defect 244: worn steel held to 0.58 / 0.36 - the brief's 0.65 / 0.42 sparked white on every edge)
+        }
+        return (al, ms);
+    }
+
     // fired case: brass with a little tarnish; the top rows (v > 0.85) are the sooty inside of the case mouth
     static Texture2D BrassTex()
     {
@@ -328,7 +349,7 @@ public static partial class GunFactory
         return Rp.Pbr(name, t.albedo, t.normal, t.ms, tint, smoothness, bump);     // HDRP mask map: R metal, A smoothness
     }
 
-    static Material mSteel, mCover, mMag, mBare, mScope, mWood, mGrip, mPoly, mEdge, mBore, kBlade, kGuard, kHandle;
+    static Material mSteel, mCover, mMag, mBare, mScope, mWood, mGrip, mPoly, mEdge, mEdgeCut, mBore, kBlade, kGuard, kHandle;
     internal static MeshPlan pAkSteel, pAkWood, pAkGrip, pAkMag, pAkHandle, pVssSteel, pVssStock, pVssScope, pVssMag, pSteel, pWood, pPoly;
     static bool pbrReady;
 
@@ -338,26 +359,31 @@ public static partial class GunFactory
         // the gun is seen at grazing angles all the time: let its textures use anisotropic filtering
         if (QualitySettings.anisotropicFiltering == AnisotropicFiltering.Disable) QualitySettings.anisotropicFiltering = AnisotropicFiltering.Enable;
         // documentary, not cartoon: the finish is worn only thinly and along the handling scratches, no bright blotches
-        var tSteel = Upload(SteelData(512, 0.02f, 11, new Color32(74, 77, 84, 255), 0.70f, 0.40f, 0.45f), "GunSteel");
-        var tWorn = Upload(SteelData(256, 0.14f, 12, new Color32(72, 75, 82, 255), 0.70f, 0.40f, 0.6f), "GunSteelWorn");
+        var tSteel = Upload(SteelData(512, 0.02f, 11, new Color32(48, 50, 55, 255), 0.70f, 0.40f, 0.45f), "GunSteel");
+        var tWorn = Upload(SteelData(256, 0.14f, 12, new Color32(48, 50, 55, 255), 0.70f, 0.40f, 0.6f), "GunSteelWorn");
         // optics: black hard-anodised aluminium, a satin dielectric-looking coat with no bare patches at all
         var tScope = Upload(SteelData(256, -0.5f, 17, new Color32(30, 31, 33, 255), 0.22f, 0.42f, 0.08f), "GunScope");
         var tBare = Upload(SteelData(256, 1.25f, 13, new Color32(66, 66, 70, 255)), "GunSteelBare");
         var tWood = Upload(WoodData(512, 512, 14), "GunWood");
         var tPoly = Upload(PolymerData(256, 15), "GunPolymer");
-        mSteel = Pbr("GunSteel", tSteel, Color.white, 0.86f, 0.32f);                                     // parkerised receiver, barrel, sights
+        mSteel = Pbr("GunSteel", tSteel, Color.white, 1f, 0.32f);                                     // parkerised receiver, barrel, sights
         mCover = Pbr("GunSteelCover", tSteel, new Color(0.82f, 0.83f, 0.88f), 1f, 0.25f);              // blued sheet-steel dust cover: darker, glossier
-        mScope = Pbr("GunScope", tScope, Color.white, 0.90f, 0.30f);                                   // black-anodised scope body
-        mMag = Pbr("GunMagazine", tWorn, Color.white, 0.9f, 0.45f);                                      // stamped steel magazine, well worn
-        mBare = Pbr("GunBolt", tBare, Color.white, 0.92f, 0.35f);                                      // charging handle, selector: steel in the white
+        mScope = Pbr("GunScope", tScope, Color.white, 1f, 0.30f);                                   // black-anodised scope body
+        mMag = Pbr("GunMagazine", tWorn, Color.white, 1f, 0.45f);                                      // stamped steel magazine, well worn
+        mBare = Pbr("GunBolt", tBare, Color.white, 1f, 0.35f);                                      // charging handle, selector: steel in the white
         mWood = Pbr("GunWood", tWood, Color.white, 1f, 1f);                                           // laminated stock and handguards
-        mGrip = Pbr("GunGrip", tWood, new Color(0.74f, 0.66f, 0.64f), 0.85f, 1f);                     // pistol grip: same laminate, darker with hand oil
+        mGrip = Pbr("GunGrip", tWood, new Color(0.74f, 0.66f, 0.64f), 1f, 1f);                     // pistol grip: same laminate, darker with hand oil
         mPoly = Pbr("GunPolymer", tPoly, Color.white, 1f, 1f);
         // (the camouflages over it are made when one is chosen: GunCamo.cs)
         mEdge = null;
         var et = new Texture2D(256, 32, TextureFormat.RGBA32, true) { name = "GunEdgeWear", wrapModeU = TextureWrapMode.Repeat, wrapModeV = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear, anisoLevel = 4 };
         et.SetPixels32(EdgeData(256, 32)); et.Apply(true, true);
-        mEdge = Rp.Cutout("GunEdgeWear", new Color(0.66f, 0.66f, 0.67f), 1f, 0.3f, et, 0.5f);       // rubbed edges: steel grey, not white
+        mEdgeCut = Rp.Cutout("TechEdgeWear", new Color(0.66f, 0.66f, 0.67f), 0.65f, 0.3f, et, 0.5f);     // (the trucks' painted panels: the paint shows between the chips)
+        // (13 Dec 2026: no surface of a weapon is cut out by alpha) the same ragged run of wear, opaque: where the old strip
+        //  was cut away it is the dark finish itself, where it showed it is steel rubbed bare (metal 0.65, smooth 0.42)
+        var es = EdgeSet(256, 32); var ea = Upload(es.albedo, 256, 32, false, "GunEdgeWear"); var em = Upload(es.ms, 256, 32, true, "GunEdgeWear_MetalSmooth");
+        ea.wrapModeV = TextureWrapMode.Clamp; em.wrapModeV = TextureWrapMode.Clamp;
+        mEdge = Rp.Pbr("GunEdgeWear", ea, null, em, Color.white, 1f, 0f); mEdge.SetFloat("_Cull", 0f);
         mBore = Lit(new Color(0.012f, 0.012f, 0.012f), 0f, 0.05f, null, "GunBore");
 
         MakePlans();
@@ -836,26 +862,31 @@ public static partial class GunFactory
         return inst.transform;
     }
 
-    // The rifles of the first slot other than the AK-47: the AK-74, the FAL and the G36 (BlenderKit, Royalty Free: in the game,
-    // never in the repository - Assets/ThirdParty is not tracked). Made by WeaponImportBk into prefabs with the same
-    // nodes as the AK-47 below, placed so the hands meet them (bore, trigger, handguard where the hands are set up for);
-    // dressed here in the game's own steel and polymer. One not installed is not offered, and a save asking for it
-    // gets the AK-47.
-    public const int RifleAk47 = 0, RifleAk74 = 1, RifleFal = 2, RifleG36 = 3;
-    static readonly string[] rifleRes = { null, "Guns/ak74", "Guns/fal", "Guns/g36" }, rifleName = { "AK-47", "AK-74", "FAL", "G36" };
-    static readonly int[] rifleState = { 1, -1, -1, -1 };
+    // The rifles of the first slot other than the AK-47: the AK arsenal (GunFactoryAk.cs) - the AK-74, the AK-12 and the
+    // AK-103 in black and in green, each with any of five stocks. Built from their own models with the same nodes as
+    // the AK-47 below, placed so the hands meet them (bore, trigger, handguard where the hands are set up for). One
+    // not installed is not offered, and a save asking for it gets the AK-47.
+    // (13 Dec 2026, the owner: the old AK-74, the FN FAL and the G36 are out of the armoury. Their numbers are kept as
+    //  values no rifle has, and Fal / G36 are never true: what was written for them in the hands and the views is dead
+    //  code now, left in place - DEFECTS.md.)
+    public const int RifleAk47 = 0, RifleAk74 = 1, RifleAk12 = 2, RifleAk103B = 3, RifleAk103G = 4;
+    public const int RifleFal = -2, RifleG36 = -3;
+    static readonly string[] rifleName = { "AK-47", "AK-74", "AK-12", "AK-103", "AK-103 GREEN" };
+    static readonly int[] rifleState = { 1, -1, -1, -1, -1 };
     public static bool RifleInstalled(int k)
     {
-        if (k <= 0 || k >= rifleRes.Length) return k == 0;
-        if (rifleState[k] < 0) rifleState[k] = Resources.Load<GameObject>(rifleRes[k]) ? 1 : 0;
+        if (k <= 0 || k >= RifleCount) return k == 0;
+        if (rifleState[k] < 0) rifleState[k] = Resources.Load<Mesh>("Weapons/AK/" + AkKeys[k] + "_body") ? 1 : 0;
         return rifleState[k] == 1;
     }
     /// <summary>The player's rifle: the one chosen in the armory if its model is installed, else the AK-47.</summary>
     public static int Rifle => RifleInstalled(HeroRoster.Rifle) ? HeroRoster.Rifle : RifleAk47;
-    public static bool Ak74 => Rifle == RifleAk74;
-    public static bool Fal => Rifle == RifleFal;
-    public static bool G36 => Rifle == RifleG36;
-    public const int RifleCount = 4;
+    /// <summary>A rifle of the arsenal in his hands: the hands are set up as they were for the AK-74 (a Kalashnikov
+    /// receiver, a straight-combed stock, a handguard under a gas tube), on each rifle's own measured numbers.</summary>
+    public static bool Ak74 => Rifle >= RifleAk74;
+    public static bool Fal => false;
+    public static bool G36 => false;
+    public const int RifleCount = 5;
     public static bool Ak74Installed => RifleInstalled(RifleAk74);
 
     // redDot: the player's own rifle (first person, his body, the armory) - the enemies and the squad pass false and
@@ -878,16 +909,18 @@ public static partial class GunFactory
     // wears its own photographed wood and steel), on their polymer only.
     public static bool Camo => RifleSkin > 0;
 
-    public static Transform AK(Transform parent, bool redDot = true, int rifle = -1)
+    public static Transform AK(Transform parent, bool redDot = true, int rifle = -1) => Finish(AkMake(parent, redDot, rifle));
+    static Transform AkMake(Transform parent, bool redDot, int rifle)
     {
         Init();
         int rk = rifle < 0 ? Rifle : rifle;
         if (redDot && rk > 0 && RifleInstalled(rk))
         {
-            var other = Real(parent, rifleRes[rk], rifleName[rk], true, true);
+            var other = AkRifle(parent, rk);
             if (other)
             {
-                RealAK = true; SteinAK = true; if (rk == RifleG36) G36Sights(other); SetSelector(other, false);
+                RealAK = true; SteinAK = true;
+                if (rifle < 0) AkSetStock(other, RifleStockOn);                           // the player's: the stock he chose
                 RifleOptics(other, rk);                                                   // (GunRifleOptics: the mount and the three sights, off)
                 RifleKit(other, rk);                                                      // (GunRifleKit: the suppressor, the laser and the light, off)
                 if (rifle < 0) { RifleSetOptic(other, RifleOpt); RifleSetKit(other, RifleQuiet, RifleSideOn); SetSkin(other, RifleSkin, RifleCamoFull); }      // the player's: as he chose it
@@ -986,7 +1019,8 @@ public static partial class GunFactory
     // ---------- the sniper rifle: the SVD Dragunov, in GunFactorySvd.cs ----------
 
     // ---------- combat knife (origin = middle of the grip, blade along +z, edge down) ----------
-    public static Transform Knife(Transform parent)
+    public static Transform Knife(Transform parent) => Finish(KnifeMake(parent));
+    static Transform KnifeMake(Transform parent)
     {
         Init();
         // the black tactical knife of the owner's photographs (GunFactoryKnife.cs); the KA-BAR model is no longer used
@@ -1049,7 +1083,7 @@ public static partial class GunFactory
             var tex = Resources.Load<Texture2D>("Guns/knife_skin");
             kBlade = Lit(new Color(0.93f, 0.94f, 0.96f), 1f, 0.66f, tex, "KnifeBlade");            // satin steel
             kGuard = Lit(new Color(0.50f, 0.51f, 0.54f), 0.9f, 0.48f, tex, "KnifeGuard");          // parkerised guard and pommel
-            kHandle = Lit(new Color(1.45f, 0.98f, 0.66f), 0f, 0.3f, tex, "KnifeHandle");           // oiled leather washers
+            kHandle = Lit(new Color(1.45f, 0.98f, 0.66f), 0f, 0.28f, tex, "KnifeHandle");           // oiled leather washers
         }
         foreach (var f in inst.GetComponentsInChildren<MeshFilter>(true))
         {

@@ -90,6 +90,23 @@ public class EnemyAI : Damageable
 
     NavMeshAgent agent; CharacterController cc; Animator anim; Transform player; PlayerHealth ph; PlayerController pc;
     Transform rifle, muzzle, flash, gripL, armL, foreL, handL; Transform[] spine; Quaternion rifleLocalRot; Vector3 rifleLocalPos;
+    // alive on top of the clips: his breathing and his eyes going over the street (TacticalBreath, the hero's own), a lean
+    // out of tall cover, the launcher brought to his shoulder
+    Transform neckB, headB, shLB, shRB, armRB; float breathT, headScan, leanA, launchUntil, launchW; int roleShots;
+    [HideInInspector] public Transform tube; Vector3 tubeHomeP; Quaternion tubeHomeR; bool tubeHomeSet;
+    public static int SuppressShots, MarksmanShifts, Shouldered;
+    /// <summary>The belt-fed gun keeps the place you went behind under fire for a few seconds (the others move meanwhile).</summary>
+    bool Suppressing => roleBurst > 0 && alerted && !sees && !mateTgt && seenT < 6f && lastSeen.HasValue && player;
+    public bool Shouldering => Time.time < launchUntil;
+    /// <summary>The launcher man comes up, turns on you and brings the tube to his shoulder: so long before the rocket goes.</summary>
+    public void ShoulderRocket(float secs) { if (dead) return; launchUntil = Time.time + secs; Shouldered++; }
+    /// <summary>The rocket is away: he gets down again, and is not where he fired from when he next shows himself.</summary>
+    public void RocketAway()
+    {
+        launchUntil = 0; duckUntil = Time.time + 1.4f + R * 0.8f;
+        if (peeking) { peeking = false; phaseT = (1.2f + R * 1.2f) * tempo; }
+        if (hasCover && !posted) { avoidPos = cover.pos; coverCheckT = 0; } else if (!hasCover) coverRetryAt = 0;
+    }
     float raiseW, hitP, hitR, hitVP, hitVR, curSpeed; bool sprinting, wantCrouchNow;
     bool alerted, sees, dead, flanker, flankDone, flankSet, hasCover, peeking, raised;
     int flankSide, ammo = Mag, burst, grenades = 1, strafeDir = 1;
@@ -174,6 +191,8 @@ public class EnemyAI : Damageable
             foreach (var bone in new[] { HumanBodyBones.Spine, HumanBodyBones.Chest, HumanBodyBones.UpperChest }) { var t = anim.GetBoneTransform(bone); if (t) list.Add(t); }
             spine = list.ToArray();
             armL = anim.GetBoneTransform(HumanBodyBones.LeftUpperArm); foreL = anim.GetBoneTransform(HumanBodyBones.LeftLowerArm); handL = anim.GetBoneTransform(HumanBodyBones.LeftHand);
+            neckB = anim.GetBoneTransform(HumanBodyBones.Neck); headB = anim.GetBoneTransform(HumanBodyBones.Head); armRB = anim.GetBoneTransform(HumanBodyBones.RightUpperArm);
+            shLB = anim.GetBoneTransform(HumanBodyBones.LeftShoulder); shRB = anim.GetBoneTransform(HumanBodyBones.RightShoulder);
         }
         SetupGun();
         SetupFx();
@@ -408,7 +427,15 @@ public class EnemyAI : Damageable
         if (sneaking && !pcStealth) pcStealth = player.GetComponent<PlayerController>();
         bool quietMove = sneaking && pcStealth && (pcStealth.crouch || pcStealth.prone) && pcStealth.Speed < 2.6f;
         float angle = Vector3.Angle(transform.forward, to);
-        bool inView = alerted || distToPlayer < (sneaking ? (quietMove ? 1.4f : 3.5f) : 8f) || angle < (sneaking ? 68f : 75f);
+        // How awake he is goes with the level (Difficulty): how wide he sees either side of where he faces, and the
+        // distance inside which he has a man whichever way he faces. That distance is for a man ON HIS FEET; one who is
+        // crouched gets nearer (x 0.6), one creeping low and slow much nearer (x 0.3), one flat on the ground nearest
+        // (x 0.2) - or there would be no creeping up on anyone on the hardest level (22 m all round).
+        var dpl = Difficulty.P;
+        float cone = sneaking ? dpl.visionHalfAngle : Mathf.Max(75f, dpl.visionHalfAngle);
+        float inst = !sneaking ? Mathf.Max(8f, dpl.instantDetectDist)
+                   : Mathf.Max(quietMove ? 1.4f : 3.5f, dpl.instantDetectDist * (pcStealth && pcStealth.prone ? 0.2f : quietMove ? 0.3f : pcStealth && pcStealth.crouch ? 0.6f : 1f));
+        bool inView = alerted || distToPlayer < inst || angle < cone;
         bool was = sees;
         // STRICT BI-DIRECTIONAL VISIBILITY: enemy only sees player if BOTH Eye->Player AND Player->Eye are clear (glass allowed, solid walls NEVER)
         sees = distToPlayer < sightRange && inView && ClearLineBothWays(Eye, pEye);
@@ -424,8 +451,8 @@ public class EnemyAI : Damageable
                     if (pcStealth.prone) k *= 0.18f; else if (pcStealth.crouch) k *= 0.42f;
                     float v = pcStealth.Speed; k *= v < 0.3f ? 0.5f : v > 4.2f ? 2.4f : Mathf.Lerp(0.8f, 1.5f, Mathf.InverseLerp(0.3f, 4.2f, v));
                 }
-                k *= Mathf.Lerp(1f, 0.4f, Mathf.Clamp01(angle / 68f));
-                aware += k * lookDt;
+                k *= Mathf.Lerp(1f, 0.4f, Mathf.Clamp01(angle / cone)) * dpl.awarenessRate;
+                aware = distToPlayer < inst ? 1f : aware + k * lookDt;          // that close and in plain sight: at once
             }
             else aware = Mathf.Max(0f, aware - lookDt * 0.12f);
             if (aware < 1f) sees = false;
@@ -449,7 +476,7 @@ public class EnemyAI : Damageable
             mateLookAt = Time.time + 0.3f + R * 0.15f; mateTgt = null; float best = Mathf.Min(sightRange, 75f);
             for (int li = 0; li < 2; li++) foreach (var m in li == 0 ? SquadManager.Mates : SquadManager.Troopers)     // the squad, and the BTR's men
             {
-                if (!m || m.IsDown) continue;
+                if (!m || m.IsDown || !m.gameObject.activeInHierarchy) continue;
                 var mp = m.transform.position + Vector3.up * 1.25f; float d = Vector3.Distance(Eye, mp);
                 if (d >= best || !(alerted || d < 8f || Vector3.Angle(transform.forward, mp - Eye) < 75f)) continue;
                 if (ClearLineBothWays(Eye, mp)) { best = d; mateTgt = m; }
@@ -679,7 +706,8 @@ public class EnemyAI : Damageable
                 }
                 if (Flat(pos, wander) > 0.6f) { goal = wander; speed = StrollS; idleYaw = transform.eulerAngles.y; }
                 // stands and looks up and down the street (round the heading he arrived with - not round himself, that made him spin)
-                else face = pos + Quaternion.Euler(0, idleYaw + Mathf.Sin(now * 0.45f + lookSeed) * 55f, 0) * Vector3.forward;
+                // (how far round: the level - an arc in front of him, half the circle, most of it, all of it)
+                else { int lv = (int)Difficulty.Current; face = pos + Quaternion.Euler(0, idleYaw + Mathf.Sin(now * (lv >= 3 ? 0.7f : lv == 2 ? 0.55f : 0.45f) + lookSeed) * (lv <= 0 ? 55f : lv == 1 ? 90f : lv == 2 ? 140f : 180f), 0) * Vector3.forward; }
                 // he does not settle down: after a short while he goes after you again
                 if (pushy && player && now >= pushAt && !(ph && ph.Dead)) Hunt(player.position);
             }
@@ -732,7 +760,7 @@ public class EnemyAI : Damageable
             if (now < contactUntil && sees && !at)
             {
                 // contact: down on a knee where he stands and return fire (see Look) - then he moves
-                Mode = State.Open; face = threat; canShoot = true; wantCrouch = distToPlayer > 8f; dashing = false;
+                Mode = State.Open; face = threat; canShoot = true; wantCrouch = distToPlayer > 8f && now >= standUntil; dashing = false;
             }
             else
             {
@@ -805,8 +833,8 @@ public class EnemyAI : Damageable
                                 wantCrouch = false; // stand up cleanly above concrete barrier / low cover while firing
                                 steppedOut = crouchT < 0.28f;
                             }
-                            canShoot = sees && steppedOut;
-                            if (phaseT <= 0 || ammo <= 0 || reloadT > 0 || (!sees && phaseT < 0.55f))
+                            canShoot = (sees || Suppressing) && steppedOut;
+                            if (phaseT <= 0 || ammo <= 0 || reloadT > 0 || (!sees && !Suppressing && phaseT < 0.55f))
                             {
                                 peeking = false; phaseT = (0.9f + R * 1.3f) * tempo;
                                 if (peeksLeft <= 0) coverCheckT = 0;                         // you know this spot by now: shift
@@ -829,7 +857,9 @@ public class EnemyAI : Damageable
                     }
                     else
                     {
-                        face = threat; canShoot = sees; wantCrouch = dP > 10f && !sees;      // never blind-fire through solid walls
+                        face = threat; canShoot = sees || Suppressing; wantCrouch = dP > 10f && !sees;      // never blind-fire through solid walls
+                        if (roleBurst > 0 && dP > 8f) wantCrouch = true;
+                        if (now < standUntil) wantCrouch = false;                     // the machine gunner fires from a knee, braced
                         if (ammo < 8 && !sees && reloadT <= 0) reloadT = ReloadTime;
                         if (openT <= 0 && reloadT <= 0 && !(mateMoving && dP > 9f))
                         {
@@ -875,8 +905,11 @@ public class EnemyAI : Damageable
             if (speed > TacticalS) speed = TacticalS;                 // he does not sprint past a man who is shooting at him
         }
 
+        bool launching = now < launchUntil && player && !entering;
+        if (launching) { face = player.position; canShoot = false; weaponUp = false; goal = null; speed = 0; }
         // stance: a round just cracked past - he gets small, unless he is running for it
         if (now < duckUntil && alerted && speed <= TacticalS + 0.1f) wantCrouch = true;
+        if (launching) wantCrouch = false;                                              // he shows himself to fire it
         if (wantCrouch && speed > CrouchS) speed = CrouchS;
         if (Injured && hurtLayer >= 0 && speed > InjuredS) speed = InjuredS;           // wounded: he limps to cover, no faster
         crouchT = Mathf.MoveTowards(crouchT, wantCrouch ? 1 : 0, dt * 4f);
@@ -940,7 +973,7 @@ public class EnemyAI : Damageable
         else backT = 0;
         Animate(dt, wantCrouch);
         Footsteps(dt);
-        Shooting(dt, canShoot && now >= flinchUntil);
+        canShootDbg = canShoot; Shooting(dt, canShoot && now >= flinchUntil);
         if (flash && Time.time > flashOff && flash.gameObject.activeSelf) flash.gameObject.SetActive(false);
     }
 
@@ -1015,11 +1048,17 @@ public class EnemyAI : Damageable
     [HideInInspector] public bool probeStill, probeCrouch, probeMove; [HideInInspector] public Vector3 probeAim; [HideInInspector] public Vector2 probeWalk;
     public float HurtWeight => hurtW; public float FlinchWeight => flinchW;
     public Transform ProbeGripL => gripL; public Transform ProbeRifle => rifle;
+    public float ProbeLean => leanA; public bool ProbePeeking => peeking && peekSide != 0 && hasCover; public bool ProbeHasCover => hasCover; public float ProbeCrouch => crouchT;
+    public static bool ProbeWhy, ProbeLeanSkip; public static string BlockWhy = "";      // (ProbeLeanSkip: the lean out of cover left off for a frame, to measure it against the frame beside it)
+    float standUntil;
+    bool canShootDbg; public static int SuppressHeld; public static string SuppressWhy = "";
+    public string ProbeFire => $"may fire {canShootDbg}, has aim {hasAim}, {aimErr:F0} deg off, sights {settle:F2}, next shot in {shootT:F1} s, {ammo} rounds, reloading {reloadT:F1}, burst {burst}, unseen {seenT:F1} s, suppressing {Suppressing}, shots held for a wall {BlockedWallShots}, suppressing rounds held {SuppressHeld} ({SuppressWhy})";
+    public string ProbeState => $"{Mode}{(sees ? "+sees" : "")}{(mateTgt ? "+mate" : "")}{(hasCover ? "+cover" : "")}{(peeking ? "+peek" : "")}";
     void ProbeStill(float dt)
     {
-        raised = true; hasAim = true; aimPoint = probeAim; sprinting = false;
+        raised = Time.time >= launchUntil; hasAim = true; aimPoint = probeAim; sprinting = false;
         crouchT = Mathf.MoveTowards(crouchT, probeCrouch ? 1 : 0, dt * 4f);
-        raiseW = Mathf.Lerp(raiseW, 1, 1 - Mathf.Exp(-7 * dt));
+        raiseW = Mathf.Lerp(raiseW, raised ? 1 : 0, 1 - Mathf.Exp(-7 * dt));
         float sp = probeWalk.magnitude;
         if (probeMove && sp > 0) transform.position += transform.TransformDirection(new Vector3(probeWalk.x, 0, probeWalk.y)) * dt;
         if (!anim) return;
@@ -1068,7 +1107,44 @@ public class EnemyAI : Damageable
             settle *= 0.5f;
         }
         if (--ammo <= 0) { reloadT = ReloadTime; burst = 0; }
-        Fire();
+        int firedBefore = ShotsFired; Fire(); bool fired = ShotsFired > firedBefore;      // (a shot held for a wall is not a round: he used to 'move after two rounds' having fired none)
+        // the marksman does not fire a third round from the same place: on a roof he goes down behind the edge and
+        // comes up after a while; on the ground he changes his cover
+        if (roleSingle && sees && fired && ++roleShots >= 2)
+        {
+            roleShots = 0; MarksmanShifts++; peeking = false; duckUntil = Time.time + 0.8f + R * 0.6f;
+            if (posted) phaseT = (1.6f + R * 1.8f) * tempo;
+            else { phaseT = (0.9f + R) * tempo; if (hasCover) { avoidPos = cover.pos; coverCheckT = 0; } else openT = 0; }     // (in the open: off to one side at once)
+        }
+    }
+
+    // The belt-fed gun on the place you went behind: rounds into your cover (and into you, if you put your head out
+    // into them) while the riflemen move. Never with his muzzle in a wall, never into a wall right in front of him.
+    void FireSuppress()
+    {
+        var dp = Difficulty.P; var from = muzzle ? muzzle.position : Eye; var at = lastSeen.Value + Vector3.up * 1.0f;
+        Vector3 myChest = transform.position + Vector3.up * (1.18f - 0.36f * crouchT);
+        float len = Vector3.Distance(from, at);
+        bool clipped = FirstHit(myChest, from, out var ch, true) && !ch.collider.name.StartsWith("Pane ");
+        bool walled = FirstHitSkip(from, at, null, out var bh) && bh.distance < Mathf.Min(len * 0.6f, len - 5f);
+        if (clipped || len < 6f || walled)
+        { SuppressHeld++; SuppressWhy = clipped ? "muzzle in a wall" : len < 6f ? "under 6 m" : $"{bh.collider.name} {bh.distance:F1} m along {len:F1}"; ammo = Mathf.Min(Mag, ammo + 1); burst = 0; if (peeking) { peeking = false; phaseT = 0.5f; } return; }
+        var end = at + new Vector3((R - 0.5f) * 2.4f, (R - 0.4f) * 1.2f, (R - 0.5f) * 2.4f) * Mathf.Lerp(0.5f, 1.2f, len / 50f) * dp.missSpread;
+        var dir = (end - from).normalized; var stop = from + dir * 200f; bool onHim = false;
+        if (FirstHitSkip(from, stop, null, out var h))
+        {
+            stop = h.point;
+            if (player && h.collider.transform.IsChildOf(player)) onHim = true;
+            else { var sq = h.collider.GetComponentInParent<SquadMateAI>(); if (sq && !sq.IsDown) sq.TakeDamage(Mathf.Lerp(dp.damageMin, dp.damageMax, R)); else if (CarDamage.Hit(h, dir, false) == CarDamage.None) CombatFx.Impact(h, dir); }
+        }
+        SuppressShots++; ShotsFired++;
+        CombatFx.Tracer(from, stop, false, true); CombatFx.Muzzle(from, dir, false, false);
+        if (flash) { flash.gameObject.SetActive(true); flashOff = Time.time + 0.075f; }
+        recoil = 1f; hitVP -= 0.6f;
+        CombatAudio.Shot(CombatAudio.Pkm, from, false, true);
+        TacticalHud.RegisterGunfire(from, onHim, !onHim);
+        if (onHim && ph) { ph.Damage(Mathf.Lerp(dp.damageMin, dp.damageMax, R) * roleDamage, transform.position); if (!ph.invulnerable && !ph.Dead) CombatFx.PlayerHit(transform.position); }
+        else if (player) CombatAudio.BulletPass(from, stop);
     }
 
     // chance that a round fired now hits you
@@ -1159,6 +1235,7 @@ public class EnemyAI : Damageable
     void Fire()
     {
         if (!sees && mateTgt) { FireAtMate(); return; }
+        if (!sees && Suppressing) { FireSuppress(); return; }
         if (!sees || !player) return;
         var dp = Difficulty.P;
         var from = muzzle ? muzzle.position : Eye;
@@ -1180,10 +1257,16 @@ public class EnemyAI : Damageable
         {
             // Blocked by wall/cover/backface: abort shot cleanly — ZERO ghost bullets through walls!
             BlockedWallShots++;
+            if (ProbeWhy)
+            {
+                string B(Vector3 a, Vector3 b) => FirstHitSkip(a, b, null, out var bh) ? $"{bh.collider.name}<{(bh.collider.transform.parent ? bh.collider.transform.parent.name : "-")}> at {bh.distance:F1} m" : "nothing";
+                BlockWhy = muzzleClipped ? $"chest to muzzle meets {clipH.collider.name}" : $"muzzle to camera {B(from, pEye)} / back {B(pEye, from)}; head to camera {B(myHead, pEye)} / back {B(pEye, myHead)}; shoulder {B(myShoulder, pEye)} / back {B(pEye, myShoulder)}; camera {Vector3.Distance(pEye, PlayerTarget):F1} m from his chest";
+            }
             ammo = Mathf.Min(Mag, ammo + 1);
             if (++blockedShotStreak >= 2)
             {
                 blockedShotStreak = 0;
+                if (!hasCover && crouchT > 0.5f) standUntil = Time.time + 6f;       // on a knee in the open with a balustrade or a kerb in front of his muzzle: he gets up to fire over it
                 if (hasCover) { avoidPos = cover.pos; hasCover = false; peeking = false; coverCheckT = 0f; coverRetryAt = 0f; }
                 else if (peeking) { peeking = false; phaseT = 0.4f; }
             }
@@ -1298,13 +1381,56 @@ public class EnemyAI : Damageable
         aimPitch = Mathf.Lerp(aimPitch, wantPitch, ease); twist = Mathf.Lerp(twist, wantTwist, ease);
         if (spine != null && spine.Length > 0)
         {
-            float down = (-aimPitch + hitP * 0.5f - recoil * 0.04f) / spine.Length * Mathf.Rad2Deg;
-            float roll = (-hitR * 0.5f) / spine.Length * Mathf.Rad2Deg, turn = twist / spine.Length;
+            // out of tall cover he leans to the side he has stepped to (his head stays level); into the launcher on his shoulder
+            float wantLean = 0f;
+            if (peeking && peekSide != 0 && hasCover && cover.top > 1.3f && !sprinting) wantLean = (Vector3.Dot(cover.side * peekSide, transform.right) >= 0 ? 1f : -1f) * 9f;
+            leanA = Mathf.Lerp(leanA, wantLean, 1 - Mathf.Exp(-7 * dt));
+            launchW = Mathf.MoveTowards(launchW, Time.time < launchUntil ? 1f : 0f, dt * 3.2f);
+            float down = ((-aimPitch + hitP * 0.5f - recoil * 0.04f) * Mathf.Rad2Deg + launchW * 5f) / spine.Length;
+            float roll = ((-hitR * 0.5f) * Mathf.Rad2Deg - (ProbeLeanSkip ? 0f : leanA)) / spine.Length, turn = twist / spine.Length;
             foreach (var b in spine)
             {
                 b.rotation = Quaternion.AngleAxis(turn, Vector3.up) * b.rotation;
                 b.rotation = Quaternion.AngleAxis(down, transform.right) * b.rotation;
                 b.rotation = Quaternion.AngleAxis(roll, transform.forward) * b.rotation;
+            }
+        }
+        if (headB && Mathf.Abs(leanA) > 0.05f && !ProbeLeanSkip) headB.rotation = Quaternion.AngleAxis(leanA * 0.7f, transform.forward) * headB.rotation;
+        // He breathes, and his eyes go over the street (the hero's own TacticalBreath): in full while he stands watch,
+        // a heaving chest and a still head in a fight, faster after a run. On watch his head turns further than his
+        // body - a look held one way, then the other; how far and how often goes with the level.
+        if (spine != null && spine.Length > 0)
+        {
+            float pace = Mathf.Clamp01(curSpeed / 5f); breathT += dt * Mathf.Lerp(1f, 1.6f, alerted ? Mathf.Max(0.35f, pace) : pace);
+            var bs = TacticalBreath.Evaluate(breathT, lookSeed, 0f, alerted ? 0.1f : 1f);
+            TacticalBreath.ApplyToUpperBody(transform, spine[0], spine.Length > 1 ? spine[1] : null, spine.Length > 2 ? spine[2] : null, shLB, shRB, neckB, headB, bs,
+                                            (alerted ? 1.25f : 1f) * (sprinting ? 0.5f : 1f), raiseW > 0.3f ? 0.45f : 1f);
+            int lv = (int)Difficulty.Current; float wantScan = 0f;
+            if (!alerted && !sprinting && headB)
+            {
+                float t = breathT * (lv >= 3 ? 1.7f : lv == 2 ? 1.35f : lv == 1 ? 1.1f : 0.9f);
+                float raw = 0.68f * Mathf.Sin(t * 0.61f + lookSeed * 2.81f) + 0.32f * Mathf.Sin(t * 0.29f + lookSeed * 5.17f + 1.9f);
+                wantScan = Mathf.Sign(raw) * Mathf.Pow(Mathf.Abs(raw), 0.55f) * (lv <= 0 ? 26f : lv == 1 ? 36f : lv == 2 ? 46f : 54f);
+            }
+            headScan = Mathf.Lerp(headScan, wantScan, 1 - Mathf.Exp(-5 * dt));
+            if (Mathf.Abs(headScan) > 0.05f && headB)
+            {
+                if (neckB) neckB.rotation = Quaternion.AngleAxis(headScan * 0.4f, Vector3.up) * neckB.rotation;
+                headB.rotation = Quaternion.AngleAxis(headScan * 0.6f, Vector3.up) * headB.rotation;
+            }
+        }
+        // the launcher: from his back to his right shoulder for the shot, pointing at you, and back again
+        if (tube)
+        {
+            if (!tubeHomeSet) { tubeHomeSet = true; tubeHomeP = tube.localPosition; tubeHomeR = tube.localRotation; }
+            tube.localPosition = tubeHomeP; tube.localRotation = tubeHomeR;
+            if (launchW > 0.001f && armRB)
+            {
+                float w = Mathf.SmoothStep(0, 1, launchW);
+                var to = (player ? player.position + Vector3.up * 1.0f : transform.position + transform.forward * 10f) - (transform.position + Vector3.up * 1.5f);
+                var rot = Quaternion.LookRotation(Vector3.Slerp(transform.forward, to.normalized, 0.9f), Vector3.up);
+                var on = armRB.position + Vector3.up * 0.075f - rot * RpgModel.Shoulder;
+                tube.SetPositionAndRotation(Vector3.Lerp(tube.position, on, w), Quaternion.Slerp(tube.rotation, rot, w));
             }
         }
         // rifle: the calibrated hold, tilted while reloading, pushed back by recoil
@@ -1325,6 +1451,7 @@ public class EnemyAI : Damageable
                 float away = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.2f, 0.4f, rl)) * (1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.7f, 0.9f, rl)));
                 target = Vector3.Lerp(target, pouch, away);
             }
+            if (tube && launchW > 0.001f) target = Vector3.Lerp(target, tube.position + tube.rotation * RpgModel.GripL, Mathf.SmoothStep(0, 1, launchW));    // under the tube
             TwoBoneIK(armL, foreL, handL, target, -transform.right * 0.6f - Vector3.up - transform.forward * 0.2f);
         }
         if (flash && flash.gameObject.activeSelf && Camera.main) flash.rotation = Quaternion.LookRotation(flash.position - Camera.main.transform.position) * Quaternion.Euler(0, 0, R * 360f);

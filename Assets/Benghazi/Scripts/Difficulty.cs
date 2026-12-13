@@ -38,6 +38,13 @@ public static class Difficulty
         public float huntAfter;                 // x seconds before he comes looking once he has lost you
         public float longSight;                 // metres a rifleman covering open ground can see and fire (everyone else: 60)
         public int grenades;
+        // how awake they are (the men on foot before they know you are there; the crew of a gun truck always):
+        public float awarenessRate;             // x how fast a man who has you in view makes you out
+        public float instantDetectDist;         // metres: standing in the open this close to him, with a clear line, he has you at once - whichever way he faces
+        public float visionHalfAngle;           // degrees either side of where he looks that he sees at all
+        public float heavyReactSec;             // the gunner of a heavy gun: seconds from seeing you to his first burst
+        public float turretYawSpeed;            // degrees a second his gun comes round
+        public float heavyAccScale;             // x his chance to hit, and how tight his bursts are
     }
 
     public static readonly Profile[] Profiles =
@@ -47,25 +54,29 @@ public static class Difficulty
             arabicLine = "عدد أقل من الخصوم (موجات حتى 4 مهاجمين)، رد فعل أبطأ وضرر أخف — مناسب للتعرّف على المحاور.",
             maxAlive = 4, areaBudget = 8, interval = 7.0f, contactDist = 40f, contactTime = 26f, maxElevated = 1, straggler = 42f, waveScale = 0.65f,
             enemyHealth = 70f, react = 1.85f, tempo = 1.55f, burst = -1, accuracy = 0.42f, missSpread = 1.55f, damageMin = 3f, damageMax = 5f,
-            advance = 0.35f, flank = 0.2f, huntAfter = 1.55f, longSight = 78f, grenades = 0 },
+            advance = 0.35f, flank = 0.2f, huntAfter = 1.55f, longSight = 78f, grenades = 0,
+            awarenessRate = 0.65f, instantDetectDist = 6.5f, visionHalfAngle = 62f, heavyReactSec = 1.15f, turretYawSpeed = 52f, heavyAccScale = 0.55f },
         new Profile { name = "ADVANCED", arabic = "مقاتل متقدم",
             line = "Balanced tactical combat (waves of up to 6): disciplined cover use, fair accuracy and flanking.",
             arabicLine = "قتال تكتيكي متوازن (موجات حتى 6 مهاجمين): استخدام منظم للسواتر ودقة متوازنة والتفافات مدروسة.",
             maxAlive = 6, areaBudget = 14, interval = 5.2f, contactDist = 34f, contactTime = 21f, maxElevated = 2, straggler = 30f, waveScale = 1.0f,
             enemyHealth = 95f, react = 1.2f, tempo = 1.15f, burst = 0, accuracy = 0.78f, missSpread = 1.15f, damageMin = 5f, damageMax = 8f,
-            advance = 0.55f, flank = 0.38f, huntAfter = 1.15f, longSight = 90f, grenades = 1 },
+            advance = 0.55f, flank = 0.38f, huntAfter = 1.15f, longSight = 90f, grenades = 1,
+            awarenessRate = 1.00f, instantDetectDist = 10f, visionHalfAngle = 75f, heavyReactSec = 0.70f, turretYawSpeed = 72f, heavyAccScale = 0.95f },
         new Profile { name = "EXPERT", arabic = "مقاتل خبير",
             line = "Hardcore urban battle (waves of up to 9): sharp rooftop marksmen, coordinated flanks and heavy fire.",
             arabicLine = "معركة مدن شرسة (موجات حتى 9 مهاجمين): قناصة أسطح حادّون، التفافات منسّقة ونيران كثيفة.",
             maxAlive = 9, areaBudget = 22, interval = 3.6f, contactDist = 28f, contactTime = 16f, maxElevated = 3, straggler = 20f, waveScale = 1.35f,
             enemyHealth = 115f, react = 0.85f, tempo = 0.85f, burst = 0, accuracy = 1.15f, missSpread = 0.88f, damageMin = 7f, damageMax = 11f,
-            advance = 0.78f, flank = 0.58f, huntAfter = 0.85f, longSight = 102f, grenades = 2 },
+            advance = 0.78f, flank = 0.58f, huntAfter = 0.85f, longSight = 102f, grenades = 2,
+            awarenessRate = 1.55f, instantDetectDist = 15f, visionHalfAngle = 88f, heavyReactSec = 0.38f, turretYawSpeed = 98f, heavyAccScale = 1.30f },
         new Profile { name = "YOU WILL NOT SURVIVE", arabic = "أنت لن تنجو",
             line = "Extreme siege (waves of up to 13): relentless waves, lethal precision, grenades and constant pressure.",
             arabicLine = "حصار عنيف للغاية (موجات حتى 13 مهاجماً): موجات شرسة، دقة فتاكة وقنابل وضغط متواصل من كل الجهات.",
             maxAlive = 13, areaBudget = 34, interval = 2.4f, contactDist = 22f, contactTime = 13f, maxElevated = 4, straggler = 14f, waveScale = 1.75f,
             enemyHealth = 130f, react = 0.60f, tempo = 0.65f, burst = 1, accuracy = 1.48f, missSpread = 0.70f, damageMin = 10f, damageMax = 15f,
-            advance = 0.94f, flank = 0.78f, huntAfter = 0.65f, longSight = 112f, grenades = 3 },
+            advance = 0.94f, flank = 0.78f, huntAfter = 0.65f, longSight = 112f, grenades = 3,
+            awarenessRate = 2.25f, instantDetectDist = 22f, visionHalfAngle = 105f, heavyReactSec = 0.18f, turretYawSpeed = 128f, heavyAccScale = 1.65f },
     };
 
     public static Level Current { get; private set; } = Level.Advanced;

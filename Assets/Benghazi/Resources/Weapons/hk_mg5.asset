@@ -1,0 +1,90 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c999b284c945fb84e83dbead89107da5, type: 3}
+  m_Name: hk_mg5
+  m_EditorClassIdentifier: Assembly-CSharp::WeaponDef
+  id: hk_mg5
+  category: 0
+  nameAr: "\u0631\u0634\u0627\u0634 HK MG5 \u0627\u0644\u0623\u0644\u0645\u0627\u0646\u064A"
+  nameEn: HK MG5
+  binding: 1
+  bindingKey: 2
+  camo: 1
+  fullCoat: 1
+  optics: 1
+  muzzle: 0
+  side: 0
+  stocks: 0
+  weightKg: 22.7
+  modelResource: 
+  explodeCuts: {x: 0.29, y: 0.61, z: 0.92}
+  variants:
+  - key: iron
+    previewEntry: 18
+    nameAr: "\u0631\u0634\u0627\u0634 HK MG5 \xB7 \u0628\u062F\u0648\u0646 \u0646\u0627\u0638\u0648\u0631"
+    nameEn: "HK MG5 \xB7 IRON SIGHTS"
+    subAr: "\u0631\u0634\u0627\u0634 \u0623\u063A\u0631\u0627\u0636 \u0639\u0627\u0645\u0629 \u062D\u062F\u064A\u062B  \xB7  7.62\xD751 \u0627\u0644\u0646\u0627\u062A\u0648  \xB7  \u062A\u0644\u0642\u064A\u0645 \u064A\u0633\u0627\u0631\u064A  \xB7  100 \u0637\u0644\u0642\u0629"
+    subEn: "Modern German GPMG  \xB7  7.62\xD751 NATO  \xB7  Left-fed  \xB7  100-round belt"
+    line1Ar: "\u0631\u0634\u0627\u0634 \u0627\u0644\u0646\u062E\u0628\u0629 \u0627\u0644\u0623\u0644\u0645\u0627\u0646\u064A \u0645\u0646 Heckler & Koch: \u062F\u0642\u0629 \u0627\u0633\u062A\u062B\u0646\u0627\u0626\u064A\u0629 \u0648\u0645\u0639\u062F\u0644 \u0631\u0645\u064A 720 \u0637\u0644\u0642\u0629/\u062F \u0645\u0639 \u062A\u062D\u0643\u0645 \u0641\u0627\u0626\u0642."
+    line1En: 'Heckler & Koch''s flagship 7.62 NATO GPMG: 720 RPM, surgical precision, refined recoil balance.'
+    line2Ar: "\u062A\u0644\u0642\u064A\u0645 \u064A\u0633\u0627\u0631\u064A \u0648\u0642\u0630\u0641 \u064A\u0645\u064A\u0646\u064A \u0648\u0633\u0643\u0629 \u0628\u064A\u0643\u0627\u062A\u064A\u0646\u064A \u0643\u0627\u0645\u0644\u0629 \u0639\u0644\u0649 \u0627\u0644\u063A\u0637\u0627\u0621 \u0627\u0644\u0639\u0644\u0648\u064A."
+    line2En: Left-fed, right-ejecting with full-length NATO rail for every optic.
+    sightAr: "\u0645\u0647\u062F\u0627\u0641 \u062D\u062F\u064A\u062F\u064A"
+    sightEn: Iron sights
+    stats: {x: 0.65, y: 0.74, z: 0.92}
+    mag: 100 / 300
+    reload: 5.8
+  - key: holo
+    previewEntry: 19
+    nameAr: "\u0631\u0634\u0627\u0634 HK MG5 \xB7 \u0647\u0648\u0644\u0648\u063A\u0631\u0627\u0641\u064A"
+    nameEn: "HK MG5 \xB7 HOLOGRAPHIC"
+    subAr: "\u0631\u0634\u0627\u0634 \u062D\u062F\u064A\u062B  \xB7  \u0646\u0627\u0638\u0648\u0631 \u0647\u0648\u0644\u0648\u063A\u0631\u0627\u0641\u064A  \xB7  7.62\xD751 \u0627\u0644\u0646\u0627\u062A\u0648"
+    subEn: "Modern German GPMG  \xB7  holographic sight  \xB7  7.62\xD751 NATO"
+    line1Ar: "\u0646\u0627\u0641\u0630\u0629 \u0645\u0631\u0628\u0639\u0629 \u0648\u0627\u0633\u0639\u0629 \u0641\u064A\u0647\u0627 \u062D\u0644\u0642\u0629 \u062A\u062D\u064A\u0637 \u0628\u0646\u0642\u0637\u0629: \u0623\u0633\u0631\u0639 \u0627\u0644\u062A\u0642\u0627\u0637 \u0644\u0644\u0647\u062F\u0641 \u0627\u0644\u0642\u0631\u064A\u0628 \u0648\u0627\u0644\u0645\u062A\u062D\u0631\u0643."
+    line1En: 'A wide square window, a ring round a dot: the fastest on to a close or moving target.'
+    line2Ar: "\u062A\u0648\u0627\u0632\u0646 \u0623\u0644\u0645\u0627\u0646\u064A \u0645\u062B\u0627\u0644\u064A \u0628\u064A\u0646 \u0642\u0648\u0629 7.62 \u0627\u0644\u0646\u0627\u062A\u0648 \u0648\u0633\u0631\u0639\u0629 \u0627\u0644\u0627\u0634\u062A\u0628\u0627\u0643 \u0641\u064A \u0627\u0644\u0634\u0648\u0627\u0631\u0639."
+    line2En: Combines 7.62 NATO stopping power with lightning-fast urban target acquisition.
+    sightAr: "\u0647\u0648\u0644\u0648\u063A\u0631\u0627\u0641\u064A: \u062D\u0644\u0642\u0629 \u0648\u0646\u0642\u0637\u0629"
+    sightEn: 'Holographic: ring and dot'
+    stats: {x: 0.65, y: 0.8, z: 0.92}
+    mag: 100 / 300
+    reload: 5.8
+  - key: reddot
+    previewEntry: 20
+    nameAr: "\u0631\u0634\u0627\u0634 HK MG5 \xB7 \u0646\u0642\u0637\u0629 \u062D\u0645\u0631\u0627\u0621"
+    nameEn: "HK MG5 \xB7 RED DOT"
+    subAr: "\u0631\u0634\u0627\u0634 \u062D\u062F\u064A\u062B  \xB7  \u0646\u0642\u0637\u0629 \u062D\u0645\u0631\u0627\u0621  \xB7  7.62\xD751 \u0627\u0644\u0646\u0627\u062A\u0648"
+    subEn: "Modern German GPMG  \xB7  red-dot sight  \xB7  7.62\xD751 NATO"
+    line1Ar: "\u0646\u0642\u0637\u0629 \u062D\u0645\u0631\u0627\u0621 \u0648\u0627\u0636\u062D\u0629 \u062A\u062B\u0628\u062A \u0631\u0634\u0642\u0627\u062A HK MG5 \u0627\u0644\u0642\u0627\u062A\u0644\u0629 \u0639\u0644\u0649 \u0627\u0644\u0623\u0647\u062F\u0627\u0641 \u0627\u0644\u0645\u062A\u0648\u0633\u0637\u0629."
+    line1En: Crisp red dot maximizes the MG5's tight mid-range burst grouping.
+    line2Ar: "\u0645\u062C\u0627\u0644 \u0631\u0624\u064A\u062A\u0647 \u0623\u0636\u064A\u0642 \u0645\u0646 \u0627\u0644\u0647\u0648\u0644\u0648\u063A\u0631\u0627\u0641\u064A\u060C \u0648\u0646\u0642\u0637\u062A\u0647 \u0623\u0635\u063A\u0631 \u0648\u0623\u0648\u0636\u062D \u0641\u064A \u0627\u0644\u0636\u0648\u0621 \u0627\u0644\u0642\u0648\u064A."
+    line2En: A narrower view than the holographic sight; a smaller dot, clearer in strong light.
+    sightAr: "\u0646\u0642\u0637\u0629 \u062D\u0645\u0631\u0627\u0621 \u0648\u0627\u062D\u062F\u0629"
+    sightEn: Single red dot
+    stats: {x: 0.65, y: 0.86, z: 0.92}
+    mag: 100 / 300
+    reload: 5.8
+  - key: 4x
+    previewEntry: 21
+    nameAr: "\u0631\u0634\u0627\u0634 HK MG5 \xB7 \u0646\u0627\u0638\u0648\u0631 4\xD7"
+    nameEn: "HK MG5 \xB7 4x SIGHT"
+    subAr: "\u0631\u0634\u0627\u0634 \u062D\u062F\u064A\u062B  \xB7  \u0646\u0627\u0638\u0648\u0631 \u0645\u0642\u0631\u0651\u0628 4\xD7  \xB7  7.62\xD751 \u0627\u0644\u0646\u0627\u062A\u0648"
+    subEn: "Modern German GPMG  \xB7  4x sight  \xB7  7.62\xD751 NATO"
+    line1Ar: "\u0642\u0648\u0629 \u0646\u0627\u0631\u064A\u0629 \u062C\u0631\u0627\u062D\u064A\u0629 \u062D\u062A\u0649 800 \u0645\u062A\u0631 \u2014 \u064A\u062C\u0645\u0639 \u0628\u064A\u0646 \u062F\u0642\u0629 \u0628\u0646\u062F\u0642\u064A\u0629 \u0627\u0644\u0642\u0646\u0635 \u0648\u0643\u062B\u0627\u0641\u0629 \u0627\u0644\u0631\u0634\u0627\u0634."
+    line1En: 'Surgical suppression out to 800 m: marksman precision with belt-fed volume.'
+    line2Ar: "\u0645\u062B\u0627\u0644\u064A \u0644\u0625\u062E\u0645\u0627\u062F \u0627\u0644\u0646\u064A\u0631\u0627\u0646 \u0627\u0644\u0645\u0639\u0627\u062F\u064A\u0629 \u0645\u0646 \u0627\u0644\u0643\u0648\u0631\u0646\u064A\u0634 \u0648\u0627\u0644\u0623\u0633\u0637\u062D \u0627\u0644\u0628\u0639\u064A\u062F\u0629."
+    line2En: Ideal for neutralizing distant rooftops and fortified technicals.
+    sightAr: "\u0646\u0627\u0638\u0648\u0631 4\xD7: \u0633\u0647\u0645 \u0623\u062D\u0645\u0631 \u0648\u0639\u0644\u0627\u0645\u0627\u062A \u0645\u0633\u0627\u0641\u0629"
+    sightEn: '4x sight: red chevron and range marks'
+    stats: {x: 0.65, y: 0.93, z: 0.92}
+    mag: 100 / 300
+    reload: 5.8

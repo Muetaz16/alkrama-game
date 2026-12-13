@@ -112,12 +112,16 @@ public static class CombatAudio
         foreach (var s in new[] { windSrc, surfSrc }) { s.playOnAwake = false; s.spatialBlend = 0; s.loop = true; s.priority = 200; s.volume = 0; }
         nextFar = Time.time + Random.Range(4f, 9f); nextBoom = Time.time + Random.Range(20f, 60f);
         runner = go.AddComponent<CombatAudioRunner>();
+        // through WarMixer: the guns and the steps ducked for 0.3 s by a blast, the beds under everything
+        foreach (var s in world) WarAudio.Route(s, "SmallArms");
+        foreach (var s in local) WarAudio.Route(s, "SmallArms");
+        WarAudio.Route(windSrc, "Ambience"); WarAudio.Route(surfSrc, "Ambience");
     }
 
     // ============================================================ public API ============================================================
 
     /// <summary>Weapon numbers for Shot: each has a voice of its own.</summary>
-    public const int Ak = 0, Heavy = 1, Pkm = 2, Saw = 3, Hmg = 4, Svd = 5, SvdQuiet = 6, RifleQuiet = 7;   // RifleQuiet: the player's rifle with its suppressor   // Svd: the player's Dragunov (the recorded 7.62x54R); SvdQuiet: with its suppressor
+    public const int Ak = 0, Heavy = 1, Pkm = 2, Saw = 3, Hmg = 4, Svd = 5, SvdQuiet = 6, RifleQuiet = 7, Kpv = 8;   // Hmg: the twin ZU-23-2 (23 mm); Kpv: the 14.5 mm KPV   // RifleQuiet: the player's rifle with its suppressor   // Svd: the player's Dragunov (the recorded 7.62x54R); SvdQuiet: with its suppressor
 
     /// <summary>A round fired. weapon: Ak, Heavy (sniper / rocket), Pkm (7.62x54R), Saw (M249, 5.56) or Hmg (the heavy
     /// anti-aircraft gun on a technical). The player's own gun is 2D; enemy fire is placed in the world, delayed by
@@ -125,6 +129,9 @@ public static class CombatAudio
     public static void Shot(int weapon, Vector3 pos, bool isPlayer, bool occluded = false)
     {
         if (!Ready()) return;
+        // the cannon on the technicals: recorded-grade 23 mm and 14.5 mm reports from the ordnance studio (WarAudio)
+        if ((weapon == Hmg || weapon == Kpv) && WarAudio.Fire(weapon == Hmg ? WarAudio.Gun.Zu23 : WarAudio.Gun.Kpv, pos, isPlayer, occluded)) return;
+        if (weapon == Kpv) weapon = Hmg;
         if (isPlayer)
         {
             // the SVD fires the same 7.62x54R as the PKM: the same recorded report, a single shot, a little louder (the
@@ -146,7 +153,7 @@ public static class CombatAudio
             }
             // the AK-74 has a voice of its own (5.45x39: sharper and thinner than the AK-47's 7.62x39); a recording
             // dropped in as Resources/Audio/SFX/Ak74P(_2..) takes its place, and nothing else is borrowed for it
-            Id pid = weapon == Heavy ? Id.SnP : weapon == Pkm ? Id.PkmP : weapon == Saw ? Id.SawP : weapon == Hmg ? Id.HmgE : GunFactory.G36 ? Id.G36P : GunFactory.Fal ? Id.FalP : GunFactory.Ak74 ? Id.Ak74P : Id.AkP;
+            Id pid = weapon == Heavy ? Id.SnP : weapon == Pkm ? Id.PkmP : weapon == Saw ? Id.SawP : weapon == Hmg ? Id.HmgE : GunFactory.Rifle545 ? Id.Ak74P : Id.AkP;      // (the AK-74 and the AK-12: the 5.45's sharper crack; the AK-103 fires the AK-47's round)
             float lv = weapon == Heavy ? 1.15f : weapon == Pkm ? 1.1f : weapon == Saw ? 0.95f : pid == Id.FalP ? 1.1f : 1f;
             PlayLocal(Pick(pid) ?? Pick(Id.AkP), WeaponLevel * lv, Random.Range(0.965f, 1.035f), 0, 0);
             return;
@@ -207,20 +214,13 @@ public static class CombatAudio
         if (speed > 3.5f && d < 18f) PlayWorld(Pick(Id.Gear), pos + Vector3.up, g * 0.5f, Random.Range(0.9f, 1.15f), 0.03f, 160);
     }
 
-    /// <summary>Grenade going off: crack, a real low boom, debris; close by it rings in your ears and everything
-    /// else is muffled for a few seconds.</summary>
-    public static void Explosion(Vector3 p)
-    {
-        if (!Ready()) return;
-        float d = Vector3.Distance(lpos, p), delay = d / SpeedOfSound;
-        PlayWorld(Pick(Id.Explosion), p, Mathf.Min(1f, ExplosionLevel * Atten(d, 40f, 900f) * 1.2f), Random.Range(0.92f, 1.05f), delay, 5);
-        if (d < BlastDuckRadius)
-        {
-            float k = 1f - d / BlastDuckRadius;
-            duckPeak = Mathf.Max(duckPeak, Mathf.Lerp(0.35f, 1f, k)); duckAt = Time.time + delay + 0.14f;   // the blast itself is heard at full level
-            PlayLocal(Pick(Id.Ring), 0.3f * k, 1f, delay + 0.1f, 30);
-        }
-    }
+    /// <summary>Grenade going off (kept for the callers that only know "an explosion"): see Blast.</summary>
+    public static void Explosion(Vector3 p) => Blast(p, BlastKind.Grenade);
+
+    /// <summary>A blast of a given kind: the five-layer recordings of the ordnance studio, placed by WarAudio (the speed
+    /// of sound, close/far bands, walls, the street's slapback, fragments, debris, concussion). 'fragments' false for
+    /// a charge with no casing (a flashbang).</summary>
+    public static void Blast(Vector3 p, BlastKind kind, bool fragments = true) { WarAudio.Blast(p, kind, fragments); }
 
     /// <summary>Reload choreography events from the view model: "magout", "magin", "boltback", "boltfwd", "swish".</summary>
     public static void Reload(string ev)
@@ -356,8 +356,7 @@ public static class CombatAudio
             if (al)
             {
                 listener = al.transform;
-                lpf = al.GetComponent<AudioLowPassFilter>(); if (!lpf) lpf = al.gameObject.AddComponent<AudioLowPassFilter>();
-                lpf.cutoffFrequency = 22000; lpf.enabled = false;
+                lpf = al.GetComponent<AudioLowPassFilter>();       // WarAudio's (the concussion); left to it
             }
         }
         if (listener) lpos = listener.position;
@@ -379,17 +378,9 @@ public static class CombatAudio
         PlayerFoley(now, dt);
         Ambience(now);
 
-        // a close blast: full level for the bang itself, then muffled and quiet, clearing over about three seconds
-        if (duckPeak > 0 && now >= duckAt) { duck = Mathf.Max(duck, duckPeak); duckPeak = 0; }
-        duck = Mathf.MoveTowards(duck, 0, dt / 3.2f);
-        duckApplied = Mathf.MoveTowards(duckApplied, duck, dt * 7f);
-        AudioListener.volume = MasterVolume * (1f - 0.55f * duckApplied);
-        if (lpf)
-        {
-            bool on = duckApplied > 0.01f;
-            if (on) lpf.cutoffFrequency = 22000f * Mathf.Pow(650f / 22000f, Mathf.Sqrt(duckApplied));
-            if (lpf.enabled != on) lpf.enabled = on;
-        }
+        // a close blast's concussion (the dull world and the ringing) is WarAudio's, on the listener's low-pass and the
+        // mixer: the level is no longer pulled down here (the old duck took the whole mix down by half)
+        AudioListener.volume = MasterVolume;
     }
 
     static void FinishClips()
@@ -521,8 +512,7 @@ public static class CombatAudio
         Def(list, Id.Land, 2, 44100, v => GenLand(92 + v, false));
         Def(list, Id.BodyFall, 2, 44100, v => GenLand(96 + v, true));
         Def(list, Id.NadeBounce, 2, 44100, v => GenNadeBounce(98 + v));
-        Def(list, Id.Explosion, 2, 44100, v => GenExplosion(600 + v));
-        Def(list, Id.Ring, 1, 44100, v => GenRing());
+        // (the explosions and the ringing are the ordnance studio's recordings now - WarAudio - and are not made here)
         Def(list, Id.Wind, 1, 22050, v => GenWind(700));
         Def(list, Id.Surf, 1, 22050, v => GenSurf(710));
         Def(list, Id.FarBurst, 5, 22050, v => GenFarBurst(720 + v, v));

@@ -24,8 +24,18 @@ public class GameStart : MonoBehaviour
     int diffSel = 1, page = 0, roleFilter = -1;
     const int PerPage = 10;
 
+    // Phase 1-6 UI motion, map focus, Gunsmith 360° orbit & ADS sight preview, title reveal & seamless launch fade
+    ScreenState lastDrawnScreen = ScreenState.Language;
+    float screenEnterAt = -10f;
+    float titleRevealAt = -10f;
+    float launchFadeAt = -10f;
+    int missionMapFocus = 0;
+    bool armDragging, armAdsPreview;
+
     // Automated multi-screen visual verification (-menushot)
     float shotAt; int shotStep;
+
+    static int HeroBackdropIndex(int heroId) => heroId == 0 ? 1 : heroId == 1 ? 3 : heroId == 2 ? 4 : 2;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetStatics() { MenuOpen = false; MenuClosedUnscaledAt = -99f; inst = null; }
@@ -138,6 +148,9 @@ public class GameStart : MonoBehaviour
         if (tm) tm.ApplyLoadoutGear();
         MenuOpen = false; returnToPause = false; MenuClosedUnscaledAt = Time.unscaledTime; Time.timeScale = keepScale; AudioListener.pause = false;
         handBack = true; handFrames = 0;
+        MenuAudio.Launch();
+        if (!System.Environment.CommandLine.Contains("-autotest") && !System.Environment.CommandLine.Contains("-setupprobe"))
+            launchFadeAt = Time.unscaledTime;
         MenuMusic.MissionStarted(); StageMusic.StageStarted();
         var director = FindFirstObjectByType<MissionDirector>();
         if (director) director.StartSelectedMission(storyPhase);
@@ -219,6 +232,96 @@ public class GameStart : MonoBehaviour
             if (++handFrames >= 2 && !held) HandBack();
             return;
         }
+        // Fast automated Display & Graphics Settings verification (-gfxshot)
+        if (gfxShotAt == 0 && System.Environment.CommandLine.Contains("-gfxshot")) gfxShotAt = Time.realtimeSinceStartup + 1.8f;
+        if (gfxShotAt > 0 && Time.realtimeSinceStartup > gfxShotAt)
+        {
+            var gSteps = new (string file, System.Action show)[]
+            {
+                ("gfx_0_display_ar", () => { Loc.Set(Loc.Lang.Arabic); returnToPause = false; optTab = 0; gfxSubTab = 0; optScroll = Vector2.zero; screen = ScreenState.Options; GraphicsQuality.Set(2, false); }),
+                ("gfx_1_assets_ar",  () => { gfxSubTab = 1; optScroll = Vector2.zero; GraphicsQuality.Set(0, false); }),
+                ("gfx_2_shadows_ar", () => { gfxSubTab = 2; optScroll = Vector2.zero; GraphicsQuality.Set(3, false); }),
+                ("gfx_3_display_en", () => { Loc.Set(Loc.Lang.English); gfxSubTab = 0; optScroll = Vector2.zero; GraphicsQuality.SetTextureTier(1); }),
+            };
+            string dir = System.IO.Path.GetFullPath(System.IO.Path.Combine(Application.dataPath, "../../../unity_shots_urp"));
+            System.IO.Directory.CreateDirectory(dir);
+            int gs = gfxShotStep / 2;
+            if (gs >= gSteps.Length)
+            {
+                string log = $"gfxshot PASS | final={GraphicsQuality.Name} isCustom={GraphicsQuality.IsCustom} mipLimit={QualitySettings.globalTextureMipmapLimit} lodBias={QualitySettings.lodBias:F2} aniso={QualitySettings.anisotropicFiltering} skinW={QualitySettings.skinWeights} farClip={GraphicsQuality.CameraFarClip:F0} rec={GraphicsQuality.DetectRecommendedTier()} hw={GraphicsQuality.HardwareSummaryText()}\n";
+                System.IO.File.WriteAllText(System.IO.Path.Combine(dir, "gfxprobe.log"), log);
+                GraphicsQuality.Set(GraphicsQuality.DefaultLevel, false);
+                Application.Quit();
+            }
+            else if (gfxShotStep % 2 == 0)
+            {
+                gSteps[gs].show();
+                gfxShotAt = Time.realtimeSinceStartup + 0.5f;
+            }
+            else
+            {
+                ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(dir, gSteps[gs].file + ".png"));
+                gfxShotAt = Time.realtimeSinceStartup + 0.35f;
+            }
+            gfxShotStep++;
+            return;
+        }
+        // The AK arsenal in the armoury (-akshot): each of the four rifles with each of the five stocks (20 pictures), then
+        // the modification view on the stock point - into ../unity_shots_urp/ak_armory
+        if (shotAt == 0 && System.Environment.CommandLine.Contains("-akshot")) { Application.runInBackground = true; shotAt = Time.realtimeSinceStartup + 1.5f; }
+        if (shotAt > 0 && System.Environment.CommandLine.Contains("-akshot") && Time.realtimeSinceStartup > shotAt)
+        {
+            var aSteps = new List<(string file, System.Action show)>();
+            for (int rk = 1; rk < GunFactory.RifleCount; rk++)
+                for (int sk = 0; sk < GunFactory.AkStockCount; sk++)
+                {
+                    int arf = rk, ast = sk;
+                    aSteps.Add(($"armory_{GunFactory.AkKeys[arf]}_stock{ast}", () =>
+                    {
+                        if (arf == 1 && ast == 0) { Loc.Set(Loc.Lang.Arabic); BeginSetup(); }
+                        SetSecond(0); HeroRoster.Rifle = arf; HeroRoster.RifleStock = ast; HeroRoster.RifleOptic = 0; HeroRoster.RifleCamo = 0; HeroRoster.RifleCamoFull = false; HeroRoster.RifleSuppressed = false; HeroRoster.RifleSide = 0;
+                        ArmShow(WeaponCategory.Rifle);
+                    }));
+                }
+            aSteps.Add(("armory_ak12_modify_stock_explode_ar", () => { HeroRoster.Rifle = GunFactory.RifleAk12; HeroRoster.RifleStock = 2; HeroRoster.RifleOptic = 1; ArmShow(WeaponCategory.Rifle); armModify = true; armPoint = (int)ModPoint.Stock; }));
+            aSteps.Add(("armory_ak103g_modify_stock_explode_en", () => { Loc.Set(Loc.Lang.English); HeroRoster.Rifle = GunFactory.RifleAk103G; HeroRoster.RifleStock = 3; HeroRoster.RifleOptic = 2; HeroRoster.RifleSuppressed = true; ArmShow(WeaponCategory.Rifle); armModify = true; armPoint = (int)ModPoint.Stock; }));
+            aSteps.Add(("armory_ak74_camo_full_holo_ar", () => { Loc.Set(Loc.Lang.Arabic); HeroRoster.Rifle = GunFactory.RifleAk74; HeroRoster.RifleStock = 4; HeroRoster.RifleOptic = 1; HeroRoster.RifleSuppressed = false; HeroRoster.RifleCamo = 3; HeroRoster.RifleCamoFull = true; ArmShow(WeaponCategory.Rifle); }));
+            aSteps.Add(("armory_ak103b_camo_4x_side_ar", () => { HeroRoster.Rifle = GunFactory.RifleAk103B; HeroRoster.RifleStock = 1; HeroRoster.RifleOptic = 3; HeroRoster.RifleCamo = 2; HeroRoster.RifleCamoFull = false; HeroRoster.RifleSide = 2; ArmShow(WeaponCategory.Rifle); }));
+            aSteps.Add(("armory_ak47_unchanged_ar", () => { HeroRoster.Rifle = GunFactory.RifleAk47; HeroRoster.RifleStock = 0; HeroRoster.RifleOptic = 0; HeroRoster.RifleCamo = 0; HeroRoster.RifleCamoFull = false; HeroRoster.RifleSide = 0; ArmShow(WeaponCategory.Rifle); }));
+            string adir = System.IO.Path.GetFullPath(System.IO.Path.Combine(Application.dataPath, "../../../unity_shots_urp/ak_armory"));
+            System.IO.Directory.CreateDirectory(adir);
+            int asn = shotStep / 2;
+            if (asn >= aSteps.Count) Application.Quit();
+            else if (shotStep % 2 == 0) { aSteps[asn].show(); shotAt = Time.realtimeSinceStartup + (aSteps[asn].file.Contains("explode") ? 1.6f : 0.9f); }
+            else { ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(adir, aSteps[asn].file + ".png")); shotAt = Time.realtimeSinceStartup + 0.35f; }
+            shotStep++;
+            return;
+        }
+        // Rapid UI & Weapon Breakdown verification (-uishot): Story Hub, HK MG5 confirm -> SquadPicker, and 8-part exploded views!
+        if (shotAt == 0 && System.Environment.CommandLine.Contains("-uishot"))
+        {
+            Application.runInBackground = true;
+            shotAt = Time.realtimeSinceStartup + 1.5f;
+        }
+        if (shotAt > 0 && System.Environment.CommandLine.Contains("-uishot") && Time.realtimeSinceStartup > shotAt)
+        {
+            var uSteps = new (string file, System.Action show)[]
+            {
+                ("ui_story_hub_ar", () => { Loc.Set(Loc.Lang.Arabic); screen = ScreenState.StoryHub; }),
+                ("ui_armory_hk_mg5_explode_ar", () => { BeginSetup(); HeroRoster.MachineGun = 2; HeroRoster.PkmOptic = 1; SetSecond(2); HeroRoster.Grenade = 0; ArmShow(WeaponCategory.MachineGun); armModify = true; armPoint = (int)ModPoint.Optic; }),
+                ("ui_armory_pkm_explode_ar", () => { HeroRoster.MachineGun = 0; HeroRoster.PkmOptic = 1; ArmShow(WeaponCategory.MachineGun); armModify = true; armPoint = (int)ModPoint.Optic; }),
+                ("ui_armory_ak47_explode_ar", () => { SetSecond(0); HeroRoster.Rifle = GunFactory.RifleAk47; HeroRoster.RifleOptic = 1; HeroRoster.RifleSuppressed = true; ArmShow(WeaponCategory.Rifle); armModify = true; armPoint = (int)ModPoint.Optic; }),
+                ("ui_squad_after_mg5_ar", () => { HeroRoster.MachineGun = 2; HeroRoster.PkmOptic = 1; SetSecond(2); HeroRoster.Grenade = 0; armModify = false; WeaponPreview.Explode(false); StepDone(MissionLoadout.Weapons); }),
+            };
+            string dir = System.IO.Path.GetFullPath(System.IO.Path.Combine(Application.dataPath, "../../../unity_shots_urp/ui_verify"));
+            System.IO.Directory.CreateDirectory(dir);
+            int us = shotStep / 2;
+            if (us >= uSteps.Length) Application.Quit();
+            else if (shotStep % 2 == 0) { uSteps[us].show(); shotAt = Time.realtimeSinceStartup + (uSteps[us].file.Contains("explode") ? 1.15f : 0.65f); }
+            else { ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(dir, uSteps[us].file + ".png")); shotAt = Time.realtimeSinceStartup + 0.35f; }
+            shotStep++;
+            return;
+        }
         // Automated multi-screen verification (-menushot)
         if (shotAt == 0 && System.Environment.CommandLine.Contains("-menushot")) shotAt = Time.realtimeSinceStartup + 2.0f;
         if (shotAt > 0 && Time.realtimeSinceStartup > shotAt)
@@ -243,8 +346,8 @@ public class GameStart : MonoBehaviour
                 ("menu_3g3_armory_second_fal_ar", () => { SetSecond(0); HeroRoster.Rifle = 2; }),
                 ("menu_3g4_armory_second_g36_ar", () => { SetSecond(0); HeroRoster.Rifle = 3; }),
                 ("menu_3g5_armory_ak74_desert_ar", () => { SetSecond(0); HeroRoster.Rifle = 1; HeroRoster.RifleCamo = 1; }),
-                ("menu_3g6_armory_fal_desert_ar", () => { HeroRoster.Rifle = 2; }),
-                ("menu_3g7_armory_g36_desert_ar", () => { HeroRoster.Rifle = 3; }),
+                ("menu_3g6_armory_ak12_desert_ar", () => { HeroRoster.Rifle = GunFactory.RifleAk12; }),
+                ("menu_3g7_armory_ak103_desert_ar", () => { HeroRoster.Rifle = GunFactory.RifleAk103B; }),
                 ("menu_3h_armory_second_svd_ar", () => { SetSecond(2); HeroRoster.Rifle = 0; HeroRoster.RifleCamo = 0; HeroRoster.SvdSuppressed = false; HeroRoster.Grenade = 1; }),
                 ("menu_3h2_armory_second_svd_suppressed_ar", () => { HeroRoster.SvdSuppressed = true; }),
                 ("menu_3i_armory_m249_holo_en", () => { Loc.Set(Loc.Lang.English); HeroRoster.PkmOptic = 1; armFocus = 0; SetSecond(0); HeroRoster.Grenade = 0; }),
@@ -259,10 +362,10 @@ public class GameStart : MonoBehaviour
                 ("menu_3o2_armory_svd_tridesert_ar", () => { HeroRoster.SvdCamo = 3; }),
                 ("menu_3o3_armory_svd_earth_ar", () => { HeroRoster.SvdCamo = 4; }),
                 ("menu_3p_armory_ak74_woodland_ar", () => { HeroRoster.SvdCamo = 0; SetSecond(0); HeroRoster.Rifle = 1; HeroRoster.RifleCamo = 2; }),
-                ("menu_3p2_armory_g36_tridesert_ar", () => { HeroRoster.Rifle = 3; HeroRoster.RifleCamo = 3; }),
-                ("menu_3p5_armory_g36_earth_en", () => { Loc.Set(Loc.Lang.English); HeroRoster.RifleCamo = 4; }),
-                ("menu_3q1_armory_g36_holo_full", () => { Loc.Set(Loc.Lang.Arabic); HeroRoster.RifleOptic = 1; HeroRoster.RifleCamoFull = true; HeroRoster.RifleCamo = 3; }),
-                ("menu_3q2_armory_fal_reddot", () => { HeroRoster.Rifle = GunFactory.RifleFal; HeroRoster.RifleOptic = 2; HeroRoster.RifleCamo = 1; }),
+                ("menu_3p2_armory_ak103_tridesert_ar", () => { HeroRoster.Rifle = GunFactory.RifleAk103B; HeroRoster.RifleCamo = 3; }),
+                ("menu_3p5_armory_ak103_earth_en", () => { Loc.Set(Loc.Lang.English); HeroRoster.RifleCamo = 4; }),
+                ("menu_3q1_armory_ak103_holo_full", () => { Loc.Set(Loc.Lang.Arabic); HeroRoster.RifleOptic = 1; HeroRoster.RifleCamoFull = true; HeroRoster.RifleCamo = 3; }),
+                ("menu_3q2_armory_ak12_reddot", () => { HeroRoster.Rifle = GunFactory.RifleAk12; HeroRoster.RifleOptic = 2; HeroRoster.RifleCamo = 1; }),
                 ("menu_3q3_armory_ak74_4x", () => { HeroRoster.Rifle = GunFactory.RifleAk74; HeroRoster.RifleOptic = 3; HeroRoster.RifleCamoFull = false; HeroRoster.RifleCamo = 2; }),
                 ("menu_3q4_armory_ak47_holo", () => { HeroRoster.Rifle = GunFactory.RifleAk47; HeroRoster.RifleOptic = 1; HeroRoster.RifleCamo = 0; }),
                 ("menu_3r1_armory_m249_modify_coat_ar", () => { Loc.Set(Loc.Lang.Arabic); HeroRoster.MachineGun = 1; HeroRoster.PkmOptic = 2; HeroRoster.MgCamo = 2; HeroRoster.MgCamoFull = true; ArmShow(WeaponCategory.MachineGun); armModify = true; armPoint = (int)ModPoint.Coat; }),
@@ -270,24 +373,24 @@ public class GameStart : MonoBehaviour
                 ("menu_3r3_armory_svd_modify_muzzle_ar", () => { SetSecond(2); HeroRoster.SvdSuppressed = true; HeroRoster.SvdCamo = 3; HeroRoster.SvdCamoFull = true; ArmShow(WeaponCategory.Sniper); armModify = true; armPoint = (int)ModPoint.Muzzle; }),
                 ("menu_3r4_armory_svd_ar", () => { armModify = false; }),
                 ("menu_3r5_armory_smg_empty_ar", () => { ArmShow(WeaponCategory.Smg); }),
-                ("menu_3r6_armory_g36_modify_camo_en", () => { Loc.Set(Loc.Lang.English); SetSecond(0); HeroRoster.Rifle = GunFactory.RifleG36; HeroRoster.RifleOptic = 2; HeroRoster.RifleCamo = 2; ArmShow(WeaponCategory.Rifle); armModify = true; armPoint = (int)ModPoint.Camo; }),
+                ("menu_3r6_armory_ak103_modify_camo_en", () => { Loc.Set(Loc.Lang.English); SetSecond(0); HeroRoster.Rifle = GunFactory.RifleAk103B; HeroRoster.RifleOptic = 2; HeroRoster.RifleCamo = 2; ArmShow(WeaponCategory.Rifle); armModify = true; armPoint = (int)ModPoint.Camo; }),
                 ("menu_3r7_armory_launchers_ar", () => { Loc.Set(Loc.Lang.Arabic); armModify = false; SetSecond(1); ArmShow(WeaponCategory.Launcher); }),
                 ("menu_3s1_armory_ak74_modify_muzzle_ar", () => { Loc.Set(Loc.Lang.Arabic); SetSecond(0); HeroRoster.Rifle = GunFactory.RifleAk74; HeroRoster.RifleOptic = 2; HeroRoster.RifleCamo = 3; HeroRoster.RifleCamoFull = true; HeroRoster.RifleSuppressed = true; HeroRoster.RifleSide = 2; ArmShow(WeaponCategory.Rifle); armModify = true; armPoint = (int)ModPoint.Muzzle; }),
                 ("menu_3s2_armory_ak74_modify_side_ar", () => { armPoint = (int)ModPoint.Side; }),
-                ("menu_3s3_armory_g36_laser_ar", () => { HeroRoster.Rifle = GunFactory.RifleG36; HeroRoster.RifleOptic = 1; HeroRoster.RifleCamo = 2; HeroRoster.RifleCamoFull = false; HeroRoster.RifleSuppressed = true; HeroRoster.RifleSide = 1; ArmShow(WeaponCategory.Rifle); }),
-                ("menu_3s4_armory_fal_modify_side_en", () => { Loc.Set(Loc.Lang.English); HeroRoster.Rifle = GunFactory.RifleFal; HeroRoster.RifleOptic = 3; HeroRoster.RifleCamo = 4; HeroRoster.RifleSuppressed = false; HeroRoster.RifleSide = 2; ArmShow(WeaponCategory.Rifle); armModify = true; armPoint = (int)ModPoint.Side; }),
+                ("menu_3s3_armory_ak103_laser_ar", () => { HeroRoster.Rifle = GunFactory.RifleAk103B; HeroRoster.RifleOptic = 1; HeroRoster.RifleCamo = 2; HeroRoster.RifleCamoFull = false; HeroRoster.RifleSuppressed = true; HeroRoster.RifleSide = 1; ArmShow(WeaponCategory.Rifle); }),
+                ("menu_3s4_armory_ak12_modify_side_en", () => { Loc.Set(Loc.Lang.English); HeroRoster.Rifle = GunFactory.RifleAk12; HeroRoster.RifleOptic = 3; HeroRoster.RifleCamo = 4; HeroRoster.RifleSuppressed = false; HeroRoster.RifleSide = 2; ArmShow(WeaponCategory.Rifle); armModify = true; armPoint = (int)ModPoint.Side; }),
                 ("menu_3s5_armory_ak47_modify_muzzle_ar", () => { Loc.Set(Loc.Lang.Arabic); HeroRoster.Rifle = GunFactory.RifleAk47; HeroRoster.RifleOptic = 0; HeroRoster.RifleCamo = 0; HeroRoster.RifleSuppressed = true; HeroRoster.RifleSide = 1; ArmShow(WeaponCategory.Rifle); armModify = true; armPoint = (int)ModPoint.Muzzle; }),
                 ("menu_3t1_armory_pkm_modify_coat_ar", () => { Loc.Set(Loc.Lang.Arabic); HeroRoster.MachineGun = 0; HeroRoster.PkmOptic = 1; HeroRoster.MgCamo = 1; HeroRoster.MgCamoFull = true; ArmShow(WeaponCategory.MachineGun); armModify = true; armPoint = (int)ModPoint.Coat; }),
                 ("menu_3t2_armory_m249_modify_optic_ar", () => { HeroRoster.MachineGun = 1; HeroRoster.PkmOptic = 2; HeroRoster.MgCamo = 4; HeroRoster.MgCamoFull = false; ArmShow(WeaponCategory.MachineGun); armModify = true; armPoint = (int)ModPoint.Optic; }),
                 ("menu_3t3_armory_ak47_modify_optic_ar", () => { SetSecond(0); HeroRoster.Rifle = GunFactory.RifleAk47; HeroRoster.RifleOptic = 2; HeroRoster.RifleCamo = 0; HeroRoster.RifleCamoFull = false; HeroRoster.RifleSuppressed = false; HeroRoster.RifleSide = 0; ArmShow(WeaponCategory.Rifle); armModify = true; armPoint = (int)ModPoint.Optic; }),
                 ("menu_3t4_armory_svd_modify_camo_wood_ar", () => { SetSecond(2); HeroRoster.SvdSuppressed = false; HeroRoster.SvdCamo = 0; HeroRoster.SvdCamoFull = false; ArmShow(WeaponCategory.Sniper); armModify = true; armPoint = (int)ModPoint.Camo; }),
                 ("menu_3t5_armory_svd_modify_camo_saiqa_ar", () => { HeroRoster.SvdCamo = 1; HeroRoster.SvdCamoFull = true; }),
-                ("menu_3t6_armory_fal_modify_coat_ar", () => { SetSecond(0); HeroRoster.Rifle = GunFactory.RifleFal; HeroRoster.RifleOptic = 1; HeroRoster.RifleCamo = 2; HeroRoster.RifleCamoFull = true; ArmShow(WeaponCategory.Rifle); armModify = true; armPoint = (int)ModPoint.Coat; }),
-                ("menu_3t7_armory_g36_modify_muzzle_ar", () => { HeroRoster.Rifle = GunFactory.RifleG36; HeroRoster.RifleOptic = 3; HeroRoster.RifleCamo = 3; HeroRoster.RifleSuppressed = true; HeroRoster.RifleSide = 1; ArmShow(WeaponCategory.Rifle); armModify = true; armPoint = (int)ModPoint.Muzzle; }),
+                ("menu_3t6_armory_ak12_modify_coat_ar", () => { SetSecond(0); HeroRoster.Rifle = GunFactory.RifleAk12; HeroRoster.RifleOptic = 1; HeroRoster.RifleCamo = 2; HeroRoster.RifleCamoFull = true; ArmShow(WeaponCategory.Rifle); armModify = true; armPoint = (int)ModPoint.Coat; }),
+                ("menu_3t7_armory_ak103_modify_muzzle_ar", () => { HeroRoster.Rifle = GunFactory.RifleAk103B; HeroRoster.RifleOptic = 3; HeroRoster.RifleCamo = 3; HeroRoster.RifleSuppressed = true; HeroRoster.RifleSide = 1; ArmShow(WeaponCategory.Rifle); armModify = true; armPoint = (int)ModPoint.Muzzle; }),
                 ("menu_3t8_armory_pkm_modify_coat_en", () => { Loc.Set(Loc.Lang.English); HeroRoster.MachineGun = 0; HeroRoster.PkmOptic = 0; HeroRoster.MgCamo = 2; HeroRoster.MgCamoFull = true; ArmShow(WeaponCategory.MachineGun); armModify = true; armPoint = (int)ModPoint.Coat; }),
                 ("menu_3t9_armory_rpg_ar", () => { Loc.Set(Loc.Lang.Arabic); armModify = false; SetSecond(1); ArmShow(WeaponCategory.Launcher); }),
                 ("menu_3r8_armory_grenades_ar", () => { HeroRoster.RifleSuppressed = false; HeroRoster.RifleSide = 0; HeroRoster.RifleOptic = 0; HeroRoster.RifleCamo = 0; HeroRoster.RifleCamoFull = false; HeroRoster.Rifle = 0; HeroRoster.MgCamoFull = false; HeroRoster.SvdCamoFull = false; HeroRoster.SvdSuppressed = false; HeroRoster.SvdCamo = 0; HeroRoster.MgCamo = 0; HeroRoster.MachineGun = 0; HeroRoster.PkmOptic = 0; ArmShow(WeaponCategory.Grenade); }),
-                ("menu_3p3_armory_fal_woodland_en", () => { Loc.Set(Loc.Lang.English); HeroRoster.Rifle = 2; HeroRoster.RifleCamo = 2; HeroRoster.RifleOptic = 0; HeroRoster.RifleCamoFull = false; }),
+                ("menu_3p3_armory_ak12_woodland_en", () => { Loc.Set(Loc.Lang.English); HeroRoster.Rifle = GunFactory.RifleAk12; HeroRoster.RifleCamo = 2; HeroRoster.RifleOptic = 0; HeroRoster.RifleCamoFull = false; }),
                 ("menu_3p4_armory_ak47_ar", () => { Loc.Set(Loc.Lang.Arabic); HeroRoster.Rifle = 0; HeroRoster.RifleCamo = 0; }),
                 ("menu_3j_story_setup_m249_ar", () => { Loc.Set(Loc.Lang.Arabic); armFocus = 0; HeroRoster.Grenade = 0; screen = ScreenState.StorySetup; }),
                 ("menu_3j2_story_setup_olive_en", () => { Loc.Set(Loc.Lang.English); HeroRoster.Uniform = SoldierUniform.Olive; }),
@@ -320,8 +423,25 @@ public class GameStart : MonoBehaviour
         }
         if (Cursor.lockState != CursorLockMode.None) { Cursor.lockState = CursorLockMode.None; Cursor.visible = true; }
         if (TypingName) { if (screen != ScreenState.Character) CommitName(); else return; }          // (typing his name: Escape closes the field - OnGUI - and is not a step back)
-        if ((k != null && k.escapeKey.wasPressedThisFrame) || (g != null && g.startButton.wasPressedThisFrame))
+        MenuNav.Poll(TypingName);
+        if (MenuNav.TabDelta != 0)
         {
+            if (screen == ScreenState.Armory)
+            {
+                int nextC = ((int)armCat + MenuNav.TabDelta + WeaponCatalog.CategoryCount) % WeaponCatalog.CategoryCount;
+                armCat = (WeaponCategory)nextC; armModify = false; armAdsPreview = false; WeaponPreview.Explode(false); WeaponPreview.ResetOrbit();
+                MenuAudio.Click();
+            }
+            else if (screen == ScreenState.Options) { optTab = (optTab + MenuNav.TabDelta + 5) % 5; MenuAudio.Click(); }
+            else if (screen == ScreenState.Character && !CharacterRoster.Locked)
+            {
+                CharacterRoster.Select((CharacterRoster.Selected + MenuNav.TabDelta + CharacterRoster.Count) % CharacterRoster.Count);
+                SoldierUniform.DressPlayer(); MenuAudio.Gear();
+            }
+        }
+        if ((k != null && k.escapeKey.wasPressedThisFrame) || (g != null && g.startButton.wasPressedThisFrame) || MenuNav.BackDown)
+        {
+            MenuAudio.Back();
             if (screen == ScreenState.Pause) ResumeFromPause();
             else if (screen == ScreenState.Options && returnToPause) screen = ScreenState.Pause;
             else if (screen == ScreenState.Armory) screen = BackOf(MissionLoadout.Weapons);
@@ -335,8 +455,32 @@ public class GameStart : MonoBehaviour
 
     void OnGUI()
     {
-        if (!MenuOpen) return;
         float w = Screen.width, h = Screen.height;
+        if (!MenuOpen)
+        {
+            // Phase 3: Non-blocking seamless mission entry flash & tactical sector overlay
+            float dtL = Time.unscaledTime - launchFadeAt;
+            if (dtL >= 0f && dtL < 1.15f)
+            {
+                UiKit.Ensure(h);
+                GUI.depth = -1000;
+                float fade = 1f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(dtL / 0.85f));
+                GUI.color = new Color(0.015f, 0.018f, 0.024f, fade * 0.92f);
+                GUI.DrawTexture(new Rect(0, 0, w, h), Texture2D.whiteTexture);
+                float txtA = Mathf.Sin(Mathf.Clamp01(dtL / 1.10f) * Mathf.PI);
+                if (txtA > 0.02f)
+                {
+                    UiKit.LabelShadow(new Rect(0, h * 0.42f, w, h * 0.06f),
+                        Tx("عملية الكرامة  ·  فجر المنارة", "OPERATION AL-KARAMA  ·  DAWN OF THE LIGHTHOUSE"),
+                        UiKit.StTitle, new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, txtA), 2f);
+                    UiKit.LabelShadow(new Rect(0, h * 0.485f, w, h * 0.032f),
+                        "32.1235° N  ·  20.0628° E   —   BENGHAZI CORNICHE",
+                        new GUIStyle(UiKit.StMicroCenter) { font = UiKit.EnFont }, new Color(0.92f, 0.94f, 0.96f, txtA * 0.85f), 1f);
+                }
+                GUI.color = Color.white;
+            }
+            return;
+        }
         UiKit.Ensure(h);
         GUI.depth = -1000;
 
@@ -347,10 +491,37 @@ public class GameStart : MonoBehaviour
         }
         else
         {
+            // Phase 1: Hero-synced backdrop on Character screen; Group Cover & cycling on other menus
+            if (screen == ScreenState.Character) MenuBackdrop.SetPreferred(HeroBackdropIndex(CharacterRoster.Selected));
+            else MenuBackdrop.ClearPreferred();
+
             // the combat pictures, changing at random (MenuBackdrop); the title picture only if there are none
             bool pics = MenuBackdrop.Draw(w, h);
             if (!pics && (screen == ScreenState.Language || screen == ScreenState.MainMenu)) DrawTitleBackground(w, h);
-            UiKit.DrawMenuBackdrop(w, h, showcaseSide: screen == ScreenState.MainMenu, light: screen == ScreenState.Language, pictures: pics);
+            MenuAtmosphere.DrawAtmosphere(w, h, light: screen == ScreenState.Language);
+            UiKit.DrawMenuBackdrop(w, h, showcaseSide: screen == ScreenState.MainMenu || screen == ScreenState.StoryHub, light: screen == ScreenState.Language, pictures: pics);
+        }
+
+        // Phase 1 & 6: Crisp 0.22 s EaseOutCubic slide+fade screen transition + Encrypted Intel Audio + Console/Keyboard focus pass
+        if (screen != lastDrawnScreen)
+        {
+            if (lastDrawnScreen != ScreenState.Language || screen != ScreenState.Language) MenuAudio.ScreenTransition();
+            lastDrawnScreen = screen; screenEnterAt = Time.unscaledTime;
+            if (screen == ScreenState.Language) titleRevealAt = Time.unscaledTime;
+            if (screen != ScreenState.Armory) { armAdsPreview = false; armDragging = false; }
+            MenuNav.OnScreenChanged((int)screen);
+        }
+        MenuNav.BeginGuiPass();
+        bool animateTrans = shotStep == 0 && !System.Environment.CommandLine.Contains("-menushot");
+        float transT = animateTrans ? Mathf.Clamp01((Time.unscaledTime - screenEnterAt) / 0.22f) : 1f;
+        float ease = 1f - Mathf.Pow(1f - transT, 3f);
+        var prevMatrix = GUI.matrix;
+        var prevGuiCol = GUI.color;
+        if (ease < 0.999f)
+        {
+            float slideX = (Loc.IsArabic ? -16f : 16f) * UiKit.U * (1f - ease);
+            GUI.matrix = Matrix4x4.TRS(new Vector3(slideX, 0f, 0f), Quaternion.identity, Vector3.one) * prevMatrix;
+            GUI.color = new Color(1f, 1f, 1f, Mathf.Lerp(0.15f, 1f, ease));
         }
 
         switch (screen)
@@ -367,7 +538,12 @@ public class GameStart : MonoBehaviour
             case ScreenState.Pause: DrawPauseMenu(w, h); break;
             case ScreenState.Character: DrawCharacter(w, h); break;
         }
+        GUI.matrix = prevMatrix;
+        GUI.color = prevGuiCol;
+
         DrawMenuMusicToggle(w, h);
+        MenuAtmosphere.DrawTacticalIdentity(w, h, showTelemetry: screen != ScreenState.Pause && screen != ScreenState.Language);
+        MenuNav.DrawPromptBar(w, h);
         GUI.color = Color.white;
     }
 
@@ -377,31 +553,54 @@ public class GameStart : MonoBehaviour
     // one, the live seafront shows through the tint.
     void DrawLanguageScreen(float w, float h)
     {
-        UiKit.LabelShadow(new Rect(0, h * 0.30f, w, h * 0.09f), UiKit.ShapeAr("ثمن الكرامة"), UiKit.StHeroAr, UiKit.TextMain, 2f);
-        var stEn = new GUIStyle(UiKit.StHeroEn) { fontSize = Mathf.RoundToInt(h * 0.022f) };
-        UiKit.LabelShadow(new Rect(0, h * 0.395f, w, h * 0.04f), "P R I C E   O F   D I G N I T Y", stEn, UiKit.Gold, 1.2f);
-        UiKit.DrawGoldDivider(w * 0.44f, h * 0.452f, w * 0.12f);
+        // Phase 5: Staged Cinematic Title Reveal (instant in automated screenshot runs)
+        if (titleRevealAt < 0f) titleRevealAt = Time.unscaledTime;
+        bool instant = shotStep > 0 || System.Environment.CommandLine.Contains("-menushot");
+        float age = instant ? 5f : (Time.unscaledTime - titleRevealAt);
+        float titleA = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.20f, 0.95f, age));
+        float subA = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.55f, 1.15f, age));
+        float pillA = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.75f, 1.35f, age));
+        float titleLift = (1f - titleA) * 14f * UiKit.U;
 
-        // the language choice: a quiet caption and two pills side by side
+        var titleR = new Rect(0, h * 0.30f + titleLift, w, h * 0.09f);
+        UiKit.LabelGlow(titleR, UiKit.ShapeAr("ثمن الكرامة"), UiKit.StHeroAr, new Color(UiKit.TextMain.r, UiKit.TextMain.g, UiKit.TextMain.b, titleA), UiKit.Gold, 0.28f * titleA);
+        float sweep = Mathf.InverseLerp(0.55f, 1.35f, age);
+        if (sweep > 0.01f && sweep < 0.99f)
+            UiKit.DrawHoverSheen(new Rect(w * 0.28f, titleR.y, w * 0.44f, titleR.height), sweep, UiKit.Gold);
+
+        var stEn = new GUIStyle(UiKit.StHeroEn) { fontSize = Mathf.RoundToInt(h * 0.022f) };
+        UiKit.LabelShadow(new Rect(0, h * 0.395f + titleLift * 0.5f, w, h * 0.04f), "P R I C E   O F   D I G N I T Y", stEn, new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, subA), 1.2f);
+        if (subA > 0.05f)
+        {
+            float dw = w * 0.14f * subA;
+            UiKit.DrawGoldDivider((w - dw) * 0.5f, h * 0.452f, dw);
+        }
+
+        float pillLift = (1f - pillA) * 16f * UiKit.U;
         var stCap = new GUIStyle(UiKit.StMicroCenter) { font = UiKit.EnFont, fontStyle = FontStyle.Normal, fontSize = Mathf.RoundToInt(h * 0.0135f) };
-        UiKit.LabelShadow(new Rect(0, h * 0.792f, w, h * 0.026f), UiKit.ShapeAr("اختر اللغة") + "   ·   SELECT LANGUAGE", new GUIStyle(stCap) { font = UiKit.ArFont }, new Color(0.80f, 0.83f, 0.86f, 0.70f));
-        float pw = h * 0.150f, ph = h * 0.042f, gap = h * 0.016f, py = h * 0.826f, px = (w - pw * 2f - gap) * 0.5f;
-        if (LangPill(new Rect(px + pw + gap, py, pw, ph), "ع", UiKit.ShapeAr("العربية"), UiKit.ArFontBold, Loc.IsArabic))
-        { Loc.Set(Loc.Lang.Arabic); screen = ScreenState.MainMenu; }
-        if (LangPill(new Rect(px, py, pw, ph), "EN", "ENGLISH", UiKit.EnFont, !Loc.IsArabic))
-        { Loc.Set(Loc.Lang.English); screen = ScreenState.MainMenu; }
+        UiKit.LabelShadow(new Rect(0, h * 0.792f + pillLift, w, h * 0.026f), UiKit.ShapeAr("اختر اللغة") + "   ·   SELECT LANGUAGE", new GUIStyle(stCap) { font = UiKit.ArFont }, new Color(0.80f, 0.83f, 0.86f, 0.70f * pillA));
+        float pw = h * 0.150f, ph = h * 0.042f, gap = h * 0.016f, py = h * 0.826f + pillLift, px = (w - pw * 2f - gap) * 0.5f;
+        if (pillA > 0.15f)
+        {
+            if (LangPill(new Rect(px + pw + gap, py, pw, ph), "ع", UiKit.ShapeAr("العربية"), UiKit.ArFontBold, Loc.IsArabic))
+            { Loc.Set(Loc.Lang.Arabic); screen = ScreenState.MainMenu; }
+            if (LangPill(new Rect(px, py, pw, ph), "EN", "ENGLISH", UiKit.EnFont, !Loc.IsArabic))
+            { Loc.Set(Loc.Lang.English); screen = ScreenState.MainMenu; }
+        }
 
         var stFoot = new GUIStyle(UiKit.StMicroCenter) { font = UiKit.EnFont, fontStyle = FontStyle.Normal, fontSize = Mathf.RoundToInt(h * 0.0125f) };
-        UiKit.LabelShadow(new Rect(0, h * 0.935f, w, h * 0.024f), "BENGHAZI  ·  DERNA  ·  AJDABIYA     2014 – 2018", stFoot, new Color(0.72f, 0.75f, 0.80f, 0.55f));
+        UiKit.LabelShadow(new Rect(0, h * 0.935f, w, h * 0.024f), "BENGHAZI  ·  DERNA  ·  AJDABIYA     2014 – 2018", stFoot, new Color(0.72f, 0.75f, 0.80f, 0.55f * subA));
     }
 
     /// <summary>A small rounded language button: a code in a little gold disc, then the language's own name.</summary>
     bool LangPill(Rect r, string code, string name, Font face, bool current)
     {
         bool hov = r.Contains(Event.current.mousePosition);
+        float hk = UiKit.Hover(r, hov);
         float rad = r.height * 0.5f;
-        UiKit.Fill(r, hov ? new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, 0.20f) : new Color(0.02f, 0.025f, 0.035f, 0.62f), rad);
-        UiKit.Stroke(r, hov ? UiKit.Gold : current ? new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, 0.55f) : new Color(1f, 1f, 1f, 0.22f), Mathf.Max(1f, UiKit.U), rad);
+        UiKit.Fill(r, Color.Lerp(new Color(0.02f, 0.025f, 0.035f, 0.62f), new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, 0.22f), hk), rad);
+        UiKit.Stroke(r, Color.Lerp(current ? new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, 0.55f) : new Color(1f, 1f, 1f, 0.22f), UiKit.Gold, hk), Mathf.Max(1f, UiKit.U), rad);
+        if (hk > 0.05f) UiKit.DrawHoverSheen(r, UiKit.HoverSweep(r), UiKit.Gold);
         float d = r.height * 0.66f, inset = (r.height - d) * 0.5f;
         var disc = new Rect(r.x + inset, r.y + inset, d, d);
         UiKit.Fill(disc, hov ? UiKit.Gold : new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, 0.78f), d * 0.5f);
@@ -410,7 +609,9 @@ public class GameStart : MonoBehaviour
         var stName = new GUIStyle(UiKit.StSmall) { font = face, fontStyle = face == UiKit.EnFont ? FontStyle.Bold : FontStyle.Normal, fontSize = Mathf.RoundToInt(r.height * 0.40f) };
         UiKit.LabelShadow(new Rect(disc.xMax + 4f, r.y, r.xMax - disc.xMax - 4f - inset, r.height), name, stName, hov ? Color.white : new Color(0.90f, 0.92f, 0.94f, 0.92f), 1f);
         GUI.color = Color.white;
-        return GUI.Button(r, GUIContent.none, GUIStyle.none);
+        bool clicked = GUI.Button(r, GUIContent.none, GUIStyle.none) || MenuNav.Control(r, UiKit.Gold);
+        if (clicked) MenuAudio.Click();
+        return clicked;
     }
 
     static Texture2D titleBg; static bool titleBgTried;
@@ -433,9 +634,11 @@ public class GameStart : MonoBehaviour
         var stBig = new GUIStyle(UiKit.StHero) { alignment = headAlign, fontSize = Mathf.RoundToInt(h * 0.054f) };
         var stTag = new GUIStyle(UiKit.StMicroLead) { alignment = headAlign };
 
-        // the name, small and to one side, as the big shooters set it: the menu is the list, not a wall of cards
-        UiKit.LabelShadow(new Rect(mx, h * 0.12f, mw, h * 0.07f), Tx("ثمن الكرامة", "PRICE OF DIGNITY"), stBig, UiKit.TextMain, 2f);
-        UiKit.Fill(new Rect(Loc.IsArabic ? mx + mw - h * 0.07f : mx, h * 0.198f, h * 0.07f, Mathf.Max(2f, 2f * UiKit.U)), UiKit.Gold, 1f);
+        // the name, small and to one side, as the big shooters set it: luminous 4K cinema title + anamorphic gold flare
+        UiKit.LabelGlow(new Rect(mx, h * 0.12f, mw, h * 0.07f), Tx("ثمن الكرامة", "PRICE OF DIGNITY"), stBig, UiKit.TextMain, UiKit.Gold, 0.24f);
+        float barX = Loc.IsArabic ? mx + mw - h * 0.08f : mx;
+        if (UiKit.TexFlare) { GUI.color = new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, 0.36f); GUI.DrawTexture(new Rect(barX - h * 0.03f, h * 0.191f, h * 0.14f, h * 0.016f), UiKit.TexFlare); }
+        UiKit.Fill(new Rect(barX, h * 0.198f, h * 0.08f, Mathf.Max(2f, 2f * UiKit.U)), UiKit.Gold, 1f);
         UiKit.LabelShadow(new Rect(mx, h * 0.208f, mw, h * 0.03f),
             Tx("بنغازي  ·  درنة  ·  إجدابيا   2014–2018", "BENGHAZI  ·  DERNA  ·  AJDABIYA   2014–2018"), stTag, UiKit.TextMuted);
 
@@ -475,136 +678,225 @@ public class GameStart : MonoBehaviour
     bool MenuItem(Rect r, string label, string about, ref string hoverAbout, bool danger = false)
     {
         bool hov = r.Contains(Event.current.mousePosition);
-        if (hov)
+        float hk = UiKit.Hover(r, hov);
+        if (hov) hoverAbout = about;
+        if (hk > 0.01f)
         {
-            hoverAbout = about;
-            Color band = danger ? new Color(0.85f, 0.25f, 0.22f, 0.22f) : new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, 0.16f);
+            Color band = danger ? new Color(0.85f, 0.25f, 0.22f, 0.24f * hk) : new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, 0.18f * hk);
             GUI.color = band;
             if (Loc.IsArabic) GUI.DrawTextureWithTexCoords(r, UiKit.TexGradH ? UiKit.TexGradH : Texture2D.whiteTexture, new Rect(1, 0, -1, 1));
             else GUI.DrawTexture(r, UiKit.TexGradH ? UiKit.TexGradH : Texture2D.whiteTexture);
-            float bw = Mathf.Max(3f, 3f * UiKit.U);
-            UiKit.Fill(new Rect(Loc.IsArabic ? r.xMax - bw : r.x, r.y + r.height * 0.18f, bw, r.height * 0.64f), danger ? new Color(0.92f, 0.30f, 0.26f) : UiKit.Gold, 1f);
+            float bw = Mathf.Max(3f, 3.5f * UiKit.U);
+            UiKit.Fill(new Rect(Loc.IsArabic ? r.xMax - bw : r.x, r.y + r.height * 0.16f, bw, r.height * 0.68f),
+                danger ? new Color(0.92f, 0.30f, 0.26f, hk) : new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, hk), 1f);
+            UiKit.DrawHoverSheen(r, UiKit.HoverSweep(r), danger ? new Color(1f, 0.45f, 0.40f) : UiKit.Gold);
         }
-        float pad = 16f * UiKit.U;
+        float pad = (16f + 6f * hk) * UiKit.U;
         var st = new GUIStyle(UiKit.StBtnLead);
-        Color c = danger ? (hov ? new Color(1f, 0.55f, 0.50f) : new Color(0.86f, 0.62f, 0.60f, 0.85f)) : hov ? Color.white : new Color(0.86f, 0.89f, 0.92f, 0.86f);
+        Color c = danger ? Color.Lerp(new Color(0.86f, 0.62f, 0.60f, 0.85f), new Color(1f, 0.55f, 0.50f), hk)
+                         : Color.Lerp(new Color(0.86f, 0.89f, 0.92f, 0.86f), Color.white, hk);
         UiKit.LabelShadow(new Rect(r.x + pad, r.y, r.width - pad * 2f, r.height), label, st, c);
         GUI.color = Color.white;
-        return GUI.Button(r, GUIContent.none, GUIStyle.none);
+        bool clicked = GUI.Button(r, GUIContent.none, GUIStyle.none) || MenuNav.Control(r, danger ? new Color(0.95f, 0.32f, 0.26f) : UiKit.Gold);
+        if (clicked) MenuAudio.Click();
+        return clicked;
     }
 
-    // ---- SCREEN 1B: STORY MODE SUB-MENU (BEGIN THE SAGA / RESUME CURRENT MISSION / MISSION SELECT) ----
+    // ---- SCREEN 1B: STORY MODE SUB-MENU — SLEEK, COMPACT, TRANSLUCENT MILITARY-INTELLIGENCE COLUMN ----
     void DrawStoryHub(float w, float h)
     {
-        float pw = Mathf.Min(w * 0.60f, h * 1.04f), px = (w - pw) * 0.5f;
-        DrawTopBar(px, h * 0.06f, pw, h * 0.058f, Tx("نمط القصة", "STORY MODE"));
+        float u = UiKit.U;
+        // Sleek compact side column (~32% width tucked cleanly on the right edge) leaving Bazaza, Hisham, Abdulaziz, Mi-24 & Lighthouse unobstructed!
+        float pw = Mathf.Min(w * 0.325f, h * 0.58f);
+        float px = Loc.IsArabic ? w - pw - w * 0.028f : w * 0.028f;
+
+        // Compact frosted glass header strip aligned right above the tactical column
+        float headY = h * 0.165f, headH = h * 0.050f;
+        var headR = new Rect(px, headY, pw, headH);
+        UiKit.DrawGlassPanel(headR, new Color(0.032f, 0.040f, 0.052f, 0.52f), new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, 0.42f), UiKit.Gold, brackets: true, borderThick: 1.2f);
+        float bw = Mathf.Clamp(pw * 0.23f, 76f * u, 108f * u), bh = headH * 0.66f;
+        var backR = new Rect(Loc.IsArabic ? headR.x + 10f * u : headR.xMax - bw - 10f * u, headR.y + (headH - bh) * 0.5f, bw, bh);
+        if (SimpleBtn(backR, Tx("رجوع", "BACK"), false, UiKit.GoldSoft)) { MenuAudio.Back(); screen = ScreenState.MainMenu; }
+        var titleR = Loc.IsArabic
+            ? new Rect(backR.xMax + 10f * u, headR.y, headR.xMax - backR.xMax - 22f * u, headH)
+            : new Rect(headR.x + 18f * u, headR.y, backR.x - headR.x - 26f * u, headH);
+        UiKit.LabelGlow(titleR, Tx("نمط القصة", "STORY MODE"), UiKit.StCardTitle, UiKit.TextMain, UiKit.Gold, 0.20f);
+
+        // Subtle classified dossier micro-line
+        UiKit.LabelShadow(new Rect(px + 8f * u, headR.yMax + 6f * u, pw - 16f * u, h * 0.024f),
+            Tx("ملف الحملة  ·  عملية الكرامة — بنغازي 2014", "CAMPAIGN DOSSIER  ·  OPERATION AL-KARAMA"),
+            UiKit.StMicroLead, new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, 0.78f));
 
         bool hasCp = CheckpointSystem.HasActiveCheckpoint;
         var cp = CheckpointSystem.Data;
 
-        float y = h * 0.20f, ch = h * 0.118f, gap = h * 0.016f;
+        float y = headR.yMax + h * 0.038f, ch = h * 0.085f, gap = h * 0.011f;
 
-        // Option 1: بداية الملحمة (Begin the Saga — starts fresh chronological campaign)
+        // Option 1: بداية الملحمة (Begin the Saga)
         if (StoryHubCard(new Rect(px, y, pw, ch),
             Tx("بداية الملحمة", "BEGIN THE SAGA"),
-            Tx("ابدأ القصة من بدايتها إلى نهايتها — تجهيز السلاح وفرقة المغاوير الرباعية ثم الانطلاق في «فجر المنارة»",
-               "Begin the full chronological saga — configure loadout & 4-man commando team and launch «Dawn of the Lighthouse»"),
+            Tx("تجهيز العتاد وفرقة المغاوير والانطلاق في «فجر المنارة»",
+               "Configure loadout & 4-man squad and launch «Dawn of the Lighthouse»"),
             Tx("حملة جديدة", "NEW CAMPAIGN"),
-            UiKit.Gold, enabled: true, featured: true))
+            UiKit.Gold, enabled: true, featured: true, compact: true))
         {
+            MenuAudio.Confirm();
             CheckpointSystem.ClearCurrentCheckpoint();
             BeginSetup();
         }
 
-        // Option 2: استئناف المهمة الحالية (Resume Current Mission from last saved Checkpoint)
+        // Option 2: استئناف المهمة الحالية (Resume Current Mission)
         string cpSub = hasCp
-            ? Tx($"آخر تخزين تلقائي: {cp.phaseTitleAr}   ·   القتلى: {cp.killsAtCheckpoint}",
-                 $"Last autosave: {cp.phaseTitleEn}   ·   Kills: {cp.killsAtCheckpoint}")
-            : Tx("لا يوجد تخزين تلقائي بعد — ابدأ «بداية الملحمة» ليُحفظ تلقائياً عند كل محور",
-                 "No autosave yet — start «Begin the Saga» to autosave at every combat phase");
+            ? Tx($"آخر حفظ تلقائي: {cp.phaseTitleAr}  ·  القتلى: {cp.killsAtCheckpoint}",
+                 $"Last autosave: {cp.phaseTitleEn}  ·  Kills: {cp.killsAtCheckpoint}")
+            : Tx("لا يوجد تخزين تلقائي بعد — ابدأ «بداية الملحمة» أولاً",
+                 "No autosave yet — start «Begin the Saga» to autosave");
         string cpTag = hasCp ? Tx($"المرحلة {cp.phaseIndex}/6", $"PHASE {cp.phaseIndex}/6") : Tx("لا يوجد حفظ", "NO SAVE");
         if (StoryHubCard(new Rect(px, y + (ch + gap), pw, ch),
-            Tx("استئناف المهمة الحالية", "RESUME CURRENT MISSION"),
+            Tx("استئناف المهمة الحالية", "RESUME MISSION"),
             cpSub, cpTag,
-            hasCp ? UiKit.Emerald : UiKit.BorderDim, enabled: hasCp, featured: hasCp))
+            hasCp ? UiKit.Emerald : UiKit.BorderDim, enabled: hasCp, featured: hasCp, compact: true))
         {
+            MenuAudio.Confirm();
             CheckpointSystem.ApplyCheckpointToRoster();
             diffSel = (int)Difficulty.Current;
             Deploy(HeroRoster.MissionMode.VerticalSlice, cp.phaseIndex);
         }
 
-        // Option 3: اختيار مهمة (Mission Select — unlocks completed missions for replay after finishing chapters)
+        // Option 3: اختيار مهمة (Mission Select)
         string msSub = CheckpointSystem.AnyMissionUnlocked
-            ? Tx("اختر إعادة لعب أي مهمة مكتملة من مهام «ثمن الكرامة» بحرية كاملة",
-                 "Select and replay any completed chapter of «Price of Dignity»")
-            : Tx("يُتاح للاعب اختيار وإعادة أي مرحلة يريدها بعد استكمال مراحل القصة وإكمال اللعبة",
-                 "Unlocks mission replay after completing campaign chapters and finishing the story");
-        string msTag = CheckpointSystem.AnyMissionUnlocked ? Tx("متاح ✓", "UNLOCKED ✓") : Tx("مغلق — أكمل القصة", "LOCKED — FINISH STORY");
+            ? Tx("إعادة لعب أي مهمة مكتملة من مهام «ثمن الكرامة»",
+                 "Replay any completed chapter of «Price of Dignity»")
+            : Tx("يُفتح بعد استكمال مراحل القصة وإكمال اللعبة",
+                 "Unlocks replay after completing campaign chapters");
+        string msTag = CheckpointSystem.AnyMissionUnlocked ? Tx("متاح ✓", "UNLOCKED ✓") : Tx("مغلق", "LOCKED");
         if (StoryHubCard(new Rect(px, y + (ch + gap) * 2f, pw, ch),
             Tx("اختيار مهمة", "MISSION SELECT"),
             msSub, msTag,
-            CheckpointSystem.AnyMissionUnlocked ? UiKit.GoldSoft : new Color(0.68f, 0.72f, 0.76f, 0.92f), enabled: true, featured: false))
+            CheckpointSystem.AnyMissionUnlocked ? UiKit.GoldSoft : new Color(0.68f, 0.72f, 0.76f, 0.90f), enabled: true, featured: false, compact: true))
         {
+            MenuAudio.Tab();
             screen = ScreenState.MissionSelect;
         }
     }
 
-    bool StoryHubCard(Rect r, string title, string sub, string badge, Color accent, bool enabled, bool featured)
+    bool StoryHubCard(Rect r, string title, string sub, string badge, Color accent, bool enabled, bool featured, bool compact = false)
     {
         bool hov = enabled && r.Contains(Event.current.mousePosition);
-        Color fill = !enabled ? new Color(0.05f, 0.055f, 0.065f, 0.72f)
-                   : hov ? UiKit.HoverFill
-                   : featured ? new Color(0.085f, 0.105f, 0.115f, 0.92f) : UiKit.Obsidian;
-        Color bdr = !enabled ? new Color(1f, 1f, 1f, 0.10f) : hov ? accent : featured ? new Color(accent.r, accent.g, accent.b, 0.55f) : UiKit.BorderDim;
-        UiKit.DrawGlassPanel(r, fill, bdr, enabled ? accent : new Color(1f, 1f, 1f, 0.14f), brackets: hov || featured, borderThick: hov ? 2f : 1.2f);
+        float hk = UiKit.Hover(r, hov);
+        // Ultra-sleek translucent glass for Story Hub so Benghazi combat art shines through cleanly!
+        Color restFill = compact
+            ? (!enabled ? new Color(0.032f, 0.038f, 0.048f, 0.42f)
+               : featured ? new Color(0.048f, 0.058f, 0.072f, 0.54f) : new Color(0.036f, 0.044f, 0.056f, 0.46f))
+            : (!enabled ? new Color(0.05f, 0.055f, 0.065f, 0.62f)
+               : featured ? new Color(0.075f, 0.090f, 0.105f, 0.78f) : UiKit.Obsidian);
+        Color hovFill = compact ? new Color(0.12f, 0.11f, 0.085f, 0.76f) : UiKit.HoverFill;
+        Color fill = enabled ? Color.Lerp(restFill, hovFill, hk) : restFill;
+        Color bdr = !enabled ? new Color(1f, 1f, 1f, 0.11f) : Color.Lerp(featured ? new Color(accent.r, accent.g, accent.b, 0.52f) : UiKit.BorderDim, accent, hk);
+        UiKit.DrawGlassPanel(r, fill, bdr, enabled ? accent : new Color(1f, 1f, 1f, 0.14f), brackets: hov || featured, borderThick: hov ? 1.8f : 1.1f);
+        if (enabled && hk > 0.05f) UiKit.DrawHoverSheen(r, UiKit.HoverSweep(r), accent);
 
-        float pad = 24f * UiKit.U;
-        var stTitle = r.height < Screen.height * 0.11f ? UiKit.StBtnLead : UiKit.StCardTitle;
-        var stSub = UiKit.StSmallWrap;
+        float pad = (compact ? 18f : 24f) * UiKit.U;
+        var stTitle = compact || r.height < Screen.height * 0.11f ? UiKit.StBtnLead : UiKit.StCardTitle;
+        var stSub = compact ? UiKit.StMicroLead : UiKit.StSmallWrap;
         var stBadge = UiKit.StTag;
 
-        UiKit.LabelShadow(new Rect(r.x + pad, r.y + r.height * 0.14f, r.width - pad * 2f, r.height * 0.34f), title, stTitle, enabled ? (hov ? Color.white : UiKit.TextMain) : new Color(0.55f, 0.58f, 0.62f));
-        UiKit.LabelShadow(new Rect(r.x + pad, r.y + r.height * 0.14f, r.width - pad * 2f, r.height * 0.34f), badge, stBadge, enabled ? accent : UiKit.TextMuted);
-        UiKit.LabelShadow(new Rect(r.x + pad, r.y + r.height * 0.52f, r.width - pad * 2f, r.height * 0.38f), sub, stSub, enabled ? (hov ? UiKit.Gold : UiKit.TextMuted) : new Color(0.45f, 0.48f, 0.52f));
+        UiKit.LabelShadow(new Rect(r.x + pad, r.y + r.height * 0.13f, r.width - pad * 2f, r.height * 0.36f), title, stTitle, enabled ? (hov ? Color.white : UiKit.TextMain) : new Color(0.60f, 0.63f, 0.67f, 0.85f));
+        UiKit.LabelShadow(new Rect(r.x + pad, r.y + r.height * 0.13f, r.width - pad * 2f, r.height * 0.36f), badge, stBadge, enabled ? accent : UiKit.TextMuted);
+        UiKit.LabelShadow(new Rect(r.x + pad, r.y + r.height * 0.54f, r.width - pad * 2f, r.height * 0.36f), sub, stSub, enabled ? (hov ? UiKit.Gold : new Color(0.82f, 0.85f, 0.89f, 0.90f)) : new Color(0.50f, 0.53f, 0.58f, 0.80f));
         GUI.color = Color.white;
-        return enabled && GUI.Button(r, GUIContent.none, GUIStyle.none);
+        if (!enabled && GUI.Button(r, GUIContent.none, GUIStyle.none)) { MenuAudio.Error(); return false; }
+        bool clicked = enabled && (GUI.Button(r, GUIContent.none, GUIStyle.none) || MenuNav.Control(r, accent));
+        if (clicked && !compact) MenuAudio.Click();
+        return clicked;
     }
 
-    // ---- SCREEN 1C: MISSION SELECT (CHAPTER REPLAY ROADMAP) ----
+    // ---- SCREEN 1C: MISSION SELECT — TACTICAL WAR-ROOM MAP + CHAPTER ROADMAP (Phase 2) ----
     void DrawMissionSelect(float w, float h)
     {
-        float pw = Mathf.Min(w * 0.64f, h * 1.12f), px = (w - pw) * 0.5f;
-        DrawTopBar(px, h * 0.06f, pw, h * 0.058f, Tx("اختيار مهمة", "MISSION SELECT"), backTarget: ScreenState.StoryHub);
+        float pw = Mathf.Min(w * 0.90f, h * 1.56f), px = (w - pw) * 0.5f;
+        DrawTopBar(px, h * 0.05f, pw, h * 0.062f, Tx("غرفة العمليات  —  اختيار مهمة", "TACTICAL WAR ROOM  —  MISSION SELECT"), backTarget: ScreenState.StoryHub);
 
         bool p1Open = CheckpointSystem.Data.part1Completed;
-        var chapters = new (string titleAr, string titleEn, string descAr, string descEn, bool unlocked, bool soon)[]
+        var sectors = new TacticalMapView.SectorInfo[]
         {
-            ("المهمة 01 · فجر المنارة (كورنيش بنغازي والصابري)", "CHAPTER 01 · DAWN OF THE LIGHTHOUSE (BENGHAZI CORNICHE)",
-             "إنزال بحري لفرقة المغاوير الرباعية وتطهير 6 محاور حتى منارة سيدي خريبيش", "Amphibious commando insertion & 6-sector push to Sidi Khreibish Lighthouse", p1Open, false),
-            ("المهمة 02 · ليالي الاغتيالات والاستخبارات", "CHAPTER 02 · SHADOWS OF ASSASSINATIONS & INTEL",
-             "مهام استطلاع وجمع معلومات وتوثيق جرائم الإرهابيين قبل اندلاع الانتفاضة", "Covert recon, intelligence gathering & witness missions preceding the uprising", false, true),
-            ("المهمة 03 · شرارة الانتفاضة وإجدابيا", "CHAPTER 03 · THE UPRISING & AJDABIYA",
-             "الدفاع عن المعسكرات ومراكز الشرطة وبداية التحشد لتحرير المدن", "Defending garrisons & police stations and rallying the liberation force", false, true),
-            ("المهمة 04 · تحرير محاور بنغازي الكبرى", "CHAPTER 04 · LIBERATION OF BENGHAZI SECTORS",
-             "معارك تحرير قنفودة والصابري وسوق الحوت ووسط البلاد", "Major urban battles across Ganfouda, Al-Sabri, Souq Al-Hout & Downtown", false, true),
-            ("المهمة 05 · درنة وبناء القوات المسلحة", "CHAPTER 05 · DERNA & REBUILDING THE ARMED FORCES",
-             "اقتحام المرتفعات الجبلية وتحرير درنة وتثبيت دعائم الجيش الوطني", "Mountain approaches, liberation of Derna & forging the national army", false, true),
+            new()
+            {
+                titleAr = "المهمة 01 · فجر المنارة (كورنيش بنغازي)", titleEn = "CHAPTER 01 · DAWN OF THE LIGHTHOUSE",
+                descAr = "إنزال بحري لفرقة المغاوير الرباعية وتطهير 6 محاور حتى منارة سيدي خريبيش",
+                descEn = "Amphibious commando insertion & 6-sector push to Sidi Khreibish Lighthouse",
+                sectorAr = "المحور 01  ·  الكورنيش ومنارة سيدي خريبيش", sectorEn = "SECTOR 01  ·  CORNICHE & LIGHTHOUSE",
+                gps = "32.1235° N · 20.0628° E", weatherAr = "الفجر · رياح بحرية خفيفة", weatherEn = "DAWN · LIGHT SEA BREEZE",
+                threatAr = "مستوى التهديد: مرتفع جداً", threatEn = "THREAT LEVEL: EXTREME",
+                mapUv = new Vector2(0.35f, 0.31f), unlocked = p1Open, soon = false
+            },
+            new()
+            {
+                titleAr = "المهمة 02 · ليالي الاغتيالات والاستخبارات", titleEn = "CHAPTER 02 · SHADOWS & INTEL",
+                descAr = "مهام استطلاع وجمع معلومات وتوثيق جرائم الإرهابيين قبل اندلاع الانتفاضة",
+                descEn = "Covert recon, intelligence gathering & witness missions preceding the uprising",
+                sectorAr = "المحور 02  ·  أحياء وسط بنغازي", sectorEn = "SECTOR 02  ·  CENTRAL BENGHAZI",
+                gps = "32.1167° N · 20.0686° E", weatherAr = "ليل · رؤية محدودة", weatherEn = "NIGHT · LOW VISIBILITY",
+                threatAr = "عمليات سرية · قريباً", threatEn = "COVERT OPS · COMING SOON",
+                mapUv = new Vector2(0.41f, 0.40f), unlocked = false, soon = true
+            },
+            new()
+            {
+                titleAr = "المهمة 03 · شرارة الانتفاضة وإجدابيا", titleEn = "CHAPTER 03 · UPRISING & AJDABIYA",
+                descAr = "الدفاع عن المعسكرات ومراكز الشرطة وبداية التحشد لتحرير المدن",
+                descEn = "Defending garrisons & police stations and rallying the liberation force",
+                sectorAr = "المحور 03  ·  إجدابيا والهلال النفطي", sectorEn = "SECTOR 03  ·  AJDABIYA & OIL CRESCENT",
+                gps = "30.7554° N · 20.2263° E", weatherAr = "ظهيرة صحراوية · غبار كثيف", weatherEn = "DESERT NOON · SAND HAZE",
+                threatAr = "تعبئة عامة · قريباً", threatEn = "HIGH MOBILIZATION · SOON",
+                mapUv = new Vector2(0.24f, 0.74f), unlocked = false, soon = true
+            },
+            new()
+            {
+                titleAr = "المهمة 04 · تحرير محاور بنغازي الكبرى", titleEn = "CHAPTER 04 · LIBERATION OF BENGHAZI",
+                descAr = "معارك تحرير قنفودة والصابري وسوق الحوت ووسط البلاد",
+                descEn = "Major urban battles across Ganfouda, Al-Sabri, Souq Al-Hout & Downtown",
+                sectorAr = "المحور 04  ·  قنفودة والصابري وسوق الحوت", sectorEn = "SECTOR 04  ·  GANFOUDA & AL-SABRI",
+                gps = "32.0680° N · 20.0090° E", weatherAr = "غروب · دخان قصف كثيف", weatherEn = "SUNSET · HEAVY SMOKE",
+                threatAr = "حرب شوارع شاملة · قريباً", threatEn = "URBAN SIEGE · COMING SOON",
+                mapUv = new Vector2(0.30f, 0.47f), unlocked = false, soon = true
+            },
+            new()
+            {
+                titleAr = "المهمة 05 · درنة وبناء القوات المسلحة", titleEn = "CHAPTER 05 · DERNA & ARMED FORCES",
+                descAr = "اقتحام المرتفعات الجبلية وتحرير درنة وتثبيت دعائم الجيش الوطني",
+                descEn = "Mountain approaches, liberation of Derna & forging the national army",
+                sectorAr = "المحور 05  ·  مرتفعات الجبل الأخضر ودرنة", sectorEn = "SECTOR 05  ·  JABAL AKHDAR & DERNA",
+                gps = "32.7648° N · 22.6367° E", weatherAr = "صباح جبلي · سحب متفرقة", weatherEn = "MOUNTAIN MORNING · OVERCAST",
+                threatAr = "عملية التحرير الكبرى · قريباً", threatEn = "FINAL ASSAULT · COMING SOON",
+                mapUv = new Vector2(0.78f, 0.25f), unlocked = false, soon = true
+            },
         };
 
-        float y = h * 0.17f, rh = h * 0.100f, gap = h * 0.012f;
-        for (int i = 0; i < chapters.Length; i++)
+        float topY = h * 0.145f, botY = h * 0.90f, totalH = botY - topY, gapC = pw * 0.022f;
+        float listW = pw * 0.48f, mapW = pw - listW - gapC;
+        float listX = Loc.IsArabic ? px + pw - listW : px;
+        float mapX = Loc.IsArabic ? px : px + listW + gapC;
+
+        float gap = h * 0.012f, rh = (totalH - gap * (sectors.Length - 1)) / sectors.Length;
+        for (int i = 0; i < sectors.Length; i++)
         {
-            var c = chapters[i];
+            var c = sectors[i];
+            var r = new Rect(listX, topY + i * (rh + gap), listW, rh);
+            if (r.Contains(Event.current.mousePosition)) missionMapFocus = i;
             string tag = c.unlocked ? Tx("إعادة المهمة ✓", "REPLAY ✓")
-                       : c.soon ? Tx("قريباً في النسخة الكاملة", "COMING SOON")
-                       : Tx("أكمل «بداية الملحمة» لفتحها", "COMPLETE SAGA TO UNLOCK");
-            if (StoryHubCard(new Rect(px, y + i * (rh + gap), pw, rh),
-                Tx(c.titleAr, c.titleEn), Tx(c.descAr, c.descEn), tag,
-                c.unlocked ? UiKit.Emerald : UiKit.BorderDim, enabled: c.unlocked, featured: c.unlocked))
+                       : c.soon ? Tx("قريباً", "COMING SOON")
+                       : Tx("أكمل الملحمة", "COMPLETE SAGA");
+            bool isFoc = missionMapFocus == i;
+            if (StoryHubCard(r, Tx(c.titleAr, c.titleEn), Tx(c.descAr, c.descEn), tag,
+                c.unlocked ? UiKit.Emerald : isFoc ? UiKit.Gold : UiKit.BorderDim, enabled: c.unlocked, featured: c.unlocked || isFoc))
             {
                 BeginSetup();
             }
+            if (!c.unlocked && GUI.Button(r, GUIContent.none, GUIStyle.none)) { MenuAudio.Click(); missionMapFocus = i; }
         }
+
+        int pinClicked = TacticalMapView.Draw(new Rect(mapX, topY, mapW, totalH), sectors, missionMapFocus);
+        if (pinClicked >= 0) missionMapFocus = pinClicked;
     }
 
     bool IconMenuRow(Rect r, Texture2D icon, string title, string sub, bool featured)
@@ -639,82 +931,108 @@ public class GameStart : MonoBehaviour
         return GUI.Button(r, GUIContent.none, GUIStyle.none);
     }
 
-    // ---- SCREEN 2: STORY SETUP (BEGIN THE SAGA — DAWN OF THE LIGHTHOUSE PART 1) ----
+    // ---- SCREEN 2: STORY SETUP — LIVE 3D SQUAD STAGING LOBBY (Phase 3) ----
     void DrawStorySetup(float w, float h)
     {
         float u = UiKit.U;
         float pw = Mathf.Min(w * 0.90f, h * 1.56f), px = (w - pw) * 0.5f;
-        DrawTopBar(px, h * 0.028f, pw, h * 0.078f,
+        DrawTopBar(px, h * 0.026f, pw, h * 0.068f,
             Tx("بداية الملحمة  —  فجر المنارة (الجزء الأول)", "BEGIN THE SAGA  —  DAWN OF THE LIGHTHOUSE (PART 1)"), backTarget: BackOf(MissionLoadout.Start));
         DrawSteps(w, h, MissionLoadout.Start);
 
-        // the briefing
-        float by = h * 0.122f, bh = h * 0.100f;
-        UiKit.DrawGlassPanel(new Rect(px, by, pw, bh), UiKit.ObsidianDeep, new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, 0.40f), UiKit.Gold);
-        UiKit.LabelShadow(new Rect(px + 28 * u, by + bh * 0.10f, pw - 56 * u, bh * 0.42f),
-            Tx("الموقع: كورنيش بنغازي وحي الصابري ومنارة سيدي خريبيش", "SECTOR: BENGHAZI CORNICHE, AL-SABRI & SIDI KHREIBISH LIGHTHOUSE"), UiKit.StSection, UiKit.Gold);
-        UiKit.LabelShadow(new Rect(px + 28 * u, by + bh * 0.52f, pw - 56 * u, bh * 0.38f),
-            Tx("معركة حضرية من 6 محاور بإنزال بحري لفرقة المغاوير الرباعية (أنت + 3 رفاق) بالأسلحة الخفيفة والمتوسطة.",
-               "6-phase urban assault with amphibious insertion for your 4-man commando team (You + 3 Operators)."), UiKit.StBodyLead, UiKit.TextMain);
+        // Phase 3: Live 3D 4-Man Commando Squad Lobby ahead of Benghazi Lighthouse & Mi-24
+        float by = h * 0.106f, bh = h * 0.210f;
+        var lobbyR = new Rect(px, by, pw, bh);
+        UiKit.DrawGlassPanel(lobbyR, UiKit.ObsidianDeep, new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, 0.52f), UiKit.Gold, brackets: true);
+        var mp = Event.current.mousePosition;
+        var mouseN = new Vector2(Mathf.Clamp(mp.x / Mathf.Max(1f, w) - 0.5f, -0.5f, 0.5f), Mathf.Clamp(mp.y / Mathf.Max(1f, h) - 0.5f, -0.5f, 0.5f));
+        var lobbyTex = SquadLobbyPreview.Picture(mouseN);
+        var innerLobby = new Rect(lobbyR.x + 6 * u, lobbyR.y + 6 * u, lobbyR.width - 12 * u, lobbyR.height - 12 * u);
+        if (lobbyTex)
+        {
+            GUI.color = Color.white;
+            GUI.DrawTexture(innerLobby, lobbyTex, ScaleMode.ScaleAndCrop);
+        }
+        // Subtle top & bottom cinema gradient scrims inside the 3D lobby viewport for razor-sharp captions
+        UiKit.Fill(new Rect(innerLobby.x, innerLobby.y, innerLobby.width, innerLobby.height * 0.28f), new Color(0.012f, 0.016f, 0.024f, 0.62f), 0f);
+        UiKit.Fill(new Rect(innerLobby.x, innerLobby.yMax - innerLobby.height * 0.22f, innerLobby.width, innerLobby.height * 0.22f), new Color(0.012f, 0.016f, 0.024f, 0.70f), 0f);
+        UiKit.LabelShadow(new Rect(innerLobby.x + 18 * u, innerLobby.y + 6 * u, innerLobby.width - 36 * u, innerLobby.height * 0.22f),
+            Tx("ساحة التجهيز الحيّة  ·  كورنيش بنغازي ومنارة سيدي خريبيش", "LIVE SQUAD STAGING  ·  BENGHAZI CORNICHE & LIGHTHOUSE"), UiKit.StSection, UiKit.Gold);
+        var todBadge = new Rect(Loc.IsArabic ? innerLobby.x + 14 * u : innerLobby.xMax - 190 * u, innerLobby.y + 8 * u, 176 * u, 28 * u);
+        UiKit.Fill(todBadge, new Color(0.02f, 0.028f, 0.04f, 0.82f), 14 * u);
+        UiKit.Stroke(todBadge, UiKit.GoldSoft, Mathf.Max(1f, u), 14 * u);
+        UiKit.LabelShadow(todBadge, Disp(Loc.TimeName(HeroRoster.StartTimeOfDay)), UiKit.StMicroCenter, UiKit.Gold);
 
-        float cy = by + bh + h * 0.020f, gapC = pw * 0.024f, colW = (pw - gapC) * 0.5f, headH = h * 0.040f;
+        var chosen = HeroRoster.GetSelectedProfiles();
+        string leadName = UiKit.ShapeAny(CharacterRoster.DisplayPlayerName(Loc.IsArabic));
+        string squadLine = Loc.IsArabic
+            ? $"{leadName} ({Tx("أنت", "")})   ·   " + (chosen.Count > 0 ? Disp(chosen[0].nameAr) : "") + (chosen.Count > 1 ? "   ·   " + Disp(chosen[1].nameAr) : "") + (chosen.Count > 2 ? "   ·   " + Disp(chosen[2].nameAr) : "")
+            : $"{leadName} (YOU)   ·   " + (chosen.Count > 0 ? chosen[0].nameEn : "") + (chosen.Count > 1 ? "   ·   " + chosen[1].nameEn : "") + (chosen.Count > 2 ? "   ·   " + chosen[2].nameEn : "");
+        UiKit.LabelShadow(new Rect(innerLobby.x + 18 * u, innerLobby.yMax - innerLobby.height * 0.20f, innerLobby.width - 36 * u, innerLobby.height * 0.18f),
+            squadLine, UiKit.StSmall, UiKit.TextMain);
+
+        float cy = by + bh + h * 0.012f, gapC = pw * 0.024f, colW = (pw - gapC) * 0.5f, headH = h * 0.034f;
         float col1 = Loc.IsArabic ? px + pw - colW : px;
         float col2 = Loc.IsArabic ? px : px + pw - colW;
-        float bodyY = cy + headH + h * 0.006f, bodyH = h * 0.310f;      // (0.385 before the uniform strip came in under it)
+        float bodyY = cy + headH + h * 0.005f, bodyH = h * 0.268f;
+        int wantLobbyFocus = -1;
 
         // the weapon he sets out with: its picture, what it is, and the way into the armoury
         UiKit.Section(new Rect(col1, cy, colW, headH), Tx("عتادك: رشاش + سلاح ثانٍ + قنابل + سكين", "YOUR LOAD: MACHINE GUN + SECOND WEAPON + GRENADES + KNIFE"));
-        float g = h * 0.012f;
+        float g = h * 0.010f;
         {
             int ai = MgIndex; var info = Arm(ai);
-            float pickW = h * 0.066f; var card = new Rect(col1, bodyY, colW, bodyH - pickW - g);
+            float pickW = h * 0.056f; var card = new Rect(col1, bodyY, colW, bodyH - pickW - g);
+            if (card.Contains(mp)) wantLobbyFocus = 0;
             UiKit.DrawGlassPanel(card, UiKit.Obsidian, new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, 0.55f), UiKit.Gold, brackets: true);
-            float pad = 22 * u, imgH = card.height * 0.60f; var img = new Rect(card.x + pad, card.y + pad * 0.7f, card.width - pad * 2, imgH);
+            float pad = 18 * u, imgH = card.height * 0.56f; var img = new Rect(card.x + pad, card.y + pad * 0.6f, card.width - pad * 2, imgH);
             UiKit.Fill(img, Color.white, 10f * u, WeaponPreview.Picture(ai));
             UiKit.Stroke(img, new Color(1, 1, 1, 0.10f), Mathf.Max(1f, u), 10f * u);
             float ty = img.yMax + card.height * 0.03f;
-            UiKit.LabelShadow(new Rect(card.x + pad + 8 * u, ty, card.width - pad * 2 - 16 * u, card.height * 0.15f), info.name, UiKit.StCardTitle, Color.white);
-            UiKit.LabelShadow(new Rect(card.x + pad + 8 * u, ty + card.height * 0.15f, card.width - pad * 2 - 16 * u, card.height * 0.11f), "+  " + Disp(Loc.WeaponName(HeroRoster.SecondIndex, "")) + (HeroRoster.SecondWeapon == 1 ? " ×4" : "") + "   +  " + GrenadeName(HeroRoster.Grenade) + " ×4   +  " + Tx("سكين", "knife"), UiKit.StSmallLead, UiKit.Gold);
-            if (GUI.Button(card, GUIContent.none, GUIStyle.none)) screen = ScreenState.Armory;
+            UiKit.LabelShadow(new Rect(card.x + pad + 8 * u, ty, card.width - pad * 2 - 16 * u, card.height * 0.17f), info.name, UiKit.StCardTitle, Color.white);
+            UiKit.LabelShadow(new Rect(card.x + pad + 8 * u, ty + card.height * 0.17f, card.width - pad * 2 - 16 * u, card.height * 0.13f), "+  " + Disp(Loc.WeaponName(HeroRoster.SecondIndex, "")) + (HeroRoster.SecondWeapon == 1 ? " ×3" : "") + "   +  " + GrenadeName(HeroRoster.Grenade) + " ×4   +  " + Tx("سكين", "knife"), UiKit.StSmallLead, UiKit.Gold);
+            if (GUI.Button(card, GUIContent.none, GUIStyle.none)) { MenuAudio.Click(); screen = ScreenState.Armory; }
             if (SimpleBtn(new Rect(col1, bodyY + bodyH - pickW, colW, pickW), Tx("تغيير العتاد  ·  مستودع السلاح", "CHANGE LOADOUT  ·  THE ARMOURY"), false, UiKit.Gold))
                 screen = ScreenState.Armory;
         }
 
         // the three who go with him
-        UiKit.Section(new Rect(col2, cy, colW, headH), Tx("رفاق فرقة المغاوير (3 من أصل 100 بطل)", "YOUR COMMANDO TEAM (3 OF 100 HEROES)"));
-        var chosen = HeroRoster.GetSelectedProfiles();
-        float pickH = h * 0.066f, sRow = (bodyH - pickH - g * 3f) / 3f;
+        UiKit.Section(new Rect(col2, cy, colW, headH), Tx($"رفاق فرقة المغاوير (3 من أصل {HeroRoster.RosterCapacity} بطل)", $"YOUR COMMANDO TEAM (3 OF {HeroRoster.RosterCapacity} HEROES)"));
+        float pickH = h * 0.056f, sRow = (bodyH - pickH - g * 3f) / 3f;
         for (int i = 0; i < chosen.Count && i < 3; i++)
         {
             var hp = chosen[i];
             var r = new Rect(col2, bodyY + i * (sRow + g), colW, sRow);
+            if (r.Contains(mp)) wantLobbyFocus = i + 1;
             Color roleCol = RoleColor(hp.role);
             UiKit.DrawGlassPanel(r, UiKit.Obsidian, UiKit.BorderDim, roleCol);
-            float pad = 30 * u;
-            UiKit.LabelShadow(new Rect(r.x + pad, r.y + r.height * 0.10f, r.width - pad * 2, r.height * 0.46f), Disp(Loc.IsArabic ? hp.nameAr : hp.nameEn), UiKit.StBtnLead, UiKit.TextMain);
-            UiKit.LabelShadow(new Rect(r.x + pad, r.y + r.height * 0.54f, r.width - pad * 2, r.height * 0.36f), Disp(Loc.IsArabic ? HeroRoster.RoleArabic(hp.role) : HeroRoster.RoleEnglish(hp.role)), UiKit.StSmallLead, roleCol);
+            float pad = 26 * u;
+            UiKit.LabelShadow(new Rect(r.x + pad, r.y + r.height * 0.08f, r.width - pad * 2, r.height * 0.48f), Disp(Loc.IsArabic ? hp.nameAr : hp.nameEn), UiKit.StBtnLead, UiKit.TextMain);
+            UiKit.LabelShadow(new Rect(r.x + pad, r.y + r.height * 0.54f, r.width - pad * 2, r.height * 0.38f), Disp(Loc.IsArabic ? HeroRoster.RoleArabic(hp.role) : HeroRoster.RoleEnglish(hp.role)), UiKit.StSmallLead, roleCol);
             // his number in the team, at the far end
-            float bs = r.height * 0.46f; var badge = new Rect(Loc.IsArabic ? r.x + pad * 0.7f : r.xMax - pad * 0.7f - bs, r.y + (r.height - bs) * 0.5f, bs, bs);
+            float bs = r.height * 0.48f; var badge = new Rect(Loc.IsArabic ? r.x + pad * 0.7f : r.xMax - pad * 0.7f - bs, r.y + (r.height - bs) * 0.5f, bs, bs);
             UiKit.Fill(badge, new Color(roleCol.r, roleCol.g, roleCol.b, 0.14f), bs * 0.5f); UiKit.Stroke(badge, new Color(roleCol.r, roleCol.g, roleCol.b, 0.7f), Mathf.Max(1f, u), bs * 0.5f);
             UiKit.LabelShadow(badge, (i + 2).ToString(), new GUIStyle(UiKit.StBtnSmall) { font = UiKit.EnFont, fontStyle = FontStyle.Bold }, roleCol);
         }
         var pickBtn = new Rect(col2, bodyY + bodyH - pickH, colW, pickH);
-        if (SimpleBtn(pickBtn, Tx("تغيير الرفاق الثلاثة  ·  قائمة الـ 100 بطل", "CHANGE THE THREE  ·  100-HERO ROSTER"), false, UiKit.Emerald))
+        if (SimpleBtn(pickBtn, Tx($"تغيير الرفاق الثلاثة  ·  قائمة الـ {HeroRoster.RosterCapacity} بطل", $"CHANGE THE THREE  ·  {HeroRoster.RosterCapacity}-HERO ROSTER"), false, UiKit.Emerald))
             screen = ScreenState.SquadPicker;
 
         // who he goes in as and what he wears: chosen on its own screen, third in the order
         {
-            float uy = bodyY + bodyH + h * 0.016f;
-            UiKit.Section(new Rect(px, uy, pw, h * 0.036f), Tx("بدلتك (الكمّ واليدان في منظور الشخص الأول يتبعانها)", "YOUR UNIFORM (SLEEVES AND HANDS IN FIRST PERSON FOLLOW IT)"));
-            float bwc = pw * 0.24f, gpc = h * 0.012f; var line = new Rect(Loc.IsArabic ? px + bwc + gpc : px, uy + h * 0.042f, pw - bwc - gpc, h * 0.050f);
+            float uy = bodyY + bodyH + h * 0.012f;
+            UiKit.Section(new Rect(px, uy, pw, h * 0.032f), Tx("بدلتك (الكمّ واليدان في منظور الشخص الأول يتبعانها)", "YOUR UNIFORM (SLEEVES AND HANDS IN FIRST PERSON FOLLOW IT)"));
+            float bwc = pw * 0.24f, gpc = h * 0.012f; var line = new Rect(Loc.IsArabic ? px + bwc + gpc : px, uy + h * 0.036f, pw - bwc - gpc, h * 0.044f);
+            if (line.Contains(mp)) wantLobbyFocus = 0;
             UiKit.DrawGlassPanel(line, UiKit.Obsidian, UiKit.BorderDim, UiKit.Gold);
-            UiKit.LabelShadow(new Rect(line.x + 22 * u, line.y, line.width - 44 * u, line.height), Tx("ضابط قوات خاصة", "SPECIAL FORCES OFFICER") + "   —   " + UniformName(HeroRoster.Uniform) + (HeroRoster.Sleeves == 1 ? Tx("  ·  أكمام مطويّة", "  ·  SLEEVES ROLLED") : ""), UiKit.StSmallLead, UiKit.TextMain);
-            if (SimpleBtn(new Rect(Loc.IsArabic ? px : px + pw - bwc, uy + h * 0.042f, bwc, h * 0.050f), Tx("تغيير اللباس", "CHANGE UNIFORM"), false, new Color(0.78f, 0.71f, 0.58f)))
+            UiKit.LabelShadow(new Rect(line.x + 22 * u, line.y, line.width - 44 * u, line.height), leadName + "   —   " + UniformName(HeroRoster.Uniform) + (HeroRoster.Sleeves == 1 ? Tx("  ·  أكمام مطويّة", "  ·  SLEEVES ROLLED") : ""), UiKit.StSmallLead, UiKit.TextMain);
+            if (SimpleBtn(new Rect(Loc.IsArabic ? px : px + pw - bwc, uy + h * 0.036f, bwc, h * 0.044f), Tx("تغيير اللباس", "CHANGE UNIFORM"), false, new Color(0.78f, 0.71f, 0.58f)))
                 screen = ScreenState.Character;
         }
-        DrawDifficultyStrip(px, bodyY + bodyH + h * 0.118f, pw, h);
+        SquadLobbyPreview.SetFocusSlot(wantLobbyFocus);
+        DrawDifficultyStrip(px, bodyY + bodyH + h * 0.098f, pw, h);
 
-        float lh = h * 0.058f, ly = h * 0.900f, lw = Mathf.Min(pw * 0.34f, w * 0.32f);
+        float lh = h * 0.054f, ly = h * 0.908f, lw = Mathf.Min(pw * 0.34f, w * 0.32f);
         bool rdy = !MissionLoadout.Active || MissionLoadout.Ready;
         if (CtaBtn(new Rect((w - lw) * 0.5f, ly, lw, lh), rdy ? Tx("ابدأ المهمة  —  فجر المنارة", "LAUNCH MISSION") : Tx("أكمل الخطوات أولاً", "FINISH THE STEPS FIRST"), rdy ? UiKit.Crimson : UiKit.Obsidian, rdy ? UiKit.CrimsonHover : UiKit.HoverFill))
             TryLaunch();
@@ -762,7 +1080,14 @@ public class GameStart : MonoBehaviour
     // the weight of it all on his back, with its ammunition (kg): the reason the rule is what it is
     static float LoadWeight()
     {
-        float mg = HeroRoster.MachineGun == 1 ? 7.5f + 4 * 1.6f : 7.5f + 4 * 3.9f;                    // gun + 400 rounds in belts
+        float mg = HeroRoster.MachineGun switch
+        {
+            1 => 7.5f + 4 * 1.6f,   // M249 SAW
+            2 => 9.9f + 4 * 3.2f,   // HK MG5
+            3 => 12.5f + 4 * 3.2f,  // M240B
+            4 => 8.2f + 4 * 3.9f,   // PKP Pecheneg
+            _ => 7.5f + 4 * 3.9f    // PKM
+        };
         float second = HeroRoster.SecondWeapon == 1 ? 6.3f + 4 * 2.6f : HeroRoster.SecondWeapon == 2 ? 2.6f + 6 * 0.35f : 3.5f + 9 * 0.82f
                        + (GunFactory.RifleQuiet ? 0.55f : 0f) + (GunFactory.RifleSideOn == 1 ? 0.12f : GunFactory.RifleSideOn == 2 ? 0.16f : 0f);     // the can; the laser or the light with its clamp
         float nades = 4 * (HeroRoster.Grenade == 1 ? 0.24f : HeroRoster.Grenade == 2 ? 0.54f : 0.45f);
@@ -774,7 +1099,7 @@ public class GameStart : MonoBehaviour
 
     static string LoadoutLine()
     {
-        string second = HeroRoster.SecondWeapon == 1 ? Tx("RPG-7 بثلاث قذائف (1 + 2 في الحقيبة)", "RPG-7 with 3 rounds (1 + 2 in the pack)") : HeroRoster.SecondWeapon == 2 ? Tx("قناصة SVD" + (HeroRoster.SvdSuppressed ? " بكاتم صوت" : "") + CamoAr(GunFactory.SvdSkin), "SVD rifle" + (HeroRoster.SvdSuppressed ? ", suppressed" : "") + CamoEn(GunFactory.SvdSkin)) : RifleLine(GunFactory.G36 ? "G36" : GunFactory.Fal ? "FAL" : GunFactory.Ak74 ? "AK-74" : "AK-47", GunFactory.RifleSkin);
+        string second = HeroRoster.SecondWeapon == 1 ? Tx("RPG-7 بثلاث قذائف (1 + 2 في الحقيبة)", "RPG-7 with 3 rounds (1 + 2 in the pack)") : HeroRoster.SecondWeapon == 2 ? Tx("قناصة SVD" + (HeroRoster.SvdSuppressed ? " بكاتم صوت" : "") + CamoAr(GunFactory.SvdSkin), "SVD rifle" + (HeroRoster.SvdSuppressed ? ", suppressed" : "") + CamoEn(GunFactory.SvdSkin)) : RifleLine(GunFactory.RifleShortName, GunFactory.RifleSkin);
         var parts = new[] { Disp(Loc.MgName(HeroRoster.MachineGun, HeroRoster.PkmOptic) + (Loc.IsArabic ? CamoAr(GunFactory.MgSkin) + (HeroRoster.MgCamoFull && GunFactory.MgSkin > 0 ? " كامل" : "") : CamoEn(GunFactory.MgSkin) + (HeroRoster.MgCamoFull && GunFactory.MgSkin > 0 ? " full coat" : ""))),
                             second, Tx(GrenadeNameRaw(HeroRoster.Grenade, true) + " ×4", GrenadeNameRaw(HeroRoster.Grenade, false) + " ×4"), Tx("سكين", "knife") };
         // each piece is shaped on its own and the drawer lays them left to right: in Arabic they go in the other way
@@ -799,7 +1124,7 @@ public class GameStart : MonoBehaviour
         void Camo(int p, bool full) { if (p > 0) Add(CamoShortAr(p) + (full ? " كامل" : ""), CamoShortEn(p) + (full ? " full coat" : "")); }
         switch (d.binding)
         {
-            case WeaponBinding.MachineGun: Add(OpticShortAr(Mathf.Min(HeroRoster.PkmOptic, d.bindingKey == 1 ? 3 : 2)), OpticShortEn(Mathf.Min(HeroRoster.PkmOptic, d.bindingKey == 1 ? 3 : 2))); Camo(GunFactory.MgSkin, GunFactory.MgCamoFull); break;
+            case WeaponBinding.MachineGun: Add(OpticShortAr(Mathf.Clamp(HeroRoster.PkmOptic, 0, 3)), OpticShortEn(Mathf.Clamp(HeroRoster.PkmOptic, 0, 3))); Camo(GunFactory.MgSkin, GunFactory.MgCamoFull); break;
             case WeaponBinding.Rifle:
                 Add(OpticShortAr(GunFactory.RifleOpt), OpticShortEn(GunFactory.RifleOpt)); Camo(GunFactory.RifleSkin, GunFactory.RifleCamoFull);
                 if (GunFactory.RifleQuiet) Add("كاتم", "suppressed");
@@ -829,7 +1154,7 @@ public class GameStart : MonoBehaviour
     static WeaponCategory armCat = WeaponCategory.MachineGun; static int lastArmFocus = -1;
     static readonly Dictionary<WeaponCategory, WeaponDef> armViewed = new();
     static bool armModify; static int armPoint;
-    enum ModPoint { Optic, Camo, Coat, Muzzle, Side }
+    enum ModPoint { Optic, Camo, Coat, Muzzle, Side, Stock }
 
     /// <summary>Open the armoury on a kind (the screenshots).</summary>
     void ArmShow(WeaponCategory c) { screen = ScreenState.Armory; armCat = c; armFocus = lastArmFocus = c == WeaponCategory.Grenade ? 2 : c == WeaponCategory.MachineGun ? 0 : 1; armModify = false; WeaponPreview.Explode(false); armViewed.Remove(c); }
@@ -847,7 +1172,7 @@ public class GameStart : MonoBehaviour
         if (!d || !d.Issued) return;
         switch (d.binding)
         {
-            case WeaponBinding.MachineGun: HeroRoster.MachineGun = d.bindingKey; if (d.bindingKey == 0 && HeroRoster.PkmOptic == 3) HeroRoster.PkmOptic = 0; break;
+            case WeaponBinding.MachineGun: HeroRoster.MachineGun = Mathf.Clamp(d.bindingKey, 0, GunFactory.MgCount - 1); break;
             case WeaponBinding.Rifle: SetSecond(0); HeroRoster.Rifle = d.bindingKey; break;
             case WeaponBinding.Svd: SetSecond(2); break;
             case WeaponBinding.Rpg: SetSecond(1); break;
@@ -860,7 +1185,7 @@ public class GameStart : MonoBehaviour
         if (!d) return -1;
         switch (d.binding)
         {
-            case WeaponBinding.MachineGun: return WeaponPreview.Index(3, Carried(d) ? Mathf.Min(HeroRoster.PkmOptic, d.bindingKey == 1 ? 3 : 2) : 0, d.bindingKey);
+            case WeaponBinding.MachineGun: return WeaponPreview.Index(3, Carried(d) ? Mathf.Clamp(HeroRoster.PkmOptic, 0, 3) : 0, d.bindingKey);
             case WeaponBinding.Rifle: return WeaponPreview.Index(0, 0, d.bindingKey);
             case WeaponBinding.Svd: return WeaponPreview.Index(1, HeroRoster.SvdSuppressed ? 1 : 0);
             case WeaponBinding.Rpg: return WeaponPreview.Index(4, 0);
@@ -896,15 +1221,17 @@ public class GameStart : MonoBehaviour
         {
             var wc = (WeaponCategory)c; float rx = Loc.IsArabic ? px + pw - tw - c * (tw + tg) : px + c * (tw + tg);
             var r = new Rect(rx, tabsY, tw, tabH); bool on = armCat == wc, hov = r.Contains(Event.current.mousePosition);
+            float thk = UiKit.Hover(r, hov);
             int n = 0; bool carried = false; foreach (var d in cat.In(wc)) { n++; if (Carried(d)) carried = true; }
-            UiKit.DrawGlassPanel(r, on ? UiKit.ActiveFill : hov ? UiKit.HoverFill : UiKit.Obsidian, on ? UiKit.Gold : hov ? UiKit.GoldSoft : UiKit.BorderDim, null, brackets: on, borderThick: on ? 2f : 1f);
+            UiKit.DrawGlassPanel(r, on ? UiKit.ActiveFill : Color.Lerp(UiKit.Obsidian, UiKit.HoverFill, thk), on ? UiKit.Gold : Color.Lerp(UiKit.BorderDim, UiKit.GoldSoft, thk), null, brackets: on, borderThick: on ? 2f : 1f);
+            if (thk > 0.05f) UiKit.DrawHoverSheen(r, UiKit.HoverSweep(r), UiKit.Gold);
             UiKit.LabelShadow(new Rect(r.x, r.y, r.width, r.height * 0.70f), CatName(wc), chipStyle, n == 0 ? new Color(1, 1, 1, on ? 0.75f : 0.55f) : on ? UiKit.Gold : hov ? Color.white : UiKit.TextMain);
             // under the name: how many there are, and a gold bar if he carries one of them
             // (an empty kind reads as one that is coming - muted gold - not as a broken button)
             UiKit.LabelShadow(new Rect(r.x, r.y + r.height * 0.58f, r.width, r.height * 0.36f), n == 0 ? Tx("قريباً", "SOON") : Tx($"{n} ", $"{n}"), UiKit.StMicroCenter, n == 0 ? new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, 0.62f) : UiKit.TextMuted);
             if (carried) UiKit.Fill(new Rect(r.x + r.width * 0.30f, r.yMax - 4 * u, r.width * 0.40f, 3 * u), UiKit.Gold, 1.5f * u);
             GUI.color = Color.white;
-            if (GUI.Button(r, GUIContent.none, GUIStyle.none) && armCat != wc) { armCat = wc; armModify = false; WeaponPreview.Explode(false); armFocus = lastArmFocus = wc == WeaponCategory.Grenade ? 2 : wc == WeaponCategory.MachineGun ? 0 : 1; }
+            if (GUI.Button(r, GUIContent.none, GUIStyle.none) && armCat != wc) { MenuAudio.Tab(); armCat = wc; armModify = false; WeaponPreview.Explode(false); armFocus = lastArmFocus = wc == WeaponCategory.Grenade ? 2 : wc == WeaponCategory.MachineGun ? 0 : 1; }
         }
 
         float top = tabsY + tabH + h * 0.016f, gapC = pw * 0.022f, listW = pw * 0.34f, viewW = pw - listW - gapC;
@@ -914,8 +1241,10 @@ public class GameStart : MonoBehaviour
         bool Row(string name, string sub, bool active, bool dim)
         {
             var r = new Rect(listX, y, listW, rowH); bool hov = r.Contains(Event.current.mousePosition);
-            UiKit.DrawGlassPanel(r, active ? UiKit.ActiveFill : hov ? UiKit.HoverFill : UiKit.Obsidian, active ? UiKit.Gold : hov ? UiKit.GoldSoft : UiKit.BorderDim,
+            float rhk = UiKit.Hover(r, hov);
+            UiKit.DrawGlassPanel(r, active ? UiKit.ActiveFill : Color.Lerp(UiKit.Obsidian, UiKit.HoverFill, rhk), active ? UiKit.Gold : Color.Lerp(UiKit.BorderDim, UiKit.GoldSoft, rhk),
                 active ? UiKit.Gold : new Color(1, 1, 1, 0.16f), brackets: active, borderThick: active ? 2f : 1f);
+            if (rhk > 0.05f) UiKit.DrawHoverSheen(r, UiKit.HoverSweep(r), UiKit.Gold);
             float pad = 22 * u, rs = 18 * u;
             var ring = new Rect(Loc.IsArabic ? r.x + pad * 0.7f : r.xMax - pad * 0.7f - rs, r.y + (r.height - rs) * 0.5f, rs, rs);
             UiKit.Stroke(ring, active ? UiKit.Gold : new Color(1, 1, 1, dim ? 0.15f : 0.35f), Mathf.Max(1.5f, 2f * u), rs * 0.5f);
@@ -938,6 +1267,7 @@ public class GameStart : MonoBehaviour
             string sub = carried ? (string.IsNullOrEmpty(info.mag) ? Tx("معك", "CARRIED") : Loc.IsArabic ? info.mag + "  ·  " + Tx("معك", "") : "CARRIED  ·  " + info.mag) : !issued ? Tx("غير متاح في الميدان بعد", "NOT ISSUED YET") : info.mag;
             if (Row(Tx(d.nameAr, d.nameEn), sub, d == viewed, !issued))
             {
+                MenuAudio.Weapon();
                 if (viewed != d) { armModify = false; WeaponPreview.Explode(false); }
                 viewed = d; Take(d);
             }
@@ -966,20 +1296,58 @@ public class GameStart : MonoBehaviour
         {
             UiKit.Fill(img, Color.white, 12f * u, WeaponPreview.Picture(sel));
             if (armModify && WeaponPreview.Shown == sel) WeaponPreview.Explode(true);
+            // Phase 4: Interactive 360° Gunsmith orbit drag & scroll zoom inside the weapon viewport
+            if (!armAdsPreview)
+            {
+                var ev = Event.current;
+                if (ev.type == EventType.MouseDown && ev.button == 0 && img.Contains(ev.mousePosition) && ev.mousePosition.y > img.y + 54f * u && ev.mousePosition.y < img.yMax - 42f * u)
+                { armDragging = true; ev.Use(); }
+                else if (ev.type == EventType.MouseUp && armDragging) { armDragging = false; ev.Use(); }
+                else if (ev.type == EventType.MouseDrag && armDragging) { WeaponPreview.Turn(ev.delta.x * 0.55f, ev.delta.y * 0.35f); ev.Use(); }
+                else if (ev.type == EventType.ScrollWheel && img.Contains(ev.mousePosition)) { WeaponPreview.ZoomBy(ev.delta.y * 0.05f); ev.Use(); }
+            }
+            // Phase 4: ADS Reticle Sight Picture Preview Overlay
+            if (armAdsPreview && viewed)
+            {
+                bool isSniper = viewed.binding == WeaponBinding.Svd;
+                int opKind = viewed.binding == WeaponBinding.MachineGun ? Mathf.Clamp(HeroRoster.PkmOptic, 0, 3)
+                           : viewed.binding == WeaponBinding.Rifle ? GunFactory.RifleOpt
+                           : isSniper ? 3 : 0;
+                WeaponPreview.DrawAdsReticleOverlay(img, opKind, isSniper);
+            }
         }
         else UiKit.LabelShadow(img, viewed ? Tx("لا صورة لهذا السلاح بعد", "NO PICTURE YET") : Tx("الرف فارغ", "THE RACK IS EMPTY"), UiKit.StSmall, UiKit.TextMuted);
         UiKit.Stroke(img, new Color(1, 1, 1, 0.10f), Mathf.Max(1f, u), 12f * u);
         var tag = new Rect(Loc.IsArabic ? img.x + 14 * u : img.xMax - 14 * u - 170 * u, img.y + 14 * u, 170 * u, 34 * u);
         UiKit.Fill(tag, new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, 0.92f), 17 * u);
-        UiKit.LabelShadow(tag, armModify ? Tx("نقاط التعديل", "MODIFICATION") : Carried(viewed) ? Tx("معك", "CARRIED") : CatName(armCat), UiKit.StMicroCenter, new Color(0.06f, 0.05f, 0.03f), 0f);
-        // the modify button on the picture's other top corner
+        UiKit.LabelShadow(tag, armAdsPreview ? Tx("معاينة المنظار", "ADS SIGHT") : armModify ? Tx("نقاط التعديل", "MODIFICATION") : Carried(viewed) ? Tx("معك", "CARRIED") : CatName(armCat), UiKit.StMicroCenter, new Color(0.06f, 0.05f, 0.03f), 0f);
+        // the modify button + ADS sight preview pill + 360° auto-turn reset pill on the picture's top/bottom corners
         if (canMod)
         {
             var mb = new Rect(Loc.IsArabic ? img.xMax - 14 * u - 190 * u : img.x + 14 * u, img.y + 14 * u, 190 * u, 36 * u); bool hov = mb.Contains(Event.current.mousePosition);
-            UiKit.DrawGlassPanel(mb, armModify ? UiKit.ActiveFill : hov ? UiKit.HoverFill : UiKit.Obsidian, armModify || hov ? UiKit.Gold : UiKit.BorderDim, null, brackets: armModify, borderThick: armModify ? 2f : 1f);
+            float mhk = UiKit.Hover(mb, hov);
+            UiKit.DrawGlassPanel(mb, armModify ? UiKit.ActiveFill : Color.Lerp(UiKit.Obsidian, UiKit.HoverFill, mhk), armModify || hov ? UiKit.Gold : UiKit.BorderDim, null, brackets: armModify, borderThick: armModify ? 2f : 1f);
+            if (mhk > 0.05f) UiKit.DrawHoverSheen(mb, UiKit.HoverSweep(mb), UiKit.Gold);
             UiKit.LabelShadow(mb, armModify ? Tx("عرض السلاح  ◂", "◂  THE WEAPON") : Tx("تعديل السلاح  ▸", "MODIFY  ▸"), chipStyle, armModify || hov ? UiKit.Gold : UiKit.TextMain);
             GUI.color = Color.white;
-            if (GUI.Button(mb, GUIContent.none, GUIStyle.none)) { armModify = !armModify; if (armModify) Take(viewed); WeaponPreview.Explode(armModify); }
+            if (GUI.Button(mb, GUIContent.none, GUIStyle.none)) { MenuAudio.Disassemble(); armAdsPreview = false; armModify = !armModify; if (armModify) Take(viewed); WeaponPreview.Explode(armModify); }
+
+            // ADS Reticle Preview button (for rifles, machine guns & sniper)
+            if (viewed && (viewed.binding == WeaponBinding.MachineGun || viewed.binding == WeaponBinding.Rifle || viewed.binding == WeaponBinding.Svd))
+            {
+                var ab = new Rect(Loc.IsArabic ? img.xMax - 14 * u - 190 * u : img.x + 14 * u, img.yMax - 46 * u, 190 * u, 34 * u);
+                bool ah = ab.Contains(Event.current.mousePosition);
+                float ahk = UiKit.Hover(ab, ah);
+                UiKit.DrawGlassPanel(ab, armAdsPreview ? UiKit.ActiveFill : Color.Lerp(UiKit.Obsidian, UiKit.HoverFill, ahk), armAdsPreview || ah ? UiKit.Gold : UiKit.BorderDim, null, brackets: armAdsPreview, borderThick: armAdsPreview ? 2f : 1f);
+                if (ahk > 0.05f) UiKit.DrawHoverSheen(ab, UiKit.HoverSweep(ab), UiKit.Gold);
+                UiKit.LabelShadow(ab, armAdsPreview ? Tx("إغلاق المنظار  ✕", "CLOSE SIGHT  ✕") : Tx("معاينة المنظار  ◎", "ADS SIGHT  ◎"), chipStyle, armAdsPreview || ah ? UiKit.Gold : UiKit.TextMain);
+                if (GUI.Button(ab, GUIContent.none, GUIStyle.none)) { MenuAudio.Optic(); armAdsPreview = !armAdsPreview; }
+            }
+            if (!armAdsPreview && WeaponPreview.UserOrbiting)
+            {
+                var rb = new Rect(Loc.IsArabic ? img.x + 14 * u : img.xMax - 14 * u - 170 * u, img.yMax - 46 * u, 170 * u, 34 * u);
+                if (SimpleBtn(rb, Tx("إعادة الدوران ↺", "AUTO-TURN ↺"), false, UiKit.Gold)) WeaponPreview.ResetOrbit();
+            }
         }
         float ix = view.x + vp + 6 * u, iw = view.width - vp * 2 - 12 * u, ty = img.yMax + view.height * 0.020f;
         var sInfo = sel >= 0 ? Arm(sel) : Arm(viewed, viewed && viewed.variants.Length > 0 ? viewed.variants[0] : null);
@@ -987,19 +1355,28 @@ public class GameStart : MonoBehaviour
 
         if (armModify && viewed)
         {
-            // the labels on the parts, a fine gold line from each to its part
+            // Precision 8-part military ordnance labels: Stock, Pistol Grip, Receiver, Gas Tube & Guard, Barrel, Magazine, Optic, Muzzle
             float e = WeaponPreview.ExplodeT;
-            string[] partAr = { "الأخمص", "جسم السلاح", "الواقي والسبطانة", "الفوهة", "المخزن", "البصريات" };
-            string[] partEn = { "STOCK", "RECEIVER", "FORE-END · BARREL", "MUZZLE", "MAGAZINE", "OPTIC" };
-            ModPoint[] partPoint = { ModPoint.Camo, ModPoint.Coat, viewed.side ? ModPoint.Side : ModPoint.Coat, ModPoint.Muzzle, ModPoint.Coat, ModPoint.Optic };
+            string[] partAr = { "الأخمص", "المقبض", "جسم السلاح", "أسطوانة الغاز والحاضن", "السبطانة", "المخزن", "الناظور", "الفوهة" };
+            string[] partEn = { "STOCK", "PISTOL GRIP", "RECEIVER", "GAS TUBE & GUARD", "BARREL", "MAGAZINE", "OPTIC", "MUZZLE" };
+            ModPoint[] partPoint = { viewed.stocks ? ModPoint.Stock : ModPoint.Camo, ModPoint.Camo, ModPoint.Coat, viewed.side ? ModPoint.Side : ModPoint.Coat, ModPoint.Coat, ModPoint.Coat, ModPoint.Optic, ModPoint.Muzzle };
             var points = new List<ModPoint>();
             if (viewed.optics && viewed.binding != WeaponBinding.Svd) points.Add(ModPoint.Optic);
             if (viewed.camo) points.Add(ModPoint.Camo);
             if (viewed.camo && viewed.fullCoat) points.Add(ModPoint.Coat);
             if (viewed.muzzle) points.Add(ModPoint.Muzzle);
             if (viewed.side) points.Add(ModPoint.Side);
+            if (viewed.stocks) points.Add(ModPoint.Stock);
             if (points.Count == 0) points.Add(ModPoint.Camo);
             if (!points.Contains((ModPoint)armPoint)) armPoint = (int)points[0];
+            // Phase 2: Dynamic Gunsmith Focus Camera tracks the selected modification point smoothly
+            WeaponPreview.SetFocus((ModPoint)armPoint switch
+            {
+                ModPoint.Optic => WeaponPreview.FocusZone.Optic,
+                ModPoint.Muzzle => WeaponPreview.FocusZone.Muzzle,
+                ModPoint.Side => WeaponPreview.FocusZone.Fore,
+                _ => WeaponPreview.FocusZone.Camo
+            });
             if (e > 0.6f)
             {
                 var lab = armLab ??= new GUIStyle(UiKit.StMicroCenter); float a = Mathf.InverseLerp(0.6f, 1f, e);
@@ -1029,14 +1406,14 @@ public class GameStart : MonoBehaviour
                 for (int k = 0; k < pc; k++)
                 {
                     has[k] = false;
-                    bool optic = k == (int)WeaponPreview.Part.Optic, mag = k == (int)WeaponPreview.Part.Magazine;
-                    // the fore-end goes up too: under it hang the bipod's legs on the machine guns
-                    bool pref = optic || k == (int)WeaponPreview.Part.Stock || k == (int)WeaponPreview.Part.Muzzle || k == (int)WeaponPreview.Part.Fore;
+                    bool optic = k == (int)WeaponPreview.Part.Optic, mag = k == (int)WeaponPreview.Part.Magazine, grip = k == (int)WeaponPreview.Part.Grip;
+                    // Clean non-crossing blueprint layout: Optic/Stock/GasTube/Barrel/Muzzle on top rows; Grip/Receiver/Magazine cleanly below!
+                    bool pref = optic || k == (int)WeaponPreview.Part.Stock || k == (int)WeaponPreview.Part.GasTube || k == (int)WeaponPreview.Part.Barrel || k == (int)WeaponPreview.Part.Muzzle;
                     int pc0 = -1; bool pu = pref, found = false;
                     for (int pass = 0; pass < 2 && !found; pass++)
                     {
                         bool up = pass == 0 ? pref : !pref;
-                        if ((optic && !up) || (mag && up)) continue;
+                        if ((optic && !up) || ((mag || grip) && up)) continue;
                         for (int c = 0; c < WeaponPreview.AnchorCount && !found; c++)
                         {
                             if (float.IsNaN(armAnc[k, c].x)) continue;
@@ -1045,8 +1422,12 @@ public class GameStart : MonoBehaviour
                         }
                     }
                     if (pc0 < 0) continue;
-                    has[k] = true; ats[k] = Scr(armAnc[k, pc0]); ups[k] = pu;
-                    armGc.text = Tx(partAr[k], partEn[k]); float lbw = Mathf.Max(140 * u, lab.CalcSize(armGc).x + 24 * u);   // as wide as its words ("FORE-END · BARREL")
+                    var rawAt = Scr(armAnc[k, pc0]);
+                    // Keep callout anchor strictly inside the weapon preview viewport so no leader line ever bleeds outside!
+                    rawAt.x = Mathf.Clamp(rawAt.x, img.x + 12f * u, img.xMax - 12f * u);
+                    rawAt.y = Mathf.Clamp(rawAt.y, img.y + 12f * u, img.yMax - 12f * u);
+                    has[k] = true; ats[k] = rawAt; ups[k] = pu;
+                    armGc.text = Tx(partAr[k], partEn[k]); float lbw = Mathf.Max(104 * u, lab.CalcSize(armGc).x + 22 * u);   // sleek compact callout pill
                     lrs[k] = new Rect(ats[k].x - lbw * 0.5f, pu ? (optic ? row0Y : row1Y) : botY, lbw, labH);
                 }
                 var row = labelRow;
@@ -1072,20 +1453,22 @@ public class GameStart : MonoBehaviour
                     UiKit.DrawGlassPanel(lr, on ? UiKit.ActiveFill : new Color(0.02f, 0.025f, 0.03f, 0.82f * a), on || hov ? UiKit.Gold : new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, 0.4f * a));
                     UiKit.LabelShadow(lr, Tx(partAr[k], partEn[k]), lab, new Color(1, 1, 1, a));
                     GUI.color = Color.white;
-                    if (live && GUI.Button(lr, GUIContent.none, GUIStyle.none)) armPoint = (int)mp;
+                    if (live && GUI.Button(lr, GUIContent.none, GUIStyle.none)) { MenuAudio.Tab(); armPoint = (int)mp; }
                 }
             }
             // the modification points, a row like the dial under the gun, and the chosen one's choices
-            string[] ptAr = { "البصريات", "التمويه", "الطلاء", "الفوهة", "على السبطانة" }, ptEn = { "OPTICS", "CAMO PATTERN", "COAT", "MUZZLE", "BARREL CLAMP" };
+            string[] ptAr = { "البصريات", "التمويه", "الطلاء", "الفوهة", "على السبطانة", "الأخمص" }, ptEn = { "OPTICS", "CAMO PATTERN", "COAT", "MUZZLE", "BARREL CLAMP", "STOCK" };
             float py = ty, ph = view.height * 0.062f, pg = 8 * u, pwd = (iw - pg * (points.Count - 1)) / points.Count;
             for (int k = 0; k < points.Count; k++)
             {
                 var r = new Rect(Loc.IsArabic ? ix + iw - pwd - k * (pwd + pg) : ix + k * (pwd + pg), py, pwd, ph);
                 bool on = armPoint == (int)points[k], hov = r.Contains(Event.current.mousePosition);
-                UiKit.DrawGlassPanel(r, on ? UiKit.ActiveFill : hov ? UiKit.HoverFill : UiKit.Obsidian, on ? UiKit.Gold : hov ? UiKit.GoldSoft : UiKit.BorderDim, null, brackets: on, borderThick: on ? 2f : 1f);
+                float phk = UiKit.Hover(r, hov);
+                UiKit.DrawGlassPanel(r, on ? UiKit.ActiveFill : Color.Lerp(UiKit.Obsidian, UiKit.HoverFill, phk), on ? UiKit.Gold : Color.Lerp(UiKit.BorderDim, UiKit.GoldSoft, phk), null, brackets: on, borderThick: on ? 2f : 1f);
+                if (phk > 0.05f) UiKit.DrawHoverSheen(r, UiKit.HoverSweep(r), UiKit.Gold);
                 UiKit.LabelShadow(r, Tx(ptAr[(int)points[k]], ptEn[(int)points[k]]), chipStyle, on ? UiKit.Gold : UiKit.TextMain);
                 GUI.color = Color.white;
-                if (GUI.Button(r, GUIContent.none, GUIStyle.none)) armPoint = (int)points[k];
+                if (GUI.Button(r, GUIContent.none, GUIStyle.none)) { MenuAudio.Tab(); armPoint = (int)points[k]; }
             }
             py += ph + view.height * 0.020f;
             // the choices of the point chosen
@@ -1094,17 +1477,17 @@ public class GameStart : MonoBehaviour
             bool mgW = viewed.binding == WeaponBinding.MachineGun, rifleW = viewed.binding == WeaponBinding.Rifle, svdW = viewed.binding == WeaponBinding.Svd;
             if (pnt == ModPoint.Optic && mgW)
             {
-                labels = viewed.bindingKey == 1 ? new[] { Tx("بدون ناظور", "IRON"), Tx("هولوغرافي", "HOLO"), Tx("نقطة حمراء", "RED DOT"), Tx("ناظور 4×", "4x") } : new[] { Tx("بدون ناظور", "IRON"), Tx("هولوغرافي", "HOLO"), Tx("نقطة حمراء", "RED DOT") };
+                labels = new[] { Tx("بدون ناظور", "IRON"), Tx("هولوغرافي", "HOLO"), Tx("نقطة حمراء", "RED DOT"), Tx("ناظور 4×", "4x") };
                 active = HeroRoster.PkmOptic; set = k => HeroRoster.PkmOptic = k;
             }
             else if (pnt == ModPoint.Optic)
             {
-                labels = new[] { viewed.bindingKey == GunFactory.RifleG36 ? Tx("منظاره الأصلي", "ITS REFLEX") : Tx("التصويب الحديدي", "IRON SIGHTS"), Tx("هولوغرافي", "HOLO"), Tx("نقطة حمراء", "RED DOT"), Tx("مكبّر 4x", "4x SCOPE") };
+                labels = new[] { viewed.bindingKey == GunFactory.RifleAk12 ? Tx("فتحة وشعيرة", "APERTURE SIGHTS") : Tx("التصويب الحديدي", "IRON SIGHTS"), Tx("هولوغرافي", "HOLO"), Tx("نقطة حمراء", "RED DOT"), Tx("مكبّر 4x", "4x SCOPE") };
                 active = GunFactory.RifleOpt; set = k => HeroRoster.RifleOptic = k;
             }
             else if (pnt == ModPoint.Camo)
             {
-                labels = CamoLabels(mgW ? (viewed.bindingKey == 1 ? Tx("بوليمر", "POLYMER") : Tx("خشب", "WOOD")) : svdW ? Tx("خشب", "WOOD") : Tx("بوليمر أسود", "BLACK"));
+                labels = CamoLabels(mgW ? (viewed.bindingKey == 0 ? Tx("أصلي", "ORIGINAL") : Tx("مصنعي", "FACTORY")) : svdW ? Tx("خشب", "WOOD") : Tx("بوليمر أسود", "BLACK"));
                 active = mgW ? GunFactory.MgSkin : svdW ? GunFactory.SvdSkin : GunFactory.RifleSkin;
                 set = k => { if (mgW) HeroRoster.MgCamo = k; else if (svdW) HeroRoster.SvdCamo = k; else HeroRoster.RifleCamo = k; };
             }
@@ -1125,29 +1508,39 @@ public class GameStart : MonoBehaviour
                 labels = new[] { Tx("لا شيء", "NOTHING"), Tx("ليزر مرئي", "VISIBLE LASER"), Tx("كشاف السلاح", "WEAPON LIGHT") };
                 active = GunFactory.RifleSideOn; set = k => HeroRoster.RifleSide = k;
             }
+            else if (pnt == ModPoint.Stock)
+            {
+                // the AK arsenal's stocks: the rifle's own and the four any of them takes (GunFactoryAk)
+                labels = new[] { Tx("مصنعي", "FACTORY"), Tx("EVO", "EVO"), Tx("تكتيكي", "TACTICAL"), Tx("سلكي مطوي", "WIRE FOLDER"), Tx("مثلث مطوي", "TRIANGLE") };
+                active = Mathf.Clamp(HeroRoster.RifleStock, 0, GunFactory.AkStockCount - 1); set = k => HeroRoster.RifleStock = k;
+            }
             else if (rifleW)
             {
-                // the rifle's own device by its name: the AK-47's slant compensator, the AK-74's brake, the others' flash hiders
+                // the rifle's own device by its name: the AK-47's slant compensator, the others' muzzle brakes
                 int rk = viewed.bindingKey;
-                labels = new[] { rk == GunFactory.RifleAk47 ? Tx("معوّض الفوهة", "COMPENSATOR") : rk == GunFactory.RifleAk74 ? Tx("كابح الارتداد", "MUZZLE BRAKE") : Tx("مخمد اللهب", "FLASH HIDER"), Tx("كاتم صوت", "SUPPRESSOR") };
+                labels = new[] { rk == GunFactory.RifleAk47 ? Tx("معوّض الفوهة", "COMPENSATOR") : Tx("كابح الارتداد", "MUZZLE BRAKE"), Tx("كاتم صوت", "SUPPRESSOR") };
                 active = HeroRoster.RifleSuppressed ? 1 : 0; set = k => HeroRoster.RifleSuppressed = k == 1;
             }
             else { labels = new[] { Tx("مخمد اللهب", "FLASH HIDER"), Tx("كاتم صوت", "SUPPRESSOR") }; active = HeroRoster.SvdSuppressed ? 1 : 0; set = k => HeroRoster.SvdSuppressed = k == 1; }
+            int hoveredChip = -1;
             {
                 int n = labels.Length; float cg = 8 * u, cw = (iw - cg * (n - 1)) / n;
                 for (int i = 0; i < n; i++)
                 {
                     var r = new Rect(Loc.IsArabic ? ix + iw - cw - i * (cw + cg) : ix + i * (cw + cg), py, cw, chipH); bool on = active == i, hov = r.Contains(Event.current.mousePosition);
-                    UiKit.DrawGlassPanel(r, on ? UiKit.ActiveFill : hov ? UiKit.HoverFill : UiKit.Obsidian, on ? UiKit.Gold : hov ? UiKit.GoldSoft : UiKit.BorderDim, on ? UiKit.Gold : new Color(1, 1, 1, 0.16f), borderThick: on ? 2f : 1f);
+                    float hk = UiKit.Hover(r, hov);
+                    if (hov) hoveredChip = i;
+                    UiKit.DrawGlassPanel(r, on ? UiKit.ActiveFill : Color.Lerp(UiKit.Obsidian, UiKit.HoverFill, hk), on ? UiKit.Gold : Color.Lerp(UiKit.BorderDim, UiKit.GoldSoft, hk), on ? UiKit.Gold : new Color(1, 1, 1, 0.16f), borderThick: on ? 2f : 1f);
+                    if (hk > 0.05f) UiKit.DrawHoverSheen(r, UiKit.HoverSweep(r), UiKit.Gold);
                     UiKit.LabelShadow(r, labels[i], chipStyle, on ? UiKit.Gold : hov ? Color.white : UiKit.TextMain);
                     GUI.color = Color.white;
-                    if (GUI.Button(r, GUIContent.none, GUIStyle.none)) set(i);
+                    if (GUI.Button(r, GUIContent.none, GUIStyle.none)) { if (pnt == ModPoint.Optic || pnt == ModPoint.Side || pnt == ModPoint.Muzzle) MenuAudio.Optic(); else MenuAudio.Weapon(); WeaponPreview.TriggerSnapFlash(); set(i); }
                 }
-                py += chipH + view.height * 0.018f;
+                py += chipH + view.height * 0.014f;
             }
             // the line under the choices says what the choice now made IS (read from the same state as the picture,
             // the list of what he carries and the summary line), then what it does
-            int opNow = mgW ? Mathf.Min(HeroRoster.PkmOptic, viewed.bindingKey == 1 ? 3 : 2) : GunFactory.RifleOpt;
+            int opNow = mgW ? Mathf.Clamp(HeroRoster.PkmOptic, 0, 3) : GunFactory.RifleOpt;
             int skNow = mgW ? GunFactory.MgSkin : svdW ? GunFactory.SvdSkin : GunFactory.RifleSkin;
             bool fullNow = mgW ? GunFactory.MgCamoFull : svdW ? GunFactory.SvdCamoFull : GunFactory.RifleCamoFull;
             string hint = pnt switch
@@ -1166,12 +1559,59 @@ public class GameStart : MonoBehaviour
                 ModPoint.Side => GunFactory.RifleSideOn == 2 ? Tx("كشاف السلاح: على مشبك أمام الواقي، بعيداً عن يدك. يُشعل ويُطفأ بالزر L.", "Weapon light: on a clamp ahead of the handguard, clear of your hand. L switches it on and off.")
                                : GunFactory.RifleSideOn == 1 ? Tx("ليزر مرئي: نقطة حمراء حيث تشير السبطانة؛ الرمي من الورك أدقّ. تختفي حين تنظر من الناظور.", "Visible laser: a red dot where the bore points; hip fire lands closer. It goes when you look through the sights.")
                                : Tx("لا شيء على السبطانة: أخفّ وأنظف.", "Nothing on the barrel: lighter and cleaner."),
+                ModPoint.Stock => HeroRoster.RifleStock == 1 ? Tx("أخمص EVO: بوليمر مطوي جانبياً بوسادة مطاطية؛ أثقل من المصنعي بقليل.", "EVO stock: a polymer side folder with a rubber pad; a little heavier than the factory one.")
+                               : HeroRoster.RifleStock == 2 ? Tx("أخمص تكتيكي: سبيكة مثقّبة بمسند خد يرفع العين إلى خط المنظار؛ الأثقل (+100 غ).", "Tactical stock: slotted alloy with a cheek rest that lifts the eye to an optic's line; the heaviest (+100 g).")
+                               : HeroRoster.RifleStock == 3 ? Tx("أخمص سلكي مطوي: قضيبان فولاذيان على محور في الجسم؛ الأخف (-250 غ).", "Wire folding stock: two steel struts on a pin through the receiver; the lightest (-250 g).")
+                               : HeroRoster.RifleStock == 4 ? Tx("أخمص مثلث مطوي: فولاذ مفرّغ يطوى جانبياً؛ أخف من المصنعي (-100 غ).", "Triangle folding stock: skeleton steel folding to the side; lighter than the factory one (-100 g).")
+                               : Tx("الأخمص المصنعي: كما خرجت البندقية من المصنع.", "The factory stock: as the rifle left the works."),
                 _ => rifleW ? (GunFactory.RifleQuiet ? Tx("كاتم صوت فوق جهاز الفوهة: لا لهب، والعدو لا يسمع الطلقة إلا من قريب، والارتداد أخفّ قليلاً.", "Suppressor over the muzzle device: no flame, the enemy hears the shot only close by, a little less kick.")
                                                      : Tx("جهاز الفوهة الأصلي: الوميض والصوت كاملان؛ أقصر وأخفّ.", "Its own muzzle device: the full flash and report; shorter and lighter."))
                             : HeroRoster.SvdSuppressed ? Tx("كاتم صوت: يخفي اللهب ويخفض الصوت؛ فرقعة الطلقة تبقى لأنها أسرع من الصوت.", "Suppressor: hides the flash and lowers the report; the bullet's crack stays: it is supersonic.")
                             : Tx("مخمد اللهب: يخفي الوميض عن عينك، والصوت كامل.", "Flash hider: keeps the flash out of your eye; the full report.")
             };
-            UiKit.LabelShadow(new Rect(ix, py, iw, view.height * 0.050f), hint, UiKit.StMicroLead, UiKit.TextMuted);
+            UiKit.LabelShadow(new Rect(ix, py, iw, view.height * 0.044f), hint, UiKit.StMicroLead, UiKit.TextMuted);
+            // Phase 2: Live Delta Stat Bars — hover any Optic / Muzzle / Barrel attachment to preview impact before equipping
+            float statY = py + view.height * 0.048f, statH = view.yMax - vp - statY;
+            if (statH >= 28f * u)
+            {
+                Vector3 baseSt = sInfo.stats;
+                Vector3 prevSt = baseSt;
+                if (hoveredChip >= 0 && hoveredChip != active)
+                {
+                    if (pnt == ModPoint.Optic)
+                    {
+                        float[] rngD = { 0f, 0.06f, 0.12f, 0.22f };
+                        float[] ctlD = { 0f, 0.08f, 0.04f, -0.10f };
+                        int a = Mathf.Clamp(active, 0, 3), b = Mathf.Clamp(hoveredChip, 0, 3);
+                        prevSt.y = Mathf.Clamp01(baseSt.y + (rngD[b] - rngD[a]));
+                        prevSt.z = Mathf.Clamp01(baseSt.z + (ctlD[b] - ctlD[a]));
+                    }
+                    else if (pnt == ModPoint.Muzzle)
+                    {
+                        float d = hoveredChip == 1 ? 1f : -1f;
+                        prevSt.x = Mathf.Clamp01(baseSt.x - 0.04f * d);
+                        prevSt.y = Mathf.Clamp01(baseSt.y + 0.06f * d);
+                        prevSt.z = Mathf.Clamp01(baseSt.z + 0.10f * d);
+                    }
+                    else if (pnt == ModPoint.Side)
+                    {
+                        float aC = active == 1 ? 0.09f : active == 2 ? 0.04f : 0f;
+                        float bC = hoveredChip == 1 ? 0.09f : hoveredChip == 2 ? 0.04f : 0f;
+                        prevSt.z = Mathf.Clamp01(baseSt.z + (bC - aC));
+                    }
+                }
+                string[] dNames = { Tx("الضرر", "DAMAGE"), Tx("المدى والدقة", "RANGE / ACCURACY"), Tx("التحكم وسرعة التصويب", "HANDLING / CONTROL") };
+                float dg = 18 * u, dw = (iw - dg * 2f) / 3f;
+                for (int s = 0; s < 3; s++)
+                {
+                    float sx = Loc.IsArabic ? view.xMax - vp - 6 * u - dw - s * (dw + dg) : ix + s * (dw + dg);
+                    float diff = prevSt[s] - baseSt[s];
+                    string deltaTxt = Mathf.Abs(diff) > 0.005f ? (diff > 0 ? $" +{Mathf.RoundToInt(diff * 100)}%" : $" {Mathf.RoundToInt(diff * 100)}%") : "";
+                    Color dCol = diff > 0.005f ? UiKit.Emerald : diff < -0.005f ? new Color(0.95f, 0.34f, 0.28f) : new Color(UiKit.TextMain.r, UiKit.TextMain.g, UiKit.TextMain.b, 0.82f);
+                    UiKit.LabelShadow(new Rect(sx, statY, dw, 18f * u), dNames[s] + deltaTxt, UiKit.StMicroLead, dCol);
+                    UiKit.MeterDelta(new Rect(sx, statY + 20f * u, dw, Mathf.Max(6f, 8f * u)), baseSt[s], prevSt[s], UiKit.Gold);
+                }
+            }
         }
         else if (!viewed)
         {
@@ -1216,7 +1656,7 @@ public class GameStart : MonoBehaviour
                 UiKit.LabelShadow(new Rect(nx, r.y + r.height * (fit.Length > 0 ? 0.06f : 0f), nw, r.height * (fit.Length > 0 ? 0.50f : 1f)), d ? Tx(d.nameAr, d.nameEn) : "—", UiKit.StSmallLead, UiKit.TextMain);
                 if (fit.Length > 0) UiKit.LabelShadow(new Rect(nx, r.y + r.height * 0.52f, nw, r.height * 0.42f), fit, UiKit.StMicroLead, UiKit.TextMuted);
                 GUI.color = Color.white;
-                if (GUI.Button(r, GUIContent.none, GUIStyle.none) && armCat != c) { armCat = c; armModify = false; WeaponPreview.Explode(false); armFocus = lastArmFocus = c == WeaponCategory.Grenade ? 2 : c == WeaponCategory.MachineGun ? 0 : 1; }
+                if (GUI.Button(r, GUIContent.none, GUIStyle.none) && armCat != c) { MenuAudio.Tab(); armCat = c; armModify = false; WeaponPreview.Explode(false); armFocus = lastArmFocus = c == WeaponCategory.Grenade ? 2 : c == WeaponCategory.MachineGun ? 0 : 1; }
                 y += ch + g;
             }
         }
@@ -1272,15 +1712,18 @@ public class GameStart : MonoBehaviour
     // the one button on a screen that starts things
     bool CtaBtn(Rect r, string label, Color fill, Color fillHover)
     {
-        bool hov = r.Contains(Event.current.mousePosition); float u = UiKit.U, rad = 12f * u;
-        float o = (hov ? 6f : 4f) * u;
-        UiKit.Stroke(new Rect(r.x - o, r.y - o, r.width + o * 2, r.height + o * 2), new Color(fill.r, fill.g, fill.b, hov ? 0.34f : 0.20f), o, rad + o);
+        bool hov = r.Contains(Event.current.mousePosition); float hk = UiKit.Hover(r, hov); float u = UiKit.U, rad = 12f * u;
+        float o = Mathf.Lerp(4f, 6.5f, hk) * u;
+        UiKit.Stroke(new Rect(r.x - o, r.y - o, r.width + o * 2, r.height + o * 2), new Color(fill.r, fill.g, fill.b, Mathf.Lerp(0.20f, 0.38f, hk)), o, rad + o);
         UiKit.Fill(new Rect(r.x, r.y + 4f * u, r.width, r.height), new Color(0, 0, 0, 0.4f), rad);
-        UiKit.Fill(r, hov ? fillHover : fill, rad, UiKit.TexGradV);
-        UiKit.Stroke(r, new Color(1f, 1f, 1f, hov ? 0.55f : 0.28f), Mathf.Max(1f, 1.5f * u), rad);
+        UiKit.Fill(r, Color.Lerp(fill, fillHover, hk), rad, UiKit.TexGradV);
+        if (hk > 0.05f) UiKit.DrawHoverSheen(r, UiKit.HoverSweep(r), Color.white);
+        UiKit.Stroke(r, new Color(1f, 1f, 1f, Mathf.Lerp(0.28f, 0.62f, hk)), Mathf.Max(1f, 1.5f * u), rad);
         UiKit.LabelShadow(r, label, UiKit.StCta, Color.white, 2f);
         GUI.color = Color.white;
-        return GUI.Button(r, GUIContent.none, GUIStyle.none);
+        bool clicked = GUI.Button(r, GUIContent.none, GUIStyle.none) || MenuNav.Control(r, UiKit.Gold);
+        if (clicked) MenuAudio.Click();
+        return clicked;
     }
 
     static Color RoleColor(HeroRoster.Role r) => r switch
@@ -1364,7 +1807,7 @@ public class GameStart : MonoBehaviour
             UiKit.LabelShadow(new Rect(r.x + pd, r.y + 4, r.width - pd * 2, r.height * 0.46f), tag, stTag, sel ? UiKit.Emerald : UiKit.Gold);
             UiKit.LabelShadow(new Rect(r.x + pd, r.y + r.height * 0.52f, r.width - pd * 2, r.height * 0.40f), meta, UiKit.StSmallLead, UiKit.TextMuted);
             GUI.color = Color.white;
-            if (GUI.Button(whole, GUIContent.none, GUIStyle.none)) HeroRoster.Toggle(hp.id);
+            if (GUI.Button(whole, GUIContent.none, GUIStyle.none)) { MenuAudio.Click(); HeroRoster.Toggle(hp.id); }
         }
 
         float py = gy + gh + h * 0.02f, ph = h * 0.068f;
@@ -1462,46 +1905,229 @@ public class GameStart : MonoBehaviour
     // A settings console: the categories down the reading side (right in Arabic), the page of the chosen one beside it -
     // each setting a row of its own (its name and a line on what it does, and a segmented switch), the change made at
     // once and kept. Below: the reset to the defaults, and a word that nothing needs saving.
-    int optTab;
+    int optTab, gfxSubTab, gfxShotStep;
+    float gfxShotAt;
+    Vector2 optScroll;
     void DrawOptions(float w, float h)
     {
-        float pw = Mathf.Min(w * 0.86f, h * 1.52f), px = (w - pw) * 0.5f, u = UiKit.U;
+        float pw = Mathf.Min(w * 0.88f, h * 1.56f), px = (w - pw) * 0.5f, u = UiKit.U;
         DrawTopBar(px, h * 0.032f, pw, h * 0.068f, Tx("الإعدادات", "SETTINGS"), backTarget: returnToPause ? ScreenState.Pause : ScreenState.MainMenu);
 
-        float top = h * 0.122f, bottom = h * 0.862f, gp = h * 0.016f;
-        float railW = pw * 0.235f, cx = Loc.IsArabic ? px : px + railW + gp, cw = pw - railW - gp;
+        float top = h * 0.122f, bottom = h * 0.862f, gp = h * 0.015f;
+        float railW = pw * 0.225f, cx = Loc.IsArabic ? px : px + railW + gp, cw = pw - railW - gp;
         float railX = Loc.IsArabic ? px + pw - railW : px;
 
         // the categories
-        string[] tabAr = { "الصورة والأجواء", "اللعب والتصويب", "الصوت والموسيقى", "اللغة والواجهة", "مفاتيح التحكم" };
-        string[] tabEn = { "PICTURE & ATMOSPHERE", "GAMEPLAY & AIM", "SOUND & MUSIC", "LANGUAGE & INTERFACE", "CONTROLS" };
-        string[] tabSubAr = { "الجودة · وقت الهجوم", "الصعوبة · الحساسية", "عام · المرحلة · القوائم", "العربية · English", "لوحة المفاتيح والفأرة" };
-        string[] tabSubEn = { "Quality · time of day", "Difficulty · sensitivity", "Master · stage · menus", "Arabic · English", "Keyboard and mouse" };
+        string[] tabAr = { "العرض والجرافيك", "اللعب والتصويب", "الصوت والموسيقى", "اللغة والواجهة", "مفاتيح التحكم" };
+        string[] tabEn = { "DISPLAY & GRAPHICS", "GAMEPLAY & AIM", "SOUND & MUSIC", "LANGUAGE & INTERFACE", "CONTROLS" };
+        string[] tabSubAr = { "HD · FHD · 2K · 4K · الأداء", "الصعوبة · الحساسية", "عام · المرحلة · القوائم", "العربية · English", "لوحة المفاتيح والفأرة" };
+        string[] tabSubEn = { "HD · FHD · 2K · 4K · Perf", "Difficulty · sensitivity", "Master · stage · menus", "Arabic · English", "Keyboard and mouse" };
         UiKit.DrawGlassPanel(new Rect(railX, top, railW, bottom - top), UiKit.ObsidianDeep, UiKit.BorderDim);
         float th = (bottom - top - gp * 6f) / 5f;
         for (int t = 0; t < 5; t++)
         {
             var r = new Rect(railX + gp * 0.6f, top + gp + t * (th + gp), railW - gp * 1.2f, th);
-            if (SelectCard(r, Tx(tabAr[t], tabEn[t]), Tx(tabSubAr[t], tabSubEn[t]), optTab == t)) optTab = t;
+            if (SelectCard(r, Tx(tabAr[t], tabEn[t]), Tx(tabSubAr[t], tabSubEn[t]), optTab == t))
+            {
+                if (optTab != t) optScroll = Vector2.zero;
+                optTab = t;
+            }
         }
 
         // the page
-        UiKit.DrawGlassPanel(new Rect(cx, top, cw, bottom - top), new Color(0.03f, 0.04f, 0.05f, 0.80f), UiKit.BorderDim);
-        float y = top + gp, rowH = h * 0.118f, ix = cx + gp, iw = cw - gp * 2f;
-        UiKit.LabelShadow(new Rect(ix, y, iw, h * 0.044f), Tx(tabAr[optTab], tabEn[optTab]), UiKit.StSection, UiKit.Gold);
-        UiKit.Fill(new Rect(ix, y + h * 0.048f, iw, Mathf.Max(1f, u)), UiKit.GoldSoft, 0f);
-        y += h * 0.064f;
+        UiKit.DrawGlassPanel(new Rect(cx, top, cw, bottom - top), new Color(0.03f, 0.04f, 0.05f, 0.82f), UiKit.BorderDim);
+        float y = top + gp, rowH = h * 0.114f, ix = cx + gp, iw = cw - gp * 2f;
+        UiKit.LabelShadow(new Rect(ix, y, iw, h * 0.040f), Tx(tabAr[optTab], tabEn[optTab]), UiKit.StSection, UiKit.Gold);
+        UiKit.Fill(new Rect(ix, y + h * 0.043f, iw, Mathf.Max(1f, u)), UiKit.GoldSoft, 0f);
+        y += h * 0.056f;
 
         switch (optTab)
         {
             case 0:
             {
-                int q = OptRow(ref y, ix, iw, rowH, Tx("جودة الرسوم", "GRAPHICS QUALITY"), Tx("الظلال والضباب والتفاصيل البعيدة. «عالٍ» هو الموصى به لهذا الجهاز.", "Shadows, haze and distant detail. HIGH is recommended for this machine."),
-                    new[] { Disp(Loc.QualityName(0)), Disp(Loc.QualityName(1)), Disp(Loc.QualityName(2)), Disp(Loc.QualityName(3)) }, GraphicsQuality.Current);
-                if (q >= 0) GraphicsQuality.Set(q, false);
-                int t = OptRow(ref y, ix, iw, rowH, Tx("توقيت الهجوم والإضاءة", "TIME OF THE ASSAULT"), Tx("ساعة بدء المعركة: الضوء والظلال ولون السماء والبحر.", "When the fight begins: the light, the shadows, the colour of the sky and the sea."),
-                    new[] { Disp(Loc.TimeName(0)), Disp(Loc.TimeName(1)), Disp(Loc.TimeName(2)), Disp(Loc.TimeName(3)), Disp(Loc.TimeName(4)) }, HeroRoster.StartTimeOfDay);
-                if (t >= 0) { HeroRoster.StartTimeOfDay = t; TimeOfDay.Set(t, true); }
+                // 1. Hardware Telemetry & One-Click Auto-Detect bar
+                float hwH = h * 0.050f;
+                var hwR = new Rect(ix, y, iw, hwH);
+                UiKit.DrawGlassPanel(hwR, new Color(0.04f, 0.052f, 0.068f, 0.90f), UiKit.GoldSoft);
+                float autoW = Mathf.Clamp(iw * 0.23f, 155f * u, 240f * u);
+                var autoR = new Rect(Loc.IsArabic ? hwR.x + 6f * u : hwR.xMax - autoW - 6f * u, hwR.y + hwH * 0.14f, autoW, hwH * 0.72f);
+                if (SimpleBtn(autoR, Tx("كشف تلقائي للجهاز", "AUTO-DETECT PC"), true))
+                    GraphicsQuality.ApplyAutoDetected();
+                var hwTextR = new Rect(Loc.IsArabic ? autoR.xMax + 10f * u : hwR.x + 12f * u, hwR.y, hwR.width - autoW - 28f * u, hwH);
+                UiKit.LabelShadow(hwTextR, GraphicsQuality.HardwareSummaryText(), UiKit.StMicroLead, UiKit.TextMain);
+                y += hwH + h * 0.011f;
+
+                // 2. Three clean sub-tabs: Display & Perf | 3D Models & World | Shadows & Post-FX
+                float stH = h * 0.046f;
+                var stBar = new Rect(ix, y, iw, stH);
+                UiKit.DrawGlassPanel(stBar, UiKit.ObsidianDeep, UiKit.BorderDim);
+                string[] subAr = { "الشاشة والأداء", "المجسمات والعالم (HD–4K)", "الظلال والمؤثرات المتقدمة" };
+                string[] subEn = { "DISPLAY & PERFORMANCE", "3D MODELS & WORLD (HD-4K)", "SHADOWS & POST-FX" };
+                float subW = (iw - 8f * u) / 3f;
+                for (int s = 0; s < 3; s++)
+                {
+                    float sx = Loc.IsArabic ? ix + 4f * u + (2 - s) * subW : ix + 4f * u + s * subW;
+                    var sr = new Rect(sx + 2f * u, y + 3f * u, subW - 4f * u, stH - 6f * u);
+                    bool on = gfxSubTab == s, hov = sr.Contains(Event.current.mousePosition);
+                    if (on) UiKit.DrawGlassPanel(sr, UiKit.ActiveFill, UiKit.Gold, UiKit.Gold, brackets: true, borderThick: 1.6f);
+                    else if (hov) UiKit.DrawGlassPanel(sr, UiKit.HoverFill, UiKit.GoldSoft);
+                    UiKit.LabelShadow(sr, Tx(subAr[s], subEn[s]), UiKit.StBtnSmall, on ? Color.white : hov ? UiKit.TextMain : UiKit.TextMuted);
+                    if (GUI.Button(sr, GUIContent.none, GUIStyle.none))
+                    {
+                        if (gfxSubTab != s) { gfxSubTab = s; optScroll = Vector2.zero; MenuAudio.Click(); }
+                    }
+                }
+                y += stH + h * 0.012f;
+
+                // 3. Scrollable list of granular controls (never overflows at 720p..4K!)
+                float viewH = Mathf.Max(h * 0.25f, bottom - y - gp * 0.8f);
+                float compactH = h * 0.088f;
+                float stepH = compactH + h * 0.011f;
+                int rowCount = gfxSubTab == 0 ? 8 : gfxSubTab == 1 ? 6 : 7;
+                float contentH = rowCount * stepH + h * 0.010f;
+                float sbPad = contentH > viewH ? 22f * u : 0f;
+                float innerW = iw - sbPad;
+
+                optScroll = GUI.BeginScrollView(new Rect(ix, y, iw, viewH), optScroll, new Rect(0f, 0f, innerW, contentH), false, contentH > viewH, GUIStyle.none, GUI.skin.verticalScrollbar);
+                float sy = 0f;
+
+                if (gfxSubTab == 0)
+                {
+                    string presetTitle = GraphicsQuality.IsCustom
+                        ? Tx("مستوى الجودة الشامل (مخصّص)", "OVERALL QUALITY (CUSTOM)")
+                        : Tx("مستوى الجودة الشامل", "OVERALL QUALITY PRESET");
+                    int q = OptRow(ref sy, 0f, innerW, compactH, presetTitle,
+                        Tx("يضبط جميع المجسمات والخامات والظلال دفعة واحدة (HD–4K).", "Scales all 3D models, textures, shadows & FX together (HD-4K)."),
+                        new[] { Tx("الدنيا HD", "LOW HD"), Tx("القياسية FHD", "STD FHD"), Tx("العليا 2K", "HIGH 2K"), Tx("الفائقة 4K", "ULTRA 4K") },
+                        GraphicsQuality.IsCustom ? -1 : GraphicsQuality.Current);
+                    if (q >= 0) GraphicsQuality.Set(q, label: false, applyResolution: true);
+
+                    int res = OptRow(ref sy, 0f, innerW, compactH, Tx("دقة عرض الشاشة", "DISPLAY RESOLUTION"),
+                        Tx("دقة إخراج الشاشة: من HD للأجهزة الضعيفة حتى 4K فائقة الوضوح.", "Output screen resolution from HD 720p up to 4K 2160p or native."),
+                        new[] { "HD 720p", "FHD 1080p", "2K 1440p", "4K 2160p", Tx("أصلية", "NATIVE") },
+                        GraphicsQuality.ResolutionIndex);
+                    if (res >= 0) GraphicsQuality.SetResolution(res);
+
+                    int dm = OptRow(ref sy, 0f, innerW, compactH, Tx("وضع الشاشة", "DISPLAY MODE"),
+                        Tx("ملء الشاشة لأعلى أداء، بلا حدود للتبديل السريع، أو نافذة مستقلة.", "Exclusive fullscreen, borderless window, or standard window."),
+                        new[] { Tx("ملء الشاشة", "FULLSCREEN"), Tx("بلا حدود", "BORDERLESS"), Tx("نافذة", "WINDOWED") },
+                        GraphicsQuality.DisplayModeIndex);
+                    if (dm >= 0) GraphicsQuality.SetDisplayMode(dm);
+
+                    int rs = OptRow(ref sy, 0f, innerW, compactH, Tx("مقياس الدقة الداخلي (FSR)", "RENDER SCALE (FSR)"),
+                        Tx("خفضه يرفع الإطارات مع حدة FSR، ورفعه يزيد النعومة.", "Lower boosts FPS with FSR; above 100% enables super-sampling."),
+                        new[] { "65%", "75%", "85%", "100%", "115%", "125%" },
+                        GraphicsQuality.RenderScaleIndex);
+                    if (rs >= 0) GraphicsQuality.SetRenderScale(rs);
+
+                    int vs = OptRow(ref sy, 0f, innerW, compactH, Tx("المزامنة العمودية (V-Sync)", "VERTICAL SYNC (V-SYNC)"),
+                        Tx("تمنع تمزّق الصورة وتثبّت الإطارات على تردد الشاشة.", "Prevents screen tearing by synchronizing frames with monitor refresh."),
+                        new[] { Tx("إيقاف", "OFF"), Tx("تشغيل", "ON") },
+                        GraphicsQuality.VSyncEnabled);
+                    if (vs >= 0) GraphicsQuality.SetVSync(vs);
+
+                    int fc = OptRow(ref sy, 0f, innerW, compactH, Tx("الحد الأقصى للإطارات (FPS)", "FRAME RATE LIMIT"),
+                        Tx("يُطبّق عند إيقاف V-Sync لتقليل حرارة المعالج وكارت الشاشة.", "Active when V-Sync is OFF to keep frame pacing smooth and cool."),
+                        new[] { "30", "60", "90", "120", "144", Tx("مفتوح", "UNLIMITED") },
+                        GraphicsQuality.FpsCapIndex);
+                    if (fc >= 0) GraphicsQuality.SetFpsCap(fc);
+
+                    int fov = OptRow(ref sy, 0f, innerW, compactH, Tx("مجال الرؤية (FOV)", "FIELD OF VIEW (FOV)"),
+                        Tx("اتساع زاوية الرؤية أثناء اللعب في المنظور الأول.", "Camera viewing angle width during gameplay."),
+                        new[] { "60°", "65°", "75°", "85°", "90°" },
+                        GraphicsQuality.FovIndex);
+                    if (fov >= 0) GraphicsQuality.SetFov(fov);
+
+                    int fpsC = OptRow(ref sy, 0f, innerW, compactH, Tx("مؤشر الأداء المباشر (FPS)", "LIVE FPS COUNTER"),
+                        Tx("يعرض عدد الإطارات وزمن الإطار والدقة الحالية في زاوية الشاشة.", "Displays live FPS, frame time (ms), and active resolution in corner."),
+                        new[] { Tx("إيقاف", "OFF"), Tx("تشغيل", "ON") },
+                        GraphicsQuality.ShowFpsCounter ? 1 : 0);
+                    if (fpsC >= 0) GraphicsQuality.SetShowFpsCounter(fpsC == 1);
+                }
+                else if (gfxSubTab == 1)
+                {
+                    int tex = OptRow(ref sy, 0f, innerW, compactH, Tx("دقة خامات جميع المجسمات", "ALL 3D MODEL TEXTURES"),
+                        Tx("خامات الأبطال والأعداء والأسلحة والمركبات والمباني والحيوانات.", "Textures for heroes, enemies, weapons, vehicles, buildings & wildlife."),
+                        new[] { Tx("HD دنيا", "HD LOW"), Tx("FHD قياسية", "FHD STD"), Tx("2K عالية", "2K HIGH"), Tx("4K فائقة", "4K ULTRA") },
+                        GraphicsQuality.TextureTier);
+                    if (tex >= 0) GraphicsQuality.SetTextureTier(tex);
+
+                    int lod = OptRow(ref sy, 0f, innerW, compactH, Tx("تفاصيل المجسمات والـ LOD", "MODEL & MESH DETAIL (LOD)"),
+                        Tx("كثافة المضلعات ودقة حركة المفاصل للأشخاص والمركبات والأسلحة والمباني.", "Polygon detail bias, LOD distance, and skeletal bone precision across all models."),
+                        new[] { Tx("دنيا", "LOW"), Tx("قياسية", "STANDARD"), Tx("عالية", "HIGH"), Tx("فائقة", "ULTRA") },
+                        GraphicsQuality.ModelLodTier);
+                    if (lod >= 0) GraphicsQuality.SetModelLodTier(lod);
+
+                    int vd = OptRow(ref sy, 0f, innerW, compactH, Tx("مسافة الرسم والمدى البصري", "DRAW & VIEW DISTANCE"),
+                        Tx("مدى ظهور المباني والطرقات والأنقاض وتفاصيل الشوارع البعيدة.", "Visibility distance of city facades, roads, debris, and distant props."),
+                        new[] { Tx("قريبة", "NEAR"), Tx("متوسطة", "MEDIUM"), Tx("بعيدة", "FAR"), Tx("فائقة", "ULTRA") },
+                        GraphicsQuality.ViewDistanceTier);
+                    if (vd >= 0) GraphicsQuality.SetViewDistanceTier(vd);
+
+                    int an = OptRow(ref sy, 0f, innerW, compactH, Tx("تصفية الأسطح والطرقات", "ANISOTROPIC FILTERING"),
+                        Tx("وضوح الإسفلت والجدران والملابس العسكرية عند النظر بزاوية مائلة.", "Sharpness of roads, walls, and fabrics viewed at grazing angles."),
+                        new[] { Tx("إيقاف", "OFF"), "4x", "8x", "16x" },
+                        GraphicsQuality.AnisoTier);
+                    if (an >= 0) GraphicsQuality.SetAnisoTier(an);
+
+                    int wl = OptRow(ref sy, 0f, innerW, compactH, Tx("الحيوانات والبيئة الحية", "WILDLIFE & ENVIRONMENT"),
+                        Tx("مدى تفعيل حيوانات الشوارع وحركة النخيل وتفاصيل البيئة المحيطة.", "Active distance of street wildlife animations, swaying palms, and ambient life."),
+                        new[] { Tx("دنيا", "LOW"), Tx("قياسية", "STANDARD"), Tx("عالية", "HIGH"), Tx("فائقة", "ULTRA") },
+                        GraphicsQuality.WildlifeEnvTier);
+                    if (wl >= 0) GraphicsQuality.SetWildlifeEnvTier(wl);
+
+                    int t = OptRow(ref sy, 0f, innerW, compactH, Tx("توقيت الهجوم والإضاءة", "TIME OF THE ASSAULT"),
+                        Tx("ساعة بدء المعركة: الضوء والظلال ولون السماء والبحر.", "When the fight begins: sunlight, shadows, sky and sea tone."),
+                        new[] { Disp(Loc.TimeName(0)), Disp(Loc.TimeName(1)), Disp(Loc.TimeName(2)), Disp(Loc.TimeName(3)), Disp(Loc.TimeName(4)) },
+                        HeroRoster.StartTimeOfDay);
+                    if (t >= 0) { HeroRoster.StartTimeOfDay = t; TimeOfDay.Set(t, true); }
+                }
+                else
+                {
+                    int sh = OptRow(ref sy, 0f, innerW, compactH, Tx("جودة الظلال ومسافتها", "SHADOW QUALITY & DISTANCE"),
+                        Tx("دقة ظلال الشمس والمباني والشخصيات ومسافة تدرّجها.", "Sun & object shadow softness, cascades, and draw distance."),
+                        new[] { Tx("دنيا 45m", "LOW 45m"), Tx("قياسية 100m", "STD 100m"), Tx("عالية 150m", "HIGH 150m"), Tx("فائقة 210m", "ULTRA 210m") },
+                        GraphicsQuality.ShadowTier);
+                    if (sh >= 0) GraphicsQuality.SetShadowTier(sh);
+
+                    int aa = OptRow(ref sy, 0f, innerW, compactH, Tx("مقاومة التعرّج (AA + MSAA)", "ANTI-ALIASING (AA + MSAA)"),
+                        Tx("تنعيم حواف الأسلحة والمباني والأسلاك (إيقاف أو FXAA للأجهزة الضعيفة).", "Smooths jagged edges on weapons, wires & buildings (OFF/FXAA for low-end)."),
+                        new[] { Tx("إيقاف", "OFF"), "FXAA", "SMAA 2x", "SMAA 4x" },
+                        GraphicsQuality.AntiAliasingTier);
+                    if (aa >= 0) GraphicsQuality.SetAntiAliasingTier(aa);
+
+                    int ao = OptRow(ref sy, 0f, innerW, compactH, Tx("تظليل الزوايا الواقعي (SSAO)", "AMBIENT OCCLUSION (SSAO)"),
+                        Tx("ظلال تلامس واقعية في الزوايا والعتاد (إيقافه يمنح زيادة كبيرة في الإطارات).", "Realistic contact shadows in crevices & gear (turning OFF gives big FPS boost)."),
+                        new[] { Tx("إيقاف", "OFF"), Tx("منخفض", "LOW"), Tx("عالٍ", "HIGH"), Tx("فائق", "ULTRA") },
+                        GraphicsQuality.SsaoTier);
+                    if (ao >= 0) GraphicsQuality.SetSsaoTier(ao);
+
+                    int vx = OptRow(ref sy, 0f, innerW, compactH, Tx("المؤثرات والانفجارات والغبار", "VFX, SMOKE & PARTICLES"),
+                        Tx("كثافة الغبار والدخان والانفجارات والجزيئات الناعمة في ساحة المعركة.", "Battlefield dust, smoke, soft particles, and explosion effect density."),
+                        new[] { Tx("دنيا", "LOW"), Tx("قياسية", "STANDARD"), Tx("عالية", "HIGH"), Tx("فائقة", "ULTRA") },
+                        GraphicsQuality.VfxTier);
+                    if (vx >= 0) GraphicsQuality.SetVfxTier(vx);
+
+                    int pf = OptRow(ref sy, 0f, innerW, compactH, Tx("المعالجة اللاحقة والتوهّج", "BLOOM & POST-PROCESSING"),
+                        Tx("التوهّج السينمائي للانفجارات والوهج وتظليل أطراف العدسة.", "Cinematic fire/muzzle bloom and subtle lens vignette."),
+                        new[] { Tx("أساسي", "BASIC"), Tx("متوسط", "MEDIUM"), Tx("عالٍ", "HIGH"), Tx("فائق", "ULTRA") },
+                        GraphicsQuality.PostFxTier);
+                    if (pf >= 0) GraphicsQuality.SetPostFxTier(pf);
+
+                    int df = OptRow(ref sy, 0f, innerW, compactH, Tx("عمق الميدان أثناء التصويب", "ADS DEPTH OF FIELD"),
+                        Tx("تمويه لطيف لمؤخرة السلاح عند التصويب عبر المنظار.", "Subtle bokeh blur on rear sights when aiming down sights."),
+                        new[] { Tx("إيقاف", "OFF"), Tx("تشغيل", "ON") },
+                        GraphicsQuality.AdsDofEnabled ? 1 : 0);
+                    if (df >= 0) GraphicsQuality.SetAdsDof(df == 1);
+
+                    int gr = OptRow(ref sy, 0f, innerW, compactH, Tx("حبيبات الفيلم والزيغ اللوني", "FILM GRAIN & CHROMATIC"),
+                        Tx("لمسة التصوير السينمائي الحربي في العدسة.", "Subtle war-documentary film grain and lens edge fringe."),
+                        new[] { Tx("إيقاف", "OFF"), Tx("تشغيل", "ON") },
+                        GraphicsQuality.FilmGrainEnabled ? 1 : 0);
+                    if (gr >= 0) GraphicsQuality.SetFilmGrain(gr == 1);
+                }
+
+                GUI.EndScrollView();
                 break;
             }
             case 1:
@@ -1578,7 +2204,7 @@ public class GameStart : MonoBehaviour
             MusicSettings.StageLevel = MusicSettings.StageDefault; MusicSettings.MenuLevel = MusicSettings.MenuDefault;
             CombatAudio.MasterVolume = 0.9f; AudioListener.volume = 0.9f;
             if (!rig) rig = FindFirstObjectByType<ThirdPersonCamera>(); if (rig) rig.mouseSensitivity = 0.12f;
-            GraphicsQuality.Set(GraphicsQuality.DefaultLevel, false);
+            GraphicsQuality.ResetDefaults();
         }
         var nr = new Rect(Loc.IsArabic ? rb.xMax + 14f * u : footR.x + 18f * u, footR.y, footR.width - rbw - 40f * u, footR.height);
         UiKit.LabelShadow(nr, Tx("تُطبَّق التغييرات فوراً وتُحفظ تلقائياً.", "Changes apply at once and are kept automatically."), UiKit.StSmallLead, UiKit.TextMuted);
@@ -1610,7 +2236,7 @@ public class GameStart : MonoBehaviour
             GUI.color = Color.white;
             if (GUI.Button(sr, GUIContent.none, GUIStyle.none)) picked = i;
         }
-        y += rowH + h0 * 0.014f;
+        y += rowH + h0 * 0.011f;
         return picked;
     }
     float h0 => Screen.height;
@@ -1642,8 +2268,9 @@ public class GameStart : MonoBehaviour
     /// <summary>A step's own confirm button: confirmed if its turn has come and nothing is wrong with it, then on to the first step still open.</summary>
     void StepDone(int step)
     {
-        if (!MissionLoadout.Active) { screen = ScreenState.StorySetup; return; }
-        if (MissionLoadout.Confirm(step)) { setupMsg = null; screen = ScreenFor(MissionLoadout.Next); return; }
+        if (!MissionLoadout.Active) { MenuAudio.Confirm(); screen = ScreenState.StorySetup; return; }
+        if (MissionLoadout.Confirm(step)) { MenuAudio.Confirm(); setupMsg = null; screen = ScreenFor(MissionLoadout.Next); return; }
+        MenuAudio.Error();
         var why = MissionLoadout.Problem(step) ?? new[] { "أكمل الخطوة السابقة أولاً", "Finish the step before this one first" };
         setupMsg = Tx(why[0], why[1]); setupMsgAt = Time.realtimeSinceStartup;
         if (!MissionLoadout.CanEnter(step)) screen = ScreenFor(MissionLoadout.Next);
@@ -1653,6 +2280,7 @@ public class GameStart : MonoBehaviour
     {
         if (MissionLoadout.Active && !MissionLoadout.Ready)
         {
+            MenuAudio.Error();
             setupMsg = Tx("أكمل الخطوات بالترتيب أولاً", "Finish the steps in order first"); setupMsgAt = Time.realtimeSinceStartup;
             screen = ScreenFor(MissionLoadout.Next); return false;
         }
@@ -1672,7 +2300,7 @@ public class GameStart : MonoBehaviour
             Color c = i == cur ? UiKit.Gold : done ? UiKit.Emerald : open ? UiKit.TextMain : UiKit.TextMuted;
             UiKit.Fill(r, new Color(c.r, c.g, c.b, i == cur ? 0.22f : 0.08f), 4f * u); UiKit.Stroke(r, new Color(c.r, c.g, c.b, i == cur ? 0.9f : 0.35f), Mathf.Max(1f, u), 4f * u);
             UiKit.LabelShadow(r, Tx(ar[i], en[i]) + (done && i != cur ? "  ✓" : ""), st, c);
-            if (i != cur && open && GUI.Button(r, GUIContent.none, GUIStyle.none)) screen = ScreenFor(i);
+            if (i != cur && open && GUI.Button(r, GUIContent.none, GUIStyle.none)) { MenuAudio.Tab(); screen = ScreenFor(i); }
         }
         if (setupMsg != null && Time.realtimeSinceStartup - setupMsgAt < 4f)
         {
@@ -1772,7 +2400,7 @@ public class GameStart : MonoBehaviour
                 if (!pic) UiKit.Fill(pr, new Color(0.03f, 0.034f, 0.04f, 1f), 8f * u);
                 if (locked) UiKit.LabelShadow(pr, Tx("مقفل", "LOCKED"), stHeroNote ??= new GUIStyle(UiKit.StSmallLead) { alignment = TextAnchor.MiddleCenter }, UiKit.TextMuted);
                 GUI.color = Color.white;
-                if (!locked && GUI.Button(r, GUIContent.none, GUIStyle.none) && CharacterRoster.Selected != j) { CharacterRoster.Select(j); SoldierUniform.DressPlayer(); }
+                if (!locked && GUI.Button(r, GUIContent.none, GUIStyle.none) && CharacterRoster.Selected != j) { MenuAudio.Gear(); CharacterRoster.Select(j); SoldierUniform.DressPlayer(); }
             }
             // THE PLAYER'S NAME (owner: "اسم المقاتل / PLAYER NAME"): Arabic or Latin, 24 letters; empty, the hero's own
             DrawNameField(new Rect(ax, hy + heroH + gp, aw, nameH), u);
@@ -1798,7 +2426,7 @@ public class GameStart : MonoBehaviour
                 UiKit.LabelShadow(new Rect(r.x + 8 * u, r.yMax - txtH - 2 * u, cw - 16 * u, txtH * 0.55f), UniformName(k), stCardName ??= new GUIStyle(UiKit.StSmallLead) { alignment = TextAnchor.MiddleCenter }, sel ? Color.white : UiKit.TextMain);
                 UiKit.LabelShadow(new Rect(r.x + 8 * u, r.yMax - txtH * 0.48f - 2 * u, cw - 16 * u, txtH * 0.45f), rolled ? Tx("أكمام مطويّة", "SLEEVES ROLLED") : Tx("أكمام طويلة", "SLEEVES DOWN"), stCardName, sel ? UiKit.Gold : UiKit.TextMuted);
                 GUI.color = Color.white;
-                if (GUI.Button(r, GUIContent.none, GUIStyle.none)) CharacterRoster.Wear(k, rolled ? 1 : 0);
+                if (GUI.Button(r, GUIContent.none, GUIStyle.none)) { MenuAudio.Gear(); CharacterRoster.Wear(k, rolled ? 1 : 0); }
             }
         // his plate carrier comes with the uniform (owner, 8 Dec 2026): coyote with the desert, olive with the woodland, the forest print with the forest
         var note = new Rect(ax, bottom - noteH, aw, noteH);
@@ -1902,31 +2530,39 @@ public class GameStart : MonoBehaviour
         UiKit.LabelShadow(new Rect(x, y, w, h), title, UiKit.StTitle, UiKit.TextMain);
         float bw = w * 0.12f, m = h * 0.16f;
         float bx = Loc.IsArabic ? x + m : x + w - bw - m;
-        if (SimpleBtn(new Rect(bx, y + m, bw, h - m * 2f), Tx("رجوع", "BACK"), false))
-            screen = backTarget;
+        if (SimpleBtn(new Rect(bx, y + m, bw, h - m * 2f), Tx("رجوع", "BACK"), false, silentClick: true))
+        { MenuAudio.Back(); screen = backTarget; }
     }
 
-    bool SimpleBtn(Rect r, string label, bool active, Color? accentOpt = null)
+    bool SimpleBtn(Rect r, string label, bool active, Color? accentOpt = null, bool silentClick = false)
     {
         Color accent = accentOpt ?? UiKit.Gold;
         bool hov = r.Contains(Event.current.mousePosition);
-        Color fill = active ? UiKit.ActiveFill : hov ? UiKit.HoverFill : UiKit.Obsidian;
-        Color bdr = active ? accent : hov ? new Color(accent.r, accent.g, accent.b, 0.7f) : UiKit.BorderDim;
+        float hk = UiKit.Hover(r, hov);
+        Color fill = active ? UiKit.ActiveFill : Color.Lerp(UiKit.Obsidian, UiKit.HoverFill, hk);
+        Color bdr = active ? accent : Color.Lerp(UiKit.BorderDim, new Color(accent.r, accent.g, accent.b, 0.78f), hk);
         UiKit.DrawGlassPanel(r, fill, bdr, active ? accent : (Color?)null, brackets: active, borderThick: active ? 1.8f : 1f);
+        if (hk > 0.05f) UiKit.DrawHoverSheen(r, UiKit.HoverSweep(r), accent);
         UiKit.LabelShadow(r, label, UiKit.StBtnSmall, active || hov ? Color.white : UiKit.TextMain);
         GUI.color = Color.white;
-        return GUI.Button(r, GUIContent.none, GUIStyle.none);
+        bool clicked = GUI.Button(r, GUIContent.none, GUIStyle.none) || MenuNav.Control(r, accent);
+        if (clicked && !silentClick) MenuAudio.Click();
+        return clicked;
     }
 
     bool SelectCard(Rect r, string title, string sub, bool active)
     {
         bool hov = r.Contains(Event.current.mousePosition);
-        Color fill = active ? UiKit.ActiveFill : hov ? UiKit.HoverFill : UiKit.Obsidian;
-        Color bdr = active ? UiKit.Gold : hov ? UiKit.GoldSoft : UiKit.BorderDim;
+        float hk = UiKit.Hover(r, hov);
+        Color fill = active ? UiKit.ActiveFill : Color.Lerp(UiKit.Obsidian, UiKit.HoverFill, hk);
+        Color bdr = active ? UiKit.Gold : Color.Lerp(UiKit.BorderDim, UiKit.GoldSoft, hk);
         UiKit.DrawGlassPanel(r, fill, bdr, active ? UiKit.Gold : new Color(1, 1, 1, 0.14f), brackets: active, borderThick: active ? 1.8f : 1f);
+        if (hk > 0.05f) UiKit.DrawHoverSheen(r, UiKit.HoverSweep(r), UiKit.Gold);
         UiKit.LabelShadow(new Rect(r.x + 16, r.y + 4, r.width - 32, r.height * 0.52f), title, UiKit.StBtnLead, active ? Color.white : UiKit.TextMain);
         UiKit.LabelShadow(new Rect(r.x + 16, r.y + r.height * 0.54f, r.width - 32, r.height * 0.36f), sub, UiKit.StSmallLead, active ? UiKit.Gold : UiKit.TextMuted);
         GUI.color = Color.white;
-        return GUI.Button(r, GUIContent.none, GUIStyle.none);
+        bool clicked = GUI.Button(r, GUIContent.none, GUIStyle.none) || MenuNav.Control(r, UiKit.Gold);
+        if (clicked) MenuAudio.Click();
+        return clicked;
     }
 }

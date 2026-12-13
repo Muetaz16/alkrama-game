@@ -169,6 +169,7 @@ public class CarBombProbe : MonoBehaviour
         var st = sport.transform;
         yield return Frame(st.TransformPoint(new Vector3(-2.4f, 1.25f, 0.6f)), seat.position + Vector3.up * 0.55f, "carbomb_2_driver_through_side_glass.png", 45f);
         yield return Frame(st.TransformPoint(new Vector3(0.2f, 1.45f, 5.2f)), seat.position + Vector3.up * 0.5f, "carbomb_2b_driver_through_windscreen.png", 40f);
+        { var pAnim = shown.GetComponentInChildren<Animator>(); string pSeat = SeatRig.Posture(pAnim, seat, out float pBack, out float pDrop, out float pKnee); var pHead = pAnim ? pAnim.GetBoneTransform(HumanBodyBones.Head) : null; float pTop = 9f; if (pHead) foreach (var pHit in Physics.RaycastAll(pHead.position + Vector3.up * 1.0f, Vector3.down, 1.05f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) if (!pHit.collider.transform.IsChildOf(shown.transform)) pTop = Mathf.Min(pTop, 1.0f - pHit.distance); L($"the man at the wheel of the coupe: {pSeat}; the roof {(pTop > 8f ? "not met" : (pTop * 100f).ToString("F0") + " cm")} above the joint of his head (his skull needs 19), let down into the seat {shown.Sink * 100f:F0} cm - {P(pTop > 8f || pTop >= 0.19f)}"); }
         yield return Frame(st.TransformPoint(new Vector3(-3.6f, 1.6f, 3.6f)), st.position + Vector3.up * 0.6f, "carbomb_2c_sport_three_quarter.png", 45f);
         Destroy(show.gameObject); yield return null;
 

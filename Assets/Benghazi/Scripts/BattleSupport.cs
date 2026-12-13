@@ -353,7 +353,7 @@ public class BattleSupport : MonoBehaviour
             if (k == 0) TacticalHud.PostRadio(Loc.T("قائد الناقلة", "BTR commander"), Loc.T("آر بي جي على الناقلة! آر بي جي!", "RPG on the BTR! RPG!"));
             yield return Rocket(from, p + Random.insideUnitSphere * 0.4f, 85f, false, () =>
             {
-                EnemyThreats.Blast(p, k == 0 ? 6f : 9f, 200f, 40f);
+                EnemyThreats.Blast(p, k == 0 ? 6f : 9f, 200f, 40f, null, BlastKind.Rpg);
                 if (btr) btr.Hit(k == 1);
             });
             yield return new WaitForSeconds(T(1.6f, 1.0f));
@@ -483,7 +483,7 @@ public class BattleSupport : MonoBehaviour
             StartCoroutine(Rocket(pod.position + pod.forward * 1.2f, aim, 300f, true, () =>
             {
                 int before = EnemyAI.All.Count(e => e && !e.IsDead);
-                EnemyThreats.Blast(aim, 8f, 260f, 60f); Booms++;
+                EnemyThreats.Blast(aim, 8f, 260f, 60f, null, BlastKind.HeliRocket); Booms++;
                 HeliKills += Mathf.Max(0, before - EnemyAI.All.Count(e => e && !e.IsDead));
             }));
             yield return new WaitForSeconds(0.32f);
@@ -636,7 +636,8 @@ public class BattleSupport : MonoBehaviour
         var dir = (to - from).normalized; go.transform.SetPositionAndRotation(from, Quaternion.LookRotation(dir));
         RpgModel.Round(go.transform, false); if (big) go.transform.localScale = Vector3.one * 1.6f;
         CombatFx.Muzzle(from, dir, true, false);
-        if (!big) CombatAudio.Shot(CombatAudio.Heavy, from, false);
+        if (!big) WarAudio.RpgLaunch(from, false);
+        WarAudio.Rocket(go.transform, big);              // its motor in flight, and the fly-by if it passes close
         float d = Vector3.Distance(from, to), t = 0, dur = d / speed; var last = from;
         while (t < dur)
         {
@@ -809,8 +810,7 @@ public class BattleSupport : MonoBehaviour
         StrikePoints.Add(p); LastStrike = p;
         int before = EnemyAI.All.Count(e => e && !e.IsDead);
         foreach (var t in Technical.All) if (t && !t.Out && Vector3.Distance(t.transform.position, p) < 16f) { var hp = t.GetComponentInChildren<Damageable>(); if (hp) hp.Hit(5000f, p, Vector3.up); }
-        EnemyThreats.Blast(p, 16f, 400f, 80f);
-        SupportAudio.Play(SupportAudio.Rumble, p, 1f, Random.Range(0.9f, 1.05f), 600f);
+        EnemyThreats.Blast(p, 16f, 400f, 80f, null, BlastKind.Airstrike);      // its rolling thunder is in the recording
         StrikeKills += Mathf.Max(0, before - EnemyAI.All.Count(e => e && !e.IsDead));
         float d = player ? Vector3.Distance(player.position, p) : 999f;
         CombatFx.Shake(Mathf.Lerp(5.5f, 1.8f, Mathf.InverseLerp(40f, 220f, d)), 1.6f);
@@ -1180,7 +1180,7 @@ public class BtrUnit : MonoBehaviour
         dir = (aim - mz.position).normalized;
         BattleSupport.BtrRounds++; if (atFacade) BattleSupport.BtrFacadeRounds++;
         CombatFx.Muzzle(mz.position, dir, true, false);
-        SupportAudio.Play(SupportAudio.Cannon, mz.position, 1f, Random.Range(0.96f, 1.04f), 30f);
+        if (!WarAudio.Fire(WarAudio.Gun.Cannon30, mz.position, false)) SupportAudio.Play(SupportAudio.Cannon, mz.position, 1f, Random.Range(0.96f, 1.04f), 30f);   // the 2A42
         // the gun's kick through the hull
         Built.body.localRotation = Quaternion.Euler(-0.5f, 0, Random.Range(-0.25f, 0.25f));
         bool met = Physics.Raycast(mz.position, dir, out var h, 300f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
@@ -1190,7 +1190,7 @@ public class BtrUnit : MonoBehaviour
         {
             if (CarDamage.Hit(h, dir, true) == CarDamage.None) CombatFx.Impact(h, dir, true);
             // the high-explosive round: a small burst where it lands - men within two metres or so
-            if (BattleSupport.BtrRounds % 2 == 0 || atFacade) { CombatFx.Explosion(end - dir * 0.3f, 1.5f); CombatAudio.Explosion(end); }
+            if (BattleSupport.BtrRounds % 2 == 0 || atFacade) { CombatFx.Explosion(end - dir * 0.3f, 1.5f); CombatAudio.Blast(end, BlastKind.Cannon30mm); }
             for (int i = EnemyAI.All.Count - 1; i >= 0; i--)
             {
                 var e = EnemyAI.All[i]; if (!e || e.IsDead) continue;
@@ -1398,7 +1398,9 @@ public class JetUnit : MonoBehaviour
             var b = Built.bombs[i]; if (!b) continue;
             var to = targets[i % targets.Count] + new Vector3(Random.Range(-3f, 3f), 0, Random.Range(-3f, 3f));
             b.SetParent(null, true);
-            BattleSupport.Instance.StartCoroutine(Fall(b, to, 1.6f + i * 0.18f));
+            float secs = 1.6f + i * 0.18f;
+            WarAudio.Incoming(to, secs);                  // the whistle, timed to end as it lands
+            BattleSupport.Instance.StartCoroutine(Fall(b, to, secs));
         }
     }
 
@@ -1439,18 +1441,20 @@ public static class SupportAudio
 
     public static AudioClip Clip(int id)
     {
-        if (clips == null)
+        // each made the first time it is wanted, not all eight in one frame (the 30 mm and the bomb's rumble are the
+        // ordnance studio's now - WarAudio - and are made only if something still asks for them)
+        clips ??= new AudioClip[8];
+        if (!clips[id]) clips[id] = id switch
         {
-            clips = new AudioClip[8];
-            clips[Cannon] = Make("2A42 shot", GenCannon(1.1f, 11));
-            clips[Diesel] = Make("BTR diesel", GenDiesel(2f, 12));
-            clips[Rotor] = Make("Mi-24 rotor", GenRotor(1.5f, 13));
-            clips[HeliGun] = Make("Mi-24 gun", GenHeliGun(0.5f, 14));
-            clips[Rocket] = Make("S-8 launch", GenRocket(1.8f, 15));
-            clips[Jet] = Make("MiG-23 roar", GenJet(3f, 16));
-            clips[Boom] = Make("Sonic boom", GenBoom(3f, 17));
-            clips[Rumble] = Make("Bomb rumble", GenRumble(4f, 18));
-        }
+            Cannon => Make("2A42 shot", GenCannon(1.1f, 11)),
+            Diesel => Make("BTR diesel", GenDiesel(2f, 12)),
+            Rotor => Make("Mi-24 rotor", GenRotor(1.5f, 13)),
+            HeliGun => Make("Mi-24 gun", GenHeliGun(0.5f, 14)),
+            Rocket => Make("S-8 launch", GenRocket(1.8f, 15)),
+            Jet => Make("MiG-23 roar", GenJet(3f, 16)),
+            Boom => Make("Sonic boom", GenBoom(3f, 17)),
+            _ => Make("Bomb rumble", GenRumble(4f, 18)),
+        };
         return clips[id];
     }
     public static int Generated => clips == null ? 0 : clips.Count(c => c);
@@ -1469,6 +1473,7 @@ public static class SupportAudio
             s = go.AddComponent<AudioSource>(); s.playOnAwake = false; s.spatialBlend = 1f; s.rolloffMode = AudioRolloffMode.Logarithmic; s.dopplerLevel = 0f;
             pool.Add(s);
         }
+        s.outputAudioMixerGroup = WarAudio.Group(id == Rocket ? "HeavyOrdnance" : "Vehicles");
         s.transform.position = p; s.clip = Clip(id); s.volume = vol * Mathf.Clamp01(CombatAudio.ExplosionLevel); s.pitch = pitch;
         s.minDistance = minDist; s.maxDistance = Mathf.Max(minDist * 40f, 1500f); s.spread = spread * 180f; s.Play();
     }
@@ -1478,6 +1483,7 @@ public static class SupportAudio
     {
         var s = on.AddComponent<AudioSource>(); s.clip = Clip(id); s.loop = true; s.playOnAwake = false; s.spatialBlend = 1f;
         s.rolloffMode = AudioRolloffMode.Logarithmic; s.minDistance = minDist; s.maxDistance = maxDist; s.dopplerLevel = doppler; s.volume = vol;
+        s.outputAudioMixerGroup = WarAudio.Group("Vehicles");
         s.time = Random.Range(0f, s.clip.length * 0.9f); s.Play(); return s;
     }
 

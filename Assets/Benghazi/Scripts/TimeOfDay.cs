@@ -71,10 +71,8 @@ public class TimeOfDay : MonoBehaviour
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     static void FullScreen()
     {
-        string cl = System.Environment.CommandLine;
-        if (Application.isEditor || cl.Contains("-screen-") || cl.Contains("-autotest") || cl.Contains("-batchmode")) return;
-        // a window size left behind by an earlier windowed run would otherwise be used again
-        Screen.SetResolution(Display.main.systemWidth, Display.main.systemHeight, FullScreenMode.FullScreenWindow);
+        if (GraphicsQuality.IsProbeOrFixedWindow) return;
+        GraphicsQuality.ApplySavedDisplayAtBoot();
     }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -100,6 +98,7 @@ public class TimeOfDay : MonoBehaviour
         if (!OldLook) { grade.contrast.overrideState = true; lgg = prof.Add<LiftGammaGain>(true); lgg.lift.overrideState = true; }
         if (!OldLook && !LookStandard.Before) Lens(prof);
         volume.profile = prof;
+        GraphicsQuality.ApplyPostFxVolumes();
 
         // the photographed skies, and where the light is in each
         var info = Resources.Load<TextAsset>("Sky/sky_info");

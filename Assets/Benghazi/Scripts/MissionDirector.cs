@@ -199,7 +199,10 @@ public class MissionDirector : MonoBehaviour
                     worry = Mathf.Max(worry, e.Suspicion);
                     if (e.Alerted && !spotter) spotter = e;
                 }
-                if (loud || spotter) { spotted = !loud; break; }
+                // the gun truck's two men have eyes of their own now (Technical.Watch): they can see him too
+                var crew = Technical.Spotter; if (crew && crew.SpottedAt < infilStart) crew = null;
+                worry = Mathf.Max(worry, Technical.Worry);
+                if (loud || spotter || crew) { spotted = !loud; break; }
                 if (hud)
                 {
                     int left = firstLine.Count(e => e && !e.IsDead);

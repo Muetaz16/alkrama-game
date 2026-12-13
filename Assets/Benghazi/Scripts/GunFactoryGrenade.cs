@@ -23,16 +23,17 @@ public static partial class GunFactory
         InitPkm();
         if (nadeYellow != null) return;
         MeshPlan Plan(Material mat, bool metal) { var p = One(0.06f, 0.06f, 2, metal); p.mats[0] = mat; return p; }
-        nadeYellow = Plan(Rp.Lit("NadeYellow", new Color(0.78f, 0.62f, 0.12f), 0f, 0.38f), false);
-        nadeBand = Plan(Rp.Lit("NadeBand", new Color(0.50f, 0.50f, 0.46f), 0f, 0.28f), false);
-        nadeGrey = Plan(Rp.Lit("NadeGrey", new Color(0.27f, 0.30f, 0.26f), 0.35f, 0.42f), false);
-        nadeOlive = Plan(Rp.Lit("NadeOlive", new Color(0.17f, 0.20f, 0.12f), 0.25f, 0.36f), false);          // olive drab paint on steel
-        nadeSteel = Plan(Rp.Lit("NadeSteel", new Color(0.20f, 0.22f, 0.20f), 0.75f, 0.48f), true);           // the stun tube: dark phosphated steel
-        nadeFuze = Plan(Rp.Lit("NadeFuze", new Color(0.42f, 0.42f, 0.40f), 0.9f, 0.55f), true);              // zinc-plated fuze, spoon and ring
+        nadeYellow = Plan(Rp.Lit("NadeYellow", new Color(0.78f, 0.62f, 0.12f), 0f, 0.24f), false);
+        nadeBand = Plan(Rp.Lit("NadeBand", new Color(0.50f, 0.50f, 0.46f), 0f, 0.24f), false);
+        nadeGrey = Plan(Rp.Lit("NadeGrey", new Color(0.27f, 0.30f, 0.26f), 0.03f, 0.22f), false);
+        nadeOlive = Plan(Rp.Lit("NadeOlive", new Color(0.17f, 0.20f, 0.12f), 0.03f, 0.22f), false);          // olive drab paint on steel
+        nadeSteel = Plan(Rp.Lit("NadeSteel", new Color(0.18f, 0.19f, 0.19f), 0.52f, 0.32f), true);           // the stun tube: dark phosphated steel
+        nadeFuze = Plan(Rp.Lit("NadeFuze", new Color(0.42f, 0.42f, 0.40f), 0.58f, 0.36f), false);              // zinc-plated fuze, spoon and ring
     }
 
     /// <summary>One hand grenade of the given kind (0 frag, 1 stun, 2 smoke) under parent, fuze end up.</summary>
-    public static Transform Grenade(Transform parent, int kind)
+    public static Transform Grenade(Transform parent, int kind) => Finish(GrenadeMake(parent, kind));
+    static Transform GrenadeMake(Transform parent, int kind)
     {
         InitNade();
         kind = Mathf.Clamp(kind, 0, 2);

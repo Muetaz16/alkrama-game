@@ -136,7 +136,7 @@ public static class WeaponImport
         void Import(string p, bool normal, bool linear, bool alpha)
         {
             var ti = (TextureImporter)AssetImporter.GetAtPath(p); if (!ti) return;
-            ti.textureType = normal ? TextureImporterType.NormalMap : TextureImporterType.Default; ti.sRGBTexture = !normal && !linear; ti.maxTextureSize = 2048; ti.mipmapEnabled = true; ti.anisoLevel = 8;
+            ti.textureType = normal ? TextureImporterType.NormalMap : TextureImporterType.Default; ti.sRGBTexture = !normal && !linear; ti.maxTextureSize = 2048; ti.mipmapEnabled = true; ti.anisoLevel = 16;
             if (alpha) ti.alphaSource = TextureImporterAlphaSource.FromInput;
             ti.SaveAndReimport();
         }
@@ -146,11 +146,11 @@ public static class WeaponImport
         var m = new Material(sh) { name = "ak_stein" };
         m.SetTexture("_BaseMap", AssetDatabase.LoadAssetAtPath<Texture2D>(Dir + "/T_AK47_C.png")); m.SetColor("_BaseColor", Color.white);
         m.SetTexture("_BumpMap", AssetDatabase.LoadAssetAtPath<Texture2D>(Dir + "/T_AK47_N.png")); m.SetFloat("_BumpScale", 1f); m.EnableKeyword("_NORMALMAP");
-        m.SetTexture("_MetallicGlossMap", AssetDatabase.LoadAssetAtPath<Texture2D>(ms)); m.EnableKeyword("_METALLICSPECGLOSSMAP"); m.SetFloat("_Metallic", 1f); m.SetFloat("_Smoothness", 0.85f); m.SetFloat("_GlossMapScale", 0.85f);
+        m.SetTexture("_MetallicGlossMap", AssetDatabase.LoadAssetAtPath<Texture2D>(ms)); m.EnableKeyword("_METALLICSPECGLOSSMAP"); m.SetFloat("_Metallic", 1f); m.SetFloat("_Smoothness", 1f); m.SetFloat("_GlossMapScale", 1f); m.SetFloat("_Cull", 0f);     // (13 Dec 2026: the map holds what the light sees - Tools/bake_ak47_pbr.py)
         m.SetTexture("_OcclusionMap", AssetDatabase.LoadAssetAtPath<Texture2D>(ao)); m.EnableKeyword("_OCCLUSIONMAP"); m.SetFloat("_OcclusionStrength", 1f);
         m.enableInstancing = true; AssetDatabase.CreateAsset(m, mp);
         const string bp = Out + "/ak_stein_brass.mat"; AssetDatabase.DeleteAsset(bp);
-        brass = new Material(sh) { name = "ak_stein_brass" }; brass.SetColor("_BaseColor", new Color(0.62f, 0.47f, 0.2f)); brass.SetFloat("_Metallic", 0.9f); brass.SetFloat("_Smoothness", 0.55f);
+        brass = new Material(sh) { name = "ak_stein_brass" }; brass.SetColor("_BaseColor", new Color(0.62f, 0.47f, 0.2f)); brass.SetFloat("_Metallic", 0.68f); brass.SetFloat("_Smoothness", 0.42f); brass.SetFloat("_Cull", 0f);
         AssetDatabase.CreateAsset(brass, bp);
         return m;
     }

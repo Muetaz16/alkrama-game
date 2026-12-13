@@ -24,7 +24,10 @@ public static partial class GunFactory
     public static int RifleOpt => Mathf.Clamp(HeroRoster.RifleOptic, 0, RifleOpticCount - 1);
 
     // where each rifle's rail goes: its top (the lugs' top), its middle along the gun, its length
-    static (float top, float zc, float len) RailFor(int rk) => rk == RifleFal ? (0.112f, 0.13f, 0.16f) : rk == RifleG36 ? (0.160f, 0.13f, 0.17f) : (0.112f, 0.075f, 0.11f);      // (Round 4, 10 Dec 2026: the AK's rail 120 -> 112 mm, its bridge 4 mm over the dust cover's top at 94, not 9: a low side mount)
+    // (the arsenal: the AK-12 carries its own rail on its top cover - the optic stands on that, ahead of its rear sight,
+    //  and no mount is made (len 0); the AK-74 and the AK-103 take the side mount, its bridge 4 mm over each one's own cover)
+    static (float top, float zc, float len) RailFor(int rk) => ArsenalRifle(rk) ? (rk == RifleAk12 ? (AkInfo(rk).coverTopY + 0.0008f, 0.150f, 0f) : (AkInfo(rk).coverTopY + 0.018f, 0.075f, 0.11f))
+        : rk == RifleFal ? (0.112f, 0.13f, 0.16f) : rk == RifleG36 ? (0.160f, 0.13f, 0.17f) : (0.112f, 0.075f, 0.11f);      // (Round 4, 10 Dec 2026: the AK's rail 120 -> 112 mm, its bridge 4 mm over the dust cover's top at 94, not 9: a low side mount)
 
     /// <summary>The mount and the three optics on a rifle (all off); RifleSetOptic puts one on.</summary>
     static void RifleOptics(Transform rifle, int rk)
@@ -34,8 +37,10 @@ public static partial class GunFactory
         var (top, zc, len) = RailFor(rk);
         int[] S = { -1, 1 };
         var mount = Node(rifle, "rifle mount", Vector3.zero);
-        // (one mesh per rifle: Emit keeps meshes by name, and the four mounts differ)
-        Emit(mount, "rifle mount " + rifleName[rk], pkOptic, s =>
+        // the receiver's left wall: the AK-47's at 18.7 mm; each rifle of the arsenal at its own (their receivers are 31-33 mm across)
+        float wall = ArsenalRifle(rk) ? AkInfo(rk).halfWidth : 0.0187f, dw = 0.0187f - wall;
+        // (one mesh per rifle: Emit keeps meshes by name, and the mounts differ)
+        if (len > 0.001f) Emit(mount, "rifle mount " + rifleName[rk], pkOptic, s =>
         {
             // the rail: its bar and its lugs, 10.4 mm apart
             s.Box(V3(0, top - 0.0079f, zc), V3(0.0156f, 0.006f, len), 0.0008f);
@@ -57,12 +62,13 @@ public static partial class GunFactory
             {
                 // the side mount: the dovetail rail on the receiver's left, the clamp body on it, its lever, and the
                 // bridge over the dust cover carrying the rail
-                s.Box(V3(-0.0207f, 0.064f, zc + 0.01f), V3(0.0040f, 0.018f, 0.12f), 0.0010f);
+                float ch = top - 0.012f - 0.060f;                                          // the clamp body: from 60 mm up to the bridge (the AK-47's: 40 mm, as it was)
+                s.Box(V3(-0.0207f + dw, 0.064f, zc + 0.01f), V3(0.0040f, 0.018f, 0.12f), 0.0010f);
                 // (Round 4: slim and low - the clamp body 10 mm thick and 40 tall, not 15 x 50; the bridge 6 mm)
-                s.Box(V3(-0.0285f, 0.0800f, zc), V3(0.0100f, 0.040f, len * 0.9f), 0.0016f);
-                s.Box(V3(-0.0100f, top - 0.0110f, zc), V3(0.0430f, 0.0060f, len * 0.9f), 0.0012f);
-                s.Cyl(V3(-0.0335f, 0.070f, zc + 0.015f), V3(-0.0395f, 0.070f, zc + 0.015f), 0.0045f, 0.0008f, 12);
-                s.Box(V3(-0.0405f, 0.064f, zc - 0.005f), V3(0.0035f, 0.007f, 0.040f), 0.0010f);
+                s.Box(V3(-0.0285f + dw, 0.060f + ch * 0.5f, zc), V3(0.0100f, ch, len * 0.9f), 0.0016f);
+                s.Box(V3(-0.0100f + dw * 0.5f, top - 0.0110f, zc), V3(0.0430f - dw, 0.0060f, len * 0.9f), 0.0012f);
+                s.Cyl(V3(-0.0335f + dw, 0.070f, zc + 0.015f), V3(-0.0395f + dw, 0.070f, zc + 0.015f), 0.0045f, 0.0008f, 12);
+                s.Box(V3(-0.0405f + dw, 0.064f, zc - 0.005f), V3(0.0035f, 0.007f, 0.040f), 0.0010f);
             }
         });
         // the machine guns' optics, made in their own space (the rail's top at y 0.036, the optic's middle at z -0.16)

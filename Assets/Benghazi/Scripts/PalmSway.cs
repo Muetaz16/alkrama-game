@@ -10,6 +10,7 @@ public class PalmSway : MonoBehaviour
 
     void Update()
     {
+        if (!GraphicsQuality.PalmSwayActive) return;
         float t = Time.time * speed + phase;
         float gust = 0.6f + 0.4f * Mathf.PerlinNoise(t * 0.15f, phase);
         float x = (Mathf.Sin(t) * 0.7f + Mathf.Sin(t * 2.3f + 1.3f) * 0.3f) * amount * gust;

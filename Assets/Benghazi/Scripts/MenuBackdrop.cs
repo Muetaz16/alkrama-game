@@ -1,8 +1,9 @@
 using UnityEngine;
 
 // The combat pictures behind the menus (owner, 8 Dec 2026: "the combat images as random, changing backgrounds"):
-// the pictures in Resources/MenuBg (each at most 2048 across, no mip chain) are shown one after another in a random
-// order that never shows the same one twice running, each held a random 5-12 s, crossfaded into the next. While one
+// the pictures in Resources/MenuBg (each at most 2048 across, no mip chain): menu_bg_00 (the 4-hero group cover) is
+// always shown first at startup, then the rest follow in a random order that never shows the same one twice running,
+// each held a random 5-12 s, crossfaded into the next. While one
 // is up it drifts and closes in very slowly (a camera move over a still, the "Ken Burns" move), and leans a little
 // away from the pointer, as a near layer would. Drawn in the IMGUI pass the menus are drawn in: one or two textured
 // quads, nothing allocated per frame. The menus' dark glass and tint go over it, so the text keeps its contrast.
@@ -15,11 +16,31 @@ public static class MenuBackdrop
 
     static Texture2D[] pics; static bool tried;
     static int cur = -1, prev = -1; static float curAt, prevAt, holdFor;
+    static int preferred = -1; static bool probeBypass;
+    static float activeFade = 1.6f;
     static Vector2 look; static int lookFrame = -1;
     /// <summary>For the tests: how many pictures there are, how many times one has given way to the next, and whether one ever followed itself.</summary>
     public static int Count => pics?.Length ?? 0;
     public static int Changes, Repeats;
     public static int Current => cur;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetStatics()
+    {
+        pics = null; tried = false; cur = prev = -1; curAt = prevAt = holdFor = 0f;
+        preferred = -1; probeBypass = false; activeFade = Fade;
+        Changes = Repeats = 0; look = Vector2.zero; lookFrame = -1;
+    }
+
+    /// <summary>Smoothly locks the backdrop to a specific slide (e.g. the chosen hero's painting in DrawCharacter).
+    /// Pass -1 to resume automatic cycling. Automatically yields when Next() is invoked by tests.</summary>
+    public static void SetPreferred(int index)
+    {
+        if (preferred != index) { preferred = index; probeBypass = false; }
+    }
+
+    /// <summary>Resumes normal cycling across all MenuBg paintings.</summary>
+    public static void ClearPreferred() { preferred = -1; probeBypass = false; }
 
     static void Load()
     {
@@ -42,11 +63,19 @@ public static class MenuBackdrop
         if (pics == null || pics.Length == 0) return false;
         if (Event.current.type != EventType.Repaint) return true;
         float t = Time.unscaledTime;
-        if (cur < 0) { cur = Random.Range(0, pics.Length); curAt = t - Fade; holdFor = Random.Range(MinHold, MaxHold); }
+        if (cur < 0) { cur = 0; curAt = t - Fade; holdFor = MaxHold; activeFade = Fade; }
+        else if (!probeBypass && preferred >= 0 && preferred < pics.Length)
+        {
+            if (cur != preferred)
+            {
+                prev = cur; prevAt = curAt; cur = preferred; curAt = t;
+                holdFor = MaxHold; activeFade = 0.85f; Changes++;
+            }
+        }
         else if (t - curAt > holdFor)
         {
             int next = Pick(); if (next == cur) Repeats++;
-            prev = cur; prevAt = curAt; cur = next; curAt = t; holdFor = Random.Range(MinHold, MaxHold); Changes++;
+            prev = cur; prevAt = curAt; cur = next; curAt = t; holdFor = Random.Range(MinHold, MaxHold); activeFade = Fade; Changes++;
         }
         // the pointer, eased (once a frame: IMGUI repaints once, but be sure)
         if (lookFrame != Time.frameCount)
@@ -56,7 +85,9 @@ public static class MenuBackdrop
             var want = new Vector2(Mathf.Clamp(m.x / Mathf.Max(1f, w) - 0.5f, -0.5f, 0.5f), Mathf.Clamp(m.y / Mathf.Max(1f, h) - 0.5f, -0.5f, 0.5f));
             look = Vector2.Lerp(look, want, 1f - Mathf.Exp(-Time.unscaledDeltaTime * 2.5f));
         }
-        float k = Mathf.Clamp01((t - curAt) / Fade); k = k * k * (3f - 2f * k);
+        float k = Mathf.Clamp01((t - curAt) / Mathf.Max(0.1f, activeFade)); k = k * k * (3f - 2f * k);
+        // Feed real-time GPU Dual-Kawase Frosted Glass Blur for UiKit panels (Phase 5)
+        MenuGlassBlur.UpdateFromBackdrop(pics[cur], prev >= 0 && k < 1f ? pics[prev] : null, prev >= 0 ? k : 1f);
         var was = GUI.color;
         if (prev >= 0 && k < 1f) Show(prev, w, h, t - prevAt, 1f);
         Show(cur, w, h, t - curAt, prev >= 0 ? k : 1f);
@@ -83,5 +114,5 @@ public static class MenuBackdrop
     }
 
     /// <summary>For the tests: the next picture now, as if its time were up.</summary>
-    public static void Next() { if (cur >= 0) holdFor = 0f; }
+    public static void Next() { probeBypass = true; if (cur >= 0) holdFor = 0f; }
 }

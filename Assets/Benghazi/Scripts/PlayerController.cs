@@ -69,8 +69,8 @@ public class PlayerController : MonoBehaviour
     {
         if (HeroRoster.Unrestricted) return RefKg;                                   // the test harness: the reference load
         float kg = 14f;                                                              // plates and helmet, water, radio, first aid
-        kg += HeroRoster.MachineGun == 1 ? 7.5f + 5.5f : 7.5f + 6f;                 // M249 or PKM, and 200 rounds
-        kg += HeroRoster.SecondWeapon switch { 1 => 6.3f + 2.6f * Mathf.Max(0, HeroRoster.RpgRounds - 1), 2 => 2.6f + 1.5f, _ => 3.5f + 3f };
+        kg += HeroRoster.MachineGun switch { 1 => 13.0f, 2 => 15.9f, 3 => 18.5f, 4 => 14.2f, _ => 13.5f }; // all 5 GPMGs + 200 rounds
+        kg += HeroRoster.SecondWeapon switch { 1 => 6.3f + 2.6f * Mathf.Max(0, HeroRoster.RpgRounds - 1), 2 => 2.6f + 1.5f, _ => GunFactory.RifleKitKg(GunFactory.Rifle, GunFactory.RifleStockOn) };      // (the rifle he chose and its stock, with six magazines)
         kg += HeroRoster.GrenadeCount * (HeroRoster.Grenade == 0 ? 0.6f : 0.45f) + 0.3f;   // grenades, knife
         return kg;
     }

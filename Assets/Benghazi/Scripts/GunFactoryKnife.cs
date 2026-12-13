@@ -14,10 +14,10 @@ public static partial class GunFactory
     {
         if (mKnBlade) return;
         var tSteel = Upload(SteelData(256, -0.4f, 71, new Color32(26, 27, 29, 255), 0.55f, 0.46f, 0.1f), "KnifeCoat");
-        mKnBlade = Pbr("KnifeCoat", tSteel, Color.white, 0.85f, 0.15f);                                   // the black coating of the blade
-        mKnEdge = Lit(new Color(0.80f, 0.81f, 0.83f), 1f, 0.72f, null, "KnifeEdge");                      // the bright honed edge
+        mKnBlade = Pbr("KnifeCoat", tSteel, Color.white, 1f, 0.15f);                                   // the black coating of the blade
+        mKnEdge = Lit(new Color(0.66f, 0.67f, 0.69f), 0.60f, 0.38f, null, "KnifeEdge");                      // the bright honed edge
         mKnHandle = new Material(mPoly) { name = "KnifeHandle" }; mKnHandle.SetColor("_BaseColor", new Color(0.16f, 0.16f, 0.17f));   // black textured polymer
-        mKnSteel = Pbr("KnifeSteel", tSteel, new Color(1.25f, 1.25f, 1.28f), 0.7f, 0.2f);                 // guard and pommel, a dull black steel
+        mKnSteel = Pbr("KnifeSteel", tSteel, new Color(1.25f, 1.25f, 1.28f), 1f, 0.2f);                 // guard and pommel, a dull black steel
         MeshPlan Plan(Material mat, float su, float sv, bool metal) { var p = One(su, sv, 2, metal); p.mats[0] = mat; return p; }
         knBlade = Plan(mKnBlade, 0.12f, 0.12f, false); knEdge = Plan(mKnEdge, 0.12f, 0.12f, false);
         knHandle = Plan(mKnHandle, 0.05f, 0.05f, false); knSteel = Plan(mKnSteel, 0.08f, 0.08f, true);

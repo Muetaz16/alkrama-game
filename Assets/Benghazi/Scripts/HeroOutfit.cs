@@ -11,7 +11,140 @@ using UnityEngine;
 public static class HeroOutfit
 {
     public const string MeshName = "PlayerBodyHero";
-    static Texture own, ownN, longN; static readonly System.Collections.Generic.Dictionary<string, Texture> sheets = new();
+    static Texture own, ownN, longN, rolledN; static readonly System.Collections.Generic.Dictionary<string, Texture> sheets = new();
+    static Mesh kitCollarPatch, kitLongCuffs; static Material flagMat; static bool kitLoaded;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+    static void EnsureFullResTextures()
+    {
+        // Keep all hero & enemy character textures at full native FHD/2K/4K resolution with crisp anisotropic filtering
+        QualitySettings.globalTextureMipmapLimit = 0;
+        QualitySettings.anisotropicFiltering = AnisotropicFiltering.ForceEnable;
+    }
+
+    static void LoadKit()
+    {
+        if (kitLoaded) return;
+        kitLoaded = true;
+        kitCollarPatch = Resources.Load<Mesh>("Uniform/HeroCollarAndPatch");
+        kitLongCuffs = Resources.Load<Mesh>("Uniform/HeroLongCuffs");
+        flagMat = Resources.Load<Material>("HeroOutfits/LibyaFlagPatch");
+    }
+
+    static Material MakeClothMat(Material bodyMat, Texture baseTex)
+    {
+        var sh = Shader.Find("Universal Render Pipeline/Lit");
+        var m = new Material(sh ? sh : bodyMat.shader) { name = "HeroKitCloth" };
+        m.SetTexture("_BaseMap", baseTex ? baseTex : bodyMat.GetTexture("_BaseMap"));
+        m.SetColor("_BaseColor", Color.white);
+        m.SetFloat("_Metallic", 0f);
+        m.SetFloat("_Smoothness", 0.14f); // Crisp matte military BDU cotton weave
+        return m;
+    }
+
+    static Material MakeUndershirtMat(Material bodyMat, int kind)
+    {
+        var sh = Shader.Find("Universal Render Pipeline/Lit");
+        var m = new Material(sh ? sh : bodyMat.shader) { name = "HeroTacticalUndershirt" };
+        // Authentic matte tactical crew-neck undershirt (Reference Image 3: sand-tan on Desert, olive-drab on Woodland/Forest)
+        Color c = kind == SoldierUniform.Woodland || kind == SoldierUniform.Forest
+            ? new Color(0.27f, 0.30f, 0.21f, 1f)
+            : new Color(0.67f, 0.61f, 0.50f, 1f);
+        m.SetColor("_BaseColor", c);
+        m.SetFloat("_Metallic", 0f);
+        m.SetFloat("_Smoothness", 0.08f);
+        return m;
+    }
+
+    static void SyncPrecisionKit(SkinnedMeshRenderer body, Texture activeSheet, int kind, bool rolled)
+    {
+        if (!body || !body.transform.parent || body.name == "FP Arms") return;
+        LoadKit();
+        var parent = body.transform.parent;
+
+        // 1. 3D Folded Military BDU Shirt Collar + 3D Embroidered Libyan Flag Velcro Arm Patches
+        var oldCol = parent.Find("Collar");
+        if (oldCol && oldCol.gameObject.activeSelf) oldCol.gameObject.SetActive(false);
+        if (kitCollarPatch && kitCollarPatch.bindposes.Length == body.bones.Length)
+        {
+            var tr = parent.Find("HeroCollarAndPatch");
+            SkinnedMeshRenderer kr;
+            if (!tr)
+            {
+                var go = new GameObject("HeroCollarAndPatch") { layer = body.gameObject.layer };
+                go.transform.SetParent(parent, false);
+                go.transform.SetLocalPositionAndRotation(body.transform.localPosition, body.transform.localRotation);
+                go.transform.localScale = body.transform.localScale;
+                kr = go.AddComponent<SkinnedMeshRenderer>();
+                kr.sharedMesh = kitCollarPatch; kr.bones = body.bones; kr.rootBone = body.rootBone; kr.localBounds = body.localBounds;
+                kr.updateWhenOffscreen = body.updateWhenOffscreen;
+                go.AddComponent<KitFollow>().body = body;
+            }
+            else kr = tr.GetComponent<SkinnedMeshRenderer>();
+
+            if (kr)
+            {
+                var clothM = MakeClothMat(body.sharedMaterial, activeSheet);
+                var shirtM = MakeUndershirtMat(body.sharedMaterial, kind);
+                var fM = flagMat ? flagMat : clothM;
+                kr.sharedMaterials = kitCollarPatch.subMeshCount >= 3 ? new[] { clothM, fM, shirtM } : new[] { clothM, fM };
+                kr.shadowCastingMode = body.shadowCastingMode; kr.receiveShadows = body.receiveShadows;
+                kr.renderingLayerMask = body.renderingLayerMask;
+                kr.gameObject.layer = body.gameObject.layer;
+                kr.enabled = body.enabled && body.gameObject.activeInHierarchy;
+                if (!kr.GetComponent<KitFollow>()) kr.gameObject.AddComponent<KitFollow>().body = body;
+            }
+        }
+
+        // 2. 3D Tailored Buttoned Wrist Cuffs (shown ONLY on Long Sleeves, cleanly overlapping glove wrists)
+        if (kitLongCuffs && kitLongCuffs.bindposes.Length == body.bones.Length)
+        {
+            var tr = parent.Find("HeroLongCuffs");
+            SkinnedMeshRenderer cr;
+            if (!tr)
+            {
+                var go = new GameObject("HeroLongCuffs") { layer = body.gameObject.layer };
+                go.transform.SetParent(parent, false);
+                go.transform.SetLocalPositionAndRotation(body.transform.localPosition, body.transform.localRotation);
+                go.transform.localScale = body.transform.localScale;
+                cr = go.AddComponent<SkinnedMeshRenderer>();
+                cr.sharedMesh = kitLongCuffs; cr.bones = body.bones; cr.rootBone = body.rootBone; cr.localBounds = body.localBounds;
+                cr.updateWhenOffscreen = body.updateWhenOffscreen;
+                go.AddComponent<KitFollow>().body = body;
+            }
+            else cr = tr.GetComponent<SkinnedMeshRenderer>();
+
+            if (cr)
+            {
+                cr.sharedMaterial = MakeClothMat(body.sharedMaterial, activeSheet);
+                cr.shadowCastingMode = body.shadowCastingMode; cr.receiveShadows = body.receiveShadows;
+                cr.renderingLayerMask = body.renderingLayerMask;
+                cr.gameObject.layer = body.gameObject.layer;
+                var kf = cr.GetComponent<KitFollow>();
+                if (!kf) { kf = cr.gameObject.AddComponent<KitFollow>(); kf.body = body; }
+                kf.wantActive = !rolled;
+                cr.enabled = !rolled && body.enabled && body.gameObject.activeInHierarchy;
+            }
+        }
+    }
+
+    class KitFollow : MonoBehaviour
+    {
+        public SkinnedMeshRenderer body; public bool wantActive = true; SkinnedMeshRenderer me;
+        int bodyMuscle = -2, myMuscle = -2;
+        void LateUpdate()
+        {
+            if (!me) me = GetComponent<SkinnedMeshRenderer>();
+            if (!body) { Destroy(gameObject); return; }
+            bool on = wantActive && body.enabled && body.gameObject.activeInHierarchy;
+            if (me.enabled != on) me.enabled = on;
+            if (me.shadowCastingMode != body.shadowCastingMode) me.shadowCastingMode = body.shadowCastingMode;
+            if (me.forceRenderingOff != body.forceRenderingOff) me.forceRenderingOff = body.forceRenderingOff;
+            if (bodyMuscle == -2 && body.sharedMesh) bodyMuscle = body.sharedMesh.GetBlendShapeIndex("HeroMuscleArms");
+            if (myMuscle == -2 && me && me.sharedMesh) myMuscle = me.sharedMesh.GetBlendShapeIndex("HeroMuscleArms");
+            if (bodyMuscle >= 0 && myMuscle >= 0) me.SetBlendShapeWeight(myMuscle, body.GetBlendShapeWeight(bodyMuscle));
+        }
+    }
 
     static Texture Sheet(string name)
     {
@@ -49,23 +182,29 @@ public static class HeroOutfit
                     if (mats[0].HasProperty("_SkinMaskMode") && t)
                     {
                         var mk = Sheet(rolled ? "skinmask_rolled" : "skinmask_long");
-                        if (mk) { mats[0].SetFloat("_SkinMaskMode", 2); mats[0].SetTexture("_SkinMaskMap", mk); }
+                        if (mk) { mats[0].SetFloat("_SkinMaskMode", 2); mats[0].SetTexture("_SkinMaskMap", mk); if (mats[0].HasProperty("_ThroatMask")) mats[0].SetFloat("_ThroatMask", 1); }          // (green: the throat - Tools/hero_throat_mask.py)
                     }
                     // the sleeves down: the forearms' fold map is the cloth's, not the bare skin's (hero_outfits.py, normal_long)
                     if (mats[0].HasProperty("_BumpMap"))
                     {
                         if (!ownN) ownN = mats[0].GetTexture("_BumpMap");
                         if (!longN) longN = Sheet("normal_long");
-                        mats[0].SetTexture("_BumpMap", !rolled && longN ? longN : ownN);
+                        // (owner, 12 Dec 2026, "fix the seam": the body's own map, its throat flat - Tools/hero_throat_normal.py)
+                        if (!rolledN) rolledN = Sheet("normal_rolled");
+                        mats[0].SetTexture("_BumpMap", !rolled && longN ? longN : rolled && rolledN ? rolledN : ownN);
                     }
                     // the shine for the sleeves he wears: the forearms skin rolled, cloth down (HeroMeshy.Shine)
                     if (mats[0].HasProperty("_MetallicGlossMap") && mats[0].IsKeywordEnabled("_METALLICSPECGLOSSMAP"))
                     { var sh = Sheet(rolled ? "shine_rolled" : "shine_long"); if (sh) mats[0].SetTexture("_MetallicGlossMap", sh); }
                 }
                 r.materials = mats;
-                // the sleeves down are cloth, not paint (HeroMeshy.SleevesDown): the rolled cuff let down, the forearm in a sleeve
+                // the sleeves down are cloth, not paint (HeroMeshy.SleevesDown + tailored ripstop BDU cloth drape — ZERO skin-tight "بدي"!)
                 int bs = mesh.GetBlendShapeIndex("SleevesDown"); if (bs >= 0) r.SetBlendShapeWeight(bs, rolled ? 0f : 100f);
+                int bu = mesh.GetBlendShapeIndex("BDUUpperSleeve"); if (bu >= 0) r.SetBlendShapeWeight(bu, 100f);
+                int bf = mesh.GetBlendShapeIndex("BDULongForearm"); if (bf >= 0) r.SetBlendShapeWeight(bf, rolled ? 0f : 100f);
+                CharacterHeads.ApplyMuscleMass(r, CharacterHeads.Worn(root) ?? CharacterRoster.Current.head);
                 HeroShoulder.Attach(r);          // the cap turned on his own shoulder joint (HeroMeshy.ShoulderPivot)
+                SyncPrecisionKit(r, mats.Length > 0 ? mats[0].GetTexture("_BaseMap") : null, kind, rolled);
             }
             else
                 foreach (var m in r.materials)        // the first-person arms' gloves (HeroMeshy put them on the old body)

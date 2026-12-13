@@ -29,6 +29,11 @@ public class BodyGear : MonoBehaviour
     public const float SeatBelowHips = 0.24f, ButtAcross = 0.12f, MuzzleOut = 0.30f;
 
     WeaponController wc; TacticalMechanics tm; Transform chest, hips;
+    // Critically-damped secondary-motion inertia per weapon slot (organic chest-ride & metallic settle on slings)
+    readonly float[] slotPitch = new float[5], slotPitchV = new float[5];
+    readonly float[] slotRoll = new float[5], slotRollV = new float[5];
+    readonly float[] slotLift = new float[5], slotLiftV = new float[5];
+    Vector3 prevChestPos; bool hasPrevChest;
     public const bool BeltGrenades = false;
     public const float BeltUp = 0.045f, BeltHalfWidth = 0.172f, BeltHalfDepth = 0.128f, BeltNear = 32f, BeltFar = 62f;      // the belt line over the hip joint, his pelvis as an ellipse, the pouches' places round it from straight ahead
     Quaternion hipsRest = Quaternion.identity; float scale = 1f;
@@ -101,6 +106,11 @@ public class BodyGear : MonoBehaviour
     {
         if (!wc || !chest) return;
         var F = transform.forward; var R = transform.right; var U = transform.up;
+        float dt = Mathf.Clamp(Time.deltaTime, 1e-4f, 0.05f);
+        Vector3 chestVelW = hasPrevChest ? (chest.position - prevChestPos) / dt : Vector3.zero;
+        prevChestPos = chest.position; hasPrevChest = true;
+        float fwdSpeed = Vector3.Dot(chestVelW, F), sideSpeed = Vector3.Dot(chestVelW, R), upSpeed = Vector3.Dot(chestVelW, U);
+        var bSample = PlayerBodyPose.BreathSampleNow;
         int held = wc.HeldSlot;
         Stowed = 0;
 
@@ -116,6 +126,13 @@ public class BodyGear : MonoBehaviour
         foreach (int s in new[] { 4, 0, 1, 3 })           // the machine gun first, then the second weapon
         {
             var g = wc.GunFor(s); Where[s] = NotOn; if (!g) continue;
+            // STRICT SELECTED-WEAPON RULE: NEVER show an unselected weapon on the fighter's torso or back!
+            if (!HeroRoster.Unrestricted && !HeroRoster.Carries(WeaponOf(s)))
+            {
+                Back(g);
+                if (g.gameObject.activeSelf) g.gameObject.SetActive(false);
+                continue;
+            }
             bool inHand = s == held, slungNade = s == wc.SlungForNade;
             if (inHand && wc.RifleSlung) continue;          // swimming: on his back on the sling (WeaponController.Sling)
             // the grenade in his hands: the gun he let go of hangs on its sling across his chest, where his hands can find it
@@ -130,8 +147,11 @@ public class BodyGear : MonoBehaviour
             {
                 // hanging on the two-point sling across his chest, muzzle down to his left (for a grenade throw: at 45 deg, the
                 // muzzle well down and to the side, out of the throwing arm's way)
+                StepGearSpring(s, dt, 0.85f, bSample.gearLagPitch * 0.95f - fwdSpeed * 0.8f, bSample.gearLagRoll * 1.1f - sideSpeed * 0.9f, bSample.gearLagLift * 0.85f - upSpeed * 0.004f);
                 var along = slungNade ? (-U * 0.7f - R * 0.68f + F * 0.12f).normalized : (-U * 0.78f - R * 0.5f + F * 0.18f).normalized;
-                Lay(g, k, chest.position + F * (0.17f + thick) - U * 0.2f + R * 0.02f, along);
+                var swayQ = Quaternion.AngleAxis(slotPitch[s], R) * Quaternion.AngleAxis(slotRoll[s], F);
+                along = (swayQ * along).normalized;
+                Lay(g, k, chest.position + F * (0.17f + thick) - U * (0.2f - slotLift[s]) + R * (0.02f + slotRoll[s] * 0.002f), along);
                 Where[s] = Hung;
             }
             else
@@ -154,10 +174,18 @@ public class BodyGear : MonoBehaviour
                     var sp = chest.position - hips.position; sp -= R * Vector3.Dot(sp, R);          // (a sway to the side does not tip it)
                     if (sp.sqrMagnitude > 1e-4f && Vector3.Dot(sp.normalized, U) > 0.3f) { Us = sp.normalized; Fs = Vector3.Cross(R, Us).normalized; }
                 }
+                // Heavy steel weapons (PKM/M249/RPG) settle with slightly slower, weightier damped inertia on their sling
+                float massFactor = (s == 4 || s == 3) ? 1.25f : 0.90f;
+                float tgtPitch = Mathf.Clamp(bSample.gearLagPitch * 0.70f * massFactor + fwdSpeed * 0.18f, -1.35f, 1.35f);
+                float tgtRoll  = Mathf.Clamp(bSample.gearLagRoll * 0.85f * massFactor - sideSpeed * 0.45f, -1.6f, 1.6f);
+                float tgtLift  = Mathf.Clamp(bSample.gearLagLift * 0.75f - upSpeed * 0.0022f, -0.006f, 0.006f);
+                StepGearSpring(s, dt, massFactor, tgtPitch, tgtRoll, tgtLift);
                 var along = Us * Mathf.Sqrt(1 - sin * sin) + R * (side * sin);
+                // Tangential micro-sway strictly along the back plane (zero forward penetration into torso!)
+                along = (Quaternion.AngleAxis(slotRoll[s], Fs) * Quaternion.AngleAxis(Mathf.Max(0f, slotPitch[s]) * 0.45f, R) * along).normalized;
                 Vector3 back = chest.position - Fs * (0.16f + backOut + thick + n * 0.075f);
                 float seat = hips ? Vector3.Dot(chest.position - hips.position, Us) + SeatBelowHips : 0.12f + len * 0.5f * along.y;
-                Vector3 butt = back - Us * seat - R * (side * ButtAcross);
+                Vector3 butt = back - Us * (seat - slotLift[s]) - R * (side * ButtAcross - slotRoll[s] * 0.0018f);
                 Lay(g, k, butt + along * (len * 0.5f), along);
                 Where[s] = si % 2 == 0 ? BackFirst : BackSecond;
                 n++;
@@ -258,6 +286,19 @@ public class BodyGear : MonoBehaviour
         sb.Append(One("holster", holster)); sb.Append(One("sheath", sheath)); if (nades.Count > 0) sb.Append(One("nade0", nades[0]));
         sb.Append($"nades shown {nades.FindAll(n => n && n.gameObject.activeSelf).Count}, carried {(tm ? tm.CarriedLeft : -1)}");
         return sb.ToString();
+    }
+
+    void StepGearSpring(int s, float dt, float massFactor, float tgtPitch, float tgtRoll, float tgtLift)
+    {
+        if (s < 0 || s >= 5) return;
+        float omega = 9.5f / Mathf.Max(0.6f, massFactor);
+        float damp = 2f * omega * 0.88f; // lightly underdamped for realistic steel-on-webbing feel
+        slotPitchV[s] += ((tgtPitch - slotPitch[s]) * omega * omega - slotPitchV[s] * damp) * dt;
+        slotPitch[s]  += slotPitchV[s] * dt;
+        slotRollV[s]  += ((tgtRoll - slotRoll[s]) * omega * omega - slotRollV[s] * damp) * dt;
+        slotRoll[s]   += slotRollV[s] * dt;
+        slotLiftV[s]  += ((tgtLift - slotLift[s]) * omega * omega - slotLiftV[s] * damp) * dt;
+        slotLift[s]   += slotLiftV[s] * dt;
     }
 
     Home Keep(Transform g)

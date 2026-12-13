@@ -15,6 +15,22 @@ public class SeatedCrew : Damageable
     public bool Friendly { get; private set; }
     public System.Action<SeatedCrew> onDeath;
     public float headYaw;                         // turns his head (the gunner looking round, lost, when the driver is hit)
+    public float headPitch;                       // his head down (+) / up (-), degrees: the gunner's follows his barrels
+    public Vector3? look;                         // a place his head turns to (a noise, the man he has seen); null: where headYaw says
+    public float steer;                           // the driver: the wheel turned under his hands, degrees (+ to the right)
+    public float sway;                            // the driver: thrown forward braking (+), back pulling away (-), degrees
+    public bool working;                          // the gunner: at the feed with his left hand, changing the belt
+    public Transform feed, sight;                 // where that hand goes; the gun's sight (his eye is brought behind it)
+    public System.Action<SeatedCrew> onWound;      // he is hit (and may live): the crew know they are in a fight
+    float kick, work, seed, sink; int posed; SeatRig.Rest rest;
+    /// <summary>How far the driver is let down into his seat so that his head is under the roof (m).</summary>
+    public float Sink => sink;
+    /// <summary>A round goes off under his hands: his shoulders and chest take it.</summary>
+    public void Kick() { kick = 1f; }
+    /// <summary>His eyes, and the way his head is turned (the crew's watch: Technical).</summary>
+    public Vector3 EyePos => head ? head.position + (seat ? seat.up : Vector3.up) * 0.08f : transform.position + Vector3.up * 0.75f;
+    public Vector3 LookDir { get; private set; } = Vector3.forward;
+    public Animator Body => anim;
     Transform seat, hL, hR, fL, fR;
     Animator anim; Transform hips, spine, chest, head, uaL, faL, haL, uaR, faR, haR, ulL, llL, ftL, ulR, llR, ftR;
     bool collidersMade, slumped; float lean; Transform headBox;
@@ -69,6 +85,7 @@ public class SeatedCrew : Damageable
     public static SeatedCrew Mate(GameObject mate, Transform seat, Transform handL, Transform handR, Transform footL, Transform footR)
     {
         var s = mate.AddComponent<SeatedCrew>(); s.health = 1e6f; s.fallsOver = false; s.Friendly = true;
+        var ai = mate.GetComponent<SquadMateAI>(); if (ai) ai.AtWheel = true;
         mate.transform.SetParent(seat, false); mate.transform.localPosition = Vector3.zero; mate.transform.localRotation = Quaternion.identity;
         s.seat = seat; s.hL = handL; s.hR = handR; s.fL = footL; s.fR = footR; s.Driver = true; s.Init();
         return s;
@@ -80,7 +97,12 @@ public class SeatedCrew : Damageable
         if (anim)
         {
             anim.cullingMode = AnimatorCullingMode.AlwaysAnimate; anim.applyRootMotion = false;
-            if (HasParam(CrouchP)) anim.SetBool(CrouchP, true);
+            // He sat on the crouch clip: its curled back and neck stayed under the seat pose (only his hips-to-chest
+            // line was straightened), so the gunner lay asleep over the breech and the driver hung his head. Now his
+            // back, neck, head and shoulders are set from the bind pose each frame (SeatRig.Rest), on the plain idle;
+            // the crouch stays only for a body whose bind pose cannot be read.
+            rest = SeatRig.Rest.Of(anim); seed = Random.Range(0f, 14f);
+            if (HasParam(CrouchP)) anim.SetBool(CrouchP, rest == null);
             if (HasParam(RaiseP)) anim.SetFloat(RaiseP, 0f);
             if (HasParam(VelX)) anim.SetFloat(VelX, 0); if (HasParam(VelZ)) anim.SetFloat(VelZ, 0);
             hips = anim.GetBoneTransform(HumanBodyBones.Hips); spine = anim.GetBoneTransform(HumanBodyBones.Spine); chest = anim.GetBoneTransform(HumanBodyBones.Chest) ?? spine; head = anim.GetBoneTransform(HumanBodyBones.Head);
@@ -125,7 +147,7 @@ public class SeatedCrew : Damageable
         if (headshot) { damage = Mathf.Max(damage, health + 1f); Headshots++; }
         lean = Mathf.Min(1f, lean + 0.6f);             // knocked back by it
         base.Hit(damage, point, dir);
-        if (health <= 0) Die();
+        if (health <= 0) Die(); else onWound?.Invoke(this);
     }
 
     public void Die()
@@ -202,16 +224,49 @@ public class SeatedCrew : Damageable
             // the last pose stays; the body goes: forward over the wheel, or over against the gun
             slumped = true; anim.enabled = false;
             var right = seat.right; var fwd = seat.forward;
-            if (spine) spine.rotation = Quaternion.AngleAxis(Driver ? 24f : 18f, right) * Quaternion.AngleAxis(Driver ? 0 : -22f, fwd) * spine.rotation;
-            if (chest && chest != spine) chest.rotation = Quaternion.AngleAxis(14f, right) * chest.rotation;
+            // (from the upright seat he now keeps alive: further over than it was from the old hunch)
+            if (spine) spine.rotation = Quaternion.AngleAxis(Driver ? 30f : 26f, right) * Quaternion.AngleAxis(Driver ? 0 : -22f, fwd) * spine.rotation;
+            if (chest && chest != spine) chest.rotation = Quaternion.AngleAxis(18f, right) * chest.rotation;
             if (head) head.rotation = Quaternion.AngleAxis(38f, right) * Quaternion.AngleAxis(Driver ? 18f : -25f, fwd) * head.rotation;
             foreach (var (a, b) in new[] { (uaL, faL), (uaR, faR) })
                 if (a) a.rotation = Quaternion.AngleAxis(25f, right) * a.rotation;
             return;
         }
-        lean = Mathf.MoveTowards(lean, 0f, Time.deltaTime * 2.5f);
-        SeatRig.Pose(seat, hL, hR, fL, fR, Driver, lean, headYaw, hips, spine, chest, head, uaL, faL, haL, uaR, faR, haR, ulL, llL, ftL, ulR, llR, ftR);
+        float dt = Time.deltaTime;
+        lean = Mathf.MoveTowards(lean, 0f, dt * 2.5f); kick = Mathf.MoveTowards(kick, 0f, dt * 9f); work = Mathf.MoveTowards(work, working ? 1f : 0f, dt * 2.2f);
+        if (rest != null)
+        {
+            var how = new SeatRig.How { driver = Driver, lean = lean, headYaw = headYaw, headPitch = headPitch, look = look, steer = steer, sway = sway, kick = kick, work = work,
+                                        feed = feed ? feed.position : (Vector3?)null, sight = sight ? sight.position : (Vector3?)null, sink = sink, breathSeed = seed, exertion = Friendly ? 0f : 0.15f };
+            LookDir = SeatRig.Pose(rest, seat, hL, hR, fL, fR, how, uaL, faL, haL, uaR, faR, haR, ulL, llL, ftL, ulR, llR, ftR);
+            // Sat up straight, the driver's head came through the cab roof (hunched, it had been under it): once he is
+            // posed the roof over his head is measured, and he is let down into the seat by what his skull needs
+            // (measured on his third frame and again a little later: on the frame the truck is built its colliders are
+            // not yet where it stands, and the first measure met the wrong thing or nothing - 2 cm in one truck, 25 in the other)
+            if (Driver && head && ++posed <= 45 && (posed == 3 || posed == 20 || posed == 45)) sink = HeadRoom();
+        }
+        else
+        {
+            SeatRig.Pose(seat, hL, hR, fL, fR, Driver, lean, headYaw, hips, spine, chest, head, uaL, faL, haL, uaR, faR, haR, ulL, llL, ftL, ulR, llR, ftR);
+            LookDir = Quaternion.AngleAxis(headYaw, seat.up) * seat.forward;
+        }
         if (!collidersMade && !Friendly) MakeColliders();
+    }
+
+    // The roof over the joint of his head (the top of his skull is 19 cm above it, and 3 cm to spare): how much is
+    // missing. Looked for both ways - up from his head to the roof's underside, and down from a metre above it to the
+    // lowest thing over the joint (a low coupe's roof is below the top of his skull: a ray upward starts beyond it).
+    float HeadRoom()
+    {
+        Physics.SyncTransforms();
+        var up = seat.up; var at = head.position + up * sink; float roof = 9f;        // (where his head would be, not let down)
+        bool back = Physics.queriesHitBackfaces; Physics.queriesHitBackfaces = true;
+        foreach (var h in Physics.RaycastAll(at - up * 0.04f, up, 0.7f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            if (!h.collider.transform.IsChildOf(transform) && !NoClip.IsMan(h.collider)) roof = Mathf.Min(roof, h.distance - 0.04f);
+        Physics.queriesHitBackfaces = back;
+        foreach (var h in Physics.RaycastAll(at + up * 1.0f, -up, 1.05f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            if (!h.collider.transform.IsChildOf(transform) && !NoClip.IsMan(h.collider)) roof = Mathf.Min(roof, 1.0f - h.distance);
+        return roof > 8f ? 0f : Mathf.Clamp(0.22f - roof, 0f, 0.30f);
     }
 
     internal static void TwoBone(Transform a, Transform b, Transform c, Vector3 target, Vector3 pole)
@@ -236,6 +291,181 @@ public class SeatedCrew : Damageable
 // (SeatedCrew) and you in the cinematic of taking a truck (on the gunner's seat behind the gun) are put in it alike.
 public static class SeatRig
 {
+    /// <summary>A body's back, neck, head and shoulders as they are in its bind pose (the T-pose its skin was made in),
+    /// each in the body's own frame there - up his spine, forward out of his chest. With it a bone can be SET, whatever
+    /// the clip playing has done to it: "upright, leaning this much, looking that way" is the frame times the bone's
+    /// rest. Null where the skin's bind pose cannot be read (then the seat falls back on bending the clip's pose).</summary>
+    public class Rest
+    {
+        public Transform hips, spine, chest, upper, neck, head, shL, shR, haL, haR;
+        public Quaternion rHips, rSpine, rChest, rUpper, rNeck, rHead, rShL, rShR, rHaL, rHaR;
+        public Transform[] fgL, fgR; public Quaternion[] rFgL, rFgR;       // the four fingers of each hand, three joints each (index first)
+
+        public static Rest Of(Animator a)
+        {
+            if (!a || !a.isHuman) return null;
+            Transform B(HumanBodyBones b) => a.GetBoneTransform(b);
+            var r = new Rest { hips = B(HumanBodyBones.Hips), spine = B(HumanBodyBones.Spine), chest = B(HumanBodyBones.Chest), upper = B(HumanBodyBones.UpperChest),
+                               neck = B(HumanBodyBones.Neck), head = B(HumanBodyBones.Head), shL = B(HumanBodyBones.LeftShoulder), shR = B(HumanBodyBones.RightShoulder) };
+            Transform uaL = B(HumanBodyBones.LeftUpperArm), uaR = B(HumanBodyBones.RightUpperArm);
+            if (!r.hips || !r.spine || !r.head || !uaL || !uaR) return null;
+            if (r.chest == r.spine) r.chest = null; if (r.upper == r.chest) r.upper = null;
+            // the skin that carries these bones, and where each stood when it was bound
+            foreach (var smr in a.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                var mesh = smr.sharedMesh; var bones = smr.bones; if (!mesh || bones == null) continue;
+                var bp = mesh.bindposes; if (bp.Length != bones.Length || bp.Length == 0) continue;
+                var l2w = smr.transform.localToWorldMatrix;
+                bool Bind(Transform t, out Vector3 pos, out Quaternion rot)
+                {
+                    pos = default; rot = Quaternion.identity; if (!t) return false;
+                    int i = System.Array.IndexOf(bones, t); if (i < 0) return false;
+                    var m = l2w * bp[i].inverse; pos = m.GetColumn(3); rot = Quaternion.LookRotation(m.GetColumn(2), m.GetColumn(1)); return true;
+                }
+                if (!Bind(r.hips, out var pH, out var qH) || !Bind(r.spine, out _, out var qS) || !Bind(r.head, out var pHd, out var qHd) || !Bind(uaL, out var pL, out _) || !Bind(uaR, out var pR, out _)) continue;
+                var up = (pHd - pH).normalized; var right = Vector3.ProjectOnPlane(pR - pL, up).normalized; var fwd = Vector3.Cross(right, up);
+                if (up.sqrMagnitude < 0.5f || right.sqrMagnitude < 0.5f) continue;
+                var inv = Quaternion.Inverse(Quaternion.LookRotation(fwd, up));
+                r.rHips = inv * qH; r.rSpine = inv * qS; r.rHead = inv * qHd;
+                if (Bind(r.chest, out _, out var q)) r.rChest = inv * q; else r.chest = null;
+                if (Bind(r.upper, out _, out q)) r.rUpper = inv * q; else r.upper = null;
+                if (Bind(r.neck, out _, out q)) r.rNeck = inv * q; else r.neck = null;
+                if (Bind(r.shL, out _, out q)) r.rShL = inv * q; else r.shL = null;
+                if (Bind(r.shR, out _, out q)) r.rShR = inv * q; else r.shR = null;
+                // his hands and fingers, to close them on a steering wheel
+                r.haL = B(HumanBodyBones.LeftHand); r.haR = B(HumanBodyBones.RightHand);
+                if (Bind(r.haL, out _, out q)) r.rHaL = inv * q; else r.haL = null;
+                if (Bind(r.haR, out _, out q)) r.rHaR = inv * q; else r.haR = null;
+                r.fgL = new Transform[12]; r.fgR = new Transform[12]; r.rFgL = new Quaternion[12]; r.rFgR = new Quaternion[12];
+                for (int i = 0; i < 12; i++)
+                {
+                    var fl = B((HumanBodyBones)((int)HumanBodyBones.LeftIndexProximal + i)); var fr = B((HumanBodyBones)((int)HumanBodyBones.RightIndexProximal + i));
+                    if (Bind(fl, out _, out q)) { r.fgL[i] = fl; r.rFgL[i] = inv * q; }
+                    if (Bind(fr, out _, out q)) { r.fgR[i] = fr; r.rFgR[i] = inv * q; }
+                }
+                return r;
+            }
+            return null;
+        }
+    }
+
+    /// <summary>How he sits this frame.</summary>
+    public struct How
+    {
+        public bool driver; public float lean, headYaw, headPitch, steer, sway, kick, work, sink, breathSeed, exertion;
+        public Vector3? look, feed, sight;
+    }
+
+    // The seated man, set bone by bone (see Rest):
+    //   the driver   back against his seat, 5 degrees off the upright; chest, neck and head level, his eyes in the
+    //                middle of the glass; hands at nine and three, going round with the wheel; knees low in front of
+    //                the seat, feet on the pedals; thrown a little forward braking, back pulling away
+    //   the gunner   upright and into his sight: 4-8 degrees forward, as far as brings his eye behind it; chest open,
+    //                head up and along his barrels (it goes up and down with them); knees apart either side of the
+    //                mount, feet on the rests; his shoulders take each round; one hand to the feed for a new belt
+    // Both breathe (TacticalBreath) and look about them. Returns the way his head is turned.
+    public static Vector3 Pose(Rest r, Transform seat, Transform hL, Transform hR, Transform fL, Transform fR, in How h,
+        Transform uaL, Transform faL, Transform haL, Transform uaR, Transform faR, Transform haR,
+        Transform ulL, Transform llL, Transform ftL, Transform ulR, Transform llR, Transform ftR)
+    {
+        Vector3 up = seat.up, fwd = seat.forward, right = seat.right;
+        var basis = Quaternion.LookRotation(fwd, up);
+        Quaternion F(float pitch, float yaw = 0f, float roll = 0f) => Quaternion.AngleAxis(yaw, up) * Quaternion.AngleAxis(pitch, right) * Quaternion.AngleAxis(roll, fwd) * basis;
+        // (a roof too low for him: down into the seat by up to 20 cm, and for the rest he lies back in it, as a man does in a low car)
+        var hipAt = seat.position + up * (0.10f - Mathf.Min(h.sink, 0.20f)) - fwd * 0.02f;
+        // his back: off the upright by so much (forward is +)
+        float lean = h.driver ? -5f - Mathf.Max(0f, h.sink - 0.20f) * 220f : 8.5f, roll = 0f;                 // (the chest; from his hips to his head it comes to 4-6 degrees)
+        if (!h.driver && h.sight.HasValue)
+        {
+            // as far forward (and to the side) as brings his eye behind the sight - within what a man sits like
+            var to = seat.InverseTransformDirection(h.sight.Value - (hipAt + up * 0.52f)); to.y = Mathf.Max(0.15f, to.y + 0.52f);
+            lean = Mathf.Clamp(Mathf.Atan2(to.z, to.y) * Mathf.Rad2Deg, 7.5f, 10f); roll = Mathf.Clamp(-Mathf.Atan2(to.x, to.y) * Mathf.Rad2Deg, -5f, 5f);
+        }
+        lean += -h.lean * 20f + h.sway - h.kick * 2.2f + h.work * 7f;
+        float pelvis = h.driver ? -9f : 0f;                      // the driver's pelvis is rolled back in his seat; the gunner sits up on his
+        r.hips.rotation = F(pelvis) * r.rHips; r.hips.position = hipAt;
+        r.spine.rotation = F(Mathf.Lerp(pelvis, lean, 0.6f), 0f, roll * 0.5f) * r.rSpine;
+        if (r.chest) r.chest.rotation = F(lean, 0f, roll) * r.rChest;
+        if (r.upper) r.upper.rotation = F(lean - h.kick * 1.5f, 0f, roll) * r.rUpper;
+        float top = lean - h.kick * 1.5f;
+        if (r.shL) r.shL.rotation = F(top, 0f, roll - h.kick * 2f) * r.rShL;
+        if (r.shR) r.shR.rotation = F(top, 0f, roll + h.kick * 2f) * r.rShR;
+        // his head: level, looking where he is told (a place, or so far round), the neck taking part of it
+        float yaw = h.headYaw, pitch = h.headPitch;
+        Vector3? look = h.work > 0.5f && h.feed.HasValue ? h.feed : h.look;
+        if (look.HasValue)
+        {
+            var l = seat.InverseTransformDirection((look.Value - r.head.position).normalized);
+            yaw = Mathf.Atan2(l.x, l.z) * Mathf.Rad2Deg; pitch = -Mathf.Asin(Mathf.Clamp(l.y, -1f, 1f)) * Mathf.Rad2Deg;
+        }
+        yaw = Mathf.Clamp(yaw, -85f, 85f); pitch = Mathf.Clamp(pitch, -32f, 38f);
+        if (r.neck) r.neck.rotation = F(top * (h.driver ? 0.4f : 0.8f) + pitch * 0.4f, yaw * 0.4f) * r.rNeck;      // the gunner's neck goes forward with his chest, to the sight
+        r.head.rotation = F(pitch, yaw) * r.rHead;
+        var dir = Quaternion.AngleAxis(yaw, up) * Quaternion.AngleAxis(pitch, right) * fwd;
+        // alive: the chest, the shoulders, the small movements of a man on watch
+        var b = TacticalBreath.Evaluate(Time.time, h.breathSeed, h.exertion, look.HasValue ? 0.25f : 1f);
+        TacticalBreath.ApplyToUpperBody(seat, r.spine, r.chest, r.upper, r.shL, r.shR, r.neck, r.head, b, 1f, 1f);
+        // legs: the knees in front of the seat (the gunner's apart, the mount between them), feet on the pedals / rests
+        var knee = h.driver ? fwd * 0.92f + up * 0.14f : fwd * 0.95f + up * 0.18f; float apart = h.driver ? 0.10f : 0.22f;
+        if (fL && ulL) SeatedCrew.TwoBone(ulL, llL, ftL, fL.position, knee - right * apart);
+        if (fR && ulR) SeatedCrew.TwoBone(ulR, llR, ftR, fR.position, knee + right * apart);
+        // arms: the driver's hands go round with the wheel; the gunner's left leaves its handwheel for the feed
+        Vector3? tL = hL ? hL.position : (Vector3?)null, tR = hR ? hR.position : (Vector3?)null;
+        bool wheel = h.driver && tL.HasValue && tR.HasValue; var turn = Quaternion.identity; var axis = (-fwd * 0.866f + up * 0.5f).normalized;      // the wheel's face is to his chest
+        if (wheel)
+        {
+            var c = (tL.Value + tR.Value) * 0.5f;
+            turn = Quaternion.AngleAxis(Mathf.Clamp(h.steer, -65f, 65f), axis);
+            tL = c + turn * (tL.Value - c); tR = c + turn * (tR.Value - c);
+            // his wrists a hand's depth this side of the rim and just outside it: the fingers go round it (Grip, below)
+            if (r.haL && r.haR) { tL += axis * 0.07f - turn * right * 0.025f; tR += axis * 0.07f + turn * right * 0.025f; }
+        }
+        if (!h.driver && h.work > 0.01f && h.feed.HasValue && tL.HasValue) tL = Vector3.Lerp(tL.Value, h.feed.Value, Mathf.SmoothStep(0f, 1f, h.work));
+        if (tL.HasValue && uaL) SeatedCrew.TwoBone(uaL, faL, haL, tL.Value, -up - right * 0.6f);
+        if (tR.HasValue && uaR) SeatedCrew.TwoBone(uaR, faR, haR, tR.Value, -up + right * 0.6f);
+        if (wheel && r.haL && r.haR)
+        {
+            Grip(r.haL, r.rHaL, r.fgL, r.rFgL, basis, turn, -axis, right, up, -1f);
+            Grip(r.haR, r.rHaR, r.fgR, r.rFgR, basis, turn, -axis, right, up, 1f);
+        }
+        return dir;
+    }
+
+    // A hand closed on the rim of the wheel at nine / three: set from the bind pose (there his fingers point out to
+    // his side, palm down) - the fingers through the wheel past the rim, the palm to the wheel's centre, the thumb up
+    // the rim, and the four fingers curled round it. The clip's hand (open, palm up, holding a rifle that is not
+    // there) is not used.
+    static readonly float[] Curl = { 48f, 112f, 150f };
+    static void Grip(Transform hand, Quaternion rHand, Transform[] fg, Quaternion[] rFg, Quaternion basis, Quaternion turn, Vector3 through, Vector3 right, Vector3 up, float side)
+    {
+        Vector3 fs = right * side, ns = -up;
+        var qw = Quaternion.LookRotation(turn * through, turn * (-right * side)) * Quaternion.Inverse(Quaternion.LookRotation(fs, ns));
+        hand.rotation = qw * (basis * rHand);
+        var flex = qw * Vector3.Cross(fs, ns);
+        for (int i = 0; i < fg.Length; i++) if (fg[i]) fg[i].rotation = Quaternion.AngleAxis(Curl[i % 3], flex) * qw * (basis * rFg[i]);
+    }
+
+    /// <summary>How he holds himself, for the probes: the line from his hips to his head off the upright (degrees,
+    /// forward +; zero in the bind pose), his head over his hips (cm forward), the line of his neck off the upright
+    /// (about 20 degrees in a level head on this skeleton), his higher knee above his hip joints (cm).</summary>
+    public static string Posture(Animator a, Transform seat, out float backDeg, out float headDrop, out float kneeUp)
+    {
+        backDeg = headDrop = kneeUp = 0;
+        if (!a || !seat) return "no body";
+        Transform B(HumanBodyBones b) => a.GetBoneTransform(b);
+        Transform hips = B(HumanBodyBones.Hips), neck = B(HumanBodyBones.Neck) ?? B(HumanBodyBones.Head), head = B(HumanBodyBones.Head), kL = B(HumanBodyBones.LeftLowerLeg), kR = B(HumanBodyBones.RightLowerLeg);
+        if (!hips || !head) return "no body";
+        var back = seat.InverseTransformDirection(head.position - hips.position);
+        backDeg = Mathf.Atan2(back.z, back.y) * Mathf.Rad2Deg;
+        // the head's own up: from the neck to the crown is not a bone, so by the line from the neck joint to the head joint
+        var hd = seat.InverseTransformDirection(head.position - neck.position);
+        headDrop = neck != head ? Mathf.Atan2(hd.z, hd.y) * Mathf.Rad2Deg : 0f;
+        float ky = Mathf.Max(kL ? seat.InverseTransformPoint(kL.position).y : -9f, kR ? seat.InverseTransformPoint(kR.position).y : -9f) - seat.InverseTransformPoint(hips.position).y;
+        kneeUp = ky * 100f;
+        float fwdCm = seat.InverseTransformPoint(head.position).z * 100f - seat.InverseTransformPoint(hips.position).z * 100f;
+        return $"hips to head {backDeg:F1} deg off the upright, head {fwdCm:F0} cm forward of his hips, neck line {headDrop:F0} deg forward, knees {kneeUp:F0} cm above his hips";
+    }
+
     public static void Pose(Transform seat, Transform hL, Transform hR, Transform fL, Transform fR, bool driver, float lean, float headYaw,
         Transform hips, Transform spine, Transform chest, Transform head, Transform uaL, Transform faL, Transform haL, Transform uaR, Transform faR, Transform haR,
         Transform ulL, Transform llL, Transform ftL, Transform ulR, Transform llR, Transform ftR)

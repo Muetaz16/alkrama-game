@@ -279,7 +279,7 @@ public class TacticalMechanics : MonoBehaviour
             var lightGo = new GameObject("FlashBurst"); lightGo.transform.position = pos + Vector3.up * 0.4f;
             var lt = lightGo.AddComponent<Light>(); lt.type = LightType.Point; lt.color = new Color(1f, 0.98f, 0.92f); lt.range = 24f; lt.intensity = Rp.Light(28000f, 40f);
             CombatFx.Explosion(pos);
-            CombatAudio.Explosion(pos);
+            CombatAudio.Blast(pos, BlastKind.Grenade, false);   // a flashbang: the bang, no casing to fly
             CombatFx.Shake(0.45f, 0.32f);
             for (int i = EnemyAI.All.Count - 1; i >= 0; i--)
             {

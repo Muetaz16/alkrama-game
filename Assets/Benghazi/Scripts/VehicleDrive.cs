@@ -26,9 +26,30 @@ public static class VehicleDrive
         }
         if (!player) player = Object.FindFirstObjectByType<PlayerController>();
         if (player && player.enabled && In(player.transform)) return true;
-        foreach (var m in SquadManager.Mates) if (m && In(m.transform)) return true;
-        foreach (var m in SquadManager.Troopers) if (m && In(m.transform)) return true;
+        foreach (var m in SquadManager.Mates) if (m && In(m.transform)) { Yield(t, m.transform, halfWidth, reverse); return true; }
+        foreach (var m in SquadManager.Troopers) if (m && In(m.transform)) { Yield(t, m.transform, halfWidth, reverse); return true; }
         return false;
+    }
+
+    // (13 Dec 2026, defect 246: the squad followed the gunner and stood in front of the truck their own mate was driving -
+    //  it braked for them 139 frames and moved 2 m in 8 s. A man of ours a friendly vehicle brakes for steps off its path,
+    //  to the nearer side, 2.6 m clear of its flank, for a second and a half: SquadMateAI asks YieldFor every frame)
+    static readonly System.Collections.Generic.Dictionary<Transform, (float until, Vector3 to)> yields = new System.Collections.Generic.Dictionary<Transform, (float, Vector3)>();
+    public static int Yields;
+    static void Yield(Transform t, Transform m, float halfWidth, bool reverse)
+    {
+        if (yields.TryGetValue(m, out var y) && Time.time < y.until) return;
+        var l = t.InverseTransformPoint(m.position); float sx = l.x >= 0f ? 1f : -1f;
+        var to = t.TransformPoint(new Vector3(sx * (halfWidth + 2.6f), 0f, l.z + (reverse ? 1f : -1f)));
+        if (UnityEngine.AI.NavMesh.SamplePosition(to, out var hit, 2.5f, UnityEngine.AI.NavMesh.AllAreas)) to = hit.position;
+        yields[m] = (Time.time + 1.6f, to); Yields++;
+    }
+    public static bool YieldFor(Transform m, out Vector3 to)
+    {
+        to = default;
+        if (!yields.TryGetValue(m, out var y)) return false;
+        if (Time.time >= y.until) { yields.Remove(m); return false; }
+        to = y.to; return true;
     }
 
     /// <summary>Straight to 'to' through the low wall at up to 'top' m/s; 'abort' stops it where it is.</summary>

@@ -27,6 +27,7 @@ public class WeaponDef : ScriptableObject
     public int bindingKey;                              // the machine gun's kind, the rifle's number, the grenade's kind
     public bool camo, fullCoat, optics, muzzle;         // what it can take
     public bool side;                                   // a clamp on its barrel for a laser or a light (GunRifleKit)
+    public bool stocks;                                 // its stock can be changed: the rifles of the AK arsenal (GunFactoryAk)
     public float weightKg;                              // with its ammunition, as carried
     public string modelResource;                        // a weapon with no builder in the code: its prefab under Resources
     [Tooltip("Where its picture is cut for the modification view, as fractions of its length from the butt: the stock's end, the fore-end's start, the muzzle device's start (0: the defaults)")]

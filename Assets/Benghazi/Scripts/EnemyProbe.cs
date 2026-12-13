@@ -127,6 +127,26 @@ public class EnemyProbe : MonoBehaviour
         yield return new WaitForSeconds(1.2f);
         yield return Frame(centre - fw * 5.0f + rt * 1.5f + Vector3.up * 1.1f, centre + Vector3.up * 0.7f, "enemy_A_crouch.png", 50f);
         yield return Frame(centre + rt * 5.5f + Vector3.up * 1.0f, centre + Vector3.up * 0.7f, "enemy_A_crouch_side.png", 50f);
+        // the launcher man: the tube across his back; then on his right shoulder for the shot, his left hand under it
+        {
+            foreach (var x in men) x.probeCrouch = false;
+            var e = men[0]; EnemyThreats.ProbeRpg(e); yield return new WaitForSeconds(0.8f);
+            var ef = e.transform.forward; var er = e.transform.right; var ep = e.transform.position; var a = e.GetComponentInChildren<Animator>();
+            yield return Frame(ep - ef * 2.1f + er * 0.9f + Vector3.up * 1.5f, ep + Vector3.up * 1.2f, "enemy_R_tube_on_back.png", 40f);
+            e.ShoulderRocket(5f); yield return new WaitForSeconds(0.9f);
+            if (e.tube)
+            {
+                var sh = a.GetBoneTransform(HumanBodyBones.RightUpperArm); var lh = a.GetBoneTransform(HumanBodyBones.LeftHand);
+                float onSh = Vector3.Distance(e.tube.position + e.tube.rotation * RpgModel.Shoulder, sh.position + Vector3.up * 0.075f) * 100f;
+                float grip2 = Vector3.Distance(lh.position, e.tube.position + e.tube.rotation * RpgModel.GripL) * 100f;
+                float off = Vector3.Angle(e.tube.forward, eye - e.tube.position);
+                L($"R the launcher for the shot: its shoulder rest {onSh:F1} cm from his right shoulder, his left hand {grip2:F1} cm from its grip, the tube {off:F0} deg off the man it is fired at - {P(onSh < 3f && grip2 < 6f && off < 12f)}");
+            }
+            else L("R the launcher: no tube on him - FAIL");
+            yield return Frame(ep + ef * 2.0f + er * 1.3f + Vector3.up * 1.5f, ep + Vector3.up * 1.3f, "enemy_R_shouldered_front.png", 38f);
+            yield return Frame(ep + er * 2.3f + Vector3.up * 1.45f, ep + Vector3.up * 1.3f, "enemy_R_shouldered_side.png", 38f);
+            e.RocketAway(); yield return new WaitForSeconds(0.5f);
+        }
         foreach (var e in men) { e.probeCrouch = false; e.probeWalk = new Vector2(0, 1.4f); }
         yield return new WaitForSeconds(1.0f);
         Hold(centre + rt * 6.5f + Vector3.up * 1.2f, centre + Vector3.up * 0.95f, 48f);

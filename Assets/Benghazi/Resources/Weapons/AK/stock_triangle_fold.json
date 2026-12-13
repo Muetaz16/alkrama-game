@@ -1,0 +1,24 @@
+{
+ "key": "triangle_fold",
+ "name": "TRIANGLE",
+ "tris": 6000,
+ "sourceTris": 457002,
+ "reach": 0.235,
+ "pivot": false,
+ "min": [
+  -0.0144,
+  -0.0737,
+  -0.2349
+ ],
+ "max": [
+  0.0169,
+  0.0242,
+  0.0197
+ ],
+ "tangLength": 0.0197,
+ "tangHalfX": 0.0146,
+ "tangY": [
+  -0.0204,
+  0.0142
+ ]
+}

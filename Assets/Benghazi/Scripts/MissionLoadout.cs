@@ -32,7 +32,7 @@ public static class MissionLoadout
     {
         if (step == Weapons)
         {
-            if (HeroRoster.MachineGun < 0 || HeroRoster.MachineGun > 1 || HeroRoster.SecondWeapon < 0 || HeroRoster.SecondWeapon > 2 || HeroRoster.Grenade < 0 || HeroRoster.Grenade > 2)
+            if (HeroRoster.MachineGun < 0 || HeroRoster.MachineGun >= GunFactory.MgCount || HeroRoster.SecondWeapon < 0 || HeroRoster.SecondWeapon > 2 || HeroRoster.Grenade < 0 || HeroRoster.Grenade > 2)
                 return new[] { "العتاد خارج القاعدة: رشاش + سلاح ثانٍ واحد + نوع قنابل واحد", "The load breaks the rule: a machine gun, one second weapon, one kind of grenade" };
             if (HeroRoster.SecondWeapon == 0 && !GunFactory.RifleInstalled(HeroRoster.Rifle)) return new[] { "البندقية المختارة غير متوفرة", "The rifle chosen is not installed" };
         }
@@ -59,8 +59,8 @@ public static class MissionLoadout
     // ---- what was taken into the stage ----
     public class Snapshot
     {
-        public int machineGun, mgOptic, secondWeapon, rifle, grenade, startWeapon, character, uniform, sleeves; public int[] squad; public bool viaSetup;
-        public override string ToString() => $"machine gun {machineGun} (sight {mgOptic}), second weapon {secondWeapon}, rifle {rifle}, grenade {grenade}, in his hands {startWeapon}; comrades [{string.Join(",", squad)}]; character {character} ({CharacterRoster.All[character].callEn}), uniform {uniform}, sleeves {sleeves}; through the set-up: {viaSetup}";
+        public int machineGun, mgOptic, secondWeapon, rifle, rifleStock, grenade, startWeapon, character, uniform, sleeves; public int[] squad; public bool viaSetup;
+        public override string ToString() => $"machine gun {machineGun} (sight {mgOptic}), second weapon {secondWeapon}, rifle {rifle} (stock {rifleStock}), grenade {grenade}, in his hands {startWeapon}; comrades [{string.Join(",", squad)}]; character {character} ({CharacterRoster.All[character].callEn}), uniform {uniform}, sleeves {sleeves}; through the set-up: {viaSetup}";
     }
     public static Snapshot Taken { get; private set; }
     /// <summary>Written down as the stage starts (GameStart.Deploy).</summary>
@@ -68,7 +68,7 @@ public static class MissionLoadout
     {
         Taken = new Snapshot
         {
-            machineGun = HeroRoster.MachineGun, mgOptic = HeroRoster.PkmOptic, secondWeapon = HeroRoster.SecondWeapon, rifle = HeroRoster.Rifle, grenade = HeroRoster.Grenade, startWeapon = HeroRoster.StartWeapon,
+            machineGun = HeroRoster.MachineGun, mgOptic = HeroRoster.PkmOptic, secondWeapon = HeroRoster.SecondWeapon, rifle = HeroRoster.Rifle, rifleStock = HeroRoster.RifleStock, grenade = HeroRoster.Grenade, startWeapon = HeroRoster.StartWeapon,
             character = CharacterRoster.Selected, uniform = SoldierUniform.PlayerKind, sleeves = SoldierUniform.PlayerRolled ? 1 : 0, squad = HeroRoster.SelectedSquad.ToArray(), viaSetup = Active && Ready
         };
     }
@@ -78,6 +78,9 @@ public static class MissionLoadout
     public static bool Wears(string worn, int uniform, int sleeves)
     {
         if (string.IsNullOrEmpty(worn)) return false;
+        // (the Meshy hero wears HeroOutfit's own sheets, one per uniform and sleeves - body_desert_rolled ... - which the
+        //  kit's sheet names above never matched: every hero failed "wears" though he wore what he chose, 12 Dec 2026)
+        if (worn.StartsWith("body_")) { foreach (var s in worn.Split('+')) if (s != HeroOutfit.BodySheet(uniform, sleeves == 1)) return false; return true; }
         string p = SheetOf(uniform); bool rolledOn = worn.Contains("_r_1001");
         foreach (var s in worn.Split('+')) if (!s.StartsWith(p) && !(uniform == SoldierUniform.Urban && s.StartsWith("urban_"))) return false;          // (urban grey on the hero's own body: the model's sheets with the kit's marks cleaned out)
         return rolledOn == (sleeves == 1);
@@ -90,8 +93,8 @@ public static class MissionLoadout
         if (t == null) { o.Add("nothing was written down at the start - FAIL"); return o; }
         string P(bool ok) => ok ? "PASS" : "FAIL";
         var pc = Object.FindFirstObjectByType<PlayerController>(); var wc = pc ? pc.GetComponent<WeaponController>() : null;
-        bool same = HeroRoster.MachineGun == t.machineGun && HeroRoster.PkmOptic == t.mgOptic && HeroRoster.SecondWeapon == t.secondWeapon && HeroRoster.Rifle == t.rifle && HeroRoster.Grenade == t.grenade;
-        o.Add($"weapons as chosen (machine gun {t.machineGun}, second {t.secondWeapon}, rifle {t.rifle}, grenade {t.grenade}) - {P(same)}");
+        bool same = HeroRoster.MachineGun == t.machineGun && HeroRoster.PkmOptic == t.mgOptic && HeroRoster.SecondWeapon == t.secondWeapon && HeroRoster.Rifle == t.rifle && HeroRoster.RifleStock == t.rifleStock && HeroRoster.Grenade == t.grenade;
+        o.Add($"weapons as chosen (machine gun {t.machineGun}, second {t.secondWeapon}, rifle {t.rifle} stock {t.rifleStock}, grenade {t.grenade}) - {P(same)}");
         if (!HeroRoster.Unrestricted)
         {
             var sb = new StringBuilder(); bool carry = true;
@@ -123,7 +126,7 @@ public static class MissionLoadout
         var sb = new StringBuilder();
         if (root) foreach (var r in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
         {
-            var m = r.sharedMesh; if (!m || r.name == "Collar") continue;          // (the shirt collar is a renderer of its own beside the body, put on when he is first dressed)
+            var m = r.sharedMesh; if (!m || r.name == "Collar" || r.name.StartsWith("Head ")) continue;          // (nor his own head: CharacterHeads puts the chosen man's on beside the body and takes it off, the rig under it untouched)          // (the shirt collar is a renderer of its own beside the body, put on when he is first dressed)
             int uv = 0; for (int c = 0; c < 4; c++) if (m.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.TexCoord0 + c)) uv++;
             sb.Append($"{r.name}:{m.name}#{m.GetHashCode()} v{m.vertexCount} t{Tris(m)} b{r.bones.Length} bp{m.bindposes.Length} bs{m.blendShapeCount} uv{uv} root {(r.rootBone ? r.rootBone.name : "-")} mats {r.sharedMaterials.Length}; ");
         }

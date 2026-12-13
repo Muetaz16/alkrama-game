@@ -25,7 +25,8 @@ public static class Shapes
                 v.Add(new Vector3(c * a.y, si * a.y, a.x)); n.Add(new Vector3(c * nr, si * nr, nz)); uv.Add(new Vector2((float)s / seg, a.x));
                 v.Add(new Vector3(c * b.y, si * b.y, b.x)); n.Add(new Vector3(c * nr, si * nr, nz)); uv.Add(new Vector2((float)s / seg, b.x));
             }
-            for (int s = 0; s < seg; s++) { int k = b0 + s * 2; t.Add(k); t.Add(k + 2); t.Add(k + 1); t.Add(k + 2); t.Add(k + 3); t.Add(k + 1); }
+            // (where the profile touches the axis one triangle of each quad has no area: it is not written)
+            for (int s = 0; s < seg; s++) { int k = b0 + s * 2; if (a.y > 1e-6f) { t.Add(k); t.Add(k + 2); t.Add(k + 1); } if (b.y > 1e-6f) { t.Add(k + 2); t.Add(k + 3); t.Add(k + 1); } }
         }
         var m = new Mesh { name = "Lathe" }; m.SetVertices(v); m.SetNormals(n); m.SetUVs(0, uv); m.SetTriangles(t, 0); m.RecalculateBounds();
         return m;
@@ -102,13 +103,13 @@ public static class RpgModel
         if (tube) return;
         // (owner, 11 Dec 2026, his photograph beside the game: the tube a charcoal 0.06 that took every edge of the steel with
         //  it. A matt military steel - parkerised, 0.17 - that the light runs along, and the heat guard's warm varnished wood)
-        steel = Rp.Lit("RPG steel", new Color(0.17f, 0.172f, 0.178f), 0.72f, 0.44f);
+        steel = Rp.Lit("RPG steel", new Color(0.17f, 0.172f, 0.178f), 0.52f, 0.32f);
         // varnished birch heat guard (a deep brown, not orange), dark brown bakelite grips, the warhead in olive drab
-        timber = Rp.Lit("RPG wood", new Color(0.30f, 0.15f, 0.085f), 0f, 0.55f, Grain());
-        bakelite = Rp.Lit("RPG grip", new Color(0.13f, 0.07f, 0.045f), 0f, 0.45f);
-        olive = Rp.Lit("PG-7 olive", new Color(0.20f, 0.22f, 0.12f), 0.15f, 0.32f);
-        teal = Rp.Lit("PG-7 booster", new Color(0.05f, 0.42f, 0.4f), 0f, 0.3f);
-        alu = Rp.Lit("PG-7 fuze", new Color(0.75f, 0.76f, 0.78f), 0.9f, 0.6f);
+        timber = Rp.Lit("RPG wood", new Color(0.30f, 0.15f, 0.085f), 0f, 0.30f, Grain());
+        bakelite = Rp.Lit("RPG grip", new Color(0.13f, 0.07f, 0.045f), 0f, 0.30f);
+        olive = Rp.Lit("PG-7 olive", new Color(0.20f, 0.22f, 0.12f), 0.03f, 0.22f);
+        teal = Rp.Lit("PG-7 booster", new Color(0.05f, 0.42f, 0.4f), 0f, 0.22f);
+        alu = Rp.Lit("PG-7 fuze", new Color(0.58f, 0.59f, 0.61f), 0.46f, 0.32f);
         tube = Shapes.Lathe(new Vector2[]
         {
             new(-0.605f, 0.044f), new(-0.6f, 0.05f), new(-0.59f, 0.05f), new(-0.5f, 0.0275f), new(-0.455f, 0.0275f), new(-0.44f, 0.031f), new(-0.17f, 0.031f),
@@ -137,7 +138,8 @@ public static class RpgModel
         t.Apply(); return t;
     }
 
-    public static Transform Build(Transform parent, bool firstPerson)
+    public static Transform Build(Transform parent, bool firstPerson) => GunFactory.Finish(Make(parent, firstPerson));
+    static Transform Make(Transform parent, bool firstPerson)
     {
         Make();
         var root = new GameObject("RPG-7").transform; root.SetParent(parent, false);
@@ -304,7 +306,8 @@ public static class PlayerOrdnance
 
     public static void Explode(Vector3 p, float radius, float men, float hard, float self, Transform thrower)
     {
-        CombatFx.Explosion(p, Mathf.Clamp(radius / 6f, 0.9f, 2.8f)); CombatAudio.Explosion(p); EnemyThreats.Boom(p, radius);
+        Technical.HeardBlast(p, radius);                    // a gun truck's crew on watch hear it
+        CombatFx.Explosion(p, Mathf.Clamp(radius / 6f, 0.9f, 2.8f)); CombatAudio.Blast(p, radius >= 9.25f ? BlastKind.Rpg : BlastKind.Grenade);   // one sound (it was two: the synth and the old recording)
         var cam = Camera.main; float dCam = cam ? Vector3.Distance(cam.transform.position, p) : 99f;
         float k = Mathf.Clamp01(1f - dCam / (radius * 4f)); CombatFx.Shake(Mathf.Lerp(0.3f, 4.2f, k * k), Mathf.Lerp(0.3f, 1.0f, k));
         for (int i = EnemyAI.All.Count - 1; i >= 0; i--)

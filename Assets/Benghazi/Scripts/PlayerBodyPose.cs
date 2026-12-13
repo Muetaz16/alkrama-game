@@ -14,8 +14,10 @@ using UnityEngine;
 public class PlayerBodyPose : MonoBehaviour
 {
     PlayerController player; ThirdPersonCamera rig; Animator anim;
-    Transform armL, foreL, handL, neck, head;
-    Transform[] spine; float twist, leanF, leanS, breath, clipChestSm = 16f, keepAim, keepAimU, clipChestRaw = 16f;
+    Transform armL, foreL, handL, neck, head, shoulderL, shoulderR;
+    Transform[] spine; float twist, leanF, leanS, breathClock, exertion, clipChestSm = 16f, keepAim, keepAimU, clipChestRaw = 16f;
+    public static TacticalBreath.Sample BreathSampleNow { get; private set; }
+    public static float ExertionNow { get; private set; }
     Transform armR, foreR, legL, legR, shinL, shinR, hips; Vector3 modelPos; Quaternion modelRot; bool modelKept;
     Transform[] guns; Transform[] models;
     float ikW, lookPitch, blade, heavyT; WeaponController wcRef; bool holdSet; Vector3 holdPos; Quaternion holdRot;
@@ -46,6 +48,7 @@ public class PlayerBodyPose : MonoBehaviour
         Stature();
         armL = anim.GetBoneTransform(HumanBodyBones.LeftUpperArm); foreL = anim.GetBoneTransform(HumanBodyBones.LeftLowerArm); handL = anim.GetBoneTransform(HumanBodyBones.LeftHand);
         neck = anim.GetBoneTransform(HumanBodyBones.Neck); head = anim.GetBoneTransform(HumanBodyBones.Head);
+        shoulderL = anim.GetBoneTransform(HumanBodyBones.LeftShoulder); shoulderR = anim.GetBoneTransform(HumanBodyBones.RightShoulder);
         armR = anim.GetBoneTransform(HumanBodyBones.RightUpperArm); foreR = anim.GetBoneTransform(HumanBodyBones.RightLowerArm);
         legL = anim.GetBoneTransform(HumanBodyBones.LeftUpperLeg); legR = anim.GetBoneTransform(HumanBodyBones.RightUpperLeg);
         shinL = anim.GetBoneTransform(HumanBodyBones.LeftLowerLeg); shinR = anim.GetBoneTransform(HumanBodyBones.RightLowerLeg);
@@ -165,8 +168,19 @@ public class PlayerBodyPose : MonoBehaviour
             twist = Mathf.Lerp(twist, player.Twist * (player.prone ? 0.4f : 1f), 1 - Mathf.Exp(-14 * dt));
             leanF = Mathf.Lerp(leanF, Mathf.Clamp(player.AccelForward * 0.45f, rig && !rig.firstPerson && shoulderW > 0.5f ? -1.5f : -5f, 6f) * upright, 1 - Mathf.Exp(-6 * dt));      // (the rifle up, he does not sit back as he steps back)
             leanS = Mathf.Lerp(leanS, Mathf.Clamp(player.Strafe * 9f, -5f, 5f) * upright, 1 - Mathf.Exp(-6 * dt));
-            breath += dt * (1.5f + 2.5f * Mathf.Clamp01(player.Speed / PlayerController.SprintMove));
-            float chestUp = Mathf.Sin(breath) * 0.7f * still;
+            // Physiological exertion & respiratory cycle: sprints build breathing demand that decays naturally over ~5 s
+            float exTarget = Mathf.Clamp01(Mathf.Max(player.Sprinting ? 1f : player.Speed / PlayerController.SprintMove * 0.65f, 1f - player.Stamina));
+            exertion = Mathf.MoveTowards(exertion, exTarget, dt * (exTarget > exertion ? 0.55f : 0.16f));
+            ExertionNow = exertion;
+            breathClock += dt;
+            bool aimingNow = player.aiming || (wcRef && wcRef.aimHeld);
+            float gazeScale = (!aimingNow && !ShoulderChanging && upright > 0.5f) ? still : 0f;
+            var bSample = TacticalBreath.Evaluate(breathClock, 0f, exertion, gazeScale);
+            BreathSampleNow = bSample;
+            float breathScale = still * (aimingNow ? 0.35f : 1f) * upright;
+            float chestUp = (-bSample.chest * 1.95f + bSample.weightZ * 0.42f) * breathScale;
+            float breathRoll = (-bSample.weightX * 0.72f) * still * (aimingNow ? 0.25f : 1f) * upright;
+            float breathYaw  = (bSample.weightX * 0.85f) * still * (aimingNow ? 0.20f : 1f) * upright;
             float n = spine.Length;
             // On the aim while he moves (owner, Dec 2026: "sideways and back feel wrong - only forward is good, make it feel
             // like real war"). Running forward the clip turns his shoulders 16 deg off his feet - his rifle stance; running
@@ -193,11 +207,21 @@ public class PlayerBodyPose : MonoBehaviour
             float stanceLean = Mathf.Lerp((rig && !rig.firstPerson ? RifleLeanTps : 6f) * LeanTune, 11f, Mathf.SmoothStep(0, 1, heavyT)) * Mathf.Max(Mathf.SmoothStep(0, 1, shoulderW), Mathf.SmoothStep(0, 1, heavyT) * (player.Sprinting || player.ArmsBusy ? 0f : 1f)) * (1 - Mathf.SmoothStep(0, 1, carryT)) * upright;
             float hinge = stanceLean * 0.7f; stanceLean -= hinge; LeanNow = hinge + stanceLean; HeavyNow = heavyT;
             spine[0].rotation = Quaternion.AngleAxis(hinge, transform.right) * spine[0].rotation;
-            foreach (var b in spine)
+            for (int si = 0; si < spine.Length; si++)
             {
-                b.rotation = Quaternion.AngleAxis((twist + blade + keepAim) / n, Vector3.up) * b.rotation;
-                b.rotation = Quaternion.AngleAxis((leanF + chestUp + stanceLean) / n, transform.right) * b.rotation;
-                b.rotation = Quaternion.AngleAxis(-leanS / n, transform.forward) * b.rotation;
+                var b = spine[si];
+                // Weight ribcage breath expansion more heavily on chest/upper-chest than lower lumbar spine
+                float ribW = spine.Length == 3 ? (si == 0 ? 0.22f : si == 1 ? 0.36f : 0.42f) : (1f / n);
+                b.rotation = Quaternion.AngleAxis((twist + blade + keepAim) / n + breathYaw * ribW, Vector3.up) * b.rotation;
+                b.rotation = Quaternion.AngleAxis((leanF + stanceLean) / n + chestUp * ribW, transform.right) * b.rotation;
+                b.rotation = Quaternion.AngleAxis((-leanS) / n + breathRoll * ribW, transform.forward) * b.rotation;
+            }
+            // Subtle clavicle inhalation lift when standing upright (softened during ADS so sights stay locked steady)
+            float shW = still * upright * (aimingNow ? 0.25f : 0.75f) * (1f - TransitU * 2f);
+            if (shW > 0.01f)
+            {
+                if (shoulderL) shoulderL.rotation = Quaternion.AngleAxis(-bSample.shoulderL * shW, transform.forward) * shoulderL.rotation;
+                if (shoulderR) shoulderR.rotation = Quaternion.AngleAxis(bSample.shoulderR * shW, transform.forward) * shoulderR.rotation;
             }
         }
         // bladed to the gun: with the rifle shouldered and the support hand on it, the chest turns ~22 deg to the
@@ -208,12 +232,27 @@ public class PlayerBodyPose : MonoBehaviour
         blade = Mathf.Lerp(blade, bladeWant, 1 - Mathf.Exp(-10 * dt)); BladeNow = blade;
         if (head && Mathf.Abs(blade) > 0.01f) { if (neck) neck.rotation = Quaternion.AngleAxis(-blade * 0.4f, Vector3.up) * neck.rotation; head.rotation = Quaternion.AngleAxis(-blade * 0.6f, Vector3.up) * head.rotation; }
         // head follows the eyes: the chest already takes about half of the pitch, the neck and head the rest
+        // Also gently counter-correct any residual forward turtle-neck/hunch from the locomotion idle clip when standing upright at ease!
         if (rig && head)
         {
             lookPitch = Mathf.Lerp(lookPitch, rig.pitch * 0.4f, 1 - Mathf.Exp(-10 * dt));
-            var q = Quaternion.AngleAxis(lookPitch * 0.5f, transform.right);
-            if (neck) neck.rotation = q * neck.rotation;
-            head.rotation = q * head.rotation;
+            float uprightStill = (!player.prone && !player.crouch && !player.Sprinting && !player.Swimming && !player.aiming && !(wcRef && wcRef.aimHeld))
+                ? (1f - Mathf.Clamp01(player.Speed / 1.2f)) * (1f - Mathf.SmoothStep(0f, 1f, shoulderW * 0.6f)) : 0f;
+            float erectFix = -4.5f * uprightStill;
+            var bsHead = BreathSampleNow;
+            float idleLife = (!player.prone && !player.Sprinting && !player.Swimming && !player.aiming && !(wcRef && wcRef.aimHeld) && !ShoulderChanging && rig && !rig.firstPerson)
+                ? (1f - Mathf.Clamp01(player.Speed / 1.0f)) : 0f;
+            float lifePitch = bsHead.headPitch * 0.75f * idleLife;
+            float lifeYaw   = bsHead.headYaw * 0.55f * idleLife;
+            float lifeRoll  = bsHead.headRoll * 0.60f * idleLife;
+            var qNeck = Quaternion.AngleAxis(lifeYaw * 0.42f, Vector3.up)
+                      * Quaternion.AngleAxis(lookPitch * 0.5f + erectFix * 0.65f + lifePitch * 0.45f, transform.right)
+                      * Quaternion.AngleAxis(lifeRoll * 0.40f, transform.forward);
+            var qHead = Quaternion.AngleAxis(lifeYaw * 0.58f, Vector3.up)
+                      * Quaternion.AngleAxis(lookPitch * 0.5f + erectFix * 0.35f + lifePitch * 0.55f, transform.right)
+                      * Quaternion.AngleAxis(lifeRoll * 0.60f, transform.forward);
+            if (neck) neck.rotation = qNeck * neck.rotation;
+            head.rotation = qHead * head.rotation;
         }
         if (!armL || !foreL || !handL || !armR || !foreR || !FindGuns()) return;
         // From the left shoulder in third person (X, or leaning out left): the same shouldering mirrored - the gun on his
@@ -1181,7 +1220,17 @@ public class PlayerBodyPose : MonoBehaviour
         // the SVD (owner, Dec 2026): its pistol grip is part of the skeleton stock, 8 cm further back than the AK's under the
         // same hold - the firing hand goes back onto it, its web under the stock's top bar, and the gun stays where it lies
         bool svdHeld = wcRef && wcRef.current == 1 && model;
+        bool mgHeld = wcRef && wcRef.current == 3 && model;
         if (svdHeld) handPos += model.TransformVector(SvdHandShift);
+        else if (mgHeld)
+        {
+            var gr = GunFactory.Find(model, "GripR");
+            if (gr)
+            {
+                var gl = model.InverseTransformPoint(gr.position);
+                handPos += model.TransformVector(new Vector3(0f, gl.y + 0.04f, gl.z));
+            }
+        }
         // the firing elbow tucked, down and a little out, not winged up level with the shoulder - and behind the
         // wrist on the line of the hand, so the wrist is not broken to meet the grip
         if (!midR) midR = anim.GetBoneTransform(HumanBodyBones.RightMiddleProximal);
@@ -1195,7 +1244,7 @@ public class PlayerBodyPose : MonoBehaviour
         TwoBone(armR, foreR, handR, Vector3.Lerp(handR.position, handPos, w), poleR);
         handR.rotation = Quaternion.Slerp(handR.rotation, handRot, w);
         if (swapped) { if (!PoseMirrored) MirrorFingers(w); gun.SetPositionAndRotation(Vector3.Lerp(gunClipPos, gunPos, w), Quaternion.Slerp(gunClipRot, rot, w)); }
-        else if (svdHeld || conv) { gun.SetPositionAndRotation(Vector3.Lerp(gunClipPos, gunPos, w), Quaternion.Slerp(gunClipRot, rot, w)); easedGun = gun; }      // (the gun is the hand's child; over the shoulder it is set on the aim point where it was laid, not where the arm's reach left the hand - looking down the arm fell 2-4 deg short)
+        else if (svdHeld || mgHeld || conv) { gun.SetPositionAndRotation(Vector3.Lerp(gunClipPos, gunPos, w), Quaternion.Slerp(gunClipRot, rot, w)); easedGun = gun; }      // (the gun is the hand's child; over the shoulder it is set on the aim point where it was laid, not where the arm's reach left the hand - looking down the arm fell 2-4 deg short)
         // The firing hand gives a little round the grip (Dec 2026, measured with the probe alone driving him: at the ready his
         // firing wrist stood 32 deg sideways and on the way to the sights 34, a wrist gives 20-30; tucking the elbow further
         // only moved the break into the elbow's angle - the two always add to about 60). The hand itself turns in the plane of
@@ -1455,7 +1504,17 @@ public class PlayerBodyPose : MonoBehaviour
     bool vfg; Vector3 vfgC; float vfgTop, vfgBot, vfgHalfZ, vfgHalfX;
     void MeasureForegrip(Transform model, Vector3 g)
     {
-        if (!GunFactory.G36 || !wcRef || wcRef.current != 0) return;
+        // Support vertical foregrip on G36 OR any future rifle/GPMG carrying an explicit GripFore/Foregrip anchor;
+        // weapons without a foregrip (all 5 current GPMGs) fall through to under-gas-tube/handguard grip!
+        var fgNode = GunFactory.Find(model, "GripFore") ?? GunFactory.Find(model, "Foregrip");
+        bool isG36 = GunFactory.G36 && wcRef && wcRef.current == 0;
+        if (!isG36 && !fgNode) return;
+        if (fgNode && !isG36)
+        {
+            var fc = model.InverseTransformPoint(fgNode.position);
+            vfg = true; vfgC = fc; vfgTop = fc.y + 0.045f; vfgBot = fc.y - 0.055f; vfgHalfZ = 0.018f; vfgHalfX = 0.017f;
+            return;
+        }
         const int N = 14; const float z0 = -0.05f, bin = 0.01f;
         var lo = new float[N]; for (int i = 0; i < N; i++) lo[i] = float.MaxValue;
         foreach (var mf in model.GetComponentsInChildren<MeshFilter>(true))

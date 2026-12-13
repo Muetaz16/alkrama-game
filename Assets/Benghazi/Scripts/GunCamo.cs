@@ -53,7 +53,10 @@ public static partial class GunFactory
     public static int SkinTexturesMade; public static float SkinMs;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetSkins() { skinKey.Clear(); skinMat.Clear(); skinBack.Clear(); skinTex.Clear(); SkinTexturesMade = 0; SkinMs = 0; }
+    static void ResetSkins() { skinKey.Clear(); skinMat.Clear(); skinBack.Clear(); skinTex.Clear(); skinPx.Clear(); SkinTexturesMade = 0; SkinMs = 0; }
+    // the pattern's own pixels, kept: the texture made from them is given to the card and can not be read back (defect 236:
+    // GetPixels32 on it threw in the player on every frame, and no machine gun or arsenal rifle ever took a pattern)
+    static readonly System.Collections.Generic.Dictionary<(int, int), (Color32[] px, int w, int h)> skinPx = new System.Collections.Generic.Dictionary<(int, int), (Color32[], int, int)>();
 
     // the materials a camouflage may go on: 0 the polymer (and its tinted copies), 1 the SVD's wood, 2 the PKM's wood;
     // 3 the steel - the full coat only (the parkerised and blued steel, the magazine's, the optics' anodised bodies)
@@ -85,10 +88,18 @@ public static partial class GunFactory
             {
                 var m = ms[i]; if (!m) continue;
                 if (skinBack.TryGetValue(m, out var under)) m = under;
+                if (m.name.StartsWith("GpmgMat_"))
+                {
+                    bool isBelt = r.gameObject.name.Contains("belt");
+                    bool paint = pattern > 0 && !isBelt && (full || !inMag);
+                    var want = paint ? GpmgSkinMaterial(m, pattern, full) : m;
+                    if (want != ms[i]) { ms[i] = want; any = true; }
+                    continue;
+                }
                 if (!skinKey.TryGetValue(m, out int key)) continue;
-                bool paint = pattern > 0 && (full || key != 3 && !inMag);
-                var want = paint ? SkinMaterial(m, pattern) : m;
-                if (want != ms[i]) { ms[i] = want; any = true; }
+                bool paint2 = pattern > 0 && (full || key != 3 && !inMag);
+                var want2 = paint2 ? SkinMaterial(m, pattern) : m;
+                if (want2 != ms[i]) { ms[i] = want2; any = true; }
             }
             if (any) r.sharedMaterials = ms;
         }
@@ -98,6 +109,58 @@ public static partial class GunFactory
 
     public static string SkinName(int p) => p == 1 ? "SaiqaDesert" : p == 2 ? "Woodland" : p == 3 ? "TriDesert" : p == 4 ? "DesertEarth" : "";
     public static bool IsSkin(Material m) => m && skinBack.ContainsKey(m);
+
+    static Material GpmgSkinMaterial(Material baseM, int pattern, bool full)
+    {
+        int pKey = pattern + (full ? 10 : 0);
+        if (skinMat.TryGetValue((baseM, pKey), out var cached) && cached) return cached;
+        var m = new Material(baseM) { name = "GunCamo" + SkinName(pattern) + (full ? "Full_" : "_") + baseM.name };
+        var (camoSet, _) = SkinTextures(0, pattern);
+        var srcTex = baseM.GetTexture("_BaseMap") as Texture2D;
+        skinPx.TryGetValue((0, pattern), out var camo);
+        if (srcTex && camo.px != null && srcTex.isReadable)
+        {
+            int w = Mathf.Min(1024, srcTex.width), h = Mathf.Min(1024, srcTex.height);
+            int sw = srcTex.width, sh = srcTex.height, cw = camo.w, ch = camo.h;
+            var spx = srcTex.GetPixels32();
+            var cpx = camo.px;
+            var outPx = new Color32[w * h];
+            float blend = full ? 0.80f : 0.54f;
+            for (int y = 0; y < h; y++)
+            {
+                int sy = y * sh / h, cy = (y * 2) % ch;
+                for (int x = 0; x < w; x++)
+                {
+                    int sx = x * sw / w, cx = (x * 2) % cw;
+                    var sb = spx[sy * sw + sx];
+                    var cb = cpx[cy * cw + cx];
+                    // Keep deep crevices dark and modulate camo by underlying luminance so rivets/vents stay crisp
+                    float lum = (sb.r * 0.299f + sb.g * 0.587f + sb.b * 0.114f) / 255f;
+                    float shade = Mathf.Lerp(0.45f, 1.18f, Mathf.Clamp01(lum * 1.45f));
+                    float t = blend * Mathf.Clamp01(lum * 3.5f);
+                    float r = Mathf.Lerp(sb.r, cb.r * shade, t);
+                    float g = Mathf.Lerp(sb.g, cb.g * shade, t);
+                    float b = Mathf.Lerp(sb.b, cb.b * shade, t);
+                    outPx[y * w + x] = new Color32(B8(r), B8(g), B8(b), 255);
+                }
+            }
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, true) { name = m.name + "_Base", wrapMode = TextureWrapMode.Repeat, anisoLevel = 8 };
+            tex.SetPixels32(outPx); tex.Apply(true, true);
+            m.SetTexture("_BaseMap", tex);
+        }
+        else
+        {
+            Color tint = pattern == 1 ? new Color(0.84f, 0.78f, 0.64f) : pattern == 2 ? new Color(0.56f, 0.64f, 0.50f) : pattern == 3 ? new Color(0.86f, 0.79f, 0.68f) : new Color(0.76f, 0.64f, 0.52f);
+            m.SetColor("_BaseColor", Color.Lerp(Color.white, tint, full ? 0.85f : 0.55f));
+        }
+        // (13 Dec 2026, the per-part bake: the map's metal is the bare steel's, 0.44-0.58 - a full coat of paint over it is
+        //  no metal: the map is let go and the coat is one matte paint. With the pattern on the furniture only, the map
+        //  stays - the steel under the thin pattern is still steel - a little duller)
+        if (full) { m.DisableKeyword("_METALLICSPECGLOSSMAP"); m.SetFloat("_Metallic", 0.10f); m.SetFloat("_Smoothness", 0.22f); }
+        else if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 0.80f);
+        skinMat[(baseM, pKey)] = m; skinBack[m] = baseM;
+        return m;
+    }
 
     static Material SkinMaterial(Material baseM, int pattern)
     {
@@ -131,6 +194,7 @@ public static partial class GunFactory
         // tiles enough of it that the pattern covers at least ~0.3 m each way before it repeats
         int rx = Mathf.Clamp(Mathf.CeilToInt(0.30f / su - 0.01f), 1, 4), ry = Mathf.Clamp(Mathf.CeilToInt(0.30f / sv - 0.01f), 1, 4);
         var d = CamoPaint(pattern, b, rx, ry, su * rx, sv * ry, key == 0 ? 0.8f : 0.7f, 41 + pattern * 13 + key * 101);
+        skinPx[(key, pattern)] = (d.albedo, d.w, d.h);
         var t = Upload(d, "GunCamo" + SkinName(pattern) + key);
         var res = (t, new Vector2(1f / rx, 1f / ry));
         skinTex[(key, pattern)] = res; SkinTexturesMade++; SkinMs += (Time.realtimeSinceStartup - t0) * 1000f;

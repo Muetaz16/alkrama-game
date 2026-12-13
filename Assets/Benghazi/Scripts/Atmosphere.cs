@@ -15,7 +15,19 @@ public class Atmosphere : MonoBehaviour
     ParticleSystem motes, gusts;
     Transform cam;
     float nextGust;
+    float baseDust = -1f;
     Material softMat, smokeMat, glowMat;
+
+    public void SetQualityScale(float scale)
+    {
+        if (baseDust < 0f) baseDust = Mathf.Max(0.1f, dust);
+        dust = baseDust * Mathf.Clamp(scale, 0.1f, 1.5f);
+        if (motes)
+        {
+            var em = motes.emission;
+            em.rateOverTime = 70f * dust;
+        }
+    }
 
     void Start()
     {
@@ -49,6 +61,7 @@ public class Atmosphere : MonoBehaviour
         if (smoke != null)
             foreach (var s in smoke) Column(s);
         nextGust = Time.time + 2f;
+        SetQualityScale(GraphicsQuality.VfxDensityMultiplier);
     }
 
     void LateUpdate()

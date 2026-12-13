@@ -1,0 +1,1 @@
+2026-12-12 16:30 Sculpted 8127 arm verts (trimmed 6902 boxy bulges, filled 367 pinches), smoothed 7144 shoulder/elbow joint weight verts across 14 passes.

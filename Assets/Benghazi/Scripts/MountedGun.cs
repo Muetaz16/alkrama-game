@@ -178,6 +178,8 @@ public class MountedGun : MonoBehaviour
     public static bool Cine; public static int CineRuns, CineSkips, BodiesDropped; public static float LastDropHeight;
     // the dead under physics (EnemyRagdoll): held by the chest, arms, legs and head hanging, let go clear of the truck
     public static EnemyRagdoll GunnerBody, DriverBody; public static Technical LastTaken;
+    /// <summary>For the probes: the side the dead gunner goes over (+1 the truck's right, -1 its left, 0 as the fight decides), and how the heave was laid out.</summary>
+    public static int ProbeSide; public static string ProbeHeave = ""; public static bool ProbeNearDoor; public static float ProbeDriverShift;
     // a body's room beside the truck's bed: 0.3-1.9 m out from its side, knee to chest high, nothing of the world there
     static bool RoomBeside(Transform tr, Vector3 side)
     {
@@ -189,7 +191,7 @@ public class MountedGun : MonoBehaviour
     float cineT0; bool skipCine; string cineLine = "";
     System.Collections.IEnumerator Takeover(Technical t, GameObject mateGo)
     {
-        Cine = true; CineRuns++; skipCine = false; cineT0 = Time.time;
+        Cine = true; CineRuns++; skipCine = false; cineT0 = Time.time; ProbeDriverShift = 0f;
         var m = t.Model; var tr = t.transform; var up = Vector3.up;
         // the dead go over the side away from the fight
         Vector3 threat = transform.position; float bd = float.MaxValue;
@@ -210,11 +212,54 @@ public class MountedGun : MonoBehaviour
             && Mathf.Abs(Ground(tr.position - side * 1.65f - tr.forward * 1.3f).y - tr.position.y) <= 0.35f) side = -side;
         // nor against something standing beside the bed (the promenade's rail, a wall, a car): room for him to fall wanted
         if (!RoomBeside(tr, side) && RoomBeside(tr, -side)) side = -side;
-        var p0 = transform.position; var stand = seat - side * 0.55f; stand.y = tr.position.y + 0.84f;       // on the bed floor beside the seat
-        var over = seat + side * 0.80f; over.y = tr.position.y + 0.88f;                                         // his hips on the rail, ready to go over
-        var land = ClearGround(tr.position + side * 1.65f - tr.forward * 1.3f, Quaternion.LookRotation(tr.forward, up), tr) + up * 0.14f;
+        if (ProbeSide != 0) side = tr.right * ProbeSide;
+        // Laid out from the truck's bed, not from the seat. (Measured, -heaveprobe: the twin 23's seat rides 0.84 m from
+        // its pedestal and turns with the gun; "0.8 m to the side of the seat" let him go anywhere from the middle of
+        // the bed - where he stayed, 0.75 m up, under the man now on the gun - to 0.7 m outside the rail, from where he
+        // came down 2.2 m off. And the hands that took him stood 0.55 m the other way: outside the bed, in the air.)
+        //   - he goes over the rail of the chosen side, 0.15 m outside it, level with the seat along the truck but
+        //     inside the bed's length and 0.6 m clear of the barrels where they stand out over that rail
+        //   - the seat on the other side of the gun: carried round the mount, not through it, and given the time for it
+        //   - the man who takes him stands on the bed floor beside the seat, behind the way the body goes
+        const float HalfBed = 0.95f;
+        float sgn = Vector3.Dot(side, tr.right) > 0 ? 1f : -1f;
+        var seatL = tr.InverseTransformPoint(seat); var pedL = m.yaw ? tr.InverseTransformPoint(m.yaw.position) : new Vector3(0, seatL.y, -1.4f);
+        var gunL = m.yaw ? tr.InverseTransformDirection(m.yaw.forward) : Vector3.forward; gunL.y = 0;
+        float zLo = pedL.z - 0.9f, zHi = pedL.z + 0.3f;
+        // the driver's door is on the left and he is put out of it next, by the front wheel: over that side the gunner goes
+        // from the rear half of the bed. (Measured: let go level with a seat turned to the cab he came down 0.55 to 1.6 m
+        // from where the driver then lay, bone to bone, and once in eight the driver was set down on him.)
+        float zTop = sgn < 0 && !ProbeNearDoor ? pedL.z - 0.3f : zHi, railZ = Mathf.Clamp(seatL.z, zLo, zTop);
+        if (gunL.x * sgn > 0.25f)
+        {
+            float zB = pedL.z + gunL.z / Mathf.Abs(gunL.x) * (HalfBed + 0.1f);       // where the barrels cross that rail
+            if (Mathf.Abs(railZ - zB) < 0.6f)
+            {
+                float za = zB - 0.6f, zb = zB + 0.6f; bool aIn = za >= zLo, bIn = zb <= zTop;
+                railZ = aIn && bIn ? (Mathf.Abs(za - seatL.z) < Mathf.Abs(zb - seatL.z) ? za : zb) : aIn ? za : bIn ? zb : (zB - zLo > zTop - zB ? zLo : zTop);
+            }
+        }
+        var overL = new Vector3(sgn * (HalfBed + 0.10f), 0, railZ);
+        var p0 = transform.position;
+        var over = tr.TransformPoint(overL); over.y = tr.position.y + 0.88f;                                     // his hips on the rail, ready to go over
+        // round the mount: the two ways out from the pedestal (to the seat, to the place on the rail), and between them
+        Vector2 ra = new Vector2(seatL.x - pedL.x, seatL.z - pedL.z), rb2 = new Vector2(overL.x - pedL.x, overL.z - pedL.z);
+        // (only where the straight way would take his chest within 0.6 m of the pedestal: through the gun)
+        var wayL = rb2 - ra; float along = wayL.sqrMagnitude > 1e-4f ? Mathf.Clamp01(Vector2.Dot(-ra, wayL) / wayL.sqrMagnitude) : 0f;
+        bool round = (ra + wayL * along).magnitude < 0.6f;
+        var mid = ra.normalized + rb2.normalized; if (mid.magnitude < 0.2f) mid = new Vector2(0, -1f);
+        var viaL = new Vector3(Mathf.Clamp(pedL.x + mid.normalized.x * 1.2f, -0.8f, 0.8f), 0, Mathf.Clamp(pedL.z + mid.normalized.y * 1.2f, zLo - 0.2f, zHi + 0.3f));
+        var via = tr.TransformPoint(viaL);
+        // where he stands to take him: beside the seat, across the way the body will go, on the bed
+        var goL = new Vector2(overL.x - seatL.x, overL.z - seatL.z); var tanL = ra.magnitude > 0.3f ? new Vector2(-ra.y, ra.x).normalized : new Vector2(-sgn, 0);
+        if (Vector2.Dot(tanL, round ? new Vector2(viaL.x - seatL.x, viaL.z - seatL.z) : goL) > 0) tanL = -tanL;
+        var stand = tr.TransformPoint(new Vector3(Mathf.Clamp(seatL.x + tanL.x * 0.55f, -0.62f, 0.62f), 0, Mathf.Clamp(seatL.z + tanL.y * 0.55f, zLo - 0.15f, zHi + 0.55f))); stand.y = tr.position.y + 0.84f;
+        float way = round ? Vector3.Distance(seat, via) * 0.8f + Vector3.Distance(via, over) * 0.8f : Vector3.Distance(seat, over);
+        float tLet = 0.95f + Mathf.Clamp(way / 2.3f, 0.55f, 1.15f), tEnd = tLet + 1.1f;                    // (0.55 s to the near rail, as it was)
+        var land = ClearGround(tr.TransformPoint(new Vector3(sgn * 1.65f, 0, railZ)), Quaternion.LookRotation(tr.forward, up), tr) + up * 0.14f;
         over.y = Mathf.Clamp(land.y - 0.14f + 0.82f, tr.position.y + 0.80f, tr.position.y + 0.95f);     // about 80 cm to the road, never through the rail
         var lie = Quaternion.LookRotation(tr.forward, up) * Quaternion.Euler(-90f, 0, Vector3.Dot(side, tr.right) > 0 ? 25f : -25f);
+        ProbeHeave = $"the seat {seatL:F2} in the truck, he stands at {tr.InverseTransformPoint(stand):F2}, the body goes over at {tr.InverseTransformPoint(over):F2}{(round ? $" round by {viaL:F2}" : "")}, let go at {tLet:F2} s";
         var truckCols = t.GetComponentsInChildren<Collider>(true);
         LastTaken = t; GunnerBody = DriverBody = null;
         EnemyRagdoll gr = null; Vector3 cStart = default; Quaternion cRot0 = default; bool landed = false, let = false; float relY = over.y;
@@ -231,11 +276,11 @@ public class MountedGun : MonoBehaviour
         }
         var seatPose = GetComponent<SeatPose>();
         cineLine = Loc.T("يصعد إلى صندوق العربة ويزيح جثة الرامي", "Into the bed - the dead gunner heaved over the side");
-        while (clock < 2.6f && !Skip())
+        while (clock < tEnd && !Skip())
         {
             clock += Time.deltaTime;
             float u = E(0f, 0.9f);
-            if (clock < 1.6f)
+            if (clock < tLet + 0.1f)
             {
                 transform.position = Vector3.Lerp(p0, stand, u) + up * Mathf.Sin(u * Mathf.PI) * 0.45f;
                 transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(Vector3.ProjectOnPlane(seat - transform.position, up).normalized + tr.forward * 1e-3f), Time.deltaTime * 6f);
@@ -252,10 +297,11 @@ public class MountedGun : MonoBehaviour
                 if (gr.On && !let)
                 {
                     // taken under the arms: lifted out of the seat and over the rail - the rest of him hangs and swings
-                    float v = E(0.95f, 1.5f);
-                    var chestTo = over + up * 0.45f + side * 0.05f;
-                    gr.MoveCarry(Vector3.Lerp(cStart, chestTo, v) + up * Mathf.Sin(v * Mathf.PI) * 0.22f, Quaternion.Slerp(cRot0, lie * Quaternion.Euler(60f, 0, 0), v * 0.8f));     // tipped over the rail as he goes, his head outward
-                    if (clock >= 1.5f) { let = true; relY = gr.HipsPos.y; gr.Release(side * 2.2f + up * 0.7f, Vector3.Cross(up, side) * 3.2f); }
+                    float v = E(0.95f, tLet);
+                    var chestTo = over + up * 0.45f + side * 0.05f; var viaC = via; viaC.y = Mathf.Lerp(cStart.y, chestTo.y, 0.5f);
+                    var at = round ? Vector3.Lerp(Vector3.Lerp(cStart, viaC, v), Vector3.Lerp(viaC, chestTo, v), v) : Vector3.Lerp(cStart, chestTo, v);
+                    gr.MoveCarry(at + up * Mathf.Sin(v * Mathf.PI) * 0.22f, Quaternion.Slerp(cRot0, lie * Quaternion.Euler(60f, 0, 0), v * 0.8f));     // tipped over the rail as he goes, his head outward
+                    if (clock >= tLet) { let = true; relY = gr.HipsPos.y; gr.Release(side * 2.05f + up * 0.7f, Vector3.Cross(up, side) * 3.2f); }      // (let go 0.15 m outside the rail: at 2.2 m/s out he came down 1.2 to 1.9 m off the side, at 1.9 once only 0.3; 1.1 to 1.6 wanted)
                 }
             }
             else if (gunnerC && !landed)
@@ -269,7 +315,7 @@ public class MountedGun : MonoBehaviour
                     if (f >= 1f) { landed = true; LastDropHeight = over.y - land.y + 0.14f; BodiesDropped++; SeatedCrew.Thud(land, 1f); }
                 }
             }
-            float dolly = clock / 2.6f;
+            float dolly = clock / tEnd;
             Shot(seat + side * (5.4f - dolly * 0.6f) + tr.forward * (1.6f - dolly * 0.8f) + up * 0.55f, Vector3.Lerp(seat, land, 0.35f) + up * 0.1f, 46f);
             yield return null;
         }
@@ -292,8 +338,10 @@ public class MountedGun : MonoBehaviour
             mateT.SetPositionAndRotation(startM, Quaternion.LookRotation(Vector3.ProjectOnPlane(standM - startM, up)));
             var anim = mateT.GetComponentInChildren<Animator>(); if (anim) anim.enabled = true;
             Vector3 dStart = default; Quaternion dRot0 = default; EnemyRagdoll dr = null; bool dLet = false; float dRelY = 0;
-            var dOut = Ground(doorAt + left * 0.95f + tr.forward * 0.15f) + up * 0.9f;
-            var dLand = ClearGround(doorAt + left * 1.45f + tr.forward * 0.55f, Quaternion.LookRotation(tr.forward, up), tr) + up * 0.14f;
+            // (clear of the gunner, if he lies on this side: let go further along the truck, and sent that way)
+            float dFwd = ClearOf(gr, doorAt + left * 1.45f + tr.forward * 0.55f, tr.forward); ProbeDriverShift = dFwd;
+            var dOut = Ground(doorAt + left * 0.95f + tr.forward * (0.15f + Mathf.Min(dFwd, 0.5f))) + up * 0.9f;
+            var dLand = ClearGround(doorAt + left * 1.45f + tr.forward * (0.55f + dFwd), Quaternion.LookRotation(tr.forward, up), tr) + up * 0.14f;
             var dLie = Quaternion.LookRotation(-tr.right, up) * Quaternion.Euler(-90f, 0, 15f);
             bool opened = false, shut = false, dLanded = false; clock = 0f; var drvSeat = m.driverSeat;
             if (driverC)
@@ -328,7 +376,7 @@ public class MountedGun : MonoBehaviour
                     {
                         float v = E(0.95f, 1.4f);
                         dr.MoveCarry(Vector3.Lerp(dStart, dOut + up * 0.35f, v), Quaternion.Slerp(dRot0, dLie * Quaternion.Euler(70f, 0, 0), v * 0.5f));
-                        if (clock >= 1.4f) { dLet = true; dRelY = dr.HipsPos.y; dr.Release(left * 1.15f + tr.forward * 0.25f + up * 0.2f); }
+                        if (clock >= 1.4f) { dLet = true; dRelY = dr.HipsPos.y; dr.Release(left * 1.15f + tr.forward * (0.25f + dFwd * 0.6f) + up * 0.2f); }
                     }
                 }
                 else if (driverC)
@@ -360,7 +408,8 @@ public class MountedGun : MonoBehaviour
         {
             driverC.TakeOut();
             var dr = EnemyRagdoll.For(driverC.gameObject);
-            if (dr) { DriverBody = dr; driverC.transform.position = Ground(tr.position - tr.right * 1.9f + tr.forward * 0.6f) + up * 0.05f; dr.Activate(Vector3.zero, dr.HipsPos, -tr.right * 0.5f); }
+            var dAt = tr.position - tr.right * 1.9f + tr.forward * 0.6f; ProbeDriverShift = ClearOf(gr, dAt, tr.forward); dAt += tr.forward * ProbeDriverShift;       // not on the gunner
+            if (dr) { DriverBody = dr; driverC.transform.position = Ground(dAt) + up * 0.05f; dr.Activate(Vector3.zero, dr.HipsPos, -tr.right * 0.5f); }
             else driverC.transform.SetPositionAndRotation(Ground(tr.position - tr.right * 2.2f + tr.forward * 0.6f) + up * 0.14f, Quaternion.LookRotation(tr.forward) * Quaternion.Euler(-90f, 0, 0));
         }
         if (Skip()) CineSkips++;
@@ -400,7 +449,7 @@ public class MountedGun : MonoBehaviour
             var mt = tk.Wrecked ? null : tk.Release();
             if (mateAi)
             {
-                var seat = mateAi.GetComponent<SeatedCrew>(); if (seat) Destroy(seat);
+                var seat = mateAi.GetComponent<SeatedCrew>(); if (seat) Destroy(seat); mateAi.AtWheel = false;
                 mateAi.transform.SetParent(null, true);
                 var mAt = Ground(tk.transform.position + side * 2.3f + tk.transform.forward * 0.6f);
                 mateAi.transform.SetPositionAndRotation(mAt, Quaternion.LookRotation(tk.transform.forward));
@@ -425,6 +474,21 @@ public class MountedGun : MonoBehaviour
 
     static Vector3 Ground(Vector3 p) => Physics.Raycast(p + Vector3.up * 2.5f, Vector3.down, out var h, 6f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) ? h.point : p;
     /// <summary>Where a body can lie: the ground at 'p' if a man's length is clear there, else the nearest clear spot round it.</summary>
+    /// <summary>How far along 'fwd' a body put down at p must go for the one already lying there to be 1.5 m from its
+    /// middle, any part of him (1.2 m at most: by the truck's nose).</summary>
+    static float ClearOf(EnemyRagdoll lying, Vector3 p, Vector3 fwd)
+    {
+        if (!lying) return 0f;
+        var parts = lying.GetComponentsInChildren<Rigidbody>(); float s = 0f;
+        for (; s < 1.19f; s += 0.2f)
+        {
+            bool near = false; var q = p + fwd * s;
+            foreach (var b in parts) { var d = b.position - q; d.y = 0; if (d.sqrMagnitude < 1.5f * 1.5f) { near = true; break; } }
+            if (!near) break;
+        }
+        return Mathf.Min(s, 1.2f);
+    }
+
     static Vector3 ClearGround(Vector3 p, Quaternion lie, Transform truck)
     {
         for (float r = 0; r <= 2.4f; r += 0.4f)

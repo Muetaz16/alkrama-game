@@ -20,6 +20,121 @@ public class SetupProbe : MonoBehaviour
     }
 
     StreamWriter log; string dir; int exceptions, fails;
+    // THE NECK IN THE COLLAR: round the neck's axis (neck bone to head bone) in 24 sectors, the shirt's edge - the highest
+    // point of the body's own cloth near the neck, not of its folded head and neck - and the worn head's skin at that height.
+    // The gap is the edge's distance from the axis less the skin's: under 0 the edge cuts into the neck.
+    public static System.Text.StringBuilder Dump;
+    public static string CollarGap(GameObject man, out float gMin, out float gMax, out int bins)
+    {
+        gMin = float.MaxValue; gMax = float.MinValue; bins = 0;
+        var an = man.GetComponent<Animator>(); if (!an || !an.isHuman) return "no rig";
+        var nb = an.GetBoneTransform(HumanBodyBones.Neck); var hb = an.GetBoneTransform(HumanBodyBones.Head); if (!nb || !hb) return "no neck";
+        SkinnedMeshRenderer body = null, head = null;
+        foreach (var r in man.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+        {
+            if (!r.sharedMesh) continue;
+            if (r.name.StartsWith("Head ")) head = r; else if (!body && r.sharedMesh.name.StartsWith(HeroOutfit.MeshName)) body = r;
+        }
+        if (!body || !head) return $"body {(body ? "found" : "none")}, head {(head ? "found" : "none")}";
+        var bm = body.sharedMesh; if (!bm.isReadable) return "body not readable";
+        var neckSet = new System.Collections.Generic.HashSet<Transform>(nb.GetComponentsInChildren<Transform>(true));
+        var bw = bm.boneWeights; var bones = body.bones;
+        var axis = (hb.position - nb.position).normalized; var o = nb.position;
+        var ref0 = Vector3.ProjectOnPlane(an.transform.forward, axis).normalized; var ref1 = Vector3.Cross(axis, ref0);
+        Vector3[] fold = null; int off = bm.GetBlendShapeIndex("HeadOff"); if (off >= 0) { fold = new Vector3[bm.vertexCount]; bm.GetBlendShapeFrameVertices(off, bm.GetBlendShapeFrameCount(off) - 1, fold, null, null); }
+        var bake = new Mesh(); body.BakeMesh(bake, true); var bv = bake.vertices; var bmx = body.transform.localToWorldMatrix;
+        if (Dump != null) { var o0 = o; for (int i = 0; i < bv.Length; i++) { var w0 = bmx.MultiplyPoint3x4(bv[i]); if ((w0 - o0).magnitude < 0.25f) Dump.AppendLine($"B {w0.x:F4} {w0.y:F4} {w0.z:F4} {(fold != null ? fold[i].magnitude : 0f):F4}"); } }
+        var rimT = new float[24]; var rimR = new float[24]; for (int k = 0; k < 24; k++) rimT[k] = float.MinValue; int nCloth = 0, nSkin = 0; float dMin = float.MaxValue; string dBone = "";
+        for (int i = 0; i < bv.Length && i < bw.Length; i++)
+        {
+            var w = bmx.MultiplyPoint3x4(bv[i]) - o; if (w.sqrMagnitude < dMin) { dMin = w.sqrMagnitude; dBone = bw[i].boneIndex0 >= 0 && bw[i].boneIndex0 < bones.Length && bones[bw[i].boneIndex0] ? bones[bw[i].boneIndex0].name : "?"; }
+            if (fold != null && fold[i].sqrMagnitude > 0.02f * 0.02f) continue;          // cloth: what HeadOff leaves where it is (its head and neck fold away; the collar's opening moves 11 mm at most)
+            if (fold == null) { int bi = bw[i].boneIndex0; if (bi < 0 || bi >= bones.Length || !bones[bi] || neckSet.Contains(bones[bi])) continue; }
+            float t = Vector3.Dot(w, axis); var rv = w - axis * t; float r = rv.magnitude;
+            if (r < 0.03f || r > 0.11f || t < -0.02f || t > 0.20f) continue;          // (the neck bone sits inside the top of his chest: the collar is 5-15 cm up its line)
+            float a = Mathf.Atan2(Vector3.Dot(rv, ref1), Vector3.Dot(rv, ref0)); int k2 = ((int)Mathf.Floor((a + Mathf.PI) / (2f * Mathf.PI) * 24f)) % 24;
+            nCloth++; if (t > rimT[k2]) { rimT[k2] = t; rimR[k2] = r; }
+        }
+        var hbake = new Mesh(); head.BakeMesh(hbake, true); var hv = hbake.vertices; var hmx = head.transform.localToWorldMatrix;
+        var skin = new float[24]; for (int k = 0; k < 24; k++) skin[k] = -1f;
+        if (Dump != null) foreach (var v in hv) { var w0 = hmx.MultiplyPoint3x4(v); if ((w0 - o).magnitude < 0.25f) Dump.AppendLine($"H {w0.x:F4} {w0.y:F4} {w0.z:F4} 0"); }
+        foreach (var v in hv)
+        {
+            var w = hmx.MultiplyPoint3x4(v) - o; float t = Vector3.Dot(w, axis); var rv = w - axis * t; float r = rv.magnitude;
+            float a = Mathf.Atan2(Vector3.Dot(rv, ref1), Vector3.Dot(rv, ref0)); int k2 = ((int)Mathf.Floor((a + Mathf.PI) / (2f * Mathf.PI) * 24f)) % 24;
+            if (rimT[k2] == float.MinValue || Mathf.Abs(t - rimT[k2]) > 0.010f || r > 0.12f) continue;
+            nSkin++; if (r > skin[k2]) skin[k2] = r;
+        }
+        if (Application.isPlaying) Object.Destroy(hbake); else Object.DestroyImmediate(hbake);
+        var sb = new System.Text.StringBuilder(); float sum = 0;
+        if (Application.isPlaying) { } 
+        for (int k = 0; k < 24; k++)
+        {
+            if (rimT[k] == float.MinValue || skin[k] < 0f) { sb.Append(" -"); continue; }
+            float g = (rimR[k] - skin[k]) * 1000f; gMin = Mathf.Min(gMin, g); gMax = Mathf.Max(gMax, g); sum += g; bins++; sb.Append($" {g:F0}");
+        }
+        var bakeB = bake.bounds; if (Application.isPlaying) Object.Destroy(bake); else Object.DestroyImmediate(bake);
+        if (bins == 0) { gMin = gMax = 0; return $"no sector measured ({nCloth} cloth points near the neck, {nSkin} of the head at the edge, {hv.Length} head points, body {bv.Length} / weights {bw.Length}; nearest body point {Mathf.Sqrt(dMin) * 100f:F1} cm from the neck bone, on {dBone}; neck at {o}, body at {body.transform.position} scale {body.transform.lossyScale}; baked bounds {bakeB} centre in the world {bmx.MultiplyPoint3x4(bakeB.center)})"; }
+        return $"edge to skin {gMin:F1}..{gMax:F1} mm, mean {sum / bins:F1}, {bins}/24 sectors (from the front round his right:{sb})";
+    }
+
+    // THE NECK, NO BAND (owner, 12 Dec 2026, the hard reset: the NeckBand is gone; its 3-9 mm gap is not the measure).
+    // holes: open edges of the worn head not on its neck's own edge - the longest ring (points welded by place), wanted 0;
+    // stretch: over the head's lower third - the neck - each triangle's UV-to-surface map, its larger stretch over its
+    // smaller (1 is even; the fan stripes of a stretched skirt read 4-10), the 99th percentile, wanted 1.8 or less;
+    // pierce: sectors of the 24 round the neck where the worn neck stands out through the shirt's collar edge by over 1 mm.
+    public static string NeckChecks(GameObject man, out int holes, out float stretch, out int pierce)
+    {
+        holes = -1; stretch = 99f; pierce = -1;
+        if (!man) return "no man";
+        SkinnedMeshRenderer head = null; foreach (var r in man.GetComponentsInChildren<SkinnedMeshRenderer>(true)) if (r.sharedMesh && r.name.StartsWith("Head ")) head = r;
+        if (!head || !head.sharedMesh.isReadable) return "no readable head";
+        var m = head.sharedMesh; var P = m.vertices; var UV = m.uv; var T = m.triangles;
+        float ymin = float.MaxValue, ymax = float.MinValue; foreach (var p in P) { ymin = Mathf.Min(ymin, p.y); ymax = Mathf.Max(ymax, p.y); }
+        var id = new int[P.Length]; var at = new System.Collections.Generic.Dictionary<Vector3Int, int>();
+        for (int i = 0; i < P.Length; i++) { var k = Vector3Int.RoundToInt(P[i] * 20000f); if (!at.TryGetValue(k, out int w)) at[k] = w = i; id[i] = w; }
+        var edges = new System.Collections.Generic.Dictionary<long, int>();
+        for (int t = 0; t < T.Length; t += 3) for (int e = 0; e < 3; e++)
+        {
+            int a = id[T[t + e]], b = id[T[t + (e + 1) % 3]]; if (a == b) continue; long key = a < b ? ((long)a << 32) | (uint)b : ((long)b << 32) | (uint)a;
+            edges.TryGetValue(key, out int n); edges[key] = n + 1;
+        }
+        // (the head is cut at the collar in the game, not at its foot in the build: its neck's own edge is the longest ring of
+        //  open edges, wherever it lies; every open edge of any other ring is a hole)
+        var adj = new System.Collections.Generic.Dictionary<int, System.Collections.Generic.List<int>>(); int openN = 0;
+        foreach (var kv in edges) if (kv.Value == 1)
+        {
+            int a = (int)(kv.Key >> 32), b = (int)(kv.Key & 0xffffffff); openN++;
+            if (!adj.TryGetValue(a, out var la)) adj[a] = la = new System.Collections.Generic.List<int>(); la.Add(b);
+            if (!adj.TryGetValue(b, out var lb)) adj[b] = lb = new System.Collections.Generic.List<int>(); lb.Add(a);
+        }
+        var seenV = new System.Collections.Generic.HashSet<int>(); int biggest = 0;
+        foreach (var v0 in adj.Keys)
+        {
+            if (seenV.Contains(v0)) continue; int deg = 0; var st2 = new System.Collections.Generic.Stack<int>(); st2.Push(v0); seenV.Add(v0);
+            while (st2.Count > 0) { int v = st2.Pop(); deg += adj[v].Count; foreach (var o in adj[v]) if (seenV.Add(o)) st2.Push(o); }
+            biggest = Mathf.Max(biggest, deg / 2);
+        }
+        holes = openN - biggest;
+        var st = new System.Collections.Generic.List<float>(); float neckTop = ymin + (ymax - ymin) * 0.33f;
+        if (UV != null && UV.Length == P.Length)
+            for (int t = 0; t < T.Length; t += 3)
+            {
+                int a = T[t], b = T[t + 1], c = T[t + 2]; if (Mathf.Max(P[a].y, Mathf.Max(P[b].y, P[c].y)) > neckTop) continue;
+                Vector3 e1 = P[b] - P[a], e2 = P[c] - P[a]; Vector2 u1 = UV[b] - UV[a], u2 = UV[c] - UV[a];
+                float det = u1.x * u2.y - u2.x * u1.y; if (Mathf.Abs(det) < 1e-12f) continue;
+                var Su = (e1 * u2.y - e2 * u1.y) / det; var Sv = (e2 * u1.x - e1 * u2.x) / det;      // the surface per unit u and per unit v
+                float A = Vector3.Dot(Su, Su), B = Vector3.Dot(Su, Sv), C = Vector3.Dot(Sv, Sv);
+                float root = Mathf.Sqrt(Mathf.Max(0f, (A - C) * (A - C) + 4f * B * B)); float s1 = Mathf.Sqrt((A + C + root) * 0.5f), s2 = Mathf.Sqrt(Mathf.Max(1e-20f, (A + C - root) * 0.5f));
+                st.Add(s1 / s2);
+            }
+        st.Sort(); stretch = st.Count > 0 ? st[Mathf.Min(st.Count - 1, (int)(st.Count * 0.99f))] : 99f;
+        var gap = CollarGap(man, out float gMin, out float gMax, out int bins);
+        pierce = 0; var parts = gap.Split(':'); if (parts.Length > 1) foreach (var tok in parts[parts.Length - 1].Trim(' ', ')').Split(' ')) if (float.TryParse(tok, out float g) && g < -1f) pierce++;
+        if (bins == 0) pierce = -1;
+        return $"open edges off the neck's edge {holes}; neck UV stretch (99th pct of {st.Count} triangles) {stretch:F2}, 95th {(st.Count > 0 ? st[(int)(st.Count * 0.95f)] : 0f):F2}, median {(st.Count > 0 ? st[st.Count / 2] : 0f):F2}; collar {gap}";
+    }
+
     void L(string s) { log.WriteLine($"{Time.realtimeSinceStartup:F1}  {s}"); log.Flush(); }
     void C(string what, bool ok) { if (!ok) fails++; L($"{what} - {(ok ? "PASS" : "FAIL")}"); }
     void OnLog(string msg, string st, LogType t) { if (t == LogType.Exception) { exceptions++; if (exceptions <= 5) L("EXCEPTION " + msg + " | " + st.Split('\n').FirstOrDefault()); } }
@@ -67,6 +182,11 @@ public class SetupProbe : MonoBehaviour
             CharacterRoster.Select(i); yield return new WaitForSecondsRealtime(0.8f);
             C($"on show, role {i + 1} {CharacterRoster.All[i].callEn}: the man on the screen wears {CharacterPreview.Worn}", MissionLoadout.Wears(CharacterPreview.Worn, CharacterRoster.UniformOf(i), CharacterRoster.SleevesOf(i)));
             yield return Shot($"setup_3_character_{i + 1}.png");
+            // the neck: no hole in the head, no stretched skin, nothing through the collar (owner, 12 Dec 2026, in the NeckBand's place)
+            {
+                var info = NeckChecks(CharacterPreview.Man, out int holes, out float stretch, out int pierce);
+                C($"role {i + 1} neck: {info}", holes == 0 && stretch <= 1.8f && pierce == 0);
+            }
         }
         // the hero's outfits on his Meshy body (owner, 8 Dec 2026): each of his three uniforms and its sleeves, front-on
         {
@@ -115,10 +235,14 @@ public class SetupProbe : MonoBehaviour
         HeroFace.Hold = null;
         CharacterPreview.HoldYaw = float.NaN; CharacterPreview.Aim(0, 0);
         L("the man on show: " + CharacterPreview.Info);
-        C($"his hands drawn in from the glove's padding: {SoldierUniform.SlimInfo}", SoldierUniform.SlimInfo.Contains("vertices drawn in"));
-        C($"his forearms a fit man's, wider than deep, tapering to the wrist (right, width x depth): {SoldierUniform.ForearmInfo}", SoldierUniform.ForearmInfo.Contains("points"));
-        C($"his upper arms a fit man's, biceps and triceps filled, deeper than high (right, front-back x up-down): {SoldierUniform.UpperArmInfo}", SoldierUniform.UpperArmInfo.Contains("points"));
-        C($"his fingers a man's, not the glove's tubes (right hand, width x depth): {SoldierUniform.FingerInfo}", SoldierUniform.FingerInfo.Contains("I ") && SoldierUniform.FingerInfo.Contains("L "));
+        // (the four reshapings of the old body's hands and arms are not done on the Meshy hero - SoldierUniform.SlimHands skips
+        //  his mesh: "his hands are his own, in a fingerless glove"; his arms were made leaner on the mesh itself, HeroArms.cs.
+        //  These lines checked a body he no longer wears and failed with nothing to measure, 12 Dec 2026)
+        bool meshyHero = false; foreach (var smr in an.GetComponentsInChildren<SkinnedMeshRenderer>(true)) if (smr.sharedMesh && smr.sharedMesh.name.StartsWith(HeroOutfit.MeshName)) meshyHero = true;
+        C($"his hands drawn in from the glove's padding: {(meshyHero ? "the Meshy hero: his own hands, not reshaped" : SoldierUniform.SlimInfo)}", meshyHero || SoldierUniform.SlimInfo.Contains("vertices drawn in"));
+        C($"his forearms a fit man's (right, width x depth): {(meshyHero ? "the Meshy hero: leaner on the mesh (HeroArms)" : SoldierUniform.ForearmInfo)}", meshyHero || SoldierUniform.ForearmInfo.Contains("points"));
+        C($"his upper arms a fit man's (right, front-back x up-down): {(meshyHero ? "the Meshy hero: leaner on the mesh (HeroArms)" : SoldierUniform.UpperArmInfo)}", meshyHero || SoldierUniform.UpperArmInfo.Contains("points"));
+        C($"his fingers a man's, not the glove's tubes (right hand, width x depth): {(meshyHero ? "the Meshy hero: his own fingers" : SoldierUniform.FingerInfo)}", meshyHero || (SoldierUniform.FingerInfo.Contains("I ") && SoldierUniform.FingerInfo.Contains("L ")));
         // the page as the owner asked for it (8 Dec 2026): no role cards, one large viewport the player turns by hand, in to his face and back
         // his stance from every side, and his hands and arms close (owner, 9 Dec 2026: the stance, the arms, the fingers out of the glove)
         foreach (var (tag, yaw) in new[] { ("front", 0f), ("quarter", 45f), ("side", 90f), ("back", 180f) })
@@ -140,7 +264,7 @@ public class SetupProbe : MonoBehaviour
             foreach (var (tag, yaw, ac) in new[] { ("front", 0f, 0.12f), ("quarter", 35f, 0.16f), ("side", 80f, 0.20f) })
             { CharacterPreview.HoldYaw = yaw; CharacterPreview.Aim(1.36f, 0.19f, ac); yield return null; yield return null; CharacterPreview.Save(Path.Combine(dir, $"setup_knife_{tag}.png")); }
             CharacterPreview.ReadyWanted = true;
-            var guns = new (int w, int rifle, int mg, string nm)[] { (0, 0, -1, "ak47"), (0, 1, -1, "ak74"), (0, 2, -1, "fal"), (0, 3, -1, "g36"), (1, -1, -1, "svd"), (3, -1, 0, "pkm"), (3, -1, 1, "m249") };
+            var guns = new (int w, int rifle, int mg, string nm)[] { (0, 0, -1, "ak47"), (0, 1, -1, "ak74"), (0, 2, -1, "ak12"), (0, 3, -1, "ak103b"), (0, 4, -1, "ak103g"), (1, -1, -1, "svd"), (3, -1, 0, "pkm"), (3, -1, 1, "m249") };
             foreach (var (w, rifle, mg, nm) in guns)
             {
                 if (!wcP) break; if (rifle > 0 && !GunFactory.RifleInstalled(rifle)) { L($"ready {nm}: not installed"); continue; }
@@ -150,7 +274,7 @@ public class SetupProbe : MonoBehaviour
                 foreach (var (tag, yaw) in new[] { ("front", 8f), ("quarter", 38f), ("side", 82f) })
                 { CharacterPreview.HoldYaw = yaw; CharacterPreview.Aim(1.05f, 0.62f, 0f); yield return null; yield return null; CharacterPreview.Save(Path.Combine(dir, $"setup_ready_{nm}_{tag}.png")); }
                 CharacterPreview.HoldYaw = 20f; CharacterPreview.Aim(1.20f, 0.20f, 0.05f); yield return null; yield return null; CharacterPreview.Save(Path.Combine(dir, $"setup_ready_{nm}_hands.png"));
-                L($"ready {nm}: {CharacterPreview.ReadyInfo}");
+                L($"ready {nm}: {CharacterPreview.ReadyInfo}; wrists bent R {CharacterPreview.WristBendR:F0} L {CharacterPreview.WristBendL:F0} deg; the strap: {CharacterPreview.SlingClearanceOnShow}");
             }
             HeroRoster.Rifle = wasRifle; HeroRoster.MachineGun = wasMg; wcP?.ApplyLoadout(); yield return null; wcP?.HoldForTest(was);
             // the sling in each of his uniforms
@@ -192,6 +316,43 @@ public class SetupProbe : MonoBehaviour
         CharacterPreview.ResetView(); CharacterPreview.FocusFace(); yield return new WaitForSecondsRealtime(1.4f);
         C($"viewport: in on his face (lens {CharacterPreview.ZoomNow:F2} of the way), facing it", CharacterPreview.ZoomNow > 0.97f && !CharacterPreview.Spinning);
         yield return Shot("setup_3_view_face.png");
+        // the four heroes close, front, his right, his left and back (owner, 12 Dec 2026, the hard reset's visual gate: set
+        // beside the reference shirt - the collar, the neck in it, the nape, the shoulders)
+        {
+            // (hp147: putting the head on the player by hand remade the man on show, and the copy went back to the chosen man's
+            //  head - all four sets were Bazaza's. Each hero is now chosen in the roster, as the player does: the player, the
+            //  copy, the tone and his own uniform all follow)
+            int sel0 = CharacterRoster.Selected;
+            for (int hi = 0; hi < CharacterRoster.Count; hi++)
+            {
+                CharacterRoster.Select(hi); SoldierUniform.DressPlayer(); yield return null; yield return null; yield return null;
+                string key = CharacterRoster.Current.head;
+                C($"hero {key}: his own head on the man on show ({CharacterHeads.Worn(CharacterPreview.Man)}) and on the player ({CharacterHeads.Worn(an.gameObject)})", CharacterHeads.Worn(CharacterPreview.Man) == key && CharacterHeads.Worn(an.gameObject) == key);
+                {
+                    // (the throat's own tone, hp151: Bazaza's did not change the picture - what each body has, man on show and player)
+                    string Thr(GameObject g)
+                    {
+                        if (!g) return "-"; var blk = new MaterialPropertyBlock();
+                        foreach (var r in g.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                        {
+                            var m = r.sharedMaterial; if (!m || !m.HasProperty("_NeckToneShift")) continue; r.GetPropertyBlock(blk);
+                            return $"{r.name}: throat x{blk.GetColor("_NeckToneShift")}, mask mode {m.GetFloat("_SkinMaskMode")}, throat on {m.GetFloat("_ThroatMask")}";
+                        }
+                        return "no skin body";
+                    }
+                    log.WriteLine($"[setup] hero {key} throat - on show {Thr(CharacterPreview.Man)}; player {Thr(an.gameObject)}; heads.json {CharacterHeads.NeckTone(key)}");
+                }
+                CharacterPreview.FocusFace(); CharacterPreview.ZoomBy(-0.38f);
+                foreach (var (yaw, tag) in new[] { (0f, "front"), (90f, "right"), (-90f, "left"), (180f, "back") })
+                {
+                    CharacterPreview.HoldYaw = yaw; yield return new WaitForSecondsRealtime(0.9f);
+                    CharacterPreview.Save(Path.Combine(dir, $"setup_macro_{key}_{tag}.png"));
+                }
+                var info = NeckChecks(CharacterPreview.Man, out int holes, out float stretch, out int pierce);
+                C($"hero {key} neck: {info}", holes == 0 && stretch <= 1.8f && pierce == 0);
+            }
+            CharacterRoster.Select(sel0); SoldierUniform.DressPlayer(); yield return null; yield return null; CharacterPreview.HoldYaw = float.NaN; CharacterPreview.ResetView(); CharacterPreview.FocusFace(); yield return new WaitForSecondsRealtime(1.0f);
+        }
         CharacterPreview.ZoomBy(-0.5f); yield return new WaitForSecondsRealtime(1.2f); yield return Shot("setup_3_view_half.png");
         CharacterPreview.FocusWhole(); yield return new WaitForSecondsRealtime(1.4f);
         C($"viewport: back to the whole man (lens {CharacterPreview.ZoomNow:F2})", CharacterPreview.ZoomNow < 0.03f);

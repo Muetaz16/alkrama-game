@@ -14,7 +14,7 @@ public class CabFist
     float t0 = -1f; int blows, landed; bool hard;
     System.Action<int, Vector3> onImpact;
     public bool Busy => t0 >= 0f;
-    public static int Blows, Sequences, PosedFrames, SeenFrames, NearCuts; public static float FistClosed = -1f;        // for the probes: blows landed, runs, frames posed and frames the fist was in the picture
+    public static int Blows, Sequences, PosedFrames, SeenFrames, NearCuts; public static float FistClosed = -1f, ShortMax;        // for the probes: blows landed, runs, frames posed and frames the fist was in the picture
 
     const float Rise = 0.16f, Down = 0.085f, Back = 0.17f, Away = 0.22f;
     float Period => Down + Back;
@@ -146,6 +146,14 @@ public class CabFist
 
         // two bones onto the wrist, the elbow out to the left and down
         var s0 = arm[0].position; float l1 = Vector3.Distance(arm[0].position, arm[1].position), l2 = Vector3.Distance(arm[1].position, arm[2].position);
+        // (13 Dec 2026, defect 246: the arms are the hero's own now and shorter than the copy this was laid out on - from the
+        //  shoulder low behind the eye the raised fist was out of reach, the arm stopped straight with the glove on the bottom
+        //  edge of the picture: 0 of 15-22 frames seen. The shoulder comes up the line to the wrist by what the arm lacks,
+        //  up to 40 cm (32 measured: 18 of 23 frames seen when held to 16) - still below and behind the picture, so the near plane meets the sleeve outside it)
+        {
+            var to0 = wrist - s0; float lack = to0.magnitude - (l1 + l2) * 0.97f;
+            if (lack > 0f) { var mv = to0.normalized * Mathf.Min(lack, 0.40f); root.position += mv; s0 = arm[0].position; if (lack > ShortMax) ShortMax = lack; }
+        }
         var to = wrist - s0; float d = Mathf.Clamp(to.magnitude, Mathf.Abs(l1 - l2) + 1e-3f, l1 + l2 - 1e-3f); var dir = to.normalized;
         float a = Mathf.Acos(Mathf.Clamp((l1 * l1 + d * d - l2 * l2) / (2f * l1 * d), -1f, 1f));
         var pole = Vector3.ProjectOnPlane(left * 0.6f + Vector3.down * 0.5f + yawRot * Vector3.back * 0.2f, dir).normalized;

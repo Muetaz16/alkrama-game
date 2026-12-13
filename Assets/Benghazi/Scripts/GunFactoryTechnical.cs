@@ -241,8 +241,8 @@ public static partial class GunFactory
         var g = new GameObject(name); var tr = g.transform; tr.SetParent(parent, false); tr.localPosition = at; tr.localEulerAngles = euler;
         g.AddComponent<MeshFilter>().sharedMesh = mesh;
         var r = g.AddComponent<MeshRenderer>();
-        if (paint) { var pp = PaintPair(kind); r.sharedMaterials = mesh.subMeshCount > 3 ? new[] { pp.side, pp.top, mEdge, PaintPair(13).side } : new[] { pp.side, pp.top, mEdge }; }
-        else r.sharedMaterials = mesh.subMeshCount > 1 && metalEdges ? new[] { mat, mEdge } : new[] { mat };
+        if (paint) { var pp = PaintPair(kind); r.sharedMaterials = mesh.subMeshCount > 3 ? new[] { pp.side, pp.top, mEdgeCut, PaintPair(13).side } : new[] { pp.side, pp.top, mEdgeCut }; }
+        else r.sharedMaterials = mesh.subMeshCount > 1 && metalEdges ? new[] { mat, mEdgeCut } : new[] { mat };
         r.shadowCastingMode = ShadowCastingMode.On;
         return tr;
     }

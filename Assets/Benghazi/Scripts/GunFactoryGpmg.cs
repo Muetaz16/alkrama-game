@@ -1,0 +1,164 @@
+using System;
+using UnityEngine;
+
+// ---------- The 5 Real General-Purpose Machine Guns (Meshy 2K PBR Multi-Part Arsenal) ----------
+// Replaces the old procedural PKM & M249 geometry completely with 5 real manufacturer-proportioned models:
+//   0 = pkm    : Russian PKM (7.62x54mmR, 1.16m, right-fed, left-eject, pk_right reload)
+//   1 = m249   : US M249 SAW (5.56x45mm, 1.00m, left-fed, right-eject, m249_left reload)
+//   2 = hk_mg5 : German HK MG5 (7.62x51mm NATO, 1.12m, left-fed, right-eject, mg5_left reload)
+//   3 = m240b  : US M240B / FN MAG (7.62x51mm NATO, 1.18m, left-fed, bottom-eject, m240_cock_first reload)
+//   4 = pkp    : Russian PKP Pecheneg (7.62x54mmR, 1.15m, right-fed, left-eject, pk_right reload)
+//
+// Every model carries:
+//   - 4 animated mechanical parts (body, front-hinged Cover, Magazine box/pouch, Belt)
+//   - Built-in Picatinny rail mount (`OpticRailMount` child of Cover) supporting ALL 4 optics:
+//     Optic0 (Iron), Optic1 (Holo), Optic2 (Red Dot), Optic3 (4x Prismatic) — swinging open with Cover!
+//   - Full GunCamo compatibility (`GpmgMat_<key>` -> all 5 finishes + furniture/full coat!)
+//   - Exact GripR (pistol grip), GripL (under gas tube / handguard — zero vertical foregrip on all 5),
+//     Bolt + handle, Muzzle, Eject, Sight/Sight0, FrontSight, and CoverGrip anchors.
+public static partial class GunFactory
+{
+    public const int MgCount = 5;
+    public static readonly string[] MgKeys = { "pkm", "m249", "hk_mg5", "m240b", "pkp" };
+
+    [Serializable]
+    public class GpmgMeta
+    {
+        public string key;
+        public float length = 1.15f, zMin = -0.40f, zMax = 0.75f, boreY = 0.045f;
+        public int feedSide = 1;       // +1 right-fed (PKM, PKP), -1 left-fed (M249, HK MG5, M240B)
+        public int ejectSide = -1;     // -1 left (PKM, PKP), +1 right (M249, HK MG5), 0 bottom (M240B)
+        public string reloadStyle = "pk_right";
+        public bool hasForegrip;
+        public float[] muzzle, eject, sightIron, frontSight, gripR, gripL, coverHinge, coverGrip, magPivot, boltPos;
+        public float railTopY = 0.105f, railZ = 0.04f, buttZ = -0.39f;
+
+        public Vector3 V(float[] a, Vector3 def) => a != null && a.Length >= 3 ? new Vector3(a[0], a[1], a[2]) : def;
+        public Vector3 MuzzleV => V(muzzle, new Vector3(0f, 0.045f, 0.75f));
+        public Vector3 EjectV => V(eject, new Vector3(-0.036f, 0.042f, 0.12f));
+        public Vector3 SightIronV => V(sightIron, new Vector3(0f, 0.12f, -0.09f));
+        public Vector3 FrontSightV => V(frontSight, new Vector3(0f, 0.12f, 0.56f));
+        public Vector3 GripRV => V(gripR, new Vector3(0f, -0.075f, -0.075f));
+        public Vector3 GripLV => V(gripL, new Vector3(0f, -0.02f, 0.34f));
+        public Vector3 CoverHingeV => V(coverHinge, new Vector3(0f, 0.064f, 0.16f));
+        public Vector3 CoverGripV => V(coverGrip, new Vector3(0f, 0.045f, -0.24f));
+        public Vector3 MagPivotV => V(magPivot, new Vector3(0f, -0.008f, 0.12f));
+        public Vector3 BoltPosV => V(boltPos, new Vector3(0.034f, 0.036f, 0.06f));
+    }
+
+    static readonly GpmgMeta[] gpmgMetaCache = new GpmgMeta[MgCount];
+
+    public static GpmgMeta GpmgInfo(int kind)
+    {
+        kind = Mathf.Clamp(kind, 0, MgCount - 1);
+        if (gpmgMetaCache[kind] != null) return gpmgMetaCache[kind];
+        string key = MgKeys[kind];
+        var ta = Resources.Load<TextAsset>("Weapons/MG/" + key);
+        GpmgMeta m = null;
+        if (ta && !string.IsNullOrEmpty(ta.text))
+        {
+            try { m = JsonUtility.FromJson<GpmgMeta>(ta.text); }
+            catch (Exception e) { Debug.LogWarning($"[gpmg] failed parsing {key}.json: {e.Message}"); }
+        }
+        if (m == null) m = new GpmgMeta { key = key };
+        gpmgMetaCache[kind] = m;
+        return m;
+    }
+
+    static void AddGpmgMesh(Transform parent, string name, Mesh mesh, Material mat)
+    {
+        if (!mesh) return;
+        var go = new GameObject(name);
+        go.transform.SetParent(parent, false);
+        var mf = go.AddComponent<MeshFilter>();
+        mf.sharedMesh = mesh;
+        var mr = go.AddComponent<MeshRenderer>();
+        mr.sharedMaterial = mat ? mat : mPkSteel;
+    }
+
+    /// <summary>Builds one of the 5 real Meshy GPMGs (0 PKM, 1 M249 SAW, 2 HK MG5, 3 M240B, 4 PKP Pecheneg)
+    /// with animated cover/mag/belt/bolt, Picatinny rail optics (Iron/Holo/RedDot/4x), and full GunCamo support.</summary>
+    public static Transform GPMG(Transform parent, int kind) => Finish(GpmgMake(parent, kind));
+    static Transform GpmgMake(Transform parent, int kind)
+    {
+        InitPkm();
+        kind = Mathf.Clamp(kind, 0, MgCount - 1);
+        string key = MgKeys[kind];
+        var meta = GpmgInfo(kind);
+
+        var mat = Resources.Load<Material>($"Weapons/MG/{key}_mat");
+        if (!mat) mat = mPkSteel;
+
+        var mBody = Resources.Load<Mesh>($"Weapons/MG/{key}_body");
+        var mCover = Resources.Load<Mesh>($"Weapons/MG/{key}_cover");
+        var mMag = Resources.Load<Mesh>($"Weapons/MG/{key}_mag");
+        var mBelt = Resources.Load<Mesh>($"Weapons/MG/{key}_belt");
+
+        var g = Node(parent, key.ToUpperInvariant(), Vector3.zero);
+
+        // 1. Main receiver, barrel, gas system, bipod, stock, pistol grip
+        AddGpmgMesh(g, $"{key} body", mBody, mat);
+
+        // 2. Front-hinged top feed cover (lifts during reload) + CoverGrip + Picatinny OpticRailMount (all 4 optics)
+        var cover = Node(g, "Cover", meta.CoverHingeV);
+        AddGpmgMesh(cover, $"{key} top cover", mCover, mat);
+        Node(cover, "CoverGrip", meta.CoverGripV);
+
+        // Optic rail mount sits flush on this weapon's real Picatinny rail and swings open with the cover.
+        // HK MG5 (kind 2) carries a tall sculpted rear diopter ring (2.4 cm above rail), so it gets a clean 18 mm Picatinny riser
+        // so Holo / RedDot / 4x sight windows have 100% unobstructed view above the rear sight!
+        float opticRiser = kind == 2 ? 0.018f : 0f;
+        var mountPos = new Vector3(
+            0f,
+            (meta.railTopY + opticRiser - meta.CoverHingeV.y) - 0.035f,
+            (meta.railZ - meta.CoverHingeV.z) + 0.160f
+        );
+        var railMount = Node(cover, "OpticRailMount", mountPos);
+        MgOptics(railMount, false);
+        AcogOn(railMount);
+        if (opticRiser > 0.001f)
+        {
+            // Low-profile Picatinny riser block mounted under each optical sight (hidden on iron sights Optic0)
+            for (int oi = 1; oi <= 3; oi++)
+            {
+                var opt = Find(railMount, "Optic" + oi);
+                if (opt) Emit(opt, $"{key} riser {oi}", pkOptic, s => s.Box(V3(0f, 0.035f - opticRiser * 0.5f, -0.160f), V3(0.022f, opticRiser + 0.004f, 0.078f), 0.0015f));
+            }
+        }
+
+        // 3. Ammo box / soft pouch under receiver (swapped during reload)
+        var mag = Node(g, "Magazine", meta.MagPivotV);
+        AddGpmgMesh(mag, $"{key} ammo box", mMag, mat);
+
+        // 4. Brass ammunition belt (hidden during box removal, re-laid across feed tray)
+        var belt = Node(g, "Belt", Vector3.zero);
+        AddGpmgMesh(belt, $"{key} belt", mBelt, mat);
+
+        // 5. Right-side charging handle & bolt node (animated on rack / M240B cock-bolt-first)
+        var bolt = Node(g, "Bolt", meta.BoltPosV);
+        Emit(bolt, $"{key} handle", pkBare, s =>
+        {
+            s.Box(V3(0.002f, 0f, 0f), V3(0.014f, 0.007f, 0.011f), 0.0012f);
+            s.Box(V3(0.010f, -0.001f, 0.001f), V3(0.006f, 0.018f, 0.016f), 0.0020f);
+        }, new Vector3(0.006f, 0f, 0f)).name = "handle";
+
+        // 6. Standard named combat & sight anchors (used by ViewModel, PlayerBodyPose, WeaponController, Slings)
+        // M240B Meshy scan has clean open front U-ears without the thin central pin: add crisp real-spec steel front sight post!
+        if (kind == 3)
+        {
+            var fp = meta.FrontSightV;
+            Emit(g, "m240b front post", pkOptic, s => s.Box(V3(fp.x, fp.y - 0.0052f, fp.z), V3(0.0016f, 0.0104f, 0.0022f), 0.0003f));
+        }
+        var o0 = Node(g, "Optic0", Vector3.zero);
+        Node(o0, "Sight0", meta.SightIronV);
+        Node(g, "Sight", meta.SightIronV);
+        Node(g, "FrontSight", meta.FrontSightV);
+        Node(g, "Muzzle", meta.MuzzleV);
+        Node(g, "Eject", meta.EjectV);
+        Node(g, "GripR", meta.GripRV);
+        Node(g, "GripL", meta.GripLV);
+
+        PkmSetOptic(g, 0);
+        return g;
+    }
+}

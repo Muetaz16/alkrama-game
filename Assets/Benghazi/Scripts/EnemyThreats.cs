@@ -22,7 +22,7 @@ public class EnemyThreats : MonoBehaviour
     public static EnemyThreats Instance { get; private set; }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetStatics() { StageCarBombs = 0; AlleyStreetTime = 0; CalledTechnicals = CalledRiders = 0; FightAt = -1; MachineGunners = Snipers = RpgMen = RocketsFired = MinesLaid = MinesCalled = MinesBlown = AlleyWaves = AlleyWaveMen = AlleyWaveHeld = AlleyWaveNoRoom = CarBombsSent = CarBombsBlown = CarBombsStopped = TechnicalsSent = TechnicalsDestroyed = TechnicalRounds = TechnicalPauses = GunnersKilled = Garrisoned = Pushed = TechnicalsTaken = 0; Instance = null; clips = null; kindBag.Clear(); lastKind = null; ForceKind = null; sportPrefab = null; }
+    static void ResetStatics() { StageCarBombs = 0; AlleyStreetTime = 0; CalledTechnicals = CalledRiders = 0; FightAt = -1; MachineGunners = Snipers = RpgMen = RocketsFired = MinesLaid = MinesCalled = MinesBlown = AlleyWaves = AlleyWaveMen = AlleyWaveHeld = AlleyWaveNoRoom = CarBombsSent = CarBombsBlown = CarBombsStopped = TechnicalsSent = TechnicalsDestroyed = TechnicalRounds = TechnicalPauses = GunnersKilled = Garrisoned = Pushed = TechnicalsTaken = 0; Instance = null; kindBag.Clear(); lastKind = null; ForceKind = null; sportPrefab = null; }
 
     EnemySpawner sp; Transform player; PlayerHealth ph; PlayerController pc;
     readonly Dictionary<EnemyAI, Role> roles = new();
@@ -98,6 +98,11 @@ public class EnemyThreats : MonoBehaviour
     }
 
     // ---------- who carries what ----------
+    readonly Dictionary<EnemyAI, float> shouldered = new();     // the launcher men with the tube on the shoulder: when each rocket goes
+    /// <summary>For the probes: this man carries the launcher.</summary>
+    public static void ProbeRpg(EnemyAI e) { if (!e.tube) Equip(e, Role.Rpg); }
+    /// <summary>For the probes: this man's weapon (before the armoury of his block gives him one).</summary>
+    public static void ProbeRole(EnemyAI e, Role r) { if (!Instance || !e || Instance.roles.ContainsKey(e)) return; Instance.roles[e] = r; Equip(e, r); if (r == Role.Rpg) Instance.nextRocket[e] = Time.time + 3f; }
     void Roles(float now)
     {
         foreach (var e in EnemyAI.All)
@@ -127,11 +132,24 @@ public class EnemyThreats : MonoBehaviour
                 float d = Vector3.Distance(e.transform.position, player.position);
                 var sh = e.transform.position + Vector3.up * 1.5f; var tgt = player.position + Vector3.up * 1.0f;
                 bool line = !Physics.Linecast(sh + (tgt - sh).normalized * 0.8f, tgt, out var lh, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) || lh.collider.transform.IsChildOf(player);
-                if (!line) nextRocket[e] = now + 0.4f;
-                else if (d > 14f && d < 130f) { nextRocket[e] = now + Random.Range(9f, 15f) * Mathf.Lerp(1.3f, 0.8f, Level / 3f) * (1f + 0.5f * SideTasks.CachesBlown); Rocket(e); }   // every ammunition store blown: rockets come slower
+                // He does not fire it off his back any more: he comes up and turns on you, the tube goes to his shoulder
+                // (0.9 s on the easiest level, 0.55 s on the hardest - time to see it and get down), the rocket goes if he
+                // still has the line, and he is down again and away from that place (EnemyAI.ShoulderRocket / RocketAway)
+                if (!line) { nextRocket[e] = now + 0.4f; shouldered.Remove(e); if (e.Shouldering) e.RocketAway(); }
+                else if (d > 14f && d < 130f)
+                {
+                    if (!shouldered.TryGetValue(e, out float goAt)) { float lead = Mathf.Lerp(0.9f, 0.55f, Level / 3f); shouldered[e] = now + lead; e.ShoulderRocket(lead + 0.35f); }
+                    else if (now >= goAt)
+                    {
+                        shouldered.Remove(e);
+                        nextRocket[e] = now + Random.Range(9f, 15f) * Mathf.Lerp(1.3f, 0.8f, Level / 3f) * (1f + 0.5f * SideTasks.CachesBlown);   // every ammunition store blown: rockets come slower
+                        Rocket(e); e.RocketAway();
+                    }
+                }
+                else if (shouldered.Remove(e)) e.RocketAway();
             }
         }
-        if (roles.Count > 64) foreach (var k in roles.Keys.Where(k => !k).ToList()) { roles.Remove(k); nextRocket.Remove(k); unseen.Remove(k); rocketLag.Remove(k); }
+        if (roles.Count > 64) foreach (var k in roles.Keys.Where(k => !k).ToList()) { roles.Remove(k); nextRocket.Remove(k); unseen.Remove(k); rocketLag.Remove(k); shouldered.Remove(k); }
     }
 
     // ---------- what each part of the district is armed with ----------
@@ -237,6 +255,7 @@ public class EnemyThreats : MonoBehaviour
             {
                 var tube = RpgModel.Build(chest, false); float k = 1f / Mathf.Max(0.01f, chest.lossyScale.x);
                 tube.localScale = Vector3.one * k; tube.localPosition = new Vector3(0.04f, 0.1f, -0.2f) * k; tube.localRotation = Quaternion.Euler(-62f, 90f, 0f);
+                e.tube = tube;                                  // EnemyAI brings it to his shoulder for the shot
             }
         }
     }
@@ -259,15 +278,15 @@ public class EnemyThreats : MonoBehaviour
         go.AddComponent<EnemyRocket>().Init(dir, e.transform);
         RocketsFired++;
         if (RocketsFired <= 3) Debug.Log($"[threats] rocket {RocketsFired} at {Time.time:F1} s from {Vector3.Distance(from, player.position):F0} m (infiltrating {MissionDirector.Infiltrating}, quiet {sp.Quiet})");
-        CombatAudio.Shot(1, from, false); CombatFx.Muzzle(from, dir, true, false);
+        WarAudio.RpgLaunch(from, false); WarAudio.Rocket(go.transform, false); CombatFx.Muzzle(from, dir, true, false);
         Radio(Loc.T("آر بي جي! انبطح!", "RPG! Get down!"), 4f);
     }
 
     // a blast: hurts you, your squad and anyone of theirs who is too close; marks the cars round it
-    public static void Blast(Vector3 p, float radius, float atCentre, float atEdge, Transform spare = null)
+    public static void Blast(Vector3 p, float radius, float atCentre, float atEdge, Transform spare = null, BlastKind? kind = null, bool heard = true)
     {
-        CombatFx.Explosion(p, Mathf.Clamp(radius / 6f, 0.9f, 2.8f)); CombatAudio.Explosion(p);     // a 6 m blast is a grenade, 16 m a bomb
-        Boom(p, radius);
+        CombatFx.Explosion(p, Mathf.Clamp(radius / 6f, 0.9f, 2.8f));     // a 6 m blast is a grenade, 16 m a bomb
+        if (heard) CombatAudio.Blast(p, kind ?? KindOf(radius));         // one sound per blast, of its own kind (WarAudio)
         var inst = Instance; var pl = inst ? inst.player : null;
         if (pl)
         {
@@ -298,27 +317,13 @@ public class EnemyThreats : MonoBehaviour
             }
     }
 
-    // recorded explosions (CC0, see Resources/Audio/CREDITS.txt) over the game's own: a mine or a rocket, a car bomb, and
-    // the long roll of a big one heard from far off. Loud; the sound arrives after the flash, by the distance.
-    static AudioClip[] clips; static readonly List<AudioSource> voices = new();
-    public static void Boom(Vector3 p, float radius)
-    {
-        clips ??= new[] { Resources.Load<AudioClip>("Audio/blast_mine"), Resources.Load<AudioClip>("Audio/blast_big"), Resources.Load<AudioClip>("Audio/blast_far") };
-        var cam = Camera.main; if (!cam) return;
-        float d = Vector3.Distance(cam.transform.position, p); bool big = radius >= 12f;
-        void Play(AudioClip c, float vol, float pitch)
-        {
-            if (!c || vol < 0.02f) return;
-            voices.RemoveAll(v => !v);
-            var src = voices.FirstOrDefault(v => !v.isPlaying);
-            if (!src) { var go = new GameObject("Blast voice"); src = go.AddComponent<AudioSource>(); src.spatialBlend = 0f; src.priority = 0; voices.Add(src); }
-            src.clip = c; src.volume = Mathf.Clamp01(vol); src.pitch = pitch; src.PlayDelayed(d / 343f);
-        }
-        float near = Mathf.Clamp01(1f - d / (big ? 260f : 150f));
-        Play(big ? clips[1] : clips[0], (big ? 1f : 0.9f) * Mathf.Lerp(0.15f, 1f, near * near), big ? Random.Range(0.8f, 0.9f) : Random.Range(0.9f, 1.05f));
-        if (big) Play(clips[0], 0.8f * near, 0.7f);                                  // the crack on top of the roar
-        if (d > 60f || big) Play(clips[2], big ? 0.9f : 0.6f, Random.Range(0.9f, 1.05f));      // rolling round the streets
-    }
+    // the blasts' sound is WarAudio's (Resources/Audio/Ordnance, made by Tools/audio/build_war_sfx.py from the CC0
+    // recordings blast_big / blast_far / blast_mine and its own synthesis - see Resources/Audio/CREDITS.txt)
+    /// <summary>The kind of blast a radius stands for, where the caller does not say.</summary>
+    public static BlastKind KindOf(float radius) => radius >= 15.5f ? BlastKind.Airstrike : radius >= 12f ? BlastKind.CarBomb : radius >= 6f ? BlastKind.Rpg : BlastKind.Grenade;
+
+    /// <summary>The sound of a blast alone (no damage): routed to WarAudio by its radius.</summary>
+    public static void Boom(Vector3 p, float radius) => CombatAudio.Blast(p, KindOf(radius));
 
     // ---------- technicals ----------
     // A four-wheel-drive with a heavy machine gun or a twin anti-aircraft gun on it. It comes up the road to where
@@ -498,7 +503,7 @@ public class EnemyThreats : MonoBehaviour
     {
         if (!m.go) return;
         var p = m.at; Destroy(m.go); m.go = null; MinesBlown++;
-        Blast(p + Vector3.up * 0.2f, 7.5f, Mathf.Lerp(60f, 95f, Level / 3f), 8f);
+        Blast(p + Vector3.up * 0.2f, 7.5f, Mathf.Lerp(60f, 95f, Level / 3f), 8f, null, BlastKind.Mine);
         if (shot) Radio(Loc.T("تم تفجير اللغم. الطريق سالك!", "Mine destroyed. Lane is clear!"), 3f);
     }
 
@@ -786,10 +791,10 @@ public class EnemyRocket : MonoBehaviour
         float dt = Time.deltaTime; life -= dt; vel += Vector3.down * 3f * dt;
         var step = vel * dt;
         if (Physics.Raycast(transform.position, vel.normalized, out var h, step.magnitude + 0.3f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) && (!owner || !h.collider.transform.IsChildOf(owner)))
-        { EnemyThreats.Blast(h.point, 7f, 75f, 8f, owner); Destroy(gameObject); return; }
+        { EnemyThreats.Blast(h.point, 7f, 75f, 8f, owner, BlastKind.Rpg); Destroy(gameObject); return; }
         transform.position += step; transform.rotation = Quaternion.LookRotation(vel);
         CombatFx.Tracer(transform.position - vel.normalized * 1.6f, transform.position - vel.normalized * 0.2f, false, true);
-        if (life <= 0f) { EnemyThreats.Blast(transform.position, 7f, 75f, 8f, owner); Destroy(gameObject); }
+        if (life <= 0f) { EnemyThreats.Blast(transform.position, 7f, 75f, 8f, owner, BlastKind.Rpg); Destroy(gameObject); }
     }
 }
 
@@ -847,8 +852,8 @@ public class CarBomb : MonoBehaviour
         if (done) return; done = true;
         var eng = GetComponent<VehicleEngine>(); if (eng) eng.Kill();
         var p = transform.position + Vector3.up * 0.8f;
-        EnemyThreats.Blast(p, 15f, 150f, 12f);
-        EnemyThreats.Blast(p + transform.forward * 1.5f + Vector3.up, 6f, 0f, 0f);         // a second fireball: fuel
+        EnemyThreats.Blast(p, 15f, 150f, 12f, null, BlastKind.CarBomb);                     // its fuel (0.35 s on) is in the recording
+        EnemyThreats.Blast(p + transform.forward * 1.5f + Vector3.up, 6f, 0f, 0f, null, null, false);   // a second fireball: fuel (seen, heard above)
         if (owner) owner.CarBombDone(stopped);
         // what is left of it: a blackened shell, burning
         if (agent) Destroy(agent);
@@ -919,7 +924,7 @@ public class Technical : MonoBehaviour
     public static readonly List<Technical> All = new();
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetStatics() { DriversKilled = Abandons = Fled = 0; Commandeers = ManBrakes = 0; TopPace = 0; Bangs = TailTurns = OrderHalts = 0; LastTailAngle = -1; All.Clear(); }
+    static void ResetStatics() { DriversKilled = Abandons = Fled = 0; CrewSpots = Shifts = Bursts = SuppressRounds = MateRounds = MateHits = 0; Commandeers = ManBrakes = 0; TopPace = 0; Bangs = TailTurns = OrderHalts = 0; LastTailAngle = -1; All.Clear(); }
 
     public void Init(EnemyThreats o, Transform p, bool antiAircraft, int lvl)
     {
@@ -930,11 +935,16 @@ public class Technical : MonoBehaviour
         agent.obstacleAvoidanceType = ObstacleAvoidanceType.LowQualityObstacleAvoidance;
         NoClip.ForVehicle(gameObject, m.yaw).Settle();                                      // never through a wall or a railing
         VehicleWheels.Attach(gameObject, m.body, m.wheels, 0.15f, 34f);                    // the wheels: rolling, the front pair steering, on the ground
-        hp = gameObject.AddComponent<Damageable>(); hp.health = aa ? 520f : 420f; hp.fallsOver = false; hp.onHit = _ => { if (hp && hp.health <= 0) Wreck(); };
+        hp = gameObject.AddComponent<Damageable>(); hp.health = aa ? 520f : 420f; hp.fallsOver = false; hp.onHit = _ => { if (hp && hp.health <= 0) Wreck(); else AlertCrew("a round hit the truck"); };
         driver = SeatedCrew.Place("Driver", m.driverSeat, m.driverHandL, m.driverHandR, m.driverFootL, m.driverFootR, true, 70f);
         gunner = SeatedCrew.Place("Gunner", m.gunnerSeat, m.gunnerHandL, m.gunnerHandR, m.gunnerFootL, m.gunnerFootR, false, 60f);
         m.driver = driver.transform; m.gunner = gunner.transform;
         driver.onDeath = _ => DriverDown(); gunner.onDeath = _ => GunnerDown();
+        driver.onWound = _ => AlertCrew("the driver was hit"); gunner.onWound = _ => AlertCrew("the gunner was hit");
+        // the gunner's eye behind his sight; the feed his left hand goes to for a new belt
+        gunner.sight = m.eye;
+        if (m.cradle) { feedPt = new GameObject("gunner feed").transform; feedPt.SetParent(m.cradle, false); feedPt.localPosition = aa ? new Vector3(-0.36f, 0.16f, -0.10f) : new Vector3(-0.20f, 0.14f, -0.30f); gunner.feed = feedPt; }
+        scanDir = Random.value < 0.5f ? -1 : 1; scanHold = 0f;
         VehicleEngine.Attach(gameObject, VehicleEngine.Kind.Technical, agent, player);     // heard coming: a deep diesel
         All.Add(this); MountedGun.Ensure(player);
     }
@@ -951,84 +961,365 @@ public class Technical : MonoBehaviour
         if (!player) return;
         float now = Time.time;
         if (silenced) { if (fleeing) Flee(now); return; }
-        if (MissionDirector.Infiltrating)
-        {
-            // nobody knows he is here yet: the gunner idles on his seat, the gun turning slowly over the seafront
-            yawA = Mathf.Sin(now * 0.12f) * 35f; m.yaw.localRotation = Quaternion.Euler(0, yawA, 0); m.cradle.localRotation = Quaternion.Euler(pitchA = -3f, 0, 0);
-            if (agent && agent.isOnNavMesh) agent.isStopped = true; Firing = false; return;
-        }
+        float dt = Time.deltaTime; var P = Difficulty.P; level = (int)Difficulty.Current;
+        if (!pcw) { pcw = player.GetComponent<PlayerController>(); pcc = player.GetComponent<CharacterController>(); }
+        if (MissionDirector.Infiltrating && !Spotted) { Watch(now, dt); return; }
         var tgt = player.position + Vector3.up * 1.0f; var eye = m.yaw.position + Vector3.up * 0.25f; float dist = Vector3.Distance(eye, tgt);
         bool line = !Physics.Linecast(eye, tgt, out var h, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) || h.collider.transform.IsChildOf(player) || h.collider.transform.IsChildOf(transform);
+        // he has you / he has lost you: the first burst waits his reaction (Difficulty: heavyReactSec); behind cover he
+        // puts one short burst where you went, then turns on the men who came with you
+        if (line) { if (!hadLine) lineSince = now; lastSeenAt = tgt; everSeen = true; lostAt = -1; }
+        else if (hadLine) { lostAt = now; suppressLeft = 1; burst = 0; }
+        hadLine = line;
+        SquadMateAI foe = null; var aim = tgt; bool blind = false;
+        if (!line)
+        {
+            if (lostAt >= 0 && now - lostAt < 5f && suppressLeft > 0 && !Wild) { aim = lastSeenAt; blind = true; }
+            else if ((foe = FoeInSight(now, eye)) != null) aim = foe.transform.position + Vector3.up * 1.1f;
+            else if (everSeen) aim = lastSeenAt;                    // nobody in sight: the gun stays where he last saw you (it used to follow you through the walls)
+        }
+        bool canAim = line || blind || foe; float aimDist = Vector3.Distance(eye, aim);
         bool stand = line && dist < 80f;
+        bool shifting = now < moveUntil;
         // comes on until it has the street, then stands; moves again if you get out of its sight. No driver: it stays
         if (now >= nextPath && agent && agent.isOnNavMesh)
         {
             nextPath = now + 0.4f;
             if (Posted) lostSince = line ? -1 : lostSince < 0 ? now : lostSince;
             bool hold = Posted && (lostSince < 0 || now - lostSince < 25f);        // the posted truck moves only when it has lost you for a while
-            if (driverDead || hold) { agent.isStopped = true; agent.updateRotation = false; }
+            // (13 Dec 2026, defect 246: stopped with no driver, it was still shoved 1.25 m by our men's agents walking through its
+            //  radius - an agent of low priority gives way. A dead truck gives way to nobody)
+            if (driverDead) { agent.isStopped = true; agent.updateRotation = false; moveUntil = 0; agent.avoidancePriority = 0; agent.velocity = Vector3.zero; }
+            else if (shifting) { if (Vector3.Distance(transform.position, shiftTo) < 2.6f) moveUntil = 0; }                 // opening the angle (see below)
+            else if (hold) { agent.isStopped = true; agent.updateRotation = false; }
             else { agent.isStopped = stand; agent.updateRotation = !stand; if (!stand) agent.SetDestination(player.position); }
         }
-        var flat = Vector3.ProjectOnPlane(tgt - transform.position, Vector3.up).normalized;
-        if (stand && flat != Vector3.zero && !driverDead)
-        {
-            // broadside on: whichever side is nearer
-            var side = Vector3.Cross(Vector3.up, flat); if (Vector3.Dot(side, transform.forward) < 0) side = -side;
-            transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(side), 38f * Time.deltaTime);
-        }
         // the gun: round on its pedestal, up and down in its cradle
-        var local = m.body.InverseTransformDirection((tgt - m.yaw.position).normalized);
-        float wantYaw = Mathf.Atan2(local.x, local.z) * Mathf.Rad2Deg, wantPitch = Mathf.Clamp(-Mathf.Asin(Mathf.Clamp(local.y, -1, 1)) * Mathf.Rad2Deg, -70f, 12f);
+        var local = m.body.InverseTransformDirection((aim - m.yaw.position).normalized);
+        float rawPitch = -Mathf.Asin(Mathf.Clamp(local.y, -1, 1)) * Mathf.Rad2Deg;
+        float wantYaw = Mathf.Atan2(local.x, local.z) * Mathf.Rad2Deg, wantPitch = Mathf.Clamp(rawPitch, -70f, 12f);
+        float lowest0 = -GunClearance.MinUp(m, wantYaw);
+        bool cabInWay = !Wild && line && wantPitch - lowest0 > 4f;               // the cab between the barrels and you, were the gun on you
+        var flat = Vector3.ProjectOnPlane(tgt - transform.position, Vector3.up).normalized;
+        if (stand && !shifting && flat != Vector3.zero && !driverDead)
+        {
+            // broadside on: whichever side is nearer (quicker when the cab is in the gunner's way)
+            var side = Vector3.Cross(Vector3.up, flat); if (Vector3.Dot(side, transform.forward) < 0) side = -side;
+            transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(side), (cabInWay ? 55f : 38f) * dt);
+        }
         bool shaken = now < shakenUntil;
         if (shaken)
         {
             // the driver is hit: the gunner looks round, swings the gun one way and the other, does not fire
             wantYaw = yawA + Mathf.Sin(now * 1.7f) * 60f; wantPitch = -6f + Mathf.Sin(now * 2.3f) * 8f;
-            if (gunner) gunner.headYaw = Mathf.Sin(now * 2.6f) * 55f;
+            if (gunner) { gunner.headYaw = Mathf.Sin(now * 2.6f) * 55f; gunner.look = null; }
         }
-        else if (gunner) gunner.headYaw = 0f;
         bool changing = now < pauseUntil && pauseUntil - now > 0.6f && beltChange;
-        yawA = Mathf.MoveTowardsAngle(yawA, wantYaw, (changing ? 0f : shaken ? 40f : 65f) * Time.deltaTime);
-        pitchA = Mathf.MoveTowards(pitchA, changing ? -18f : wantPitch, 45f * Time.deltaTime);       // muzzles up while he works on the feed
+        yawA = Mathf.MoveTowardsAngle(yawA, wantYaw, (changing ? 0f : P.turretYawSpeed * (shaken ? 0.6f : 1f)) * dt);
+        pitchA = Mathf.MoveTowards(pitchA, changing ? -18f : wantPitch, Mathf.Max(30f, P.turretYawSpeed * 0.7f) * dt);       // muzzles up while he works on the feed
         m.yaw.localRotation = Quaternion.Euler(0, yawA, 0); m.cradle.localRotation = Quaternion.Euler(pitchA, 0, 0);
         pitchA = Mathf.Min(pitchA, -GunClearance.MinUp(m, yawA));             // over the cab, not through it (GunClearance)
         m.cradle.localRotation = Quaternion.Euler(pitchA, 0, 0);
-        GunClearance.Sway(m, Time.deltaTime);                                  // the truck rocks on its springs as he fires
+        GunClearance.Sway(m, dt);                                              // the truck rocks on its springs as he fires
         // where the cab hides the target the barrels can only go over it: a man spraying wildly fires anyway (high, over
         // the roof), an aimed burst is held unless the target sits just above the cab's line
         float lowest = -GunClearance.MinUp(m, yawA), canPitch = Mathf.Min(wantPitch, lowest);
         bool overCab = !Wild && wantPitch - lowest > 4f;
-        Firing = !shaken && line && dist < 170f && !overCab && Mathf.Abs(Mathf.DeltaAngle(yawA, wantYaw)) < (Wild ? 12f : 5f) && Mathf.Abs(pitchA - canPitch) < (Wild ? 10f : 5f);
+        // right under his barrels (they go no lower than 12 degrees): he cannot bring them on to you
+        // (to his chest as he is - on his feet, crouched, flat: the gun's pedestal is only 1.3 m up, and measured to a
+        // standing man's chest the angle never passed 18 degrees outside the truck's own bed. Past the 12 the cradle
+        // allows, the rounds went over his head and were counted on him all the same)
+        float chestUp = pcw ? (pcw.prone ? 0.25f : pcw.crouch ? 0.6f : 1.0f) : 1.0f;
+        var lowAim = m.body.InverseTransformDirection((player.position + Vector3.up * chestUp - m.yaw.position).normalized);
+        bool under = line && !Wild && -Mathf.Asin(Mathf.Clamp(lowAim.y, -1, 1)) * Mathf.Rad2Deg > 13.5f;
+        bool reacted = lineSince >= 0 && now - lineSince >= P.heavyReactSec * (Wild ? 2f : 1f);
+        Firing = !shaken && canAim && (!line || reacted) && !under && aimDist < 170f && !overCab && Mathf.Abs(Mathf.DeltaAngle(yawA, wantYaw)) < (Wild ? 12f : 5f) && Mathf.Abs(pitchA - canPitch) < (Wild ? 10f : 5f);
+        // under the barrels for a moment: the driver pulls the truck away along its own line, a dozen metres, and the
+        // angle is open again (the posted truck too - this is the one thing it leaves its place for at once)
+        underSince = under ? (underSince < 0 ? now : underSince) : -1;
+        if (underSince >= 0 && now - underSince > 0.8f && !driverDead && !shifting && now >= moveCool && agent && agent.isOnNavMesh) Shift(now);
+        CrewLife(now, dt, changing, shaken, line ? tgt : (Vector3?)null);
         if (now < pauseUntil) { Firing = false; return; }
         beltChange = false;
         if (!Firing || now < nextShot) { if (!Posted && now - born > 240f && !line && !driverDead) Wreck(); return; }
-        if (burst <= 0) burst = aa ? Random.Range(12, 20) : Random.Range(8, 14);
+        // controlled bursts: three to six from the twin 23, six to twelve from the 14.5 (they were 12-20 and 8-14: a hose)
+        if (burst <= 0) { burst = aa ? Random.Range(3, 7) : Random.Range(6, 13); if (blind) burst = Mathf.Min(burst, aa ? 4 : 8); }
         nextShot = now + (aa ? 0.085f : 0.105f);
         var mz = (burst & 1) == 0 ? m.muzzleA : m.muzzleB;
         // a heavy gun on a rocking truck: it walks its fire on to you; cover stops it. Without his driver he sprays
-        float chance = Mathf.Lerp(0.2f, 0.04f, Mathf.InverseLerp(25f, 150f, dist)) * Mathf.Lerp(0.7f, 1.3f, level / 3f) * (Wild ? 0.35f : 1f);
-        var pc = player.GetComponent<PlayerController>(); if (pc && pc.crouch) chance *= 0.6f; if (pc && pc.Speed > 3f) chance *= 0.7f;
-        bool hit = Random.value < chance;
-        var end = hit ? tgt : tgt + new Vector3(Random.Range(-1f, 1f), Random.Range(-0.6f, 0.9f), Random.Range(-1f, 1f)) * Mathf.Lerp(1.2f, 4f, dist / 120f) * (Wild ? 2.2f : 1f);
+        float chance = Mathf.Lerp(0.2f, 0.04f, Mathf.InverseLerp(25f, 150f, aimDist)) * P.heavyAccScale * (Wild ? 0.35f : 1f);
+        float spread = Mathf.Lerp(1.2f, 4f, aimDist / 120f) * (Wild ? 2.2f : 1f) / Mathf.Sqrt(Mathf.Max(0.3f, P.heavyAccScale));
+        var scatter = new Vector3(Random.Range(-1f, 1f), Random.Range(-0.6f, 0.9f), Random.Range(-1f, 1f)) * spread;
+        Vector3 end; bool hit = false;
+        if (line)
+        {
+            // his lead on a running man: a beginner's fire falls behind him, the best gunner's is on him
+            float lead = Mathf.Clamp01(level / 3f);
+            // (measured, -tacticsprobe -hitrate: one miss in nine met him all the same - the scatter is thrown round the
+            // man and his body is 0.7 m of it - so a beginner's gun hit with 20 rounds in 100 for the 11 written here,
+            // as an advanced one's did, and a knee was worth nothing. Now a miss is a miss: it goes by him 0.65 m or
+            // more to one side, and the chance carries the share the strays used to add at the middle levels)
+            chance *= HitShare;
+            if (pcw && pcw.crouch) chance *= 0.6f; if (pcw && pcw.Speed > 3f) chance *= Mathf.Lerp(0.55f, 0.92f, lead);
+            hit = Random.value < chance;
+            var vel = pcc ? pcc.velocity : Vector3.zero; vel.y = 0;
+            end = hit ? tgt : tgt - vel * Mathf.Lerp(0.4f, 0f, lead) + scatter;
+            if (!hit)
+            {
+                var los = tgt - mz.position; var across = Vector3.Cross(Vector3.up, los).normalized; var to = end - mz.position;
+                float k = Mathf.Clamp(los.sqrMagnitude / Mathf.Max(0.01f, Vector3.Dot(to, los)), 0.3f, 4f);        // (the round is a ray: where it passes at his range, not where it was sent)
+                end += across * ((Vector3.Dot(to * k - los, across) >= 0 ? MissWide : -MissWide) / k);
+            }
+        }
+        else if (foe) { hit = Random.value < chance * 0.5f; end = hit ? aim : aim + scatter; }
+        else end = aim + scatter * 0.6f;                                        // into the cover you went behind
         var dir = (end - mz.position).normalized; var stop = mz.position + dir * 260f;
-        if (Physics.Raycast(mz.position, dir, out var rh, 260f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+        bool met = Physics.Raycast(mz.position, dir, out var rh, 260f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        if (met)
         {
             stop = rh.point;
+            var sq = rh.collider.GetComponentInParent<SquadMateAI>();
             if (rh.collider.transform.IsChildOf(player)) { if (ph) ph.Damage(aa ? Random.Range(16f, 24f) : Random.Range(10f, 16f), transform.position); }
+            else if (sq) { if (!sq.IsDown) { sq.TakeDamage(Mathf.Lerp(P.damageMin, P.damageMax, Random.value) * 1.6f); MateHits++; } }
             else if (!rh.collider.transform.IsChildOf(transform) && CarDamage.Hit(rh, dir, true) == CarDamage.None) CombatFx.Impact(rh, dir);
         }
-        CombatFx.Tracer(mz.position, stop, false, true); CombatFx.Muzzle(mz.position, dir, true, false); CombatAudio.Shot(aa ? CombatAudio.Hmg : CombatAudio.Pkm, mz.position, false); GunClearance.Kick(m);
-        EnemyThreats.TechnicalRounds++;
+        if (line && ProbeRound != null) ProbeRound(end, hit, met && rh.collider.transform.IsChildOf(player));
+        // (a squad mate's body is a trigger, which the ray does not meet: a round that was on him and met nothing nearer has hit him)
+        if (foe && hit && !foe.IsDown && (!met || rh.distance > Vector3.Distance(mz.position, aim) - 0.4f)) { stop = aim; foe.TakeDamage(Mathf.Lerp(P.damageMin, P.damageMax, Random.value) * 1.6f); MateHits++; }
+        CombatFx.Tracer(mz.position, stop, false, true); CombatFx.Muzzle(mz.position, dir, true, false); CombatAudio.Shot(aa ? CombatAudio.Hmg : CombatAudio.Kpv, mz.position, false); GunClearance.Kick(m);
+        if (gunner) gunner.Kick();                                              // his shoulders take it
+        EnemyThreats.TechnicalRounds++; beltRounds++; if (FirstRoundAt < 0) FirstRoundAt = now;
+        if (blind) SuppressRounds++; else if (foe) MateRounds++;
         if (--burst <= 0)
         {
-            // the pause: a few seconds to find you again; every fourth time, a new belt
-            bursts++; beltChange = bursts % 4 == 0;
-            pauseUntil = now + (beltChange ? Random.Range(6.5f, 9f) : Random.Range(2.6f, 4.4f)) * Mathf.Lerp(1.15f, 0.9f, level / 3f);
-            EnemyThreats.TechnicalPauses++;
+            // between bursts a moment to lay the gun again; after three of them a few seconds to find you again; a new belt
+            // when this one is through (56 rounds of 23 mm, 44 of 14.5)
+            bursts++; Bursts++; beltChange = beltRounds >= (aa ? 56 : 44); if (beltChange) beltRounds = 0;
+            bool longPause = beltChange || blind || bursts % 3 == 0;
+            if (blind) suppressLeft = 0;
+            pauseUntil = now + (beltChange ? Random.Range(6.5f, 9f) : longPause ? Random.Range(2.2f, 3.6f) : Random.Range(0.5f, 1.0f)) * Mathf.Lerp(1.15f, 0.9f, level / 3f);
+            if (longPause) EnemyThreats.TechnicalPauses++;
             if (beltChange && owner) owner.BeltChange();
         }
     }
     bool beltChange;
+
+    // ---------------------------------------------------------------------------------------------------------
+    // the crew awake: their watch before the fight, their senses, what their bodies do (SeatedCrew shows it)
+    // ---------------------------------------------------------------------------------------------------------
+    // The two men used to be props until the first shot: during the infiltration Update returned at once (the gun
+    // nodding +-35 degrees on a sine), and seated men carry no EnemyAI - so a player could walk up to the tailgate and
+    // stand beside a gunner "asleep" on his breech. Now, while nobody knows the player is there:
+    //   - the gunner sweeps his gun round with halts, and looks about him; the driver watches the glass and both
+    //     side windows. How wide and how fast: the difficulty (an arc, half the circle, all the way round);
+    //   - each man SEES with his own eyes, the way his head is turned (Difficulty.visionHalfAngle either side of it),
+    //     as the men on foot do: he notices over time - sooner near, sooner a standing or moving man
+    //     (x Difficulty.awarenessRate), out to 45 m. The gun stops and comes round on what he half-saw;
+    //   - inside Difficulty.instantDetectDist, with a clear line, they have a man who is on his feet at once -
+    //     whichever way they face (a crouched man gets nearer, one flat on the ground nearer still);
+    //   - a shot heard, a blast, a round into the truck or into one of them: they know.
+    // Knowing, they shout (every man within 45 m is told where), the infiltration is over (MissionDirector reads
+    // Spotted), and the gun comes round and fires after the gunner's reaction time.
+    PlayerController pcw; CharacterController pcc; Transform feedPt;
+    float crewAware, nextSense, lastSense, suspectUntil, scanTo, scanHold, gHead, gHeadTo, gHeadHold, dHead, dHeadTo, dHeadHold, lastYawT, lastSpeedT, steerA, swayA;
+    float lineSince = -1, lostAt = -1, underSince = -1, moveUntil, moveCool, nextFoe; int scanDir = 1, suppressLeft, beltRounds; bool hadLine, everSeen;
+    Vector3 suspectAt, lastSeenAt, shiftTo; SquadMateAI foeNow;
+    static readonly RaycastHit[] rayBuf = new RaycastHit[24];
+    /// <summary>How far the crew are towards seeing the player, 0-1 (the infiltration's "someone is looking your way").</summary>
+    public float Awareness => crewAware;
+    /// <summary>The crew have seen (or heard, or felt) the player during the infiltration.</summary>
+    public bool Spotted { get; private set; }
+    public float SpottedAt { get; private set; } = -1;
+    public string SpottedBy { get; private set; } = "";
+    [System.NonSerialized] public float FirstRoundAt = -1;
+    public static int CrewSpots, Shifts, Bursts, SuppressRounds, MateRounds, MateHits;
+    /// <summary>For the probes: every round fired at the player himself - where it was sent, whether it was rolled a hit, whether it met him.</summary>
+    public static System.Action<Vector3, bool, bool> ProbeRound;
+    /// <summary>The heavy gun on the player: x its chance (see where it fires), and how wide of him a miss goes at the least, metres.</summary>
+    public const float HitShare = 1.4f, MissWide = 0.65f;
+    /// <summary>The most any crew still unaware has made of the player; the first crew that has spotted him.</summary>
+    public static float Worry { get { float w = 0; foreach (var t in All) if (t && !t.Out && !t.Spotted) w = Mathf.Max(w, t.crewAware); return w; } }
+    public static Technical Spotter { get { foreach (var t in All) if (t && t.Spotted && !t.done) return t; return null; } }
+    /// <summary>For the probes: the crew know nothing again.</summary>
+    public void ProbeForget() { yawA = 0; scanTo = 0; scanHold = Time.time + 2f; if (m != null && m.yaw) m.yaw.localRotation = Quaternion.identity; crewAware = 0; Spotted = false; SpottedAt = FirstRoundAt = -1; SpottedBy = ""; lineSince = lostAt = -1; hadLine = everSeen = false; suspectUntil = 0; burst = 0; pauseUntil = 0; suppressLeft = 0; }
+
+    void Watch(float now, float dt)
+    {
+        var P = Difficulty.P; int lv = Mathf.Clamp(level, 0, 3);
+        if (agent && agent.isOnNavMesh) agent.isStopped = true; Firing = false;
+        if (now >= nextSense) { float sdt = Mathf.Clamp(now - lastSense, 0f, 0.3f); lastSense = now; nextSense = now + 0.1f; Sense(P, sdt, now); if (Spotted) return; }
+        // the gun on watch: to a bearing, a halt, the next - an arc over the bonnet on the easiest level, half the circle
+        // on the second, all the way round on the two hardest. On what he half-saw it comes round and stays
+        bool suspicious = crewAware > 0.18f && now < suspectUntil; float wantYaw;
+        if (suspicious)
+        {
+            var l = m.body.InverseTransformDirection((suspectAt + Vector3.up - m.yaw.position).normalized);
+            wantYaw = Mathf.Atan2(l.x, l.z) * Mathf.Rad2Deg; scanHold = now + 1.5f; scanTo = wantYaw;
+        }
+        else
+        {
+            if (scanHold < 0 && Mathf.Abs(Mathf.DeltaAngle(yawA, scanTo)) < 1f) scanHold = now + Random.Range(1.4f, 3.6f) * Mathf.Lerp(1.2f, 0.45f, lv / 3f);
+            if (scanHold >= 0 && now >= scanHold)
+            {
+                scanHold = -1;
+                if (lv <= 1) { scanDir = -scanDir; scanTo = scanDir * (lv == 0 ? Random.Range(40f, 65f) : Random.Range(60f, 90f)); }
+                else { if (Random.value < 0.15f) scanDir = -scanDir; scanTo = Mathf.DeltaAngle(0f, yawA + scanDir * Random.Range(55f, 110f)); }
+            }
+            wantYaw = scanTo;
+        }
+        yawA = Mathf.DeltaAngle(0f, Mathf.MoveTowardsAngle(yawA, wantYaw, (suspicious ? P.turretYawSpeed * 0.6f : Mathf.Lerp(14f, 34f, lv / 3f)) * dt));
+        pitchA = Mathf.MoveTowards(pitchA, -3f, 20f * dt);
+        m.yaw.localRotation = Quaternion.Euler(0, yawA, 0);
+        pitchA = Mathf.Min(pitchA, -GunClearance.MinUp(m, yawA)); m.cradle.localRotation = Quaternion.Euler(pitchA, 0, 0);
+        // their heads: the gunner looks about him over his gun; the driver from the glass to one window, to the other
+        // (on the hardest level to the side the gun is not covering)
+        float pace = Mathf.Lerp(0.8f, 1.7f, lv / 3f);
+        Vector3? at = suspicious ? suspectAt + Vector3.up * 1.2f : (Vector3?)null;
+        if (gunner && !silenced)
+        {
+            gunner.working = false; gunner.look = at; gunner.headPitch = Mathf.Clamp(pitchA * 0.8f, -30f, 12f);
+            gunner.headYaw = Glance(ref gHead, ref gHeadTo, ref gHeadHold, now, dt, lv == 0 ? 45f : 70f, pace, 0f);
+        }
+        if (driver && !driverDead)
+        {
+            driver.look = at; driver.headPitch = 0f;
+            driver.headYaw = Glance(ref dHead, ref dHeadTo, ref dHeadHold, now, dt, 72f, pace, lv >= 3 ? -Mathf.Sign(yawA) : 0f);
+            driver.steer = steerA = Mathf.Lerp(steerA, 0f, 1f - Mathf.Exp(-4f * dt)); driver.sway = swayA = Mathf.Lerp(swayA, 0f, 1f - Mathf.Exp(-4f * dt));
+        }
+        lastYawT = transform.eulerAngles.y; lastSpeedT = 0f;
+    }
+
+    // a head on watch: ahead, then to one side, a look held, the next (prefer: -1 the left side, +1 the right, 0 either)
+    static float Glance(ref float cur, ref float to, ref float hold, float now, float dt, float wide, float pace, float prefer)
+    {
+        if (now >= hold)
+        {
+            hold = now + Random.Range(1.3f, 3.8f) / pace; float r = Random.value;
+            float sideSign = prefer != 0f && Random.value < 0.7f ? prefer : Random.value < 0.5f ? -1f : 1f;
+            to = r < 0.34f ? Random.Range(-10f, 10f) : sideSign * Random.Range(wide * 0.55f, wide);
+        }
+        cur = Mathf.MoveTowards(cur, to, 150f * dt * Mathf.Clamp(Mathf.Abs(to - cur) / 30f, 0.12f, 1f));       // eased in to the look
+        return cur;
+    }
+
+    void Sense(in Difficulty.Profile P, float sdt, float now)
+    {
+        if (DiverIntro.Running || (ph && ph.Dead)) return;
+        bool prone = pcw && pcw.prone, crouch = pcw && pcw.crouch; float v = pcw ? pcw.Speed : 0f;
+        // an unsilenced shot within earshot
+        if (WeaponController.LastShotTime > born && now - WeaponController.LastShotTime < 0.6f && WeaponController.LastShotHeard >= Vector3.Distance(transform.position, player.position)) { AlertCrew("heard the shot"); return; }
+        float tall = prone ? 0.35f : crouch ? 0.95f : 1.55f;
+        Vector3 head = player.position + Vector3.up * tall, chest = player.position + Vector3.up * tall * 0.62f;
+        // on his feet he is theirs inside the full distance; crouched he gets nearer, creeping nearer still, flat nearest
+        float inst = Mathf.Max(1.5f, P.instantDetectDist * (prone ? 0.25f : crouch ? (v < 2.6f ? 0.45f : 0.7f) : 1f));
+        float best = 0f; string who = "", near = "";
+        for (int i = 0; i < 2; i++)
+        {
+            var man = i == 0 ? gunner : driver; if (!man || man.Dead || (i == 0 ? silenced : driverDead)) continue;
+            var eye = man.EyePos; var to = head - eye; float d = to.magnitude; if (d > 45f) continue;
+            float angle = Vector3.Angle(man.LookDir, to); bool close = d < inst;
+            if (!close && angle > P.visionHalfAngle) continue;
+            if (!Clear(eye, head) && !Clear(eye, chest)) continue;
+            string nm = i == 0 ? "gunner" : "driver";
+            if (close) { near = near.Length > 0 ? near + " and " + nm : nm; continue; }
+            // as the men on foot notice (EnemyAI.Look): about 1.6 a second at 4 m, 0.4 at 20 m, 0.08 at 40 m, x the level
+            float k = 2.2f * Mathf.Exp(-d / 12.5f) * P.awarenessRate * (prone ? 0.18f : crouch ? 0.42f : 1f);
+            k *= v < 0.3f ? 0.5f : v > 4.2f ? 2.4f : Mathf.Lerp(0.8f, 1.5f, Mathf.InverseLerp(0.3f, 4.2f, v));
+            k *= Mathf.Lerp(1f, 0.4f, Mathf.Clamp01(angle / P.visionHalfAngle));
+            if (k > best) { best = k; who = nm; }
+        }
+        if (near.Length > 0) { SpottedBy = near; AlertCrew($"the {near} had the player at once"); return; }
+        if (best > 0f) { crewAware += best * sdt; suspectAt = player.position; suspectUntil = now + 3.5f; }
+        else crewAware = Mathf.Max(0f, crewAware - sdt * 0.12f);
+        if (crewAware >= 1f) { SpottedBy = who; AlertCrew($"the {who} made the player out"); }
+    }
+
+    // a clear line from a man's eye: past his own truck (he leans, he looks over it), past glass and other men
+    bool Clear(Vector3 eye, Vector3 at)
+    {
+        var d = at - eye; float len = d.magnitude; if (len < 0.3f) return true; d /= len;
+        bool back = Physics.queriesHitBackfaces; Physics.queriesHitBackfaces = true;
+        int n = Physics.RaycastNonAlloc(eye, d, rayBuf, len - 0.1f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        Physics.queriesHitBackfaces = back;
+        for (int i = 0; i < n; i++)
+        {
+            var c = rayBuf[i].collider; var t = c.transform;
+            if (t.IsChildOf(transform) || t.IsChildOf(player) || c.name.StartsWith("Pane ") || NoClip.IsMan(c)) continue;
+            return false;
+        }
+        return true;
+    }
+
+    /// <summary>The crew know: a shout to every man within 45 m, and the infiltration is over.</summary>
+    void AlertCrew(string why)
+    {
+        if (Spotted || done || !MissionDirector.Infiltrating || !player) return;
+        crewAware = 1f; Spotted = true; SpottedAt = Time.time; CrewSpots++; lineSince = -1; hadLine = false; FirstRoundAt = -1;
+        if (SpottedBy.Length == 0) SpottedBy = "crew";
+        Debug.Log($"[stealth] technical crew: {why} at {Vector3.Distance(transform.position, player.position):F0} m ({Difficulty.Current})");
+        foreach (var e in EnemyAI.All) if (e && !e.IsDead && !e.Alerted && Vector3.Distance(e.transform.position, transform.position) < 45f) e.Alert(player.position);
+        foreach (var t in All) if (t && t != this && Vector3.Distance(t.transform.position, transform.position) < 45f) t.AlertCrew("the next crew shouted");
+    }
+
+    /// <summary>A blast (Ordnance): the crews near it know they are in a fight.</summary>
+    public static void HeardBlast(Vector3 p, float radius)
+    {
+        if (!MissionDirector.Infiltrating) return;
+        foreach (var t in All) if (t && Vector3.Distance(t.transform.position, p) < Mathf.Max(60f, radius * 8f)) t.AlertCrew("heard the blast");
+    }
+
+    // the men who came with the player (his squad, the carrier's men): the nearest one in the gunner's sight
+    SquadMateAI FoeInSight(float now, Vector3 eye)
+    {
+        if (now < nextFoe) return foeNow && !foeNow.IsDown ? foeNow : null;
+        nextFoe = now + 0.5f; foeNow = null; float best = 120f;
+        for (int li = 0; li < 2; li++) foreach (var sm in li == 0 ? SquadManager.Mates : SquadManager.Troopers)
+        {
+            if (!sm || sm.IsDown || !sm.gameObject.activeInHierarchy || (mate && sm.gameObject == mate.gameObject)) continue;
+            var at = sm.transform.position + Vector3.up * 1.1f; float d = Vector3.Distance(eye, at);
+            if (d < best && Clear(eye, at)) { best = d; foeNow = sm; }
+        }
+        return foeNow;
+    }
+
+    // out from under the barrels: a dozen metres along the truck's own line, away from the player (the other way if
+    // that one is shut), without turning - backing off or pulling ahead
+    void Shift(float now)
+    {
+        float sign = Vector3.Dot(transform.position - player.position, transform.forward) >= 0 ? 1f : -1f;
+        for (int i = 0; i < 2; i++, sign = -sign)
+        {
+            var to = transform.position + transform.forward * sign * 14f;
+            if (!NavMesh.SamplePosition(to, out var nh, 3f, NavMesh.AllAreas) || NavMesh.Raycast(transform.position, nh.position, out _, NavMesh.AllAreas)) continue;
+            shiftTo = nh.position; moveUntil = now + 4.5f; moveCool = now + 9f; Shifts++;
+            agent.isStopped = false; agent.updateRotation = false; agent.SetDestination(shiftTo);
+            Debug.Log($"[technical] the driver {(sign > 0 ? "pulls ahead" : "backs off")} to open the gunner's angle (the player {Vector3.Distance(transform.position, player.position):F0} m off, under the barrels)");
+            return;
+        }
+        moveCool = now + 3f;
+    }
+
+    // what the two men's bodies do in the fight: the gunner's head with his barrels, his hand to the feed for a new
+    // belt; the driver's hands round with the wheel, his body with the truck, his eyes on the man they are fighting
+    // (on the road when he drives)
+    void CrewLife(float now, float dt, bool changing, bool shaken, Vector3? threat)
+    {
+        if (gunner && !silenced)
+        {
+            gunner.working = changing; gunner.headPitch = Mathf.Clamp(pitchA * 0.8f, -30f, 12f);
+            if (!shaken) { gunner.headYaw = 0f; gunner.look = null; }
+        }
+        if (driver && !driverDead)
+        {
+            float yaw = transform.eulerAngles.y, rate = dt > 1e-4f ? Mathf.DeltaAngle(lastYawT, yaw) / dt : 0f; lastYawT = yaw;
+            float sp = agent && agent.isOnNavMesh ? Vector3.Dot(agent.velocity, transform.forward) : 0f, acc = dt > 1e-4f ? (sp - lastSpeedT) / dt : 0f; lastSpeedT = sp;
+            steerA = Mathf.Lerp(steerA, Mathf.Clamp(rate * 1.4f * (sp < -0.3f ? -1f : 1f), -60f, 60f), 1f - Mathf.Exp(-6f * dt));
+            swayA = Mathf.Lerp(swayA, Mathf.Clamp(-acc * 0.9f, -4f, 6f), 1f - Mathf.Exp(-5f * dt));
+            driver.steer = steerA; driver.sway = swayA; driver.headPitch = 0f;
+            bool driving = Mathf.Abs(sp) > 1.5f;
+            driver.look = driving ? null : threat; driver.headYaw = driving ? Mathf.Clamp(steerA * 0.6f, -40f, 40f) : 0f;
+        }
+    }
 
     // the gunner is dead and the driver is not: he turns the truck round and gets out of the fight
     void Flee(float now)
@@ -1053,7 +1344,7 @@ public class Technical : MonoBehaviour
     void DriverDown()
     {
         if (done || driverDead) return;
-        driverDead = true; DriversKilled++;
+        driverDead = true; DriversKilled++; AlertCrew("the driver went down");
         if (agent && agent.isOnNavMesh) { agent.isStopped = true; agent.updateRotation = false; agent.velocity *= 0.3f; }
         fleeing = false;
         if (!silenced) { shakenUntil = Time.time + Random.Range(3.5f, 5.5f); pauseUntil = 0; burst = 0; }
@@ -1064,7 +1355,7 @@ public class Technical : MonoBehaviour
 
     void GunnerDown()
     {
-        if (done || silenced) return; silenced = true; Firing = false;
+        if (done || silenced) return; silenced = true; Firing = false; AlertCrew("the gunner went down");
         m.cradle.localRotation = Quaternion.Euler(-26f, 0, 0);
         if (owner) owner.GunnerDown();
         if (!driverDead) { fleeing = true; fledAt = Time.time; nextPath = 0; }
@@ -1237,7 +1528,7 @@ public class Technical : MonoBehaviour
     {
         if (done) return; done = true; Firing = false; EnemyThreats.TechnicalsDestroyed++;
         var eng = GetComponent<VehicleEngine>(); if (eng) eng.Kill();
-        EnemyThreats.Blast(transform.position + Vector3.up, 8f, 60f, 6f);
+        EnemyThreats.Blast(transform.position + Vector3.up, 8f, 60f, 6f, null, BlastKind.Rpg);
         if (agent) Destroy(agent);
         foreach (var c in new[] { driver, gunner }) if (c && !c.Dead) c.Die();
         m.cradle.localRotation = Quaternion.Euler(-26f, 0, 0);

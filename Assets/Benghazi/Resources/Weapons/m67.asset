@@ -22,6 +22,8 @@ MonoBehaviour:
   fullCoat: 0
   optics: 0
   muzzle: 0
+  side: 0
+  stocks: 0
   weightKg: 1.8
   modelResource: 
   explodeCuts: {x: 0, y: 0, z: 0}

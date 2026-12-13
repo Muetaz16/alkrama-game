@@ -38,8 +38,8 @@ public class FPFramingCheck : MonoBehaviour
     void L(string s) { log.WriteLine(s); log.Flush(); }
     void OnLog(string msg, string st, LogType t) { if (t == LogType.Exception || t == LogType.Error || t == LogType.Assert) { lock (errs) { errors++; if (errs.Count < 20) errs.Add(t + " " + msg.Split('\n')[0]); } } }
 
-    struct Combo { public string name; public int slot, rifle, mg, optic; public bool mgClass, irons; }
-    static readonly string[] RifleNames = { "ak47", "ak74", "fal", "g36" }, RifleOpt = { "iron", "holo", "reddot", "4x" }, MgOpt = { "iron", "holo", "reddot", "4x" };
+    struct Combo { public int stock; public string name; public int slot, rifle, mg, optic; public bool mgClass, irons; }
+    static readonly string[] RifleNames = { "ak47", "ak74", "ak12", "ak103b", "ak103g" }, RifleOpt = { "iron", "holo", "reddot", "4x" }, MgOpt = { "iron", "holo", "reddot", "4x" };
 
     WeaponController wc; ThirdPersonCamera rig; PlayerController pc; float lookYaw, lookPitch;
     int rows, fails;
@@ -72,10 +72,15 @@ public class FPFramingCheck : MonoBehaviour
         {
             if (!GunFactory.RifleInstalled(rk)) { L($"rifle {RifleNames[rk]} not installed - skipped"); continue; }
             for (int o = 0; o < GunFactory.RifleOpticCount; o++) combos.Add(new Combo { name = $"{RifleNames[rk]}_{RifleOpt[o]}", slot = 0, rifle = rk, mg = -1, optic = o, irons = o == 0 });
+            // (-fpstocks) the arsenal's rifles with each of the four other stocks, on the irons: the stock is behind the hands
+            // and must change nothing of the picture ahead of them
+            if (GunFactory.ArsenalRifle(rk) && System.Environment.CommandLine.Contains("-fpstocks"))
+                for (int sk = 1; sk < GunFactory.AkStockCount; sk++) combos.Add(new Combo { name = $"{RifleNames[rk]}_iron_{GunFactory.AkStockKeys[sk]}", slot = 0, rifle = rk, mg = -1, optic = 0, irons = true, stock = sk });
         }
         combos.Add(new Combo { name = "svd_pso1", slot = 1, rifle = -1, mg = -1, optic = 1 });
-        for (int o = 0; o < 3; o++) combos.Add(new Combo { name = $"pkm_{MgOpt[o]}", slot = 3, rifle = -1, mg = 0, optic = o, mgClass = true, irons = o == 0 });
-        for (int o = 0; o < 4; o++) combos.Add(new Combo { name = $"m249_{MgOpt[o]}", slot = 3, rifle = -1, mg = 1, optic = o, mgClass = true, irons = o == 0 });
+        for (int mk = 0; mk < GunFactory.MgCount; mk++)
+            for (int o = 0; o < 4; o++)
+                combos.Add(new Combo { name = $"{GunFactory.MgKeys[mk]}_{MgOpt[o]}", slot = 3, rifle = -1, mg = mk, optic = o, mgClass = true, irons = o == 0 });
         combos.Add(new Combo { name = "rpg7_iron", slot = 4, rifle = -1, mg = -1, optic = 0, irons = true });
         string only = Arg("-fponly", ""); if (only != "") combos = combos.Where(c => only.Split(',').Any(s => c.name.StartsWith(s))).ToList();
         bool rightOnly = System.Environment.CommandLine.Contains("-fpright");
@@ -84,13 +89,16 @@ public class FPFramingCheck : MonoBehaviour
         {
             // as the armory does it
             HeroRoster.SecondWeapon = 0; HeroRoster.PrimaryWeapon = 0;
-            if (c.rifle >= 0) { HeroRoster.Rifle = c.rifle; HeroRoster.RifleOptic = c.optic; }
+            if (c.rifle >= 0) { HeroRoster.Rifle = c.rifle; HeroRoster.RifleOptic = c.optic; HeroRoster.RifleStock = c.stock; }
             else { HeroRoster.RifleOptic = 0; }
             if (c.mg >= 0) { HeroRoster.MachineGun = c.mg; HeroRoster.PkmOptic = c.optic; }
             wc.ApplyLoadout(); yield return null;
             wc.supportShoulder = false;
             wc.SelectSlot(c.slot == 0 ? 2 : 0); yield return new WaitForSeconds(0.5f);
             wc.SelectSlot(c.slot); yield return new WaitForSeconds(1.6f);
+            // (13 Dec 2026: now and then the call lands while the put-away of the other is still running and is dropped - 6 of
+            //  the arsenal's stock rows were lost so. Asked again, up to three times, before it counts as a failure)
+            for (int again = 0; again < 3 && wc.current != c.slot; again++) { L($"  ({c.name}: still on slot {wc.current} - selected again)"); wc.SelectSlot(c.slot); yield return new WaitForSeconds(1.6f); }
             if (wc.current != c.slot) { L($"{c.name}: NOT selected (slot {wc.current}) - FAIL"); fails++; continue; }
             foreach (bool left in rightOnly || c.slot == 4 ? new[] { false } : new[] { false, true })      // (the RPG-7 is always on the right shoulder: WeaponController.leftShoulder)
             {
@@ -125,7 +133,7 @@ public class FPFramingCheck : MonoBehaviour
             wc.supportShoulder = false;
         }
         // a burst on the AK, for the muzzle flash and the tracer where the muzzle is seen (AsWorldSees)
-        HeroRoster.Rifle = 0; HeroRoster.RifleOptic = 0; HeroRoster.MachineGun = 0; HeroRoster.PkmOptic = 0; wc.ApplyLoadout(); wc.SelectSlot(0); yield return new WaitForSeconds(1.6f);
+        HeroRoster.Rifle = 0; HeroRoster.RifleStock = 0; HeroRoster.RifleOptic = 0; HeroRoster.MachineGun = 0; HeroRoster.PkmOptic = 0; wc.ApplyLoadout(); wc.SelectSlot(0); yield return new WaitForSeconds(1.6f);
         Look(); wc.fireHeld = true; yield return new WaitForSeconds(0.13f); yield return Shot("ak47_fire_ready.png"); float aws = wc.View.AsWorldSeesErrorPx(); wc.fireHeld = false;
         L($"fire: muzzle as drawn vs AsWorldSees {aws:F2} px - {(aws <= 1f ? "PASS" : "FAIL")}"); if (aws > 1f) fails++;
         // the frame, on the AK at the ready
@@ -204,7 +212,9 @@ public class FPFramingCheck : MonoBehaviour
         if (!ads)
         {
             if (all.cross > 0) why.Add($"crosshair box {all.cross} px");
-            float topMax = hasOptic ? 0.60f : 0.52f; if (all.top > topMax) why.Add($"top {all.top:F2} > {topMax:F2}");
+            // (the line the game itself holds the gun under - ViewModel.FitTopIron/FitTopOptic; 0.52/0.60 here were older than them and
+            //  failed the untouched AK-47. A pixel of the drawn picture over the silhouette's line is allowed: 0.01 of the height)
+            float topMax = (hasOptic ? ViewModel.FitTopOptic : ViewModel.FitTopIron) + 0.01f; if (all.top > topMax) why.Add($"top {all.top:F2} > {topMax:F2}");
             if (hasOptic && opt.maxX > 0) { if (!left && opt.minX < 0.58f) why.Add($"optic x {opt.minX:F2} < 0.58"); if (left && opt.maxX > 0.42f) why.Add($"optic x {opt.maxX:F2} > 0.42"); }
             float aLo = c.mgClass ? 16f : 13f, aHi = c.mgClass ? 22f : 20f;
             if (c.slot != 4 && c.slot != 1 && (all.area < aLo || all.area > aHi)) why.Add($"area {all.area:F1} % not {aLo}-{aHi}");

@@ -1,5 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 
 // The picture of a weapon in the armoury screen: not a drawing but the weapon itself - the same model the player
 // will hold - on a stand of its own high above the map, lit by two lamps and photographed from the side by a
@@ -10,16 +12,62 @@ using UnityEngine;
 // the SVD with its suppressor. The camera only runs while a menu is asking for the picture.
 public static class WeaponPreview
 {
-    public const int Count = 17;
-    /// <summary>What each entry is: the weapon's number in the game and, for the PKM, which sight is on it.</summary>
-    public static readonly (int weapon, int optic, int kind)[] Entry = { (0, 0, 0), (3, 0, 0), (3, 1, 0), (3, 2, 0), (3, 0, 1), (3, 1, 1), (3, 2, 1), (1, 0, 0), (4, 0, 0), (9, 0, 0), (9, 0, 1), (9, 0, 2), (1, 1, 0), (3, 3, 1), (0, 0, 1), (0, 0, 2), (0, 0, 3) };      // 15th and 16th: the AK-74 and the FAL
+    public const int Count = 31;
+    /// <summary>What each entry is: the weapon's number in the game, which sight is on it, and its kind (0..4 for the 5 GPMGs).</summary>
+    public static readonly (int weapon, int optic, int kind)[] Entry =
+    {
+        (0, 0, 0), (3, 0, 0), (3, 1, 0), (3, 2, 0), (3, 0, 1), (3, 1, 1), (3, 2, 1),
+        (1, 0, 0), (4, 0, 0), (9, 0, 0), (9, 0, 1), (9, 0, 2), (1, 1, 0), (3, 3, 1),
+        (0, 0, 1), (0, 0, 2), (0, 0, 3),
+        (3, 3, 0),
+        (3, 0, 2), (3, 1, 2), (3, 2, 2), (3, 3, 2),
+        (3, 0, 3), (3, 1, 3), (3, 2, 3), (3, 3, 3),
+        (3, 0, 4), (3, 1, 4), (3, 2, 4), (3, 3, 4),
+        (0, 0, 4)                                          // (the AK arsenal's fourth rifle: 14 AK-74, 15 AK-12, 16 AK-103 black, 30 AK-103 green)
+    };
 
-    public static int Index(int weapon, int optic, int kind = 0) => weapon == 9 ? 9 + Mathf.Clamp(kind, 0, 2) : weapon == 0 ? (kind == 1 ? 14 : kind == 2 ? 15 : kind == 3 ? 16 : 0) : weapon == 3 ? (kind == 1 && optic == 3 ? 13 : 1 + (kind == 1 ? 3 : 0) + Mathf.Clamp(optic, 0, 2)) : weapon == 1 ? (optic == 1 ? 12 : 7) : 8;
+    public static int Index(int weapon, int optic, int kind = 0)
+    {
+        if (weapon == 9) return 9 + Mathf.Clamp(kind, 0, 2);
+        if (weapon == 0) return kind == 1 ? 14 : kind == 2 ? 15 : kind == 3 ? 16 : kind == 4 ? 30 : 0;
+        if (weapon == 3)
+        {
+            int k = Mathf.Clamp(kind, 0, GunFactory.MgCount - 1);
+            int o = Mathf.Clamp(optic, 0, 3);
+            if (k == 0) return o == 3 ? 17 : 1 + o;
+            if (k == 1) return o == 3 ? 13 : 4 + o;
+            return 18 + (k - 2) * 4 + o;
+        }
+        return weapon == 1 ? (optic == 1 ? 12 : 7) : 8;
+    }
 
     static Transform root, pivot; static Camera cam; static RenderTexture rt; static Keeper keeper;
+    static Light rimLamp; static float rimBasePower, snapFlashT;
+    static DepthOfField weaponDof;
+    static float userYaw = float.NaN, userPitch, userZoom = 1f;
     static readonly Transform[] model = new Transform[Count]; static readonly Bounds[] box = new Bounds[Count], frame = new Bounds[Count];
-    static int shown = -1; static readonly int[] shownCamo = new int[Count];
+    static int shown = -1; static readonly int[] shownCamo = new int[Count], shownStock = new int[Count];
     static readonly Vector3 Home = new(0, 1500f, 0);
+
+    /// <summary>True when the player has manually orbited the weapon in 360° Gunsmith inspect mode.</summary>
+    public static bool UserOrbiting => !float.IsNaN(userYaw);
+
+    /// <summary>Drag to orbit the weapon 360° in the Armoury.</summary>
+    public static void Turn(float dYaw, float dPitch)
+    {
+        if (float.IsNaN(userYaw)) userYaw = 24f;
+        userYaw = Mathf.Repeat(userYaw + dYaw, 360f);
+        userPitch = Mathf.Clamp(userPitch + dPitch, -28f, 34f);
+    }
+
+    /// <summary>Scroll wheel zoom in/out in the Armoury (0.58x .. 1.25x).</summary>
+    public static void ZoomBy(float delta) => userZoom = Mathf.Clamp(userZoom + delta, 0.58f, 1.25f);
+
+    /// <summary>Resets manual orbit & zoom back to smooth auto-showcase.</summary>
+    public static void ResetOrbit() { userYaw = float.NaN; userPitch = 0f; userZoom = 1f; }
+
+    /// <summary>Brief metallic rim-light glint when equipping an optic, suppressor, camo, or barrel clamp.</summary>
+    public static void TriggerSnapFlash() => snapFlashT = 1f;
 
     class Keeper : MonoBehaviour
     {
@@ -28,9 +76,25 @@ public static class WeaponPreview
         {
             // nobody asked for the picture this frame or the last: stop photographing
             if (cam && cam.enabled && Time.frameCount > lastAsked + 2) cam.enabled = false;
-            // three-quarter view, muzzle towards the lens, swinging slowly a little either way (less when broken down:
-            // the labels follow their parts)
-            if (pivot) pivot.localRotation = Quaternion.Euler(0, 24f - explodeT * 8f + Mathf.Sin(Time.unscaledTime * 0.5f) * 9f * (1f - explodeT * 0.6f), 0) * Quaternion.Euler(-3f, 0, 4f);
+            // three-quarter view, muzzle towards the lens, swinging slowly a little either way, or 360° manual inspect
+            if (pivot)
+            {
+                if (!float.IsNaN(userYaw))
+                    pivot.localRotation = Quaternion.Euler(userPitch, userYaw, 0f);
+                else
+                {
+                    float baseYaw = focusZone == FocusZone.Camo ? 30f : focusZone == FocusZone.Muzzle ? 18f : 24f;
+                    float targetYaw = Mathf.Lerp(baseYaw, 6f, explodeT);
+                    float swayAmp = (focusZone == FocusZone.Camo ? 12f : 9f) * (1f - explodeT * 0.78f);
+                    float tiltScale = 1f - explodeT * 0.85f;
+                    pivot.localRotation = Quaternion.Euler(0, targetYaw + Mathf.Sin(Time.unscaledTime * 0.5f) * swayAmp, 0) * Quaternion.Euler(-3f * tiltScale, 0, 4f * tiltScale);
+                }
+            }
+            if (snapFlashT > 0f)
+            {
+                snapFlashT = Mathf.MoveTowards(snapFlashT, 0f, Time.unscaledDeltaTime / 0.36f);
+                if (rimLamp) rimLamp.intensity = rimBasePower * (1f + 1.85f * snapFlashT * snapFlashT);
+            }
             Animate();
         }
     }
@@ -76,20 +140,42 @@ public static class WeaponPreview
         cam = cg.AddComponent<Camera>();
         // a long lens from a little above: the proportions stay true and the gun has depth
         cam.orthographic = false; cam.fieldOfView = Fov; cam.nearClipPlane = 0.1f; cam.farClipPlane = 12f;
-        cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = new Color(0.022f, 0.026f, 0.032f, 1f);
-        cam.allowHDR = false; cam.depth = -50; cam.enabled = false;
+        cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = new Color(0.036f, 0.040f, 0.046f, 1f);
+        cam.allowHDR = true; cam.depth = -50; cam.enabled = false;
+        SetupWeaponGrade();
         cg.transform.localPosition = ViewDir * 3f; cg.transform.LookAt(root.position);
         rt = new RenderTexture(1920, 800, 24, RenderTextureFormat.ARGB32) { name = "Weapon preview", antiAliasing = 8 };
         cam.targetTexture = rt;
-        // studio backdrop: a pool of light behind the gun fading to black, and a soft shadow on the table under it
-        backdrop = Sheet("Preview backdrop", Glow(new Color(0.20f, 0.22f, 0.25f), 1f), new Vector3(-1.6f, 0.1f, 0), Quaternion.LookRotation(Vector3.left), new Vector3(5.5f, 2.6f, 1));
+        // studio backdrop: a warm-neutral gunsmith pool of light behind the gun so dark parkerized steel separates crisply!
+        backdrop = Sheet("Preview backdrop", Glow(new Color(0.28f, 0.29f, 0.30f), 1f), new Vector3(-1.6f, 0.1f, 0), Quaternion.LookRotation(Vector3.left), new Vector3(5.8f, 2.8f, 1));
         shadow = Sheet("Preview shadow", Glow(Color.black, 0.62f), Vector3.zero, Quaternion.LookRotation(Vector3.down, Vector3.forward), new Vector3(0.5f, 1.7f, 1));
         shadow.SetParent(pivot, false);
-        // three lamps: a warm key over the lens, a strong cold rim from behind that draws the edges of the steel, a low fill
-        Lamp(new Vector3(2.4f, 1.9f, 1.3f), new Color(1f, 0.95f, 0.88f), 3.6f);
-        Lamp(new Vector3(-1.3f, 1.5f, -1.6f), new Color(0.70f, 0.82f, 1f), 4.2f);
-        Lamp(new Vector3(1.4f, -0.8f, -1.5f), new Color(0.8f, 0.84f, 0.95f), 0.9f);
-        Lamp(new Vector3(0.6f, 2.4f, 0.2f), new Color(1f, 0.98f, 0.95f), 1.4f);
+        // balanced AAA gunsmith studio lighting: warm key, broad camera-side soft fill (reveals flat steel receiver & dust!),
+        // controlled cool back-rim (no harsh chrome outline), low bounce fill, and top Mediterranean rim
+        Lamp(new Vector3(2.4f, 1.8f, 1.2f), new Color(1f, 0.95f, 0.88f), 3.3f);
+        Lamp(new Vector3(2.7f, 0.45f, -0.85f), new Color(1f, 0.95f, 0.89f), 2.05f);
+        Lamp(new Vector3(-1.3f, 1.5f, -1.6f), new Color(0.76f, 0.85f, 1f), 2.5f);
+        Lamp(new Vector3(1.6f, -0.85f, -1.2f), new Color(0.86f, 0.88f, 0.94f), 1.15f);
+        rimBasePower = 1.40f;
+        rimLamp = Lamp(new Vector3(0.6f, 2.4f, 0.2f), new Color(1f, 0.94f, 0.82f), rimBasePower);
+    }
+
+    const int WeaponGradeLayer = 27;
+    static void SetupWeaponGrade()
+    {
+        var cd = cam.GetUniversalAdditionalCameraData();
+        cd.SetRenderer(1);
+        cd.renderPostProcessing = true;
+        cd.volumeLayerMask = 1 << WeaponGradeLayer;
+        var vg = new GameObject("Weapon preview grade") { layer = WeaponGradeLayer };
+        vg.transform.SetParent(root, false);
+        var bc = vg.AddComponent<BoxCollider>(); bc.isTrigger = true; bc.size = new Vector3(18f, 18f, 18f);
+        var vol = vg.AddComponent<Volume>(); vol.isGlobal = false; vol.blendDistance = 0f; vol.priority = 100;
+        var prof = ScriptableObject.CreateInstance<VolumeProfile>(); vol.sharedProfile = prof;
+        var tm = prof.Add<Tonemapping>(true); tm.mode.Override(TonemappingMode.ACES);
+        var bl = prof.Add<Bloom>(true); bl.intensity.Override(0.14f); bl.threshold.Override(1.05f); bl.scatter.Override(0.55f);
+        weaponDof = prof.Add<DepthOfField>(true); weaponDof.mode.Override(DepthOfFieldMode.Bokeh);
+        weaponDof.focusDistance.Override(3.0f); weaponDof.focalLength.Override(90f); weaponDof.aperture.Override(4.0f);
     }
 
     const float Fov = 15f; static readonly Vector3 ViewDir = new Vector3(1f, 0.17f, 0.06f).normalized;
@@ -114,10 +200,11 @@ public static class WeaponPreview
         t.SetPixels(px); t.Apply(); return t;
     }
 
-    static void Lamp(Vector3 at, Color c, float power)
+    static Light Lamp(Vector3 at, Color c, float power)
     {
         var g = new GameObject("Preview lamp"); g.transform.SetParent(root, false); g.transform.localPosition = at;
         var l = g.AddComponent<Light>(); l.type = LightType.Point; l.range = 7f; l.color = c; l.intensity = power; l.shadows = LightShadows.None;
+        return l;
     }
 
     /// <summary>The picture of entry i (see Entry). Call it every frame the picture is on the screen.</summary>
@@ -133,7 +220,7 @@ public static class WeaponPreview
             bool small = Entry[i].weapon == 9;
             float len = Mathf.Max(frame[i].size.z, small ? 0.30f : 0.9f), tall = Mathf.Max(frame[i].size.y, small ? 0.13f : 0.2f);
             float half = Mathf.Max(len * 0.54f / cam.aspect, tall * 0.70f), dist = half / Mathf.Tan(Fov * 0.5f * Mathf.Deg2Rad);
-            baseDist = dist; cam.transform.localPosition = ViewDir * dist * (1f + 0.42f * explodeT); cam.transform.LookAt(root.position);
+            baseDist = dist; cam.transform.localPosition = ViewDir * dist * (1f + 0.62f * explodeT); cam.transform.LookAt(root.position);
             if (shadow) { shadow.localPosition = new Vector3(0, -box[i].size.y * 0.5f - 0.03f, 0); shadow.localScale = small ? new Vector3(0.16f, 0.16f, 1) : new Vector3(0.55f, len * 1.25f, 1); }
         }
         // each on show in the finish chosen for it (the material only: built once, swapped here) - the AK-74, FAL and
@@ -144,6 +231,10 @@ public static class WeaponPreview
         // the rifles with the optic chosen for them (GunRifleOptics), and the full coat
         // and its accessories (GunRifleKit): the suppressor, the laser or the light
         int opt = ew == 0 ? GunFactory.RifleOpt : 0, kit = ew == 0 ? (GunFactory.RifleQuiet ? 1 : 0) + GunFactory.RifleSideOn * 2 : 0, key = camo * 10 + (full ? 100 : 0) + opt + kit * 1000;
+        // a rifle of the arsenal with the stock chosen for it: the one stock changed on this picture's own copy. It was
+        // broken down with its old stock: put together first, and broken down again if the breakdown is on show
+        int stk = ew == 0 && GunFactory.ArsenalRifle(ek) ? Mathf.Clamp(HeroRoster.RifleStock, 0, GunFactory.AkStockCount - 1) : 0;
+        if (stk != shownStock[i]) { shownStock[i] = stk; Unbreak(i); GunFactory.AkSetStock(model[i], stk); shownCamo[i] = -1; if (explode && i == shown) broken[i] = Break(i); }
         if (key != shownCamo[i]) { shownCamo[i] = key; if (ew == 0) { GunFactory.RifleSetOptic(model[i], opt); GunFactory.RifleSetKit(model[i], GunFactory.RifleQuiet, GunFactory.RifleSideOn); } GunFactory.SetSkin(model[i], camo, full); }
         keeper.lastAsked = Time.frameCount;
         if (!cam.enabled) cam.enabled = true;
@@ -157,9 +248,12 @@ public static class WeaponPreview
     // the hands, their prefabs, their animation or their IK. The real rifles' meshes are single pieces (all their
     // steel in one, all their black in another): those are cut in this copy at the planes along the gun where the
     // real one comes apart (WeaponDef.explodeCuts), each triangle to the side its middle is on. Once per gun.
-    public enum Part { Stock, Receiver, Fore, Muzzle, Magazine, Optic }
-    public const int PartCount = 6;
+    public enum Part { Stock, Grip, Receiver, GasTube, Barrel, Magazine, Optic, Muzzle }
+    public enum FocusZone { Whole, Optic, Muzzle, Fore, Camo }
+    public const int PartCount = 8;
     static float explodeT, baseDist; static bool explode;
+    static FocusZone focusZone = FocusZone.Whole;
+    static Vector3 curLookOff; static float curZoomMul = 1f;
     sealed class Mover { public Transform t; public Vector3 home, off; public Part part; }
     sealed class Breakdown { public readonly List<Mover> movers = new(); public readonly List<Renderer>[] parts = new List<Renderer>[PartCount]; }
     static readonly Breakdown[] broken = new Breakdown[Count];
@@ -167,11 +261,15 @@ public static class WeaponPreview
     public static float ExplodeT => explodeT;
 
     /// <summary>Break the weapon on show down (true) or put it together (false).</summary>
-    public static void Explode(bool on) { explode = on; if (on && shown >= 0 && broken[shown] == null) broken[shown] = Break(shown); }
+    public static void Explode(bool on) { explode = on; if (!on) focusZone = FocusZone.Whole; if (on && shown >= 0 && broken[shown] == null) broken[shown] = Break(shown); }
+
+    /// <summary>Smoothly directs the Gunsmith camera toward the active modification zone (Optic, Muzzle, Fore, Camo, or Whole).</summary>
+    public static void SetFocus(FocusZone zone) => focusZone = zone;
 
     static void Animate()
     {
-        explodeT = Mathf.MoveTowards(explodeT, explode ? 1f : 0f, Time.unscaledDeltaTime / 0.35f);
+        float dt = Mathf.Min(0.05f, Time.unscaledDeltaTime);
+        explodeT = Mathf.MoveTowards(explodeT, explode ? 1f : 0f, dt / 0.35f);
         float e = Mathf.SmoothStep(0, 1, explodeT);
         for (int i = 0; i < Count; i++)
         {
@@ -179,18 +277,113 @@ public static class WeaponPreview
             float k = i == shown ? e : 0f;
             foreach (var m in b.movers) if (m.t) m.t.localPosition = m.home + m.off * k;
         }
-        if (cam && shown >= 0 && baseDist > 0) { cam.transform.localPosition = ViewDir * baseDist * (1f + 0.42f * e); cam.transform.LookAt(root.position); }
+        if (cam && shown >= 0 && baseDist > 0)
+        {
+            float len = Mathf.Max(0.4f, box[shown].size.z);
+            Vector3 wantOff = Vector3.zero;
+            float wantZoom = 1f;
+            if (explode)
+            {
+                // Keep all 8 exploded ordnance assemblies 100% framed inside the viewport between top & bottom callout rows!
+                // Never zoom in or pan up in exploded mode (which previously pushed Magazine/Grip off bottom and Muzzle off right).
+                wantOff = new Vector3(0f, -0.010f * len, +0.028f * len);
+                wantZoom = 1.0f;
+            }
+            float rate = 1f - Mathf.Exp(-dt * 7f);
+            curLookOff = Vector3.Lerp(curLookOff, wantOff, rate);
+            curZoomMul = Mathf.Lerp(curZoomMul, wantZoom * userZoom, rate);
+            Vector3 lookAtWorld = root.position + (pivot ? pivot.TransformDirection(curLookOff) : curLookOff);
+            cam.transform.localPosition = (pivot ? pivot.localRotation * curLookOff : curLookOff) + ViewDir * baseDist * (1f + 0.62f * e) * curZoomMul;
+            cam.transform.LookAt(lookAtWorld);
+            if (weaponDof) weaponDof.focusDistance.value = Vector3.Distance(cam.transform.position, lookAtWorld);
+        }
     }
 
-    // a part known by its name, else Receiver (the rest is cut along the gun): the magazine, the optics and their mounts,
-    // the rifle's suppressor (with the muzzle) and its barrel clamp with the laser or the light (with the fore-end)
+    /// <summary>Draws an authentic illuminated ADS Reticle Sight Picture overlay inside the Armoury viewport (Phase 4).
+    /// opticKind: 0 = Iron Sights, 1 = Holographic (65-MOA ring + dot), 2 = Red Dot (2-MOA tube), 3 = 4x / PSO Scope.</summary>
+    public static void DrawAdsReticleOverlay(Rect r, int opticKind, bool isSniper = false)
+    {
+        float u = UiKit.U;
+        var c = r.center;
+        float rad = Mathf.Min(r.width, r.height) * 0.42f;
+        // Darkened optical peripheral tube / housing vignette
+        UiKit.Fill(r, new Color(0.01f, 0.015f, 0.022f, 0.78f), 12f * u);
+        // Subtle green/blue anti-reflective lens tint circle
+        var lensR = new Rect(c.x - rad, c.y - rad, rad * 2f, rad * 2f);
+        UiKit.Fill(lensR, new Color(0.06f, 0.14f, 0.16f, 0.45f), rad);
+        UiKit.Stroke(lensR, new Color(0.08f, 0.09f, 0.10f, 0.96f), Mathf.Max(6f, 9f * u), rad);
+        UiKit.Stroke(new Rect(lensR.x - 2f, lensR.y - 2f, lensR.width + 4f, lensR.height + 4f), new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, 0.35f), Mathf.Max(1f, 1.5f * u), rad + 2f);
+
+        Color glowRed = new(1f, 0.16f, 0.12f, 0.96f);
+        Color glowHalo = new(1f, 0.22f, 0.14f, 0.30f);
+
+        if (isSniper || opticKind == 3)
+        {
+            // 4x / PSO Precision Illuminated BDC Reticle
+            Color wire = new(0.04f, 0.05f, 0.06f, 0.92f);
+            float t = Mathf.Max(1.5f, 2f * u);
+            UiKit.Fill(new Rect(c.x - rad * 0.88f, c.y - t * 0.5f, rad * 0.72f, t), wire, 0f);
+            UiKit.Fill(new Rect(c.x + rad * 0.16f, c.y - t * 0.5f, rad * 0.72f, t), wire, 0f);
+            UiKit.Fill(new Rect(c.x - t * 0.5f, c.y + rad * 0.16f, t, rad * 0.72f), wire, 0f);
+            // Illuminated red center chevron & range ticks
+            UiKit.Chevron(new Vector2(c.x, c.y + 4f * u), 14f * u, glowRed, pointRight: true, thick: 2.2f * u);
+            for (int k = 1; k <= 3; k++)
+            {
+                float yk = c.y + k * (rad * 0.18f), wk = (18f - k * 3f) * u;
+                UiKit.Fill(new Rect(c.x - wk * 0.5f, yk, wk, t), glowRed, 0f);
+            }
+            UiKit.LabelShadow(new Rect(r.x + 18f * u, r.yMax - 30f * u, r.width - 36f * u, 22f * u),
+                UiKit.Tx("معاينة المنظار البصري 4×  ·  شعيرات تقدير المدى", "4x OPTICAL RETICLE PREVIEW  ·  BDC RANGEFINDER"), UiKit.StMicroCenter, UiKit.Gold);
+        }
+        else if (opticKind == 1)
+        {
+            // Holographic EOTech 65-MOA Ring + 4 Cardinal Ticks + 1-MOA Center Dot
+            float rr = rad * 0.44f;
+            UiKit.Stroke(new Rect(c.x - rr, c.y - rr, rr * 2f, rr * 2f), glowHalo, 5f * u, rr);
+            UiKit.Stroke(new Rect(c.x - rr, c.y - rr, rr * 2f, rr * 2f), glowRed, Mathf.Max(2f, 2.4f * u), rr);
+            float tk = 10f * u, tw = Mathf.Max(2f, 2.4f * u);
+            UiKit.Fill(new Rect(c.x - tw * 0.5f, c.y - rr - tk * 0.6f, tw, tk), glowRed, 1f);
+            UiKit.Fill(new Rect(c.x - tw * 0.5f, c.y + rr - tk * 0.4f, tw, tk), glowRed, 1f);
+            UiKit.Fill(new Rect(c.x - rr - tk * 0.6f, c.y - tw * 0.5f, tk, tw), glowRed, 1f);
+            UiKit.Fill(new Rect(c.x + rr - tk * 0.4f, c.y - tw * 0.5f, tk, tw), glowRed, 1f);
+            UiKit.Fill(new Rect(c.x - 5f * u, c.y - 5f * u, 10f * u, 10f * u), glowHalo, 5f * u);
+            UiKit.Fill(new Rect(c.x - 2.5f * u, c.y - 2.5f * u, 5f * u, 5f * u), glowRed, 2.5f * u);
+            UiKit.LabelShadow(new Rect(r.x + 18f * u, r.yMax - 30f * u, r.width - 36f * u, 22f * u),
+                UiKit.Tx("معاينة المنظار الهولوغرافي  ·  حلقة 65 MOA ونقطة مركزية", "HOLOGRAPHIC RETICLE PREVIEW  ·  65-MOA RING & DOT"), UiKit.StMicroCenter, UiKit.Gold);
+        }
+        else if (opticKind == 2)
+        {
+            // Red Dot Reflex (Crisp 2-MOA ruby dot)
+            UiKit.Fill(new Rect(c.x - 9f * u, c.y - 9f * u, 18f * u, 18f * u), glowHalo, 9f * u);
+            UiKit.Fill(new Rect(c.x - 4f * u, c.y - 4f * u, 8f * u, 8f * u), glowRed, 4f * u);
+            UiKit.LabelShadow(new Rect(r.x + 18f * u, r.yMax - 30f * u, r.width - 36f * u, 22f * u),
+                UiKit.Tx("معاينة منظار النقطة الحمراء  ·  نقطة دقيقة 2 MOA", "RED DOT RETICLE PREVIEW  ·  2-MOA REFLEX DOT"), UiKit.StMicroCenter, UiKit.Gold);
+        }
+        else
+        {
+            // Crisp Steel Iron Sights (Rear notch + hooded front post)
+            Color steel = new(0.10f, 0.11f, 0.13f, 0.96f);
+            float postW = 7f * u, postH = rad * 0.62f;
+            UiKit.Fill(new Rect(c.x - postW * 0.5f, c.y, postW, postH), steel, 2f * u);
+            UiKit.Fill(new Rect(c.x - 2.2f * u, c.y + 3f * u, 4.4f * u, 4.4f * u), new Color(0.95f, 0.92f, 0.78f, 0.95f), 2.2f * u); // Tritium front dot
+            float notchW = rad * 0.52f, notchH = rad * 0.24f;
+            UiKit.Fill(new Rect(c.x - rad * 0.72f, c.y + 8f * u, notchW, notchH), steel, 2f * u);
+            UiKit.Fill(new Rect(c.x + rad * 0.20f, c.y + 8f * u, notchW, notchH), steel, 2f * u);
+            UiKit.LabelShadow(new Rect(r.x + 18f * u, r.yMax - 30f * u, r.width - 36f * u, 22f * u),
+                UiKit.Tx("معاينة النيشان الحديدي الأصلي  ·  شعيرة أمامية مضيئة", "IRON SIGHTS PREVIEW  ·  TRITIUM FRONT POST"), UiKit.StMicroCenter, UiKit.Gold);
+        }
+        GUI.color = Color.white;
+    }
+
+    // a part known by its name, else Receiver (the rest is separated by 2D military-ordnance sub-assembly planes):
+    // whole optics, whole magazines/ammo boxes/belts, whole suppressors, and whole rail accessories NEVER get sliced!
     static Part NameKind(string name)
     {
         var n = name.ToLowerInvariant();
-        if (n.StartsWith("magazine")) return Part.Magazine;
-        if (n.StartsWith("optic") || n.Contains("rifle optics") || n.Contains("rifle mount") || n.Contains("scope") || n.Contains("pso") || n.Contains("g36 sights")) return Part.Optic;
-        if (n == "rifle suppressor") return Part.Muzzle;
-        if (n == "rifle side clamp") return Part.Fore;
+        if (n.StartsWith("magazine") || n.EndsWith("_mag") || n.Contains("ammo box") || n.Contains("pouch")) return Part.Magazine;
+        if (n.StartsWith("optic") || n.Contains("rifle optics") || n.Contains("rifle mount") || n.Contains("scope") || n.Contains("pso") || n.Contains("g36 sights") || n.Contains("holo") || n.Contains("reddot") || n.Contains("4x")) return Part.Optic;
+        if (n == "rifle suppressor" || n.Contains("suppressor")) return Part.Muzzle;
+        if (n == "rifle side clamp" || n.Contains("laser") || n.Contains("light")) return Part.GasTube;
         return Part.Receiver;
     }
     static Part ByName(Transform t, Transform holder)
@@ -206,17 +399,63 @@ public static class WeaponPreview
         return best ? best : t;
     }
 
+    // a weapon put together again as it was before Break: the cut pieces gone, its own renderers back on
+    static void Unbreak(int i)
+    {
+        var b = broken[i]; if (b == null || !model[i]) { broken[i] = null; return; }
+        foreach (var m in b.movers) if (m.t) m.t.localPosition = m.home;
+        foreach (var mf in model[i].GetComponentsInChildren<MeshFilter>(true))
+        {
+            if (!mf.name.StartsWith("part ") || !mf.transform.parent) continue;
+            var pr = mf.transform.parent.GetComponent<MeshRenderer>(); if (pr) pr.enabled = true;
+            if (mf.sharedMesh) Object.Destroy(mf.sharedMesh);
+            mf.transform.SetParent(null, false); mf.gameObject.SetActive(false); Object.Destroy(mf.gameObject);
+        }
+        broken[i] = null;
+    }
+
     static Breakdown Break(int i)
     {
         var holder = model[i]; var b = new Breakdown(); for (int k = 0; k < PartCount; k++) b.parts[k] = new List<Renderer>();
         var (def, _) = WeaponCatalog.Get().ByEntry(i);
-        var cuts = def && def.explodeCuts != Vector3.zero ? def.explodeCuts : new Vector3(0.30f, 0.62f, 0.93f);
-        var bx = box[i]; float L = Mathf.Max(0.2f, bx.size.z), z0 = bx.min.z, zS = z0 + L * cuts.x, zF = z0 + L * cuts.y, zM = z0 + L * cuts.z;
-        Part Region(float z) => z < zS ? Part.Stock : z > zM ? Part.Muzzle : z > zF ? Part.Fore : Part.Receiver;
+        var bx = box[i]; float L = Mathf.Max(0.2f, bx.size.z), z0 = bx.min.z;
+
+        // Measure true mechanical landmarks (bore axis Y from Muzzle, pistol-grip center Z from GripR)
+        // so the pistol grip, stock, gas tube/handguard, barrel, and muzzle break apart on REAL ordnance joints — ZERO chopped grips!
+        var mNode = GunFactory.Find(holder, "Muzzle");
+        var gRNode = GunFactory.Find(holder, "GripR");
+        bool isMg = def && def.binding == WeaponBinding.MachineGun;
+        float boreY = mNode ? holder.InverseTransformPoint(mNode.position).y : (bx.center.y + bx.size.y * 0.14f);
+        float gripZ = gRNode ? holder.InverseTransformPoint(gRNode.position).z : (z0 + L * 0.285f);
+        // Place Stock cut cleanly behind the angled pistol-grip heel (stock hinge) so ZERO heel tip ever splits into Stock!
+        float zStockCut = isMg
+            ? Mathf.Clamp(gripZ - 0.088f, z0 + L * 0.17f, z0 + L * 0.235f)
+            : Mathf.Clamp(gripZ - 0.054f, z0 + L * 0.17f, z0 + L * 0.27f);
+        float zGripFront = Mathf.Min(gripZ + 0.068f, z0 + L * 0.39f);
+        float yGripTop = boreY - (isMg ? 0.050f : 0.042f);
+        float zGasStart = z0 + L * (isMg ? 0.52f : 0.51f);
+        float zBarrelStart = z0 + L * (isMg ? 0.77f : 0.75f);
+        float zMuzzleCut = z0 + L * (def && def.explodeCuts.z > 0.80f ? def.explodeCuts.z : 0.905f);
+
+        Part Region2D(float cz, float cy)
+        {
+            if (cz < zStockCut) return Part.Stock;
+            if (cz >= zStockCut && cz <= zGripFront && cy < yGripTop) return Part.Grip;
+            if (cz > zMuzzleCut) return Part.Muzzle;
+            if (cz > zBarrelStart) return Part.Barrel;
+            if (cz > zGasStart) return Part.GasTube;
+            return Part.Receiver;
+        }
         Vector3 Off(Part p) => p switch
         {
-            Part.Stock => new Vector3(0, 0, -0.13f * L), Part.Fore => new Vector3(0, 0, 0.10f * L), Part.Muzzle => new Vector3(0, 0, 0.21f * L),
-            Part.Magazine => new Vector3(0, -0.13f * L, 0.02f * L), Part.Optic => new Vector3(0, 0.085f * L, 0), _ => Vector3.zero
+            Part.Stock    => new Vector3(0f, 0f, -0.130f * L),
+            Part.Grip     => new Vector3(0f, -0.078f * L, -0.015f * L),
+            Part.GasTube  => new Vector3(0f, +0.042f * L, +0.065f * L),
+            Part.Barrel   => new Vector3(0f, -0.010f * L, +0.132f * L),
+            Part.Muzzle   => new Vector3(0f, -0.010f * L, +0.195f * L),
+            Part.Magazine => new Vector3(0f, -0.086f * L, +0.014f * L),
+            Part.Optic    => new Vector3(0f, +0.082f * L, 0f),
+            _             => Vector3.zero
         };
         var moverOf = new Dictionary<Transform, Part>();
         var toHolder = holder.worldToLocalMatrix;
@@ -226,23 +465,24 @@ public static class WeaponPreview
             if (named != Part.Receiver) { var node = NamedNode(r.transform, holder, named); moverOf[node] = named; b.parts[(int)named].Add(r); continue; }
             var mf = r.GetComponent<MeshFilter>(); var mesh = mf ? mf.sharedMesh : null;
             if (!mesh) continue;
-            // where its pieces lie along the gun
+            // where its pieces lie along the gun (2D longitudinal Z & vertical Y!)
             var M = toHolder * r.transform.localToWorldMatrix;
             if (!mesh.isReadable)
             {
-                var c = holder.InverseTransformPoint(r.bounds.center); var p = Region(c.z);
+                var c = holder.InverseTransformPoint(r.bounds.center); var p = Region2D(c.z, c.y);
                 if (p != Part.Receiver) moverOf[r.transform] = p; b.parts[(int)p].Add(r); continue;
             }
-            var v = mesh.vertices; var zs = new float[v.Length];
-            for (int k = 0; k < v.Length; k++) zs[k] = M.MultiplyPoint3x4(v[k]).z;
+            var v = mesh.vertices; var zs = new float[v.Length]; var ys = new float[v.Length];
+            for (int k = 0; k < v.Length; k++) { var q = M.MultiplyPoint3x4(v[k]); zs[k] = q.z; ys[k] = q.y; }
             var lists = new List<int>[PartCount, mesh.subMeshCount]; var used = new bool[PartCount];
             for (int sm = 0; sm < mesh.subMeshCount; sm++)
             {
                 var tri = mesh.GetTriangles(sm);
                 for (int k = 0; k + 2 < tri.Length; k += 3)
                 {
-                    var p = Region((zs[tri[k]] + zs[tri[k + 1]] + zs[tri[k + 2]]) / 3f);
-                    (lists[(int)p, sm] ??= new List<int>()).AddRange(new[] { tri[k], tri[k + 1], tri[k + 2] }); used[(int)p] = true;
+                    int i0 = tri[k], i1 = tri[k + 1], i2 = tri[k + 2];
+                    var p = Region2D((zs[i0] + zs[i1] + zs[i2]) / 3f, (ys[i0] + ys[i1] + ys[i2]) / 3f);
+                    (lists[(int)p, sm] ??= new List<int>()).AddRange(new[] { i0, i1, i2 }); used[(int)p] = true;
                 }
             }
             int nUsed = 0; for (int k = 0; k < PartCount; k++) if (used[k]) nUsed++;
@@ -323,7 +563,7 @@ public static class WeaponPreview
             }
             if (!biggest) continue;
             if (lo.x > hi.x) { for (int c = 0; c < AnchorCount; c++) { anchorT[k, c] = biggest.transform; anchorP[k, c] = biggest.transform.InverseTransformPoint(biggest.bounds.center); } continue; }
-            bool lengthwise = k != (int)Part.Magazine && k != (int)Part.Optic;
+            bool lengthwise = k != (int)Part.Magazine && k != (int)Part.Optic && k != (int)Part.Grip;
             var ideal = new Vector3[AnchorCount]; var best = new float[AnchorCount];
             for (int c = 0; c < AnchorCount; c++)
             {
@@ -390,5 +630,22 @@ public static class WeaponPreview
             }
             if (x1 > x0) res[k] = Rect.MinMaxRect(x0, y0, x1, y1);
         }
+    }
+
+    /// <summary>For probes: renders entry i directly from the Armoury studio camera and writes a PNG file.</summary>
+    public static void Save(int entryIndex, string path)
+    {
+        Picture(entryIndex);
+        if (!cam || !rt) return;
+        if (pivot) pivot.localRotation = Quaternion.Euler(0f, 18f, 0f) * Quaternion.Euler(-3f, 0f, 3f);
+        cam.Render();
+        var was = RenderTexture.active;
+        RenderTexture.active = rt;
+        var tex = new Texture2D(rt.width, rt.height, TextureFormat.RGB24, false);
+        tex.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
+        tex.Apply();
+        RenderTexture.active = was;
+        System.IO.File.WriteAllBytes(path, tex.EncodeToPNG());
+        Object.Destroy(tex);
     }
 }

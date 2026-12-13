@@ -97,12 +97,12 @@ public static class GameLifecycle
         ("EnemyThreats", "ResetStatics"), ("Technical", "ResetStatics"), ("ShopFront", "ResetStatics"), ("MountedGun", "ResetStatics"),
         ("MissionDirector", "ResetStatics"), ("MissionDirector", "ResetOpening"), ("DiverIntro", "ResetStatics"), ("BuildingDoor", "ResetStatics"),
         ("EnemyDoorway", "Reset"), ("SeaSurf", "ResetStatics"), ("WetFx", "ResetStatics"), ("ControlGuard", "ResetStatics"),
-        ("ThirdPersonCamera", "ResetHold"), ("NoClip", "ResetStatics"), ("VehicleCrush", "ResetStatics"), ("StageReport", "ResetStatics"),
+        ("ThirdPersonCamera", "ResetHold"), ("NoClip", "ResetStatics"), ("VehicleCrush", "ResetStatics"), ("StageReport", "ResetStatics"), ("StreetAnimals", "ResetStatics"),
     };
     static readonly (string, string)[] SceneBoots =
     {
         ("AmmoCrates", "Boot"), ("BattleSupport", "Boot"), ("ControlGuard", "Boot"), ("SeaSurf", "Boot"), ("SideTasks", "Boot"),
-        ("StreetGarrison", "Boot"), ("WetFx", "Boot"), ("CombatAudio", "AfterLoad"),
+        ("StreetGarrison", "Boot"), ("WetFx", "Boot"), ("CombatAudio", "AfterLoad"), ("StreetAnimals", "Boot"),
     };
     public static int Rebooted;
     static void CallStatic(string type, string method)

@@ -250,7 +250,7 @@ public class SideTasks : MonoBehaviour
         if (s.done) return;
         s.done = true; CachesBlown++;
         var p = s.at + Vector3.up * 0.5f;
-        EnemyThreats.Blast(p, 13f, 140f, 12f, null);
+        EnemyThreats.Blast(p, 13f, 140f, 12f, null, BlastKind.CarBomb);    // crates and fuel: the two-stage charge
         StartCoroutine(Cookoff(p));
         if (s.root) Destroy(s.root.gameObject, 0.05f);
         TacticalHud.PostRadio(Loc.T("اللواء ونيس بوخمادة", "Maj. Gen. Wanis Bukhamada"),

@@ -59,7 +59,7 @@ public class EnemyRagdoll : MonoBehaviour
     bool built, on, frozen, tracking, carried; float onAt, stillFor, lastT;
     Rigidbody carryBody; readonly List<(Collider a, Collider b)> ignored = new();
     public System.Action<EnemyRagdoll, Vector3, float> onLand; bool landed;
-    public bool On => on; public bool IsFrozen => frozen; public bool Landed => landed;
+    public bool On => on; public bool IsFrozen => frozen; public bool Landed => landed; public bool Carried => carried;
     public float TopSpeed { get; private set; }
     public Vector3 HipsPos => bone[0] ? bone[0].position : transform.position;
     public Transform Hips => bone[0];
@@ -302,7 +302,7 @@ public class EnemyRagdoll : MonoBehaviour
         carried = false; carryBody.isKinematic = false;
         foreach (var r in rb) r.linearVelocity = velocity + (r == carryBody ? Vector3.zero : r.linearVelocity * 0.3f);
         if (spin != default) { carryBody.angularVelocity = spin; rb[0].angularVelocity = spin * 0.8f; }      // he rolls over the rail, he doesn't drop on his feet
-        onAt = Time.time; stillFor = 0; landed = false;
+        onAt = Time.time; stillFor = 0; landed = false; props = 0;
     }
 
     /// <summary>Ignore the collisions between his body and these (the living carrying him).</summary>
@@ -342,7 +342,38 @@ public class EnemyRagdoll : MonoBehaviour
         if (carried) return;
         float since = Time.time - onAt;
         if (top < 0.15f && ang < 0.8f) stillFor += Time.fixedDeltaTime; else stillFor = 0;
-        if ((since > 1.0f && stillFor > 0.5f) || since > FreezeAfter) Freeze();
+        if ((since > 1.0f && stillFor > 0.5f) || since > FreezeAfter)
+        {
+            // Not frozen propped up. (Measured, -heaveprobe: 3 bodies of 30 heaved off a truck stopped balanced on the head
+            // and the forearms, the hips 0.45-0.65 m over the road and the legs in the air - still for half a second, or
+            // still tipping when the 3 s ran out - and were frozen so.) His hips that high over what is under them: pushed
+            // over, twice at most, and given 1.5 s more to come down; after that he is frozen as he is.
+            if (props < 2 && since < FreezeAfter + ProppedGrace && Propped())
+            {
+                props++; Toppled++; stillFor = 0;
+                var away = bone[0].position - bone[1].position; away.y = 0;
+                if (away.sqrMagnitude < 0.01f) away = transform.right; away.Normalize();
+                for (int i = 0; i < 11; i++) if (rb[i] && !rb[i].isKinematic) rb[i].WakeUp();
+                rb[0].AddForce(away * 1.7f + Vector3.down * 0.4f, ForceMode.VelocityChange);
+                rb[1].AddForce(-away * 0.5f, ForceMode.VelocityChange);
+            }
+            else if (!(props > 0 && since < FreezeAfter + ProppedGrace && stillFor <= 0.5f)) Freeze();
+        }
+    }
+
+    public const float ProppedGrace = 1.5f, ProppedOver = 0.36f; public static int Toppled; int props;
+    static readonly RaycastHit[] under = new RaycastHit[12];
+    /// <summary>His hips more than 0.36 m over whatever is under them (a body lying has them 0.05-0.2 m up).</summary>
+    bool Propped()
+    {
+        var from = bone[0].position; int n = Physics.RaycastNonAlloc(from, Vector3.down, under, 3f, ~(1 << 2), QueryTriggerInteraction.Ignore);
+        float d = 3f;
+        for (int i = 0; i < n; i++)
+        {
+            var c = under[i].collider; bool mine = false; foreach (var x in cols) if (c == x) { mine = true; break; }
+            if (!mine && under[i].distance < d) d = under[i].distance;
+        }
+        return d > ProppedOver && d < 2.9f;
     }
 
     // the first touch of the ground by the hips or the chest: the thud (and the cinematic's count)

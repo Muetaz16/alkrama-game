@@ -1,0 +1,51 @@
+{
+ "name": "dog_malinois",
+ "kind": "dog",
+ "raw_tris": 769568,
+ "tris": 4979,
+ "scale": 0.53924,
+ "shoulder": 0.539,
+ "nose_rump": 1.016,
+ "size": [
+  0.268,
+  1.028,
+  0.83
+ ],
+ "legs": {
+  "FL": 0.422,
+  "FR": 0.426,
+  "HL": 0.439,
+  "HR": 0.443
+ },
+ "dropped": 4,
+ "uv_fill": 0.44,
+ "takes": {
+  "Walk_Trot": {
+   "frames": 17,
+   "loop": true,
+   "speed": 1.065
+  },
+  "Panic_Run": {
+   "frames": 24,
+   "loop": true,
+   "speed": 6.578
+  },
+  "Idle_Look": {
+   "frames": 120,
+   "loop": true,
+   "speed": 0.0
+  },
+  "Idle_Sit": {
+   "frames": 120,
+   "loop": true,
+   "speed": 0.0,
+   "pitch": 28.1
+  },
+  "Startle": {
+   "frames": 10,
+   "loop": false,
+   "speed": 0.0
+  }
+ },
+ "bones": 23
+}

@@ -30,6 +30,21 @@ public class TechProbe : MonoBehaviour
     static string P(bool ok) => ok ? "PASS" : "FAIL";
 
     // a picture from the game's own camera (its post-processing and the HUD), placed for the shot
+    // a man in the driver's seat, in numbers: the seat rig's distances, the bend of his knees, where his head is
+    static float drvKnee = -1f, drvHead = -1f, drvHands = -1f;
+    static string AtWheel(Animator a, TechnicalModel.Built M, Transform T, out float knee, out float headUp, out float hands)
+    {
+        float Bend(HumanBodyBones a1, HumanBodyBones b1, HumanBodyBones c1) { var A = a.GetBoneTransform(a1).position; var B = a.GetBoneTransform(b1).position; var C = a.GetBoneTransform(c1).position; return Vector3.Angle(A - B, C - B); }
+        float kl = Bend(HumanBodyBones.LeftUpperLeg, HumanBodyBones.LeftLowerLeg, HumanBodyBones.LeftFoot), kr = Bend(HumanBodyBones.RightUpperLeg, HumanBodyBones.RightLowerLeg, HumanBodyBones.RightFoot);
+        string ms = SeatRig.Measure(a, M.driverSeat, M.driverHandL, M.driverHandR, M.driverFootL, M.driverFootR, out _);
+        float hl = Vector3.Distance(a.GetBoneTransform(HumanBodyBones.LeftHand).position, M.driverHandL.position) * 100f, hr = Vector3.Distance(a.GetBoneTransform(HumanBodyBones.RightHand).position, M.driverHandR.position) * 100f;
+        knee = Mathf.Max(kl, kr); hands = Mathf.Max(hl, hr);
+        // (13 Dec 2026, defect 246: measured over the truck's root his head read 14 cm low while the truck drove at 7 m/s - the
+        //  body on its springs, his hips as low by the same 14 cm. Against the seat he sits in, both drivers are measured alike)
+        headUp = Vector3.Dot(a.GetBoneTransform(HumanBodyBones.Head).position - M.driverSeat.position, M.driverSeat.up);
+        return $"{ms}; knees bent {kl:F0}/{kr:F0} deg (a straight leg 180); his head {headUp:F2} m over the seat, head and hips {a.GetBoneTransform(HumanBodyBones.Head).position.y - T.position.y:F2}/{a.GetBoneTransform(HumanBodyBones.Hips).position.y - T.position.y:F2} m over the truck's root";
+    }
+
     IEnumerator Frame(Vector3 from, Vector3 at, string file, float fov = 50f)
     {
         ThirdPersonCamera.Hold = true; MountedGun.ProbeFree = true; float f0 = cam.fieldOfView; var vm = pc.GetComponent<WeaponController>().View; bool vis = vm && vm.visible; if (vm) vm.visible = false;
@@ -241,6 +256,74 @@ public class TechProbe : MonoBehaviour
             yield return Frame(st.position - tt.right * 3.4f + tt.forward * 0.3f + Vector3.up * 1.5f, st.position + Vector3.up * 0.45f, $"tech_seat_{(tq == zu ? "zu" : "kpv")}_side.png", 40f);
             yield return Frame(st.position + tt.forward * 2.6f - tt.right * 1.6f + Vector3.up * 1.9f, st.position + Vector3.up * 0.5f, $"tech_seat_{(tq == zu ? "zu" : "kpv")}_front.png", 40f);
         }
+        // how the seated men hold themselves (they sat hunched on the crouch clip: the gunner asleep on his breech, the
+        // driver's head hanging): the back off the upright, the head on the neck, the knees against the hips
+        foreach (var (tq, nm) in new[] { (zu, "ZU-23-2"), (kpv, "KPV") })
+        {
+            if (!tq) continue; var mm = tq.Model;
+            var ga = mm.gunner ? mm.gunner.GetComponentInChildren<Animator>() : null;
+            if (ga && mm.gunnerSeat)
+            {
+                string ps = SeatRig.Posture(ga, mm.gunnerSeat, out float back, out float drop, out float knee);
+                var hd = ga.GetBoneTransform(HumanBodyBones.Head); float eyeOff = hd && mm.eye ? Vector3.Distance(hd.position + mm.gunnerSeat.up * 0.08f, mm.eye.position) * 100f : -1f;
+                L($"posture {nm}, the gunner: {ps}; his eyes {eyeOff:F0} cm from the sight's eye point - {P(back >= 3.5f && back <= 8f && drop > -15f && drop < 40f && knee < 24f)}");
+            }
+            var da = mm.driver ? mm.driver.GetComponentInChildren<Animator>() : null;
+            if (da && mm.driverSeat)
+            {
+                string ps = SeatRig.Posture(da, mm.driverSeat, out float back, out float drop, out float knee);
+                var hd = da.GetBoneTransform(HumanBodyBones.Head); string roof = "no head"; float room = 99f; var dcrew = mm.driver.GetComponent<SeatedCrew>();
+                if (hd)
+                {
+                    var hits = Physics.RaycastAll(hd.position, Vector3.up, 0.8f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore).Where(x => x.collider.transform.IsChildOf(tq.transform) && !x.collider.transform.IsChildOf(mm.driver)).ToArray();
+                    if (hits.Length > 0) room = hits.Min(x => x.distance) * 100f;
+                    roof = hits.Length > 0 ? $"the roof {room:F0} cm above the joint of his head (his skull needs 19; let down into the seat {(dcrew ? dcrew.Sink * 100f : 0f):F0} cm)" : "no roof collider above his head within 80 cm";
+                }
+                L($"posture {nm}, the driver: {ps}; {roof} - {P(back > -12f && back < 0f && drop > -15f && drop < 36f && knee < 16f && room >= 18.5f)}");
+                if (tq == zu) L($"   the enemy driver at the wheel, for the commando to be held against: {AtWheel(da, mm, tq.transform, out drvKnee, out drvHead, out drvHands)}");
+            }
+        }
+        // ---- the crew on watch (Technical.Watch): a man walks up to the truck during the infiltration ----
+        {
+            var home = pc.transform.position; var cc0 = pc.GetComponent<CharacterController>();
+            void PutAt(Vector3 p) { if (cc0) cc0.enabled = false; pc.transform.position = p + Vector3.up * 0.05f; if (cc0) cc0.enabled = true; Physics.SyncTransforms(); }
+            foreach (var lvl in new[] { Difficulty.Level.Beginner, Difficulty.Level.Advanced, Difficulty.Level.Expert, Difficulty.Level.NoSurvive })
+            {
+                Difficulty.Set(lvl, "techprobe watch"); var dp = Difficulty.P;
+                // flat on the ground 30 m off for 4 s: nobody's
+                pc.prone = true; pc.crouch = false; PutAt(T.position - T.right * 30f + T.forward * 2f);
+                zu.ProbeForget(); MissionDirector.Infiltrating = true; zu.ProbeHold(false);
+                yield return new WaitForSeconds(4f);
+                float far = zu.Awareness; bool farSeen = zu.Spotted;
+                // crouched and creeping 9 m off for 3 s: they are making him out
+                pc.prone = false; pc.crouch = true; zu.ProbeForget(); PutAt(T.position - T.right * 9f - T.forward * 1f);
+                yield return new WaitForSeconds(3f);
+                float mid = zu.Awareness; bool midSeen = zu.Spotted;
+                // on his feet 5 m from the side of the truck
+                pc.crouch = false; zu.ProbeForget(); PutAt(T.position - T.right * 5f - T.forward * 1f); float t0 = Time.time, seen = -1, first = -1;
+                for (float w = 0; w < 9f; w += Time.deltaTime) { if (seen < 0 && zu.Spotted) seen = Time.time - t0; if (zu.Spotted && zu.FirstRoundAt >= 0) { first = zu.FirstRoundAt - t0; break; } yield return null; }
+                L($"watch, {lvl} (sees x{dp.awarenessRate:F2}, at once inside {dp.instantDetectDist:F1} m, {dp.visionHalfAngle:F0} deg either side, reacts in {dp.heavyReactSec:F2} s, gun {dp.turretYawSpeed:F0} deg/s): prone at 30 m for 4 s -> {far:F2}{(farSeen ? " SEEN" : "")}; crouched at 9 m for 3 s -> {mid:F2}{(midSeen ? " seen" : "")}; on his feet at 5 m -> seen by the {zu.SpottedBy} after {seen:F2} s, first round after {first:F2} s - {P(!farSeen && seen >= 0f && seen < 0.35f && first > 0f)}");
+                if (lvl == Difficulty.Level.Beginner || lvl == Difficulty.Level.Expert)
+                {
+                    yield return new WaitForSeconds(0.3f);
+                    yield return Frame(pc.transform.position + Vector3.up * 1.6f - T.right * 1.2f + T.forward * 0.6f, M.gunnerSeat.position + Vector3.up * 0.5f, $"tech_watch_{lvl}_gun_on_him.png", 50f);
+                }
+                MissionDirector.Infiltrating = false; zu.ProbeHold(true);
+            }
+            // on watch, nobody about: the gun going round, the heads turning (two looks 2.5 s apart)
+            Difficulty.Set(Difficulty.Level.Expert, "techprobe watch"); PutAt(T.position - T.right * 60f); pc.prone = true;
+            zu.ProbeForget(); MissionDirector.Infiltrating = true; zu.ProbeHold(false);
+            float y0 = M.yaw.localEulerAngles.y, turned = 0f, yPrev = y0;
+            for (int k = 0; k < 2; k++)
+            {
+                for (float w = 0; w < 2.5f; w += Time.deltaTime) { float yy = M.yaw.localEulerAngles.y; turned += Mathf.Abs(Mathf.DeltaAngle(yPrev, yy)); yPrev = yy; yield return null; }
+                yield return Frame(M.gunnerSeat.position - T.right * 3.0f + T.forward * 1.6f + Vector3.up * 1.4f, M.gunnerSeat.position + Vector3.up * 0.5f, $"tech_watch_scan_{k}.png", 45f);
+            }
+            L($"on watch, Expert, nobody about for 5 s: the gun went round {turned:F0} deg, crew aware {zu.Awareness:F2}, spotted {zu.Spotted} - {P(turned > 20f && !zu.Spotted)}");
+            MissionDirector.Infiltrating = false; zu.ProbeHold(true); pc.prone = false;
+            Difficulty.Set(Difficulty.Level.Advanced, "techprobe"); PutAt(home); zu.ProbeForget();
+            yield return null;
+        }
         // the cab from inside: the dashboard, the round wheel, the seats
         {   // the gun and its gunner hidden for this one frame (the barrels swing low over the cab)
             var hid = M.yaw.GetComponentsInChildren<Renderer>().Where(r => r.enabled).ToList();
@@ -297,8 +380,12 @@ public class TechProbe : MonoBehaviour
         L($"after the driver: shaken {zu.Shaken}, the truck moved {Vector3.Distance(p0, T.position):F2} m in 0.4 s - {P(zu.Shaken)}");
         yield return Frame(T.TransformPoint(new Vector3(-3.2f, 1.7f, 0.9f)), M.driverSeat.position + Vector3.up * 0.55f, "tech_9_driver_dead.png", 40f);
         int r0 = EnemyThreats.TechnicalRounds; Vector3 p1 = T.position;
-        for (stopT = 0; stopT < 9f; stopT += Time.deltaTime) yield return null;
-        L($"9 s later: rounds fired {EnemyThreats.TechnicalRounds - r0} (wild {zu.Wild}), the truck moved {Vector3.Distance(p1, T.position):F2} m - stopped {P(Vector3.Distance(p1, T.position) < 0.5f)}, fires again {P(EnemyThreats.TechnicalRounds > r0)}");
+        // (13 Dec 2026, defect 246: with no driver the truck rolls to a stop on its own way - the foot off the pedal, not on the
+        //  brake - and from 5 m/s that is 1.5-2.5 m. Counted from the shot it read as "still driving" in one run of two. The
+        //  roll is logged; "stopped" is judged on the last 6 s, once it has come to rest)
+        Vector3 p2 = p1;
+        for (stopT = 0; stopT < 9f; stopT += Time.deltaTime) { if (stopT < 3f) p2 = T.position; yield return null; }
+        L($"9 s later: rounds fired {EnemyThreats.TechnicalRounds - r0} (wild {zu.Wild}), the truck rolled {Vector3.Distance(p1, p2):F2} m in the first 3 s, then moved {Vector3.Distance(p2, T.position):F2} m in 6 s - stopped {P(Vector3.Distance(p2, T.position) < 0.5f)}, fires again {P(EnemyThreats.TechnicalRounds > r0)}");
 
         // ---- the gunner ----
         var gHead = M.gunner.GetComponentInChildren<Animator>()?.GetBoneTransform(HumanBodyBones.Head);
@@ -390,7 +477,31 @@ public class TechProbe : MonoBehaviour
         L($"3 s on the trigger at a man {(foe ? Vector3.Distance(foe.transform.position, T.position).ToString("F0") : "?")} m off: rounds {MountedGun.Rounds - rnd0}, ammo left {(mg ? mg.Ammo : -1)}, men hit {MountedGun.HitsOnMen - h0}, killed {MountedGun.Kills - k0} - {P(MountedGun.Rounds - rnd0 > 20)}");
         foreach (var e in EnemyAI.All.ToList()) if (e && !e.IsDead && Vector3.Distance(e.transform.position, T.position) < 70f) e.Hit(999f, e.transform.position + Vector3.up, Vector3.forward);
         var pd = T.position; for (float t = 0; t < 8f; t += Time.deltaTime) yield return null;
-        L($"the street cleared within 70 m: the driver {zu.DriveState}; the truck moved {Vector3.Distance(pd, T.position):F1} m in 8 s (mate {(zu.Mate ? "at the wheel" : "none")}), top pace {Technical.TopPace:F1} m/s, braked for a man {Technical.ManBrakes} frames - {P(Vector3.Distance(pd, T.position) > 3f || zu.DriveState.StartsWith("contact") || zu.DriveState.StartsWith("there"))}");
+        L($"the street cleared within 70 m: the driver {zu.DriveState}; the truck moved {Vector3.Distance(pd, T.position):F1} m in 8 s (mate {(zu.Mate ? "at the wheel" : "none")}), top pace {Technical.TopPace:F1} m/s, braked for a man {Technical.ManBrakes} frames, our men stepped off its path {VehicleDrive.Yields} times - {P(Vector3.Distance(pd, T.position) > 3f || zu.DriveState.StartsWith("contact") || zu.DriveState.StartsWith("there"))}");
+        // the commando who took the wheel: he sits as the enemy driver sat in this seat (the same back, the same bend of
+        // the knees, his head at the same height under the roof, his hands as near the wheel) - not standing in the cab;
+        // and he is not counted as down while he drives
+        if (zu.Mate)
+        {
+            var ma = zu.Mate.GetComponentInChildren<Animator>(); var mAi = zu.Mate.GetComponent<SquadMateAI>();
+            if (!ma || !ma.isHuman) L("the commando at the wheel: no humanoid to measure - FAIL");
+            else
+            {
+                string aw = AtWheel(ma, M, T, out float mKnee, out float mHead, out float mHands);
+                string mps = SeatRig.Posture(ma, M.driverSeat, out float mBack, out float mDrop, out float mKneeUp);
+                var mHd = ma.GetBoneTransform(HumanBodyBones.Head); float mRoom = 99f;
+                foreach (var mh in Physics.RaycastAll(mHd.position, Vector3.up, 0.8f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) if (mh.collider.transform.IsChildOf(T) && !mh.collider.transform.IsChildOf(zu.Mate.transform)) mRoom = Mathf.Min(mRoom, mh.distance * 100f);
+                bool inSeat = zu.Mate.transform.IsChildOf(M.driverSeat);
+                bool sat = inSeat && mBack > -12f && mBack < 0f && mKneeUp < 16f && mRoom >= 18.5f && mRoom < 60f && Mathf.Abs(mKnee - drvKnee) < 20f && Mathf.Abs(mHead - drvHead) < 0.06f && mHands < drvHands + 4f;
+                L($"the commando at the wheel ({zu.Mate.name}), {Vector3.Distance(pd, T.position):F1} m driven: {aw}; {mps}; the roof {mRoom:F0} cm over the joint of his head; set in the driver's seat {inSeat} - {P(sat)}");
+                L($"   against the enemy driver: knees {mKnee:F0} deg (his {drvKnee:F0}), head {mHead:F2} m (his {drvHead:F2}), hands {mHands:F0} cm off the wheel (his {drvHands:F0})");
+                if (mAi) L($"the commando at the wheel is not a casualty: down {mAi.IsDown}, his status \"{mAi.StatusText}\", health {mAi.Health:F0} of {mAi.MaxHealth:F0}; his standing hit capsule on {(zu.Mate.GetComponent<CapsuleCollider>() ? zu.Mate.GetComponent<CapsuleCollider>().enabled : false)}, kept from harm at the wheel {mAi.AtWheel} - {P(!mAi.IsDown && mAi.AtWheel)}");
+                yield return Frame(M.driverSeat.position - T.right * 2.5f + T.forward * 0.7f + Vector3.up * 0.55f, M.driverSeat.position + Vector3.up * 0.45f, "tech_mate_wheel_side.png", 38f);
+                yield return Frame(M.driverSeat.position + T.forward * 3.2f - T.right * 0.5f + Vector3.up * 0.95f, M.driverSeat.position + Vector3.up * 0.5f, "tech_mate_wheel_front.png", 32f);
+                // from inside, through the open cab: his legs
+                yield return Frame(M.driverSeat.position + T.right * 0.95f + T.forward * 0.55f + Vector3.up * 0.35f, M.driverSeat.position + T.forward * 0.35f + Vector3.up * 0.05f, "tech_mate_wheel_legs.png", 62f);
+            }
+        }
         // ---- the fist on the cab roof: once, the driver gives them the tail; again, he stops ----
         if (mg && zu.Mate)
         {
@@ -405,7 +516,7 @@ public class TechProbe : MonoBehaviour
                 if (!s2 && CabFist.Blows > b0) { s2 = true; yield return Shot("tech_19_fist_on_the_roof.png"); }
                 yield return null;
             }
-            L($"fist on the roof: {CabFist.Blows - b0} blows (first at {firstBlow:F2} s), the fist in the picture {CabFist.SeenFrames - sf0} of {CabFist.PosedFrames - pf0} frames, the sleeve cut open by the near plane in the picture {CabFist.NearCuts - nc0} frames; the hand closed {CabFist.FistClosed:F2} (tip to wrist over knuckle to wrist: under 1.3 a fist); the driver's answer \"{MountedGun.LastFist}\", order {zu.Ordered} - {P((MountedGun.LastFist == "tail" || MountedGun.LastFist == "halt") && CabFist.Blows - b0 == 2 && CabFist.SeenFrames - sf0 >= (CabFist.PosedFrames - pf0) * 0.8f && CabFist.NearCuts - nc0 == 0 && CabFist.FistClosed > 0f && CabFist.FistClosed < 1.3f)}");
+            L($"fist on the roof: {CabFist.Blows - b0} blows (first at {firstBlow:F2} s), the fist in the picture {CabFist.SeenFrames - sf0} of {CabFist.PosedFrames - pf0} frames, the sleeve cut open by the near plane in the picture {CabFist.NearCuts - nc0} frames; the arm short of the fist by at most {CabFist.ShortMax * 100f:F0} cm (the shoulder brought up to it); the hand closed {CabFist.FistClosed:F2} (tip to wrist over knuckle to wrist: under 1.3 a fist); the driver's answer \"{MountedGun.LastFist}\", order {zu.Ordered} - {P((MountedGun.LastFist == "tail" || MountedGun.LastFist == "halt") && CabFist.Blows - b0 == 2 && CabFist.SeenFrames - sf0 >= (CabFist.PosedFrames - pf0) * 0.8f && CabFist.NearCuts - nc0 == 0 && CabFist.FistClosed > 0f && CabFist.FistClosed < 1.3f)}");
             float f0 = Time.time; bool shotTurn = false;
             while (Time.time - f0 < 14f && zu.Ordered == Technical.Order.Turning && !zu.DriveState.StartsWith("in position"))
             { if (!shotTurn && Time.time - f0 > 2f) { shotTurn = true; yield return Frame(T.position - T.forward * 9f + T.right * 6f + Vector3.up * 3f, T.position + Vector3.up * 1.0f, "tech_16_fist_turning.png", 50f); } yield return null; }

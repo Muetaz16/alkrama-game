@@ -116,7 +116,7 @@ public class InfilProbe : MonoBehaviour
         wc.SetView(true); yield return null;
         if (System.Environment.CommandLine.Contains("-hideonly")) { L("done (hide only)"); log.Close(); Application.Quit(); yield break; }
         // he waits, crouched and still, for 12 s: nobody may see him
-        float worst = 0; for (float w = 0; w < 12f; w += Time.deltaTime) { foreach (var e in EnemyAI.All) if (e && !e.IsDead) worst = Mathf.Max(worst, e.Suspicion); yield return null; }
+        float worst = 0; for (float w = 0; w < 12f; w += Time.deltaTime) { foreach (var e in EnemyAI.All) if (e && !e.IsDead) worst = Mathf.Max(worst, e.Suspicion); worst = Mathf.Max(worst, Technical.Worry); yield return null; }
         bool unseen = MissionDirector.Infiltrating && !EnemyAI.All.Any(e => e && !e.IsDead && e.Alerted);
         L($"12 s crouched and still behind the rock: highest suspicion {worst:F2}, {(unseen ? "nobody has seen him - PASS" : "SEEN - FAIL")}");
         if (!unseen) L("  alerted: " + string.Join("; ", EnemyAI.All.Where(e => e && !e.IsDead && e.Alerted).Take(8).Select(e => $"{e.name} {Vector3.Distance(e.transform.position, pc.transform.position):F0} m, suspicion {e.Suspicion:F2}")) + $" (infiltrating {MissionDirector.Infiltrating})");

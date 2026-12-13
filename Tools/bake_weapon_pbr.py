@@ -1,0 +1,317 @@
+#!/usr/bin/env python3
+"""
+Per-part 2K PBR bake for every baked weapon of the game: the five machine guns (Resources/Weapons/MG) and the AK
+arsenal's four rifles and four stocks (Resources/Weapons/AK).   python Tools/bake_weapon_pbr.py [key ...]
+
+For each texture set: the weapon's own mesh (.bin) is drawn into its UV sheet, so every texel knows the part it lies on
+(body, cover, magazine, belt, stock) and where on the gun it is (metres, the gun's own axes). From the part, the place and
+the source's colour each texel gets one material class, and each class its own response to light:
+
+    class                     metal        smoothness    (what the light sees: the material's own scales are 1)
+    steel, parkerized/blued   0.44-0.58    0.24-0.36     luminance 0.11-0.21, fine grain
+    anodized aluminium        0.36-0.48    0.22-0.32     rails, alloy stocks
+    polymer, paint            0.00-0.04    0.14-0.24
+    wood, bakelite            0.00         0.22-0.34
+    brass                     0.62-0.72    0.36-0.46     belts and cases
+    rubber                    0.00         0.08-0.15     butt pads
+
+and over them the wear of use, each laid where it comes from and nowhere else:
+    edge wear     bright steel on the sharp convex edges of the metal (from the normal map's relief)
+    soot          matte carbon round the muzzle device and the ejection port (from the place on the gun)
+    heat patina   a faint bronze-blue on a machine gun's barrel ahead of the handguard
+    dust          pale limestone dust in the hollows only (from the relief), the proud surfaces clean
+    handling      a slow +-0.05 drift of the smoothness (oil, hands)
+The normal map loses 70 % of its slow wobble on metal (the generator's clay ripples), its fine relief kept.
+Nothing is ever transparent: the sheets are RGB (base, normal) and R metal / G occlusion / A smoothness (ms).
+
+The untouched sources are kept in D:/Alkarama/mg_source/tex_backup and D:/Alkarama/ak_source/tex_backup (made by the
+two earlier weathering scripts, whose masks and noise this one uses): every run starts from them.
+"""
+import os, sys, json, struct, shutil
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter
+from scipy.ndimage import gaussian_filter
+
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+from weather_5_gpmgs import smoothstep, tileable_fbm, normal_cavity_and_edge
+import weather_ak_arsenal as akw
+
+ROOT = os.path.dirname(HERE)
+MG_DIR = os.path.join(ROOT, "Assets", "Benghazi", "Resources", "Weapons", "MG"); MG_BAK = r"D:\Alkarama\mg_source\tex_backup"
+AK_DIR = os.path.join(ROOT, "Assets", "Benghazi", "Resources", "Weapons", "AK"); AK_BAK = akw.BAK_DIR
+TEX = 2048
+MG_KEYS = ["pkm", "m249", "hk_mg5", "m240b", "pkp"]
+AK_KEYS = ["ak74", "ak12", "ak103b", "ak103g", "stock_ak12_evo", "stock_tactical", "stock_wire_fold", "stock_triangle_fold"]
+# what each set's furniture is made of, and its steel's own cast
+KIND = {
+    "pkm": dict(wood=True, olive=True), "m249": dict(olive=True, tan=True), "hk_mg5": dict(olive=True, tan=True), "m240b": dict(), "pkp": dict(),
+    "ak74": dict(wood=True), "ak12": dict(rail=True), "ak103b": dict(), "ak103g": dict(paint=True),
+    "stock_ak12_evo": dict(pad=True), "stock_tactical": dict(alloy=True, pad=True), "stock_wire_fold": dict(), "stock_triangle_fold": dict(),
+}
+
+def read_bin(path):
+    d = open(path, "rb").read(); o = 4; n = struct.unpack_from("<i", d, o)[0]; o += 4; out = []
+    for _ in range(n):
+        ln = d[o]; o += 1; nm = d[o:o + ln].decode(); o += ln
+        piv = np.frombuffer(d, "<f4", 3, o); o += 12
+        nv, nt = struct.unpack_from("<ii", d, o); o += 8
+        P = np.frombuffer(d, "<f4", nv * 3, o).reshape(-1, 3) + piv; o += nv * 12 + nv * 12
+        U = np.frombuffer(d, "<f4", nv * 2, o).reshape(-1, 2); o += nv * 8
+        T = np.frombuffer(d, "<i4", nt * 3, o).reshape(-1, 3); o += nt * 12
+        out.append((nm, P, U, T))
+    return out
+
+def raster(parts, size):
+    """Per texel: the part it lies on (0: none, i + 1) and the place on the gun of the triangle it is in."""
+    pid = Image.new("L", (size, size), 0); ims = [Image.new("F", (size, size), 0.0) for _ in range(3)]
+    dp = ImageDraw.Draw(pid); dd = [ImageDraw.Draw(i) for i in ims]
+    for i, (nm, P, U, T) in enumerate(parts):
+        px = U[T].astype(np.float64); px[:, :, 0] *= size; px[:, :, 1] = (1.0 - px[:, :, 1]) * size
+        cen = P[T].mean(axis=1)
+        for t in range(len(T)):
+            pts = [(px[t, 0, 0], px[t, 0, 1]), (px[t, 1, 0], px[t, 1, 1]), (px[t, 2, 0], px[t, 2, 1])]
+            dp.polygon(pts, fill=i + 1, outline=i + 1)
+            for a in range(3): dd[a].polygon(pts, fill=float(cen[t, a]), outline=float(cen[t, a]))
+    pid = np.asarray(pid); pos = np.stack([np.asarray(i, dtype=np.float32) for i in ims], axis=2)
+    return pid, pos
+
+def creases(parts, size, deg=38.0):
+    """The mesh's own sharp edges drawn into the sheet: (convex 0..1, concave 0..1). Two faces that meet at more than
+    "deg" make an edge; it is convex if each lies behind the other's plane. From the shape itself, so a set whose
+    normal map is flat (a clean source) still wears on its corners and gathers dust in its grooves."""
+    cv = Image.new("L", (size, size), 0); cc = Image.new("L", (size, size), 0); dv, dc = ImageDraw.Draw(cv), ImageDraw.Draw(cc)
+    cosd = np.cos(np.radians(deg))
+    for nm, P, U, T in parts:
+        if len(T) == 0: continue
+        _, weld = np.unique(np.round(P * 20000.0).astype(np.int64), axis=0, return_inverse=True); weld = weld.reshape(-1)
+        W = weld[T]; a, b, c = P[T[:, 0]], P[T[:, 1]], P[T[:, 2]]
+        fn = np.cross(b - a, c - a); ar = np.linalg.norm(fn, axis=1); fn = fn / np.maximum(ar, 1e-12)[:, None]; cen = (a + b + c) / 3.0
+        e0 = np.concatenate([W[:, [0, 1]], W[:, [1, 2]], W[:, [2, 0]]]); f = np.tile(np.arange(len(T)), 3)
+        loc = np.concatenate([np.tile([0, 1], (len(T), 1)), np.tile([1, 2], (len(T), 1)), np.tile([2, 0], (len(T), 1))])
+        key = np.minimum(e0[:, 0], e0[:, 1]).astype(np.int64) * (int(weld.max()) + 1) + np.maximum(e0[:, 0], e0[:, 1])
+        o = np.argsort(key, kind="stable"); key, f, loc = key[o], f[o], loc[o]
+        pair = np.nonzero(key[1:] == key[:-1])[0]
+        fa, fb = f[pair], f[pair + 1]
+        sharp = ((fn[fa] * fn[fb]).sum(1) < cosd) & (ar[fa] > 1e-12) & (ar[fb] > 1e-12)
+        convex = ((cen[fb] - cen[fa]) * fn[fa]).sum(1) < 0
+        uv = U[T].astype(np.float64); uv[:, :, 0] *= size; uv[:, :, 1] = (1.0 - uv[:, :, 1]) * size
+        for i in np.nonzero(sharp)[0]:
+            d = dv if convex[i] else dc; wd = 3 if convex[i] else 5
+            for ff, ll in ((fa[i], loc[pair[i]]), (fb[i], loc[pair[i] + 1])):
+                d.line([(uv[ff, ll[0], 0], uv[ff, ll[0], 1]), (uv[ff, ll[1], 0], uv[ff, ll[1], 1])], fill=255, width=wd)
+    return (gaussian_filter(np.asarray(cv, dtype=np.float32) / 255.0, 1.1), gaussian_filter(np.asarray(cc, dtype=np.float32) / 255.0, 1.6))
+
+def spread(mask, valid, r=5.0):
+    """A mask known only on the drawn texels, carried a few texels over the islands' edges (the mips read there)."""
+    v = valid.astype(np.float32); ext = gaussian_filter(mask * v, r) / np.maximum(gaussian_filter(v, r), 1e-4)
+    return np.where(valid, mask, ext)
+
+def soft(mask, r=2.0):
+    return gaussian_filter(np.clip(mask, 0, 1).astype(np.float32), r)
+
+def sources(key, folder, bak):
+    paths = {k: os.path.join(folder, f"{key}_{k}.png") for k in ("base", "normal", "ms")}
+    baks = {k: os.path.join(bak, f"{key}_{k}_orig.png") for k in paths}
+    stamps = {k: os.path.join(bak, f"{key}_{k}.stamp") for k in paths}
+    os.makedirs(bak, exist_ok=True)
+    for k in paths:
+        # the file in the game is a script's own output (its time is in the stamp, or a source is already kept) or a
+        # fresh one from the Blender build (taken as the new source)
+        mine = os.path.exists(stamps[k]) and open(stamps[k]).read().strip() == repr(os.path.getmtime(paths[k]))
+        if not os.path.exists(baks[k]) or (os.path.exists(stamps[k]) and not mine): shutil.copy2(paths[k], baks[k])
+    return paths, baks, stamps
+
+def bake(key, idx):
+    mg = key in MG_KEYS; folder, bak = (MG_DIR, MG_BAK) if mg else (AK_DIR, AK_BAK); kind = KIND[key]
+    if not os.path.exists(os.path.join(folder, key + "_base.png")): print(f"[{key}] no textures - skipped"); return
+    paths, baks, stamps = sources(key, folder, bak)
+    trial = os.environ.get("BAKE_OUT")          # a trial run: the sheets written there, the game's left as they are
+    if trial: os.makedirs(trial, exist_ok=True); paths = {k: os.path.join(trial, f"{key}_{k}.png") for k in paths}
+    meta = json.load(open(os.path.join(folder, key + ".json")))
+    Image.MAX_IMAGE_PIXELS = None
+    w = h = TEX
+    base = np.asarray(Image.open(baks["base"]).convert("RGB").resize((w, h), Image.Resampling.LANCZOS), dtype=np.float32) / 255.0
+    norm = np.asarray(Image.open(baks["normal"]).convert("RGB").resize((w, h), Image.Resampling.LANCZOS), dtype=np.float32) / 255.0
+    ms = np.asarray(Image.open(baks["ms"]).convert("RGBA").resize((w, h), Image.Resampling.BILINEAR), dtype=np.float32) / 255.0
+    orig_metal, orig_ao = ms[:, :, 0], ms[:, :, 1]
+    r, g, b = base[:, :, 0], base[:, :, 1], base[:, :, 2]; lum = 0.299 * r + 0.587 * g + 0.114 * b
+
+    parts = read_bin(os.path.join(folder, key + ".bin")); names = [p[0] for p in parts]
+    pid, pos = raster(parts, w); valid = pid > 0
+    X, Y, Z = pos[:, :, 0], pos[:, :, 1], pos[:, :, 2]
+    def on(name): return (pid == names.index(name) + 1) if name in names else np.zeros_like(valid)
+    zmin = min(float(p[1][:, 2].min()) for p in parts); zmax = max(float(p[1][:, 2].max()) for p in parts)
+    boreY = float(meta.get("boreY", 0.061)); muzzle = meta.get("muzzle"); eject = meta.get("eject")
+
+    # ---------------- the classes
+    zero = np.zeros_like(lum)
+    brass = wood = paint = rubber = alu = zero; blank = zero
+    if mg:
+        brass = (smoothstep(0.32, 0.52, r) * smoothstep(0.24, 0.42, g) * smoothstep(0.10, 0.24, r - b) * smoothstep(0.06, 0.18, g - b) * (1.0 - smoothstep(0.12, 0.28, r - g)))
+        # (brass is cartridges: on the belt, and in the box where rounds show - not the MG5's and the M249's sand furniture,
+        #  whose colour is the same: that came out as 23 % of the MG5's sheet in metal 0.66)
+        brass = brass * spread((on("belt") | (on("mag") & (not kind.get("tan")))).astype(np.float32), valid)
+        if kind.get("wood"): wood = smoothstep(0.24, 0.42, r) * smoothstep(0.12, 0.26, r - b) * smoothstep(0.05, 0.16, r - g) * (1.0 - brass)
+        olive = smoothstep(0.16, 0.30, g) * smoothstep(0.03, 0.12, g - b) * smoothstep(0.00, 0.08, g - r * 0.92) * (1.0 - brass) * (1.0 - wood)
+        tan = smoothstep(0.34, 0.50, r) * smoothstep(0.28, 0.44, g) * smoothstep(0.16, 0.30, b) * smoothstep(0.12, 0.22, r - b) * (1.0 - brass) * (1.0 - wood) * (1.0 - olive)
+        # (paint only on the guns that carry it - the PKM's olive box, the M249's and the MG5's sand furniture and pouches.
+        #  The sources also show pale, greyish patches of 'worn' steel: left as paint they stayed twice as light as the rest
+        #  and the barrels read as bare silver in the sun. They are steel, and take the steel's dark finish)
+        if not kind.get("olive"): olive = zero
+        if not kind.get("tan"): tan = zero
+        paint = np.clip(olive + tan, 0, 1)                                    # painted boxes, coloured polymer: their own colour, no metal
+        gr = meta.get("gripR", [0, -0.08, -0.075]); body = on("body")
+        # black polymer by its place: the stock behind the receiver and the pistol grip under it (the wooden gun's are wood by colour)
+        stock = body & (Z < gr[2] - 0.095); grip = body & (np.abs(Z - gr[2]) < 0.034) & (Y < -0.028)
+        if kind.get("wood"): stock = stock & False                           # (its stock is wood by colour, with a steel butt plate and hinge)
+        poly = spread(((stock | grip) & valid).astype(np.float32), valid) * (1.0 - wood) * (1.0 - brass) * (1.0 - paint)
+        rubber = zero if kind.get("wood") else spread((body & (Z < zmin + 0.012)).astype(np.float32), valid)
+        rail_y = float(meta.get("railTopY", 9)); alu = spread((on("cover") & (Y > rail_y - 0.004) & (np.abs(X) < 0.013)).astype(np.float32), valid) * (1.0 - paint) if not kind.get("wood") else zero
+        poly = np.clip(poly - rubber, 0, 1)
+    else:
+        furn, blank = akw.zone_masks(key, w)
+        if furn is None: furn = zero; blank = zero
+        if kind.get("wood"):
+            warm = smoothstep(0.03, 0.10, r - b) * smoothstep(0.20, 0.34, r)
+            furn = np.clip(np.maximum(furn * (1.0 - smoothstep(0.5, 0.9, orig_metal) * (1.0 - warm)), warm * (1.0 - smoothstep(0.5, 0.9, orig_metal))), 0.0, 1.0)
+            wood = furn * smoothstep(0.03, 0.10, r - b)
+        if kind.get("paint"): paint = smoothstep(0.02, 0.07, g - b) * smoothstep(0.10, 0.20, g) * (1.0 - furn)
+        poly = np.clip(furn - wood, 0, 1)
+        if kind.get("alloy"): alu = np.clip(1.0 - furn, 0, 1)                 # the tactical stock: an alloy body, a polymer cheek rest
+        if kind.get("rail"): alu = spread((on("body") & (Y > float(meta["coverTopY"]) - 0.0035) & (np.abs(X) < 0.012)).astype(np.float32), valid) * (1.0 - furn)
+        pad_from = zmin + 0.014
+        if kind.get("pad"): rubber = spread((Z < pad_from).astype(np.float32) * valid, valid)
+        elif "stock_factory" in names and not kind.get("wood"): rubber = spread((on("stock_factory") & (Z < pad_from)).astype(np.float32), valid)
+        poly = np.clip(poly - rubber, 0, 1); alu = np.clip(alu - rubber, 0, 1)
+    brass, wood, paint, rubber, alu, poly = [soft(np.clip(m, 0, 1), 1.2) for m in (brass, wood, paint, rubber, alu, poly)]
+    steel = np.clip(1.0 - brass - wood - paint - rubber - alu - poly, 0.0, 1.0)
+    metalish = np.clip(steel + alu, 0, 1)
+
+    # the maker's name: the colour and the relief under it levelled
+    if blank.max() > 0.01:
+        sm = np.asarray(Image.fromarray((base * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(14)), dtype=np.float32) / 255.0
+        base = base * (1 - blank[:, :, None]) + sm * blank[:, :, None]
+        norm = norm * (1 - blank[:, :, None]) + np.array([0.5, 0.5, 1.0], dtype=np.float32) * blank[:, :, None]
+        r, g, b = base[:, :, 0], base[:, :, 1], base[:, :, 2]; lum = 0.299 * r + 0.587 * g + 0.114 * b
+
+    cavity, edge = normal_cavity_and_edge(norm)
+    geo_edge, geo_cav = creases(parts, w)
+    edge = np.maximum(edge, np.clip(geo_edge * 1.35, 0, 1)); cavity = np.maximum(cavity, np.clip(geo_cav * 1.25, 0, 1))
+    fbm_macro = tileable_fbm(h, w, seed=131 + idx * 37); fbm_micro = tileable_fbm(h, w, seed=419 + idx * 53); fbm_slow = tileable_fbm(h, w, seed=877 + idx * 29)
+
+    # ---------------- the places on the gun
+    soot = zero; patina = zero
+    if muzzle is not None and (mg or not key.startswith("stock_")):
+        rad = np.sqrt(X * X + (Y - boreY) ** 2)
+        soot = smoothstep(muzzle[2] - 0.085, muzzle[2] - 0.020, Z) * (1.0 - smoothstep(0.030, 0.045, rad))
+        if eject is not None:
+            de = np.sqrt((X - eject[0]) ** 2 + (Y - eject[1]) ** 2 + (Z - eject[2]) ** 2)
+            soot = np.maximum(soot, (1.0 - smoothstep(0.018, 0.046, de)) * 0.75)
+        soot = soft(spread(soot * valid, valid) * (0.55 + 0.45 * fbm_macro), 3.0) * metalish
+        if mg:
+            gl = meta.get("gripL", [0, 0, 0.3])
+            patina = smoothstep(gl[2] + 0.07, gl[2] + 0.16, Z) * (1.0 - smoothstep(muzzle[2] - 0.12, muzzle[2] - 0.06, Z)) * (1.0 - smoothstep(0.016, 0.022, rad))
+            patina = soft(spread(patina * valid, valid), 3.0) * steel * (0.5 + 0.5 * fbm_slow)
+
+    # ---------------- albedo
+    grain = (fbm_micro - 0.5) * 0.026
+    st_l = np.clip(0.070 + np.power(np.clip(lum, 0.0, 1.0), 0.72) * 0.50, 0.06, 0.50)
+    sel = (steel > 0.6) & valid
+    k = 0.160 / max(float(np.median(st_l[sel])) if sel.any() else 0.16, 0.05)      # the steel's middle at 0.16 (0.11-0.21 about it)
+    st_l = np.clip(0.160 + (st_l * k - 0.160) * 0.75, 0.105, 0.212)
+    cast = np.array((0.96, 0.99, 1.03), dtype=np.float32)                           # a cold slate, not a brown
+    steel_rgb = np.empty_like(base); alu_rgb = np.empty_like(base); poly_rgb = np.empty_like(base)
+    po_l = np.clip(0.050 + np.power(np.clip(lum, 0.0, 1.0), 0.80) * 0.34, 0.05, 0.30)
+    for c in range(3):
+        d = base[:, :, c] - lum
+        steel_rgb[:, :, c] = np.clip((st_l + grain) * cast[c] + d * 0.15, 0.06, 0.235)
+        alu_rgb[:, :, c] = np.clip(st_l * 0.92 + grain * 0.6 + d * 0.20, 0.06, 0.24)
+        poly_rgb[:, :, c] = np.clip(po_l + grain * 0.4 + d * 0.60, 0.04, 0.36)
+    wood_rgb = np.clip(base * np.array((0.86, 0.80, 0.74), dtype=np.float32), 0, 1)          # chestnut, not orange
+    bsel = (brass > 0.9) & valid; bk = min(1.0, 0.40 / max(float(np.median(lum[bsel])) if bsel.sum() > 200 else 0.40, 0.05))
+    brass_rgb = np.clip((base * 0.86 + lum[:, :, None] * 0.10) * bk * np.array((0.98, 0.95, 0.90), dtype=np.float32), 0, 0.62)   # field brass: dulled, never a white glint
+    paint_rgb = base * np.array((0.96, 0.95, 0.93), dtype=np.float32)
+    paint_rgb = paint_rgb * np.minimum(1.0, 0.60 / np.maximum(lum, 0.05))[:, :, None]                # (sand cloth and paint in the sun: never a white)
+    rubber_rgb = np.clip(0.055 + lum * 0.10, 0.05, 0.11)[:, :, None] * np.ones(3, dtype=np.float32)
+    out = (steel_rgb * steel[:, :, None] + alu_rgb * alu[:, :, None] + poly_rgb * poly[:, :, None] + wood_rgb * wood[:, :, None]
+           + brass_rgb * brass[:, :, None] + paint_rgb * paint[:, :, None] + rubber_rgb * rubber[:, :, None])
+    # heat patina on a machine gun's barrel: bronze toward the gas block, steel blue toward the muzzle
+    if patina.max() > 0.01:
+        tone = np.array((1.16, 1.02, 0.84), dtype=np.float32) * fbm_macro[:, :, None] + np.array((0.86, 0.96, 1.18), dtype=np.float32) * (1.0 - fbm_macro[:, :, None])
+        out = out * (1.0 + (tone - 1.0) * (patina * 0.55)[:, :, None])
+    # edge wear: only the sharp convex edges of the metal
+    # (not every edge: wear comes where hands, slings and the ground rub - about half of them, in runs, never an outline)
+    edge_k = smoothstep(0.50, 0.90, edge) * metalish * (0.55 + 0.45 * fbm_micro) * smoothstep(0.40, 0.60, tileable_fbm(h, w, seed=613 + idx * 17))
+    out = out + (np.array((0.092, 0.094, 0.098), dtype=np.float32) * edge_k[:, :, None])
+    wood_rub = smoothstep(0.55, 0.95, edge) * wood * 0.10                                    # varnish rubbed pale at the corners
+    out = out * (1.0 + wood_rub[:, :, None])
+    # soot: matte carbon
+    out = out * (1.0 - soot[:, :, None] * 0.62) + np.array((0.030, 0.030, 0.032), dtype=np.float32) * (soot[:, :, None] * 0.62)
+    # dust: in the hollows only (deep relief), 12-22 %
+    deep = smoothstep(0.50, 0.85, cavity)
+    dust_k = np.clip(deep * (0.12 + 0.10 * fbm_macro) * (1.0 - soot) * (1.0 - rubber * 0.5), 0.0, 0.22)
+    out = out * (1.0 - np.clip(cavity * 0.12, 0, 0.12)[:, :, None])
+    out = out * (1.0 - dust_k[:, :, None]) + np.array((0.722, 0.659, 0.557), dtype=np.float32) * dust_k[:, :, None]      # #B8A88E
+    out = np.clip(out, 0.0, 1.0)
+
+    # ---------------- metal and smoothness (what the light sees)
+    hand = (fbm_slow - 0.5) * 0.10                                                           # +-0.05: oil and hands
+    m_out = (steel * np.clip(0.465 + (fbm_macro - 0.5) * 0.06 + (np.clip(orig_metal, 0, 1) - 0.5) * 0.03, 0.44, 0.58)
+             + alu * np.clip(0.42 + (fbm_macro - 0.5) * 0.08, 0.36, 0.48) + brass * np.clip(0.67 + (fbm_micro - 0.5) * 0.08, 0.62, 0.72)
+             + poly * 0.02 + paint * 0.03)
+    s_out = (steel * np.clip(0.255 + hand * 0.6 - (fbm_micro - 0.5) * 0.03, 0.24, 0.36) + alu * np.clip(0.27 + hand * 0.8, 0.22, 0.32)
+             + brass * np.clip(0.41 + hand * 0.8, 0.36, 0.46) + poly * np.clip(0.19 + hand * 0.8, 0.14, 0.24) + paint * np.clip(0.19 + hand * 0.8, 0.14, 0.24)
+             + wood * np.clip(0.28 + hand, 0.22, 0.34) + rubber * np.clip(0.115 + hand * 0.5, 0.08, 0.15))
+    # (13 Dec 2026, defect 244: the brief's worn edge, metal 0.65 / smooth 0.42, is the brightest thing URP can show at a grazing
+    #  angle - a run of white sparks along every rail tooth. The edge keeps its paler colour; its finish is held to the top of the
+    #  steel band, 0.58 / 0.36. And the steel itself sits at the low end of the table, 0.44-0.50 / 0.24-0.30: a broad cover seen
+    #  along its length on the sights (the AK-74's, the AK-103's) took the sky like a mirror at 0.49 / 0.285)
+    m_out = m_out * (1.0 - edge_k) + 0.58 * edge_k * metalish + m_out * edge_k * (1.0 - metalish)
+    s_out = s_out * (1.0 - edge_k) + 0.36 * edge_k * metalish + s_out * edge_k * (1.0 - metalish)
+    m_out = m_out * (1.0 - soot) + 0.05 * soot; s_out = s_out * (1.0 - soot) + 0.08 * soot
+    dk = dust_k / 0.22 * 0.85
+    m_out = m_out * (1.0 - dk); s_out = s_out * (1.0 - dk) + 0.06 * dk
+    m_out = np.clip(m_out, 0.0, 0.72); s_out = np.clip(s_out, 0.05, 0.46)
+    ao_out = np.clip(np.minimum(np.maximum(orig_ao, 0.45), 1.0 - cavity * 0.42), 0.50, 1.0)
+
+    # ---------------- the normal map: 70 % of the slow wobble off the metal, half off the polymer, the fine relief kept
+    nx, ny = norm[:, :, 0] * 2.0 - 1.0, norm[:, :, 1] * 2.0 - 1.0
+    def low(a):
+        im = Image.fromarray(np.clip((a * 0.5 + 0.5) * 255.0, 0, 255).astype(np.uint8), mode="L")
+        return np.asarray(im.resize((max(16, w // 12), max(16, h // 12)), Image.Resampling.BILINEAR).resize((w, h), Image.Resampling.BILINEAR), dtype=np.float32) / 255.0 * 2.0 - 1.0
+    nx_lo, ny_lo = low(nx), low(ny)
+    rng = np.random.default_rng(709 + idx * 41)
+    fine = rng.normal(0.0, 1.0, (h // 2, w // 2)).astype(np.float32)
+    fine = np.asarray(Image.fromarray(np.clip((fine * 0.16 + 0.5) * 255.0, 0, 255).astype(np.uint8), mode="L").resize((w, h), Image.Resampling.BILINEAR), dtype=np.float32) / 255.0 - 0.5
+    gx = (np.roll(fine, -1, axis=1) - np.roll(fine, 1, axis=1)) * 0.20; gy = (np.roll(fine, -1, axis=0) - np.roll(fine, 1, axis=0)) * 0.20      # (a peened grain that breaks a grazing reflection up; was 0.12)
+    flat_k = metalish * 0.78 + (paint + poly + rubber) * 0.65 + (wood + brass) * 0.50
+    nxc = np.clip(nx_lo * (1.0 - flat_k) + (nx - nx_lo) * 0.88 + gx * metalish, -0.92, 0.92)
+    nyc = np.clip(ny_lo * (1.0 - flat_k) + (ny - ny_lo) * 0.88 + gy * metalish, -0.92, 0.92)
+    nzc = np.sqrt(np.clip(1.0 - nxc * nxc - nyc * nyc, 0.08, 1.0))
+    Image.fromarray(np.clip(np.stack([nxc * 0.5 + 0.5, nyc * 0.5 + 0.5, nzc * 0.5 + 0.5], axis=2) * 255.0 + 0.5, 0, 255).astype(np.uint8), mode="RGB").save(paths["normal"], compress_level=3)
+    Image.fromarray(np.clip(out * 255.0 + 0.5, 0, 255).astype(np.uint8), mode="RGB").save(paths["base"], compress_level=3)
+    rgba = np.zeros((h, w, 4), dtype=np.float32); rgba[:, :, 0] = m_out; rgba[:, :, 1] = ao_out; rgba[:, :, 3] = s_out
+    Image.fromarray(np.clip(rgba * 255.0 + 0.5, 0, 255).astype(np.uint8), mode="RGBA").save(paths["ms"], compress_level=3)
+    if not trial:
+        for kk in paths: open(stamps[kk], "w").write(repr(os.path.getmtime(paths[kk])))
+
+    def rng2(a, m): return "%.2f-%.2f" % (float(np.percentile(a[m], 2)), float(np.percentile(a[m], 98))) if m.any() else "-"
+    olum = out.mean(axis=2); rep = []
+    for nm, mk in (("steel", steel), ("aluminium", alu), ("polymer", poly), ("paint", paint), ("wood", wood), ("brass", brass), ("rubber", rubber)):
+        sel = (mk > 0.97) & valid & (edge_k < 0.05) & (soot < 0.05) & (dust_k < 0.01)
+        if sel.sum() < 400: continue
+        rep.append(f"{nm} {100.0 * (mk * valid).sum() / max(valid.sum(), 1):.0f}% metal {rng2(m_out, sel)} smooth {rng2(s_out, sel)} luma {rng2(olum, sel)}")
+    mv = valid & (metalish > 0.97); mv = mv if mv.sum() > 400 else valid
+    wob0 = float(np.sqrt((nx_lo[mv] ** 2 + ny_lo[mv] ** 2).mean())); nx2 = low(nxc); ny2 = low(nyc); wob1 = float(np.sqrt((nx2[mv] ** 2 + ny2[mv] ** 2).mean()))
+    print(f"[{key:20s}] {w}x{h}, {int(valid.mean() * 100)}% of the sheet used, parts {'/'.join(names)}\n    " + "\n    ".join(rep)
+          + f"\n    edge wear {100.0 * (edge_k * valid > 0.3).sum() / max(valid.sum(), 1):.1f}% soot {100.0 * (soot * valid > 0.3).sum() / max(valid.sum(), 1):.1f}% patina {100.0 * (patina * valid > 0.2).sum() / max(valid.sum(), 1):.1f}% dust {100.0 * (dust_k * valid > 0.05).sum() / max(valid.sum(), 1):.1f}%"
+          + f"; smoothness max {float(s_out[valid].max()):.2f}, metal max {float(m_out[valid].max()):.2f}; slow wobble of the normals on the metal {wob0:.3f} -> {wob1:.3f} ({100.0 * (1 - wob1 / max(wob0, 1e-6)):.0f}% off)")
+
+def main(want):
+    keys = MG_KEYS + AK_KEYS
+    for i, k in enumerate(keys):
+        if not want or k in want: bake(k, i)
+    print("weapons baked.")
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

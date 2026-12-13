@@ -15,10 +15,14 @@ MonoBehaviour:
   weapons:
   - {fileID: 11400000, guid: 1121a59c6c8714f44a324bc03bc0227d, type: 2}
   - {fileID: 11400000, guid: cdd551fc7890bee41a045932e7222198, type: 2}
+  - {fileID: 11400000, guid: 9e88074c1b84042419b5a258244ed954, type: 2}
+  - {fileID: 11400000, guid: 2f2ffd15e8ff22549be2447e37460020, type: 2}
+  - {fileID: 11400000, guid: 6717d2e2d148aa04c9618de3fa0526cb, type: 2}
   - {fileID: 11400000, guid: f8bb43872ef1b014885b063711bfe24f, type: 2}
   - {fileID: 11400000, guid: 765115d1241b1d14e90bcbf9341e38ab, type: 2}
-  - {fileID: 11400000, guid: b1d11ba41d97d4744ae1483b3202f86a, type: 2}
-  - {fileID: 11400000, guid: 67008ca0cc7776b4a8e38a45d1394604, type: 2}
+  - {fileID: 11400000, guid: 5f3ae4ce11e3e0d40991f97223c5530a, type: 2}
+  - {fileID: 11400000, guid: 1b8b5a88be1e4f9448299e3a3db0ccb1, type: 2}
+  - {fileID: 11400000, guid: c21637c5cc05ba74ba1d2e2bc843baaa, type: 2}
   - {fileID: 11400000, guid: 83c66196883c7c54ea39e0bbff7e3b5f, type: 2}
   - {fileID: 11400000, guid: 8ddb1e6c41f53944faf494d05414e4a5, type: 2}
   - {fileID: 11400000, guid: 5a43993e24a80c942856c5932ee4c67a, type: 2}

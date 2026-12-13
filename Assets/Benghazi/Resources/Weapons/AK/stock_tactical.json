@@ -1,0 +1,24 @@
+{
+ "key": "tactical",
+ "name": "TACTICAL",
+ "tris": 6000,
+ "sourceTris": 795708,
+ "reach": 0.235,
+ "pivot": false,
+ "min": [
+  -0.0186,
+  -0.0756,
+  -0.235
+ ],
+ "max": [
+  0.0186,
+  0.0375,
+  0.0143
+ ],
+ "tangLength": 0.0143,
+ "tangHalfX": 0.0119,
+ "tangY": [
+  -0.0179,
+  0.0066
+ ]
+}

@@ -98,6 +98,13 @@ public static partial class GunFactory
         MeshyDress(model, MeshyPaint(k, "base" + Mathf.Clamp(kind, 0, 3)));
         b.wheels = MeshyWheels(model);
         b.yaw = MeshyNode(model, "gun_yaw"); b.cradle = MeshyNode(model, "gun_cradle");
+        if (b.yaw)
+        {
+            string sheet = "base" + Mathf.Clamp(kind, 0, 3), gk = k + "/" + sheet + "/gun";
+            if (!meshyMat.TryGetValue(gk, out var gm) || !gm) { gm = new Material(MeshyPaint(k, sheet)) { name = $"{k} {sheet} gun" }; gm.SetFloat("_Cull", 0f); meshyMat[gk] = gm; }
+            var paint = MeshyPaint(k, sheet);
+            foreach (var r in b.yaw.GetComponentsInChildren<MeshRenderer>(true)) if (r.sharedMaterial == paint) r.sharedMaterial = gm;
+        }
         b.muzzleA = MeshyNode(model, b.twin23 ? "muzzle A" : "muzzle"); b.muzzleB = b.twin23 ? MeshyNode(model, "muzzle B") : b.muzzleA;
         b.eye = MeshyNode(model, "gunner eye");
         b.gunnerSeat = MeshyNode(model, "gunner seat"); b.gunnerHandL = MeshyNode(model, "gunner hand L"); b.gunnerHandR = MeshyNode(model, "gunner hand R");
