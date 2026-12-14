@@ -77,6 +77,8 @@ public class ViewModel : MonoBehaviour
     /// <summary>The camera the gun and the arms are drawn by (the world's when there is only one).</summary>
     public Camera ViewCamera => vmCam ? vmCam : cam;
     // (FPFramingCheck -fpstates: where the end of the receiver cover, the firing grip and the firing hand stand in the picture)
+    // the root of the stock: 4 cm back from the end of the receiver cover toward the butt plate
+    public Vector3 StockRootViewport() { int w = Shown; var vc = ViewCamera; if (w < 0 || w == Knife || !model[w] || !vc) return new Vector3(-1, -1, 0); var c0 = CoverEnd(w); return vc.WorldToViewportPoint(model[w].TransformPoint(c0 + (butt[w] - c0).normalized * 0.04f)); }
     public Vector3 CoverEndViewport() { int w = Shown; var vc = ViewCamera; if (w < 0 || w == Knife || !model[w] || !vc) return new Vector3(-1, -1, 0); return vc.WorldToViewportPoint(model[w].TransformPoint(CoverEnd(w))); }
     public Transform FiringHandBone => arm != null && arm[shoulderT >= 0 ? 0 : 1] != null ? arm[shoulderT >= 0 ? 0 : 1][2] : null;
     public Transform FiringPalmMid => midH != null ? midH[shoulderT >= 0 ? 0 : 1] : null;
@@ -1584,6 +1586,19 @@ public class ViewModel : MonoBehaviour
         cy -= low * tv; fy -= low * tv;
         float yaw = HG(26, ReadyYaw), roll = HG(23, ReadyRoll);
         if (SideMountOptic(w)) fx += HG(147, ReadyOpticFrontX) * th;
+        // AT THE READY, LOW IN THE SHOULDER (owner, 14 Dec 2026, beside his pictures of a modern shooter at the ready): one
+        // equation for every gun, from its own points, no number set for any one of them. The gun is held at fixed angles -
+        // turned in toward the middle CodYaw, its muzzle CodPitch under the level, canted CodRoll - with the end of its
+        // receiver cover at CodCoverX across the screen and CodZ (times its ReadyNear) in front of the eye. Only the height
+        // of the cover end is solved, from the gun's own silhouette: the highest it may stand (0.06-0.34 of the screen)
+        // with the top of the gun - rail, sights, optic - no higher than CodTopMax and the whole magazine under the bottom
+        // edge. How much of the picture each gun fills is its distance alone (ReadyNear, measured by the framing check).
+        if (HG(310, CodMagHide ? 1f : 0f) > 0.5f && w != Sniper && w != Launcher)
+        {
+            var (Cc, Rc) = CodSolve(w, tv, th, ce);
+            readyRot = Rc;
+            return (Cc - Quaternion.Euler(Rc) * ce, Rc);
+        }
         var adj = FitFor(w, cx, cy, fx, fy, yaw, roll, ce, dm, tv, th);
         cx += adj.x * th; fx += adj.x * th; cy -= adj.y * tv; fy -= adj.y * tv; yaw -= fitTurn[w];
         if (w == PKM)
@@ -1607,6 +1622,7 @@ public class ViewModel : MonoBehaviour
                 : Mathf.Lerp(HG(200 + ag * 8 + ao * 2, ArsenalTrim[ag, ao, 0]), HG(201 + ag * 8 + ao * 2, ArsenalTrim[ag, ao, 1]), sl);
             cy -= trim * tv; fy -= trim * tv;
         }
+        solved:
         var (C, rot) = SolveCover(w, cx, cy, fx, fy, yaw, roll, ce, dm);
         readyRot = rot;
         return (C - Quaternion.Euler(rot) * ce, rot);
@@ -1638,17 +1654,134 @@ public class ViewModel : MonoBehaviour
             var Bz = C + Quaternion.Euler(rot) * (butt[w] - ce);
             if (Mz.x / Mz.z > fx || Bz.z > bmax) zhi = zc; else zlo = zc;          // the further out the cover end, the further right the muzzle
         }
+        // (14 Dec 2026: each gun, optic and shoulder at its own distance along the eye's ray to the cover end - the cover end
+        //  stays where it is on the screen - so that it fills its share of the picture: ReadyTune, measured by the framing check)
+        C *= ReadyNear(w);
         return (C, rot);
     }
     // ---- the gun's outline for the fit: its points (gun space) - every few vertices and the middles and edges of its
     //      triangles, so a long barrel side is not missed - and which of them are the optic or its mount ----
+    // THE DISTANCE OF EACH GUN AT THE READY (14 Dec 2026): a scale on the cover end's distance for each gun ("r" and the
+    // rifle's number, "m" and the machine gun's), optic (o0 irons .. o3) and shoulder (R, L) - Resources/Weapons/ready_tune
+    // ("key value" lines), or the file after -readytune (the tuner's runs, without a build). 1 = as solved.
+    static System.Collections.Generic.Dictionary<string, float> readyTune;
+    public string ReadyTuneKey(int w) => (w == AK ? "r" + GunFactory.Rifle : w == PKM ? "m" + mgKind : "w" + w) + "o" + (w == AK ? rifleOptic : w == PKM ? pkmOptic : 0) + (shoulderT >= 0 ? "R" : "L");
+    public string TuneKeyNow => Shown >= 0 && Shown < Slots ? ReadyTuneKey(Shown) : "-";
+    public float TuneScaleNow => Shown >= 0 && Shown < Slots ? ReadyNear(Shown) : 1f;
+    // (the framing check's tuner: this gun's distance set, and its pose found again)
+    public void TuneScaleSet(float v) { int w = Shown; if (w < 0 || w >= Slots) return; ReadyNear(w); readyTune[ReadyTuneKey(w)] = Mathf.Clamp(v, HG(321, CodNearMin), 2.5f); magFor[w] = null; }
+    public static string ReadyTuneText()
+    {
+        var sb = new System.Text.StringBuilder("# the distance of each gun at the ready (ViewModel.ReadyNear): key value; written by the framing check's -fptune\n");
+        if (readyTune != null) { var keys = new System.Collections.Generic.List<string>(readyTune.Keys); keys.Sort(System.StringComparer.Ordinal); foreach (var k in keys) sb.Append(k).Append(' ').Append(readyTune[k].ToString("F4", System.Globalization.CultureInfo.InvariantCulture)).Append('\n'); }
+        return sb.ToString();
+    }
+    public string MagDropNow => Shown >= 0 && Shown < Slots ? MagDropDebug(Shown) : "-";
+    float ReadyNear(int w)
+    {
+        if (readyTune == null)
+        {
+            readyTune = new System.Collections.Generic.Dictionary<string, float>();
+            string text = null; var a = System.Environment.GetCommandLineArgs();
+            for (int k = 0; k < a.Length - 1; k++) if (a[k] == "-readytune" && System.IO.File.Exists(a[k + 1])) text = System.IO.File.ReadAllText(a[k + 1]);
+            if (text == null) { var ta = Resources.Load<TextAsset>("Weapons/ready_tune"); if (ta) text = ta.text; }
+            if (text != null)
+                foreach (var line in text.Split('\n'))
+                {
+                    var p = line.Trim().Split(' '); if (p.Length < 2 || p[0].StartsWith("#")) continue;
+                    if (float.TryParse(p[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float v)) readyTune[p[0]] = Mathf.Clamp(v, 0.1f, 2.5f);
+                }
+        }
+        if (w == Sniper || w == Launcher || w == Knife) return 1f;
+        return readyTune.TryGetValue(ReadyTuneKey(w), out float s) ? s : HG(310, CodMagHide ? 1f : 0f) > 0.5f ? HG(320, CodNear) : 1f;
+    }
+    // the ready's solver (see CoverReady): the cover end's height on the screen, found once for each gun, optic, shoulder and view
+    (Vector3, Vector3) CodSolve(int w, float tv, float th, Vector3 ce)
+    {
+        float side = shoulderT >= 0 ? 1 : -1;
+        int key = (OpticKey(w) * 4 + (side > 0 ? 1 : 2) + GunFactory.Rifle * 1000 + mgKind * 100000) * 7 + Mathf.RoundToInt(tv * 1000);
+        float z = HG(331, CodZ) * ReadyNear(w), cxT = (HG(315, CodCoverX) - 0.5f) * 2f * th;
+        var rot = new Vector3(codPx[w] > 0f ? codPx[w] : HG(330, CodPitch), -HG(26, CodYaw), HG(23, CodRoll));
+        float zz = codZe[w] > 0f ? codZe[w] : z;
+        Vector3 At(float vy) => new Vector3(cxT * zz, (vy - 0.5f) * 2f * tv * zz, zz);
+        if (magFor[w] != model[w] || magKey[w] != key || codZ[w] != z)
+        {
+            codZe[w] = 0f; rot.x = HG(330, CodPitch);
+            silFor[w] = null; Silhouette(w);
+            // (a new pose: the support palm finds its seat on the handguard again)
+            for (int k = 0; k < palmTries.GetLength(0); k++) { palmTries[k, 0] = palmTries[k, 1] = 0; palmTriesAds[k, 0] = palmTriesAds[k, 1] = 0; palmSeat[k, 0] = palmSeat[k, 1] = palmSeatAds[k, 0] = palmSeatAds[k, 1] = Vector3.zero; }
+            float topMax = HG(332, CodTopMax), lo = HG(333, CodCoverYMin), hi = HG(334, CodCoverYMax);
+            bool TopOk(float vy) => Look(w, At(vy), rot, ce, tv, th, side).top <= topMax;
+            bool Ok(float vy) { var f = Look(w, At(vy), rot, ce, tv, th, side); return f.top <= topMax && lookMagTop <= 0f; }
+            // (the top line is the hard one: where even the lowest cover end leaves the sights over it - a tall front sight near the
+            //  eye stands over the horizon - the gun goes further out along the same line of sight, 6 % at a time, until it is not)
+            // (owner, 14 Dec 2026: the ready's pitch allowed up to 6 deg. First the muzzle goes down - the least of it that brings the top
+            //  under the line with the cover end at its lowest, about the cover end; past CodPitchMax the gun goes further out. Measured
+            //  the same day: at 6 deg M4A1 13.4 -> 12.0 %, HK416 13.7 -> 12.5 %, MG5 15.5 -> 14.4 % - the muzzle half goes under the edge
+            //  faster than the closer gun grows - so CodPitchMax stays at 2, the pitch the gun had; -hg 338=6 brings it back)
+            zz = z;
+            if (!TopOk(lo))
+            {
+                float pA = rot.x, pB = HG(338, CodPitchMax); rot.x = pB;
+                if (TopOk(lo)) { for (int b = 0; b < 12; b++) { rot.x = (pA + pB) * 0.5f; if (TopOk(lo)) pB = rot.x; else pA = rot.x; } rot.x = pB; }
+            }
+            for (int t = 0; t < 30 && !TopOk(lo); t++) zz *= 1.06f;
+            float vy0 = hi; bool met = true;
+            if (!Ok(hi))
+            {
+                if (Ok(lo)) { for (int b = 0; b < 12; b++) { float mid = (lo + hi) * 0.5f; if (Ok(mid)) lo = mid; else hi = mid; } vy0 = lo; }
+                else
+                {
+                    // (the whole magazine cannot go under the edge with the cover end on the screen - the AK's, long and curved forward:
+                    //  its bottom goes under the edge, the rest of it is cut by it; the cover end as high as the top line lets it)
+                    //  (and its bottom under the edge: the M249's box, low under the receiver, would hang in the picture with the cover end higher)
+                    met = false; float h2 = HG(334, CodCoverYMax), l2 = lo;
+                    bool CutOk(float vy) { var f = Look(w, At(vy), rot, ce, tv, th, side); return f.top <= topMax && lookMagBot <= -0.02f; }      // (2 % under: the silhouette is sampled from the vertices, the drawn edge of the box lies a little lower than its lowest sample
+                    if (CutOk(h2)) vy0 = h2; else { for (int b = 0; b < 12; b++) { float mid = (l2 + h2) * 0.5f; if (CutOk(mid)) l2 = mid; else h2 = mid; } vy0 = l2; }
+                }
+            }
+            var f0 = Look(w, At(vy0), rot, ce, tv, th, side);
+            // the point-shooting lift: turned up about the butt in the shoulder, and canted in, until the top of the gun stands at
+            // CodPointTop - under the chin, the eyes over the rail (owner's first picture, right)
+            var Cb = At(vy0) + Quaternion.Euler(rot) * (butt[w] - ce); float pLo = 0f, pHi = 20f;
+            for (int b = 0; b < 14; b++)
+            {
+                float mid = (pLo + pHi) * 0.5f; var r2 = rot + new Vector3(-mid, 0f, HG(335, CodPointCant));
+                var C2 = Cb - Quaternion.Euler(r2) * (butt[w] - ce);
+                if (Look(w, C2, r2, ce, tv, th, side).top < HG(336, CodPointTop)) pLo = mid; else pHi = mid;
+            }
+            magFor[w] = model[w]; magKey[w] = key; codZ[w] = z; codZe[w] = zz; codPx[w] = rot.x; codVy[w] = vy0; codMet[w] = met; codPoint[w] = pLo;
+            codDbg[w] = $"cover end at {vy0:F3} of the height ({(met ? "magazine wholly under the edge" : "magazine cut by the edge")}), top {f0.top:F3}, magazine top {lookMagTop:F3}, depth {zz:F3} m (asked {z:F3}), pitch {rot.x:F2} deg; point-shooting lift {pLo:F1} deg";
+        }
+        return (At(codVy[w]), rot);
+    }
+    public static bool ProbePoint; float pointT;
+    readonly float[] codZ = new float[Slots], codZe = new float[Slots], codPx = new float[Slots], codVy = new float[Slots], codPoint = new float[Slots]; readonly bool[] codMet = new bool[Slots];
+    public float PointLiftNow => Shown >= 0 && Shown < Slots ? codPoint[Shown] : 0f;
+    // the ready's fixed angles and places (owner, 14 Dec 2026: yaw 5-8, pitch 2-6 (was 0-2), roll 0-3; the cover end 0.76-0.94 across and
+    // 0.06-0.34 up; the top of the gun under 0.48; the point-shooting top at 0.42-0.47, canted 6-9 deg)
+    public static float CodYaw = 6.5f, CodPitch = 2.0f, CodPitchMax = 2.0f, CodRoll = 1.5f, CodCoverX = 0.85f, CodZ = 0.17f, CodTopMax = 0.515f, CodCoverYMin = 0.065f, CodCoverYMax = 0.335f, CodPointTop = 0.455f, CodPointCant = 7.5f;
+    public static bool CodMagHide = true; readonly Transform[] magFor = new Transform[Slots]; readonly int[] magKey = new int[Slots]; readonly string[] codDbg = new string[Slots]; readonly float[] codFy = new float[Slots], codDrop = new float[Slots], codMagTop = new float[Slots], codTurn = new float[Slots];
+    // the end of the receiver cover at the ready, in half-screens from the middle (right, up), and the machine guns' offset from it
+    public static Vector2 CodCoverAt = new Vector2(0.80f, -0.25f); public static float CodNear = 1f, CodNearMin = 0.45f; public static float CodMgCoverDX = 0f, CodMgCoverDY = 0f, CodMuzzleTop = 0f, CodMuzzleLow = -1.3f, CodCoverDropMax = 0.70f, CodTurnMax = 10f;
+    public string MagDropDebug(int w) => w >= 0 && w < Slots ? $"{codDbg[w]}" : "-";
     public static float FitTopIron = 0.585f, FitTopOptic = 0.630f, FitOpticX = 0.585f, FitCross = 0.095f, FitStep = 0.015f;
-    readonly Vector3[][] silP = new Vector3[Slots][]; readonly bool[][] silOpt = new bool[Slots][]; readonly Transform[] silFor = new Transform[Slots]; readonly int[] silKey = new int[Slots];
+    readonly Vector3[][] silP = new Vector3[Slots][]; readonly bool[][] silOpt = new bool[Slots][], silMag = new bool[Slots][]; float lookMagTop, lookMagBot; readonly Transform[] silFor = new Transform[Slots]; readonly int[] silKey = new int[Slots];
     readonly Transform[] fitFor = new Transform[Slots]; readonly int[] fitKey = new int[Slots]; readonly Vector2[] fitAdj = new Vector2[Slots]; readonly float[] fitTurn = new float[Slots];
     readonly string[] fitDbg = new string[Slots]; static readonly System.Diagnostics.Stopwatch fitWatch = new System.Diagnostics.Stopwatch(); public static float FitMs; public static int FitRuns;
     public string FitDebug => Shown >= 0 && Shown < Slots ? fitDbg[Shown] : "-";
     int OpticKey(int w) => w == AK ? rifleOptic + 10 * GunFactory.Rifle : w == PKM ? pkmOptic + 10 * mgKind : w == Sniper ? 1 : 0;
     bool HasOptic(int w) => w == Sniper || (w == AK && rifleOptic > 0) || (w == PKM && pkmOptic > 0);
+    // the magazine, or the machine gun's ammo box (FPFramingCheck.IsMag reads the same names)
+    static bool MagPart(Transform t, Transform m)
+    {
+        for (; t && t != m; t = t.parent)
+        {
+            string n = t.name.ToLowerInvariant();
+            if (n == "mag" || n.EndsWith(" mag") || n.EndsWith("_mag") || n.StartsWith("mag ") || n.Contains("magazine") || n.Contains("ammo box")) return !n.Contains("pouch") && !n.Contains("vest");
+        }
+        return false;
+    }
     static bool OpticPart(Transform t, Transform m)
     {
         for (; t && t != m; t = t.parent)
@@ -1663,12 +1796,12 @@ public class ViewModel : MonoBehaviour
         var m = model[w]; int key = OpticKey(w);
         if (silFor[w] == m && silKey[w] == key && silP[w] != null) return;
         silFor[w] = m; silKey[w] = key;
-        var pts = new System.Collections.Generic.List<Vector3>(8000); var opt = new System.Collections.Generic.List<bool>(8000);
+        var pts = new System.Collections.Generic.List<Vector3>(8000); var opt = new System.Collections.Generic.List<bool>(8000); var mgs = new System.Collections.Generic.List<bool>(8000);
         foreach (var r in m.GetComponentsInChildren<Renderer>(false))
         {
             if (!r.enabled || !(r is MeshRenderer)) continue;
             if (muzzle[w] && r.transform.IsChildOf(muzzle[w])) continue;          // (the flash)
-            bool o = OpticPart(r.transform, m);
+            bool o = OpticPart(r.transform, m), mp = MagPart(r.transform, m); int n0 = pts.Count;
             var mf = r.GetComponent<MeshFilter>(); var mesh = mf ? mf.sharedMesh : null;
             var tm = m.worldToLocalMatrix * r.transform.localToWorldMatrix;
             if (mesh && mesh.isReadable)
@@ -1687,6 +1820,7 @@ public class ViewModel : MonoBehaviour
             {
                 var b = mesh.bounds; for (int k = 0; k < 8; k++) { pts.Add(tm.MultiplyPoint3x4(new Vector3((k & 1) != 0 ? b.max.x : b.min.x, (k & 2) != 0 ? b.max.y : b.min.y, (k & 4) != 0 ? b.max.z : b.min.z))); opt.Add(o); }
             }
+            for (int k = n0; k < pts.Count; k++) mgs.Add(mp);
         }
         // (at most 9000 points: the M249 gave 100 000, and the fit looks at them all up to 40 times - a hitch on taking it up)
         int stride = Mathf.Max(1, Mathf.CeilToInt(pts.Count / 9000f)), nKeep = (pts.Count + stride - 1) / stride;
@@ -1705,8 +1839,8 @@ public class ViewModel : MonoBehaviour
                 for (int i = 0; i < vs.Length; i++) { var p = tm.MultiplyPoint3x4(vs[i]); if (p.z > zTip) tipPts.Add(p); }
             }
         }
-        silP[w] = new Vector3[nKeep + tipPts.Count]; silOpt[w] = new bool[nKeep + tipPts.Count];
-        for (int i = 0, j = 0; i < pts.Count; i += stride, j++) { silP[w][j] = pts[i]; silOpt[w][j] = opt[i]; }
+        silP[w] = new Vector3[nKeep + tipPts.Count]; silOpt[w] = new bool[nKeep + tipPts.Count]; silMag[w] = new bool[nKeep + tipPts.Count];
+        for (int i = 0, j = 0; i < pts.Count; i += stride, j++) { silP[w][j] = pts[i]; silOpt[w][j] = opt[i]; silMag[w][j] = mgs[i]; }
         for (int i = 0; i < tipPts.Count; i++) silP[w][nKeep + i] = tipPts[i];
     }
     /// <summary>The pose's own check on the screen (viewport, right shoulder; the left's outline mirrored, since the gun is
@@ -1714,12 +1848,13 @@ public class ViewModel : MonoBehaviour
     /// nearest the middle and its top, and whether any of it is in the crosshair's box.</summary>
     (float top, float optX, float optTop, bool cross) Look(int w, Vector3 C, Vector3 rot, Vector3 ce, float tv, float th, float side)
     {
-        var q = Quaternion.Euler(rot); float top = 0, optX = 2, optTop = 0, fc = HG(144, FitCross); bool cross = false; var P = silP[w]; var O = silOpt[w];
+        var q = Quaternion.Euler(rot); float top = 0, optX = 2, optTop = 0, fc = HG(144, FitCross); bool cross = false; var P = silP[w]; var O = silOpt[w]; var Mg = silMag[w]; lookMagTop = -1f; lookMagBot = 2f;
         for (int i = 0; i < P.Length; i++)
         {
             var g = P[i]; g.x *= side;
             var c = C + q * (g - ce); if (c.z < 0.02f) continue;
             float vx = 0.5f + 0.5f * c.x / (c.z * th), vy = 0.5f + 0.5f * c.y / (c.z * tv);
+            if (Mg != null && Mg[i] && vx >= 0 && vx <= 1) { if (vy > lookMagTop) lookMagTop = vy; if (vy < lookMagBot) lookMagBot = vy; }
             if (vx < 0 || vx > 1 || vy < 0) continue;
             if (vy > top) top = vy;
             if (Mathf.Abs(vx - 0.5f) < fc && Mathf.Abs(vy - 0.5f) < fc) cross = true;
@@ -2701,9 +2836,21 @@ public class ViewModel : MonoBehaviour
         //  of the screen, the support hand off it. Now a sprint is a LOW READY: both hands on, the muzzle dipped well under the
         //  line of sight and a little in towards the middle, the top canted in a few degrees - the gun comes down and forward,
         //  never up across the eyes)
-        else { pos += new Vector3(HG(300, -0.01f), HG(301, -0.025f), HG(302, 0.01f)) * sp; rot += new Vector3(HG(303, 24f), -HG(304, 8f), HG(305, 8f)) * sp;       // from the lower-right ready (Dec 2026): the rifle comes up across the chest with the firing hand and forearm in sight, not floating off the edge of the screen
+        // (owner, 14 Dec 2026, his first picture, left: the 45-deg LOW READY - the butt stays in the pocket of the shoulder and the
+        //  muzzle goes down about it, never across the chest. Summed into dyn: turned about the butt plate, not the receiver)
+        //  (measured 14 Dec 2026: about the butt behind the eye, 25-35 deg take the whole gun under the edge - 0 % of the screen; 15 leaves its top in sight)
+        else { var lr = new Vector3(HG(303, 15f), -HG(304, 4f), HG(305, 6f)) * sp; rot += lr; dyn += lr;       // from the lower-right ready (Dec 2026): the rifle comes up across the chest with the firing hand and forearm in sight, not floating off the edge of the screen
                 rot += new Vector3(Mathf.Sin(ph * 2) * 2.5f, 0, Mathf.Sin(ph) * 3f) * sp; }
 
+        // POINT SHOOTING (owner, 14 Dec 2026, his first picture, right): fired from the ready without the sights, the gun comes up
+        // about the butt in the shoulder in 0.12 s - its top to under the chin (CodSolve's lift for this gun: the top at 0.455),
+        // canted in 7.5 deg, the eyes over the rail - and goes back down 0.25 s after the shooting stops
+        {
+            bool pointNow = w != Knife && w != Sniper && w != Launcher && !sprint && aimT < 0.99f && (Time.time - lastFireT < 0.6f || Time.time - WeaponController.LastShotTime < 0.6f || ProbePoint);
+            pointT = Mathf.MoveTowards(pointT, pointNow ? 1f : 0f, dt / (pointNow ? HG(337, 0.12f) : 0.25f));
+            float pk = Mathf.SmoothStep(0, 1, pointT) * (1 - a);
+            if (pk > 0f && w >= 0 && w < Slots) { var pr = new Vector3(-codPoint[w], 0f, HG(335, CodPointCant)) * pk; rot += pr; dyn += pr; }
+        }
         // ready posture: low ready when nothing is happening (muzzle just under the line of sight), straight
         // up to the shoulder the moment there is a threat, a shot or the aim button
         bool calm = Time.time - combatAt > 2.5f && !sprint && w != Knife && !Playing(reloadAnim) && !Inspecting;
@@ -4111,10 +4258,12 @@ public class ViewModel : MonoBehaviour
         }
 
         if (player.SwimBlend > 0.5f) { arm[0][0].localScale = arm[1][0].localScale = Vector3.one; SwimArms(); return; }
-        // finger on the trigger only when the rifle is on a target or firing
-        bool onTarget = aimT > 0.6f || Time.time - lastFireT < 0.45f;
+        // finger on the trigger only when he fires (owner, 14 Dec 2026: "straight along the frame, outside the guard, at the
+        // ready, walking, standing and running - and on the sights - until the moment he decides to fire; then only the pad of
+        // its last joint goes in to the blade, and 0.45 s after the last shot it comes out again". It went in on the sights before)
+        bool onTarget = Time.time - lastFireT < 0.45f || Time.time - WeaponController.LastShotTime < 0.45f;
         if (seatSide != WorkSide) { seatSide = WorkSide; for (int i = 0; i < Slots; i++) { seatOfs[i, 0] = seatOfs[i, 1] = Vector3.zero; seatTries[i, 0] = seatTries[i, 1] = 0; } }      // (each shoulder finds its own seats: the right's were carried over to the left)
-        trigT = TrigForce >= 0 ? TrigForce : Mathf.MoveTowards(trigT, onTarget && !Playing(reloadAnim) && !switching ? 1 : 0, dt / 0.09f);
+        trigT = TrigForce >= 0 ? TrigForce : Mathf.MoveTowards(trigT, onTarget && !Playing(reloadAnim) && !switching ? 1 : 0, dt / 0.06f);
 
         var gm = model[w];
         arm[1][0].localScale = w == Knife ? Vector3.one * 0.001f : Vector3.one;      // the knife is a one-hand job

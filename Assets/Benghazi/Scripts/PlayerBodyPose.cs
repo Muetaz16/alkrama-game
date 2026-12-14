@@ -1378,16 +1378,18 @@ public class PlayerBodyPose : MonoBehaviour
     void TriggerFinger(Transform gun, float w, float sights, float dt)
     {
         if (idxRB == null) idxRB = new[] { anim.GetBoneTransform(HumanBodyBones.RightIndexProximal), anim.GetBoneTransform(HumanBodyBones.RightIndexIntermediate), anim.GetBoneTransform(HumanBodyBones.RightIndexDistal) };
-        if (!idxRB[0] || !idxRB[1] || !idxRB[2]) return;
-        bool firing = wcRef && (wcRef.fireHeld || Time.time - WeaponController.LastShotTime < 0.4f);
-        fingerOff = Mathf.MoveTowards(fingerOff, firing || sights > 0.5f ? 0f : 1f, dt / 0.12f);
+        var idx = idxRB;      // (the firing hand's: swapped with the left one's from the left shoulder, SwapSides)
+        if (!idx[0] || !idx[1] || !idx[2]) return;
+        // (owner, 14 Dec 2026: out of the guard on the sights too, until the moment he fires; back out 0.45 s after the last shot)
+        bool firing = wcRef && (wcRef.fireHeld || Time.time - WeaponController.LastShotTime < 0.45f);
+        fingerOff = Mathf.MoveTowards(fingerOff, firing ? 0f : 1f, dt / 0.08f);
         float k = Mathf.SmoothStep(0, 1, fingerOff) * w; FingerOffNow = k;
         if (k < 0.01f) return;
         var along = gun.forward;
         for (int j = 0; j < 2; j++)
         {
-            var cur = idxRB[j + 1].position - idxRB[j].position;
-            idxRB[j].rotation = Quaternion.Slerp(Quaternion.identity, Quaternion.FromToRotation(cur, along), k) * idxRB[j].rotation;
+            var cur = idx[j + 1].position - idx[j].position;
+            idx[j].rotation = Quaternion.Slerp(Quaternion.identity, Quaternion.FromToRotation(cur, along), k) * idx[j].rotation;
         }
     }
 

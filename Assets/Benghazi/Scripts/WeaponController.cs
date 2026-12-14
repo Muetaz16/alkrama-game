@@ -37,6 +37,7 @@ public class WeaponController : MonoBehaviour
     public static int Refused;                       // times a weapon he does not carry was asked for
     public static float LastShotTime = -99;          // enemies hear this
     public static float LastShotHeard = 45f;         // how far that shot carries to them (the suppressed SVD much less)
+    public static float ProbeAimT = -1f;
     [HideInInspector] public bool fireHeld, aimHeld, reloadPressed, quickKnife, toggleView, holdBreath, supportShoulder, inspectPressed; [HideInInspector] public int switchTo = -1;
 
     public bool Aiming { get; private set; }
@@ -720,7 +721,8 @@ public class WeaponController : MonoBehaviour
         Aiming = aimHeld && !reloading && !player.Sprinting && !W.melee;
         player.aiming = Aiming;
         // zoom in/out smoothly; while it runs the weapon owns the field of view
-        aimT = Mathf.MoveTowards(aimT, Aiming ? 1f : 0f, Time.deltaTime / (W.scope ? 0.24f : 0.16f));
+        aimT = Mathf.MoveTowards(aimT, Aiming ? 1f : 0f, Time.deltaTime / (W.scope ? 0.22f : 0.20f));      // (owner, 14 Dec 2026: the move to the sights 0.18-0.22 s, on an S-curve - ViewModel SmoothStep)
+        if (ProbeAimT >= 0f) aimT = ProbeAimT;      // (FPFramingCheck -fpcodstates: the move to the sights held at a given point of its way)
         vm.aimT = aimT;
         camRig.baseFov = defaultFov;
         camRig.aimingFov = aimT > 0.001f;

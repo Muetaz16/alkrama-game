@@ -437,14 +437,15 @@ public static class CharacterPreview
         if (fR[1, 0] && fR[4, 0] && fR[2, 0])
         {
             Vector3 axis = (fR[1, 0].position - fR[4, 0].position).normalized, along = (fR[2, 0].position - aR[3].position).normalized; var palm = Vector3.Cross(along, axis).normalized;
-            // Firing Hand Rule: ONLY the right index finger extends forward onto the trigger (tip cleanly resting on trigger);
-            // middle, ring, and little fingers wrap tightly around the pistol grip; thumb locks smoothly over upper backstrap!
-            Vector3 trigLocal = gripRNode
-                ? (readyGun.InverseTransformPoint(gripRNode.position) + new Vector3(0f, 0.048f, 0.068f))
-                : new Vector3(0f, -0.018f, 0.052f);
-            Vector3 trigW = readyGun.TransformPoint(trigLocal);
-            Vector3 toTrig = (trigW - fR[1, 0].position).normalized;
-            StraightenFinger(fR, 1, toTrig, 26f, axis, palm);
+            // Trigger discipline (owner, 14 Dec 2026, as in the game): at the ready the index lies straight along the side of the
+            // receiver, a finger's width over the trigger guard and outside it - not on the trigger (it was, from an older brief,
+            // against this function's own words above); the middle, ring and little fingers round the grip, the thumb over it
+            Vector3 frameLocal = gripRNode
+                ? (readyGun.InverseTransformPoint(gripRNode.position) + new Vector3(0.019f, 0.064f, 0.090f))
+                : new Vector3(0.019f, -0.002f, 0.074f);
+            Vector3 frameW = readyGun.TransformPoint(frameLocal);
+            Vector3 toFrame = (frameW - fR[1, 0].position).normalized;
+            StraightenFinger(fR, 1, toFrame, 4f, axis, palm);
             for (int f = 2; f < 5; f++) Curl(fR, 1, f, axis, palm, 66f + f * 2f, 94f, 52f);
             if (fR[0, 0])
             {
