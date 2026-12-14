@@ -26,7 +26,13 @@ public class ThirdPersonCamera : MonoBehaviour
     public float eyeHeight = 1.62f, crouchEye = 1.08f, proneEye = 0.34f;
     /// <summary>The body's own movement in a grenade throw, seen through his eyes (GrenadeThrow): a degree or two of roll and dip.</summary>
     public static float ThrowRoll, ThrowPitch;
-    float sprintFov, roll, startLean, eye = 1.62f, leanOff, leanRoll, turnRoll;
+    float sprintFov, roll, startLean, eye = 1.62f, leanOff, leanRoll, turnRoll, urbanRoll, urbanEyeAt = 0.21f;
+    /// <summary>Urban prone: the shoulder pivot this low over the ground in third person; the eye never lower than this over the ground in first.</summary>
+    public const float UrbanPivot = 0.52f, MinEyeOverGround = 0.17f;
+    /// <summary>For the probe: the first-person eye's height over the ground under it (-1 none found).</summary>
+    public static float EyeOverGround = -1f;
+    /// <summary>The view's tilt about its own axis from urban prone, degrees (for the probe).</summary>
+    public float UrbanRollNow => urbanRoll;
 
     // ---------- over the shoulder (owner, Dec 2026, the third-person brief) ----------
     // One rig, eased between states each frame: looking round (the hero large, cut at the hips, two thirds of the
@@ -153,11 +159,21 @@ public class ThirdPersonCamera : MonoBehaviour
         // swimming: the head rolls to the side with each arm and dips a little, as it does in a front crawl
         float sw = target.SwimBlend * Mathf.Clamp01(target.Speed / PlayerController.SwimSpeed);
         float swimRoll = Mathf.Sin(target.SwimPhase) * 5.5f * sw, swimPitch = (1.5f + Mathf.Sin(target.SwimPhase * 2f) * 1.2f) * sw;
-        var rot = Quaternion.Euler(pitch + startLean + swimPitch + ThrowPitch, yaw, roll + leanRoll + turnRoll + swimRoll + ThrowRoll);
+        // urban prone (on his side under a car's sills): the view tilts 14 deg with him, not the body's 78 (PlayerController)
+        urbanRoll = -target.UrbanSide * PlayerController.UrbanCamRoll * Mathf.SmoothStep(0, 1, target.UrbanT);
+        var rot = Quaternion.Euler(pitch + startLean + swimPitch + ThrowPitch, yaw, roll + leanRoll + turnRoll + swimRoll + ThrowRoll + urbanRoll);
         if (firstPerson)
         {
             // eyes of the soldier: lower when crouched, a light bob (the gun does most of the moving)
-            float eyeWant = target.Swimming ? PlayerController.FloatDepth + 0.13f : target.prone ? proneEye : EyeOverride > 0f ? EyeOverride : target.crouch ? crouchEye : eyeHeight;
+            // (rolled on his side the eye is set over the ground itself, not over his feet' point: that stands a few cm off it)
+            if (target.UrbanT > 0f)
+            {
+                float rootOver = 0.05f;
+                foreach (var rg in Physics.RaycastAll(target.transform.position + Vector3.up * 0.3f, Vector3.down, 1f, collideWith, QueryTriggerInteraction.Ignore))
+                    if (!rg.collider.transform.IsChildOf(target.transform) && rg.point.y < target.transform.position.y + 0.25f) { rootOver = Mathf.Clamp(target.transform.position.y - rg.point.y, 0f, 0.15f); break; }
+                urbanEyeAt = PlayerController.UrbanEye - rootOver;
+            }
+            float eyeWant = target.Swimming ? PlayerController.FloatDepth + 0.13f : target.prone ? Mathf.Lerp(proneEye, urbanEyeAt, Mathf.SmoothStep(0, 1, target.UrbanT)) : EyeOverride > 0f ? EyeOverride : target.crouch ? crouchEye : eyeHeight;
             eye = Mathf.Lerp(eye, eyeWant, 1 - Mathf.Exp(-(target.prone || eye < crouchEye - 0.1f ? 5.5f : 10f) * dt));
             var eyePos = target.transform.position + Vector3.up * (eye + target.LandDip * 0.6f) + Quaternion.Euler(0, yaw, 0) * (new Vector3(0, 0, 0.1f) + bob * 0.55f);
             // leaning: head out to the side, never through the wall
@@ -166,6 +182,13 @@ public class ThirdPersonCamera : MonoBehaviour
                 && !lh.collider.transform.IsChildOf(target.transform)) leanWant = Mathf.Sign(leanWant) * Mathf.Max(0, lh.distance - 0.03f);
             leanOff = Mathf.Lerp(leanOff, leanWant, 1 - Mathf.Exp(-14 * dt));
             eyePos += side * leanOff + Vector3.down * Mathf.Abs(leanOff) * 0.18f;
+            // the eye that low: never so near the ground that the near plane (and the view model's) cuts into it
+            // (looked for from just over the eye: from higher up, lying beside a car, it found the sill above him and lifted the eye into the car)
+            if (target.prone && Physics.Raycast(eyePos + Vector3.up * 0.12f, Vector3.down, out var gh, 0.6f, collideWith, QueryTriggerInteraction.Ignore)
+                && !gh.collider.transform.IsChildOf(target.transform) && eyePos.y < gh.point.y + MinEyeOverGround) eyePos.y = gh.point.y + MinEyeOverGround;
+            EyeOverGround = -1f; float gBest = 9f;
+            foreach (var g2 in Physics.RaycastAll(eyePos + Vector3.up * 0.05f, Vector3.down, 3f, collideWith, QueryTriggerInteraction.Ignore))
+                if (!g2.collider.transform.IsChildOf(target.transform) && g2.distance < gBest) { gBest = g2.distance; EyeOverGround = eyePos.y - g2.point.y; }
             transform.SetPositionAndRotation(eyePos, rot);
             if (cam) cam.nearClipPlane = 0.02f;
             faded = false; packFaded = false;
@@ -183,7 +206,7 @@ public class ThirdPersonCamera : MonoBehaviour
         float wantDist = Mathf.Lerp(exploreDist, aimDist, aimK), wantSide = Mathf.Lerp(exploreSide, aimSide, aimK), wantH = Mathf.Lerp(exploreHeight, aimHeight, aimK);
         string st = aimK > 0.5f ? "aim" : "explore";
         if (target.Sprinting) { wantDist = sprintDist; wantSide = exploreSide; st = "sprint"; }
-        if (target.prone) { wantH = proneHeight; wantDist = Mathf.Lerp(proneDist, aimDist + 0.15f, aimK); wantSide = Mathf.Lerp(0.40f, aimSide, aimK); st = "prone"; }
+        if (target.prone) { wantH = Mathf.Lerp(proneHeight, UrbanPivot, Mathf.SmoothStep(0, 1, target.UrbanT)); wantDist = Mathf.Lerp(proneDist, aimDist + 0.15f, aimK); wantSide = Mathf.Lerp(0.40f, aimSide, aimK); st = "prone"; }
         else if (EyeOverride > 0f) { wantH = EyeOverride - 0.06f; st = "cover"; }
         else if (target.crouch) { wantH = Mathf.Lerp(crouchHeight, crouchAimHeight, aimK); st = st == "aim" ? "crouch aim" : "crouch"; }
         // aiming down behind cover (owner's picture 3): the camera at the height of the sights and further out to the side, so the
@@ -207,9 +230,11 @@ public class ThirdPersonCamera : MonoBehaviour
         bool camLeft = tpLeft != swapForWall;
         sideK = Mathf.MoveTowards(sideK, camLeft ? -1f : 1f, dt * 2f / PlayerBodyPose.ShoulderSwapTime);      // (over with the rifle, in the time the change of shoulder takes)
         float sideOff = tSide * Mathf.SmoothStep(-1f, 1f, sideK * 0.5f + 0.5f);
+        // rolled on his side: over the upper side of him (over the lower, his legs and back filled the view), a little higher
+        if (target.UrbanT > 0f) sideOff = Mathf.Lerp(sideOff, -target.UrbanSide * 0.62f, Mathf.SmoothStep(0, 1, target.UrbanT));
         // leaning (Q / E): the camera goes out with his head
         tpLeanOff = Mathf.Lerp(tpLeanOff, target.Lean * 0.30f, 1 - Mathf.Exp(-12 * dt));
-        rot = Quaternion.Euler(pitch + startLean * 0.3f, yaw, roll * 0.5f + leanRoll * 0.6f + swimRoll);
+        rot = Quaternion.Euler(pitch + startLean * 0.3f, yaw, roll * 0.5f + leanRoll * 0.6f + swimRoll + urbanRoll);
         var flat = Quaternion.Euler(0, yaw, 0);
         // 1) from his chest out to the shoulder pivot: a wall close at his side takes the pivot in towards him
         var chest = followPos + Vector3.up * (target.LandDip + Mathf.Min(tHeight, 1.30f));

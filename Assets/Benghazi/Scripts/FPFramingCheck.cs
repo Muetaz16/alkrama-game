@@ -39,7 +39,7 @@ public class FPFramingCheck : MonoBehaviour
     void OnLog(string msg, string st, LogType t) { if (t == LogType.Exception || t == LogType.Error || t == LogType.Assert) { lock (errs) { errors++; if (errs.Count < 20) errs.Add(t + " " + msg.Split('\n')[0]); } } }
 
     struct Combo { public int stock; public string name; public int slot, rifle, mg, optic; public bool mgClass, irons; }
-    static readonly string[] RifleNames = { "ak47", "ak74", "ak12", "ak103b", "ak103g" }, RifleOpt = { "iron", "holo", "reddot", "4x" }, MgOpt = { "iron", "holo", "reddot", "4x" };
+    static readonly string[] RifleNames = { "ak47", "ak74", "ak12", "ak103b", "ak103g", "m4a1", "hk416", "hk417", "scarh", "hk437", "famas", "g36k" }, RifleOpt = { "iron", "holo", "reddot", "4x" }, MgOpt = { "iron", "holo", "reddot", "4x" };
 
     WeaponController wc; ThirdPersonCamera rig; PlayerController pc; float lookYaw, lookPitch;
     int rows, fails;
@@ -53,6 +53,7 @@ public class FPFramingCheck : MonoBehaviour
         csv.WriteLine("combo,shoulder,state,area,topY,crossPx,optX,optTop,backZcm,yaw,roll,gunFov,aimX,aimY,palmMm,awsPx,verdict,why"); csv.Flush();
         Application.logMessageReceivedThreaded += OnLog;
         yield return new WaitForSecondsRealtime(1.5f);
+        ViewModel.ProbeStill = !System.Environment.CommandLine.Contains("-fpsway");     // the pose the fit laid, held still (with -fpsway: as it breathes)
         GameStart.DeployForTest(HeroRoster.MissionMode.VerticalSlice, 6);
         yield return new WaitForSeconds(3f);
         pc = FindFirstObjectByType<PlayerController>(); if (!pc) { L("no player"); Finish(); yield break; }
@@ -74,7 +75,7 @@ public class FPFramingCheck : MonoBehaviour
             for (int o = 0; o < GunFactory.RifleOpticCount; o++) combos.Add(new Combo { name = $"{RifleNames[rk]}_{RifleOpt[o]}", slot = 0, rifle = rk, mg = -1, optic = o, irons = o == 0 });
             // (-fpstocks) the arsenal's rifles with each of the four other stocks, on the irons: the stock is behind the hands
             // and must change nothing of the picture ahead of them
-            if (GunFactory.ArsenalRifle(rk) && System.Environment.CommandLine.Contains("-fpstocks"))
+            if (GunFactory.RifleTakesStocks(rk) && System.Environment.CommandLine.Contains("-fpstocks"))
                 for (int sk = 1; sk < GunFactory.AkStockCount; sk++) combos.Add(new Combo { name = $"{RifleNames[rk]}_iron_{GunFactory.AkStockKeys[sk]}", slot = 0, rifle = rk, mg = -1, optic = 0, irons = true, stock = sk });
         }
         combos.Add(new Combo { name = "svd_pso1", slot = 1, rifle = -1, mg = -1, optic = 1 });
@@ -115,6 +116,8 @@ public class FPFramingCheck : MonoBehaviour
                 }
                 for (int tr = 0; tr < 4 && Probe0(); tr++) { yield return new WaitForSeconds(0.5f); yield return new WaitForEndOfFrame(); }
                 Row(c, left, false);
+                if (!left && System.Environment.CommandLine.Contains("-fpsightmacro")) SightMacro(c.name);
+                if (System.Environment.CommandLine.Contains("-fpstates") && Arg("-fpstateson", "ak47_iron").Split(',').Contains(c.name)) yield return States(c, left);
                 wantAim = true; yield return new WaitForSeconds(1.9f); Look(); yield return new WaitForSeconds(0.3f);
                 yield return Settle(true, 6f);
                 yield return Shot($"{c.name}_{sh}_ads.png");
@@ -223,6 +226,16 @@ public class FPFramingCheck : MonoBehaviour
         else if (!scopePic)
         {
             if (Mathf.Abs(aim.x - 0.5f) > 0.005f || Mathf.Abs(aim.y - 0.5f) > 0.005f) why.Add($"aim ({aim.x:F3}, {aim.y:F3}) off the middle");
+            // (13 Dec 2026, the iron zero: the post's tip and the rear sight's middle each within half a pixel of the screen's
+            //  middle - the eye, the rear sight and the post on one line through the crosshair)
+            if (c.irons)
+            {
+                var rear = vm.RearPointViewport(); float W = vc.pixelWidth, H = vc.pixelHeight;
+                float pdx = (aim.x - 0.5f) * W, pdy = (aim.y - 0.5f) * H, rdx = (rear.x - 0.5f) * W, rdy = (rear.y - 0.5f) * H;
+                float worst = Mathf.Max(Mathf.Max(Mathf.Abs(pdx), Mathf.Abs(pdy)), rear.x < 0 ? 0f : Mathf.Max(Mathf.Abs(rdx), Mathf.Abs(rdy)));
+                L($"  IRON ZERO {c.name} {(left ? "L" : "R")}: post tip ({pdx:+0.00;-0.00}, {pdy:+0.00;-0.00}) px, rear sight middle ({rdx:+0.00;-0.00}, {rdy:+0.00;-0.00}) px of the screen's middle at {W:F0}x{H:F0} - {(worst <= 0.5f ? "PASS" : "FAIL")}");
+                if (worst > 0.5f) why.Add($"iron zero {worst:F2} px");
+            }
         }
         if (c.slot != 4 && !scopePic && !(palm > -3f && palm < 3f)) why.Add($"palm {palm:F1} mm");
         if (aws > 1f && !scopePic) why.Add($"AsWorldSees {aws:F1} px");      // (the scope's picture: no gun drawn, no muzzle seen)
@@ -234,6 +247,63 @@ public class FPFramingCheck : MonoBehaviour
         L($"  {c.name} {sh} {state} {vm.PalmDebug()}");
         L($"{c.name,-12} {sh} {state,-5} area {all.area,5:F1}% top {all.top:F2} cross {all.cross,5} optX {optX,5:F2} optTop {(hasOptic ? opt.top : -1),5:F2} backZ {back,5:F1} cm turn {rot.y,5:F1}/{rot.z,4:F1} fov {vc.fieldOfView,4:F1} aim ({aim.x:F3},{aim.y:F3}) palm {palm,5:F1} mm aws {aws:F2} - {(ok ? "PASS" : "FAIL " + string.Join("; ", why))}");
         csv.WriteLine($"{c.name},{sh},{state},{all.area:F2},{all.top:F3},{all.cross},{optX:F3},{(hasOptic ? opt.top : -1):F3},{back:F1},{rot.y:F1},{rot.z:F1},{vc.fieldOfView:F1},{aim.x:F4},{aim.y:F4},{palm:F1},{aws:F2},{(ok ? "PASS" : "FAIL")},{string.Join("; ", why)}"); csv.Flush();
+    }
+
+    // (-fpstates, owner 14 Dec 2026: the ready with the finger off the trigger, a burst with it on, the sprint - each with the
+    //  gun camera's picture, two side pictures of the firing hand on its grip, and where the cover end and the hand stand)
+    IEnumerator States(Combo c, bool left)
+    {
+        var vm = wc.View; var vc = vm.ViewCamera; string sh = left ? "L" : "R", tg = Arg("-fpstatetag", "now"); int mask = (1 << ViewModel.GunLayer) | (1 << ViewModel.ArmsLayer);
+        ViewModel.TrigForce = 0; yield return new WaitForSeconds(0.4f);
+        yield return Shot($"fp_{c.name}_{sh}_ready_{tg}.png"); yield return new WaitForEndOfFrame(); StateLine(c, sh, "ready", Draw(vc, mask, null)); Side($"fp_{c.name}_{sh}_ready_{tg}");
+        ViewModel.TrigForce = -1; wc.fireHeld = true; yield return new WaitForSeconds(0.16f);
+        yield return Shot($"fp_{c.name}_{sh}_firing_{tg}.png"); yield return new WaitForEndOfFrame(); StateLine(c, sh, "firing", Draw(vc, mask, null)); Side($"fp_{c.name}_{sh}_firing_{tg}");
+        wc.fireHeld = false; yield return new WaitForSeconds(0.9f);
+        ViewModel.ProbeSprint = true; yield return new WaitForSeconds(0.9f);
+        yield return Shot($"fp_{c.name}_{sh}_sprint_{tg}.png"); yield return new WaitForEndOfFrame(); StateLine(c, sh, "sprint", Draw(vc, mask, null)); Side($"fp_{c.name}_{sh}_sprint_{tg}");
+        ViewModel.ProbeSprint = false; yield return new WaitForSeconds(0.9f);
+    }
+    void StateLine(Combo c, string sh, string st, Pic p)
+    {
+        var vm = wc.View; var vc = vm.ViewCamera; var ce = vm.CoverEndViewport(); var g = vm.FiringGripWorld(); var hb = vm.FiringPalmMid;
+        var gv = vc.WorldToViewportPoint(g); var hv = hb ? vc.WorldToViewportPoint(hb.position) : new Vector3(-1, -1, 0); float hg = hb ? Vector3.Distance(hb.position, g) * 1000f : -1;
+        L($"  STATE {c.name} {sh} {st}: area {p.area:F1}% top {p.top:F2} cross {p.cross}; cover end at ({ce.x:F2}, {ce.y:F2}) {(ce.x >= 0 && ce.x <= 1 && ce.y >= 0 && ce.y <= 1 && ce.z > 0 ? "IN" : "OUT")}; grip at ({gv.x:F2}, {gv.y:F2}) {(gv.x >= 0 && gv.x <= 1 && gv.y >= 0 && gv.y <= 1 ? "IN" : "OUT")}; palm middle at ({hv.x:F2}, {hv.y:F2}), {hg:F0} mm from the grip point; trigger {vm.TrigNow:F2}; {vm.TriggerDebug()}; {vm.FiringHandDebug()}");
+    }
+    // (14 Dec 2026) the rear and the front sight close, from outside the gun camera: 3/4 from behind-left at 11 cm, and from
+    // the side at 9 cm - the machined sights (GunCadSights.cs) seen as a man sees them on the bench
+    void SightMacro(string file)
+    {
+        var vm = wc.View; var gt = vm.FiringHandBone; var gun = gt ? gt.root : null; if (!gun) return;
+        int mask = (1 << ViewModel.GunLayer) | (1 << ViewModel.ArmsLayer); var vc = vm.ViewCamera;
+        foreach (var anchor in new[] { "Sight", "FrontSight" })
+        {
+            Transform a = null; foreach (var t in gun.GetComponentsInChildren<Transform>(true)) if (t.name == anchor && t.gameObject.activeInHierarchy) { a = t; break; }
+            if (!a) continue; var w = a.parent; var p = a.position - w.up * 0.006f;
+            foreach (var (nm, way, dist) in new[] { ("q", (-w.forward - w.right * 0.8f + w.up * 0.45f).normalized, 0.11f), ("s", (-w.right + w.up * 0.12f).normalized, 0.09f) })
+            {
+                var go = new GameObject("sight macro cam"); var c = go.AddComponent<Camera>(); c.CopyFrom(vc); c.enabled = false; c.fieldOfView = 30f; c.nearClipPlane = 0.01f;
+                c.clearFlags = CameraClearFlags.SolidColor; c.backgroundColor = new Color(0.55f, 0.6f, 0.66f, 1); c.cullingMask = mask;
+                go.transform.position = p + way * dist; go.transform.LookAt(p, w.up);
+                const int W = 900, H = 700; var rt = new RenderTexture(W, H, 24, RenderTextureFormat.ARGB32); c.targetTexture = rt; c.Render();
+                var was = RenderTexture.active; RenderTexture.active = rt; var tex = new Texture2D(W, H, TextureFormat.RGB24, false); tex.ReadPixels(new Rect(0, 0, W, H), 0, 0); tex.Apply(); RenderTexture.active = was;
+                File.WriteAllBytes(Path.Combine(dir, $"macro_{file}_{anchor}_{nm}.png"), tex.EncodeToPNG()); c.targetTexture = null; Destroy(rt); Destroy(tex); Destroy(go);
+            }
+        }
+    }
+    // two pictures of the firing hand on its grip, from outside the gun camera: from the left and from the right of the gun
+    void Side(string file)
+    {
+        var vm = wc.View; var vc = vm.ViewCamera; var g = vm.FiringGripWorld(); if (g == Vector3.zero) return; var gt = vm.FiringHandBone; var gun = gt ? gt.root : null;
+        var ct = vc.transform; int mask = (1 << ViewModel.GunLayer) | (1 << ViewModel.ArmsLayer);
+        foreach (var (nm, way) in new[] { ("left", -ct.right), ("right", ct.right) })
+        {
+            var go = new GameObject("state side cam"); var c = go.AddComponent<Camera>(); c.CopyFrom(vc); c.enabled = false; c.fieldOfView = 34f; c.nearClipPlane = 0.02f;
+            c.clearFlags = CameraClearFlags.SolidColor; c.backgroundColor = new Color(0.55f, 0.6f, 0.66f, 1); c.cullingMask = mask;
+            go.transform.position = g + (way * 0.95f + ct.forward * 0.25f + ct.up * 0.12f).normalized * 0.32f; go.transform.LookAt(g + ct.forward * 0.03f, ct.up);
+            const int W = 900, H = 700; var rt = new RenderTexture(W, H, 24, RenderTextureFormat.ARGB32); c.targetTexture = rt; c.Render();
+            var was = RenderTexture.active; RenderTexture.active = rt; var tex = new Texture2D(W, H, TextureFormat.RGB24, false); tex.ReadPixels(new Rect(0, 0, W, H), 0, 0); tex.Apply(); RenderTexture.active = was;
+            File.WriteAllBytes(Path.Combine(dir, $"{file}_side_{nm}.png"), tex.EncodeToPNG()); c.targetTexture = null; Destroy(rt); Destroy(tex); Destroy(go);
+        }
     }
 
     void Finish()

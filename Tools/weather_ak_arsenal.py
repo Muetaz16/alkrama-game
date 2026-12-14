@@ -45,9 +45,9 @@ PROFILES = {
     "stock_triangle_fold": dict(floor=0.170, tint=(0.95, 0.98, 1.02), metal=0.31, smooth=0.22, dust=0.08, wear=0.16, wood=False, paint=False),
 }
 
-def zone_masks(key, size):
+def zone_masks(key, size, zone_dir=None):
     """(furniture 0..1, blank 0..1) from the build's UV triangles; None when the build left none."""
-    path = os.path.join(ZONE_DIR, key + ".npz")
+    path = os.path.join(zone_dir or ZONE_DIR, key + ".npz")
     if not os.path.exists(path): return None, None
     z = np.load(path); uv, zone = z["uv"], z["zone"]
     steel = Image.new("L", (size, size), 0); furn = Image.new("L", (size, size), 0); blank = Image.new("L", (size, size), 0)

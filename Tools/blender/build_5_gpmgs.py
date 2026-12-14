@@ -35,7 +35,7 @@ SPECS = [
         gripL_f=0.670, rail_f=0.395, bolt_f=0.415, eject_f=0.460,
     ),
     dict(
-        key="m249", src="m249_saw.glb", length=1.000, target_tris=42000,
+        key="m249", src="m249_saw.glb", length=1.000, target_tris=66000, tiers=(28000, 27000, 11000), sight_r=0.065,
         feed_side=-1, eject_side=+1, reload_style="m249_left", has_foregrip=False,
         grip_f=0.315, mag_f=(0.435, 0.560), mag_y_cut=-0.015,
         belt_f=(0.440, 0.555), belt_y=(-0.008, 0.072),
@@ -43,7 +43,7 @@ SPECS = [
         gripL_f=0.690, rail_f=0.415, bolt_f=0.400, eject_f=0.490,
     ),
     dict(
-        key="hk_mg5", src="hk_mg5.glb", length=1.120, target_tris=42000,
+        key="hk_mg5", src="hk_mg5.glb", length=1.120, target_tris=64000, tiers=(30000, 27000, 7000),
         feed_side=-1, eject_side=+1, reload_style="mg5_left", has_foregrip=False,
         grip_f=0.295, mag_f=(0.390, 0.520), mag_y_cut=-0.014,
         belt_f=(0.405, 0.515), belt_y=(-0.005, 0.074),
@@ -59,7 +59,7 @@ SPECS = [
         gripL_f=0.675, rail_f=0.385, bolt_f=0.395, eject_f=0.465,
     ),
     dict(
-        key="pkp", src="pkp_pecheneg.glb", length=1.150, target_tris=42000,
+        key="pkp", src="pkp_pecheneg.glb", length=1.150, target_tris=64000, tiers=(30000, 27000, 7000),
         feed_side=+1, eject_side=-1, reload_style="pk_right", has_foregrip=False,
         grip_f=0.295, mag_f=(0.440, 0.545), mag_y_cut=-0.010,
         belt_f=(0.445, 0.545), belt_y=(-0.005, 0.068),
@@ -237,10 +237,71 @@ def render_parts_check(ob, part_map, key, shot_path):
     bpy.ops.render.render(write_still=True)
 
 
+ONLY = [k for k in os.environ.get("ONLY", "").split(",") if k]
 manifest = {"weapons": []}
+if ONLY and os.path.exists(os.path.join(OUT_DIR, "gpmg_manifest.json")):   # (ONLY: the others stay as they were)
+    manifest = json.load(open(os.path.join(OUT_DIR, "gpmg_manifest.json")))
+    manifest["weapons"] = [w for w in manifest["weapons"] if w["key"] not in ONLY]
+
+# --- (14 Dec 2026) The sight zone keeps its triangles --------------------------------------------------------------------
+# The MG5 (1.42 M), the M249 (1.37 M) and the PKP (0.89 M) come from Meshy clean: a round diopter ring, straight rail teeth.
+# One decimate to 42 thousand (3 %) left the zone the eye looks along at 4 % of its source - the ring a broken pentagon, the
+# teeth a wavy ribbon - whatever the vertex-group weight (it orders the collapses, it cannot lend triangles). Now each of
+# three tiers gets its own budget and is decimated alone while the other two are frozen (weight 0, factor 1000: their own
+# and the shared border edges cost 1000-2000 times more), so the border is left where it was:
+#   2  the rear sight (4.5 cm round sightIron; the M249's protective ears 6.5) and the front sight (3 cm)  ~7 thousand (M249 11)
+#   1  the top of the gun from 7 cm behind the rear sight to the front sight     ~27 thousand (source 270-470 thousand)
+#   0  the rest (stock, lower receiver, bipod, box, barrel underside)          ~30 thousand
+# and no Taubin smoothing in tiers 1 and 2 (it is there to melt decimation facets; at these rates there are none to melt,
+# and on rail teeth it rounds the corners). Zones from a provisional placement of the source made exactly as the export
+# below makes it, and the sight anchors this script wrote last time (IRON_ZERO).
+
+def tri_n(ob):
+    return sum(len(p.vertices) - 2 for p in ob.data.polygons)
+
+def zone_classes(ob, key, sp):
+    n = len(ob.data.vertices); co = np.empty(n * 3); ob.data.vertices.foreach_get('co', co); co = co.reshape(-1, 3)
+    U = np.stack([co[:, 1], co[:, 2], -co[:, 0]], 1)
+    U *= sp["length"] / max(1e-4, U[:, 2].max() - U[:, 2].min())
+    z0, z1 = U[:, 2].min(), U[:, 2].max(); L = z1 - z0
+    m = (U[:, 2] >= z0 + L * 0.94) & (U[:, 2] <= z0 + L * 0.995); ys = np.sort(U[m, 1]); bore = (ys[0] + ys[-1]) / 2
+    m = (U[:, 2] >= z0 + L * 0.05) & (U[:, 2] <= z0 + L * 0.35); xs = np.sort(U[m, 0]); cx = xs[len(xs) // 2]
+    U += np.array([-cx, 0.045 - bore, -0.075 - (z0 + L * sp["grip_f"])])
+    meta = json.load(open(os.path.join(OUT_DIR, key + ".json")))
+    s = np.array(meta["sightIron"]); f = np.array(meta["frontSight"])
+    zone = (U[:, 1] > 0.033) & (U[:, 2] > s[2] - 0.07) & (U[:, 2] < f[2] + 0.04) & (np.abs(U[:, 0]) < 0.065)
+    sights = (np.linalg.norm(U - s, axis=1) < sp.get("sight_r", 0.045)) | (np.linalg.norm(U - f, axis=1) < 0.03)
+    return np.where(sights, 2, np.where(zone, 1, 0))
+
+def tier_counts(ob, cls):
+    me = ob.data; me.calc_loop_triangles(); nt = len(me.loop_triangles)
+    tv = np.empty(nt * 3, dtype=np.int64); me.loop_triangles.foreach_get('vertices', tv)
+    tc = cls[tv.reshape(-1, 3)].max(1)
+    return [int((tc == t).sum()) for t in range(3)]
+
+def tier_decimate(ob, key, sp):
+    budgets = sp["tiers"]
+    print(f"  [{key}] tiers before: {tier_counts(ob, zone_classes(ob, key, sp))} -> budgets {list(budgets)}", flush=True)
+    for t in (0, 1, 2):
+        cls = zone_classes(ob, key, sp); cnt = tier_counts(ob, cls); total = sum(cnt)
+        if cnt[t] <= budgets[t] * 1.05: continue
+        vg = ob.vertex_groups.get("tier") or ob.vertex_groups.new(name="tier")
+        ws = (cls == t).astype(np.float32)
+        for w in (0.0, 1.0):
+            vg.add([int(i) for i in np.nonzero(ws == w)[0]], w, 'REPLACE')
+        dm = ob.modifiers.new('dec', 'DECIMATE'); dm.use_collapse_triangulate = True
+        dm.vertex_group = "tier"; dm.vertex_group_factor = 1000.0
+        dm.ratio = (total - (cnt[t] - budgets[t])) / float(total)
+        bpy.ops.object.modifier_apply(modifier=dm.name)
+        ob.vertex_groups.remove(ob.vertex_groups["tier"])
+        print(f"  [{key}] tier {t}: {cnt} -> {tier_counts(ob, zone_classes(ob, key, sp))}", flush=True)
+    tm = ob.modifiers.new('tri', 'TRIANGULATE'); bpy.ops.object.modifier_apply(modifier=tm.name)
+
 
 for sp in SPECS:
     key = sp["key"]
+    if ONLY and key not in ONLY:
+        continue
     src_path = os.path.join(SRC_DIR, sp["src"])
     print(f"\n[gpmg] === Processing {key} ({sp['src']}) ===", flush=True)
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -300,6 +361,9 @@ for sp in SPECS:
 
     # 2. Protect the First-Person Hero Zone (rear sights, feed cover, upper receiver — 10 cm from player's eye!)
     #    via a Vertex Group before Decimate so distant/lower faces absorb simplification while rear sights stay razor-smooth!
+    if sp.get("tiers") and tris0 > sp["target_tris"] * 1.08:
+        tier_decimate(ob, key, sp)
+        tris0 = 0   # (done: skip the single decimate below)
     if tris0 > sp["target_tris"] * 1.08:
         xs_raw = [v.co.x for v in ob.data.vertices]
         x_lo, x_hi = min(xs_raw), max(xs_raw)
@@ -335,8 +399,11 @@ for sp in SPECS:
     # while keeping sharp >= 62° machined corners 100% locked!
     cos_curve = math.cos(math.radians(58.0))
     smooth_verts = []
+    keep = zone_classes(ob, key, sp) if sp.get("tiers") else None   # (the sight tiers stay as decimated)
     for v in bm.verts:
         if v.is_boundary or len(v.link_faces) < 3:
+            continue
+        if keep is not None and keep[v.index] > 0:
             continue
         fn0 = v.link_faces[0].normal
         if all(fn0.dot(f2.normal) >= cos_curve for f2 in v.link_faces[1:]):
@@ -544,6 +611,7 @@ for sp in SPECS:
     with open(os.path.join(OUT_DIR, f"{key}.json"), 'w') as jf:
         json.dump(info, jf, indent=2)
     manifest["weapons"].append(info)
+    manifest["weapons"].sort(key=lambda w: [x["key"] for x in SPECS].index(w["key"]))
 
     print(f"[gpmg] EXPORTED {key}: len={L:.3f}m z=[{z_min:.3f}..{z_max:.3f}] railY={rail_top_y:.3f} gripL=({gripL_y:.3f},{gripL_z:.3f}) tris={counts}", flush=True)
 
@@ -560,5 +628,5 @@ with open(os.path.join(OUT_DIR, "gpmg_manifest.json"), 'w') as mf:
 import sys as _sys, glob as _glob
 _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fix_bin_winding
-fix_bin_winding.run(sorted(_glob.glob(os.path.join(OUT_DIR, "*.bin"))), True)
+fix_bin_winding.run(sorted(b for b in _glob.glob(os.path.join(OUT_DIR, "*.bin")) if not ONLY or os.path.basename(b)[:-4] in ONLY), True)
 print("[gpmg] ALL 5 GPMGs BUILT SUCCESSFULLY!", flush=True)

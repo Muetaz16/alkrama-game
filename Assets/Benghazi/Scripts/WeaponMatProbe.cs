@@ -136,13 +136,13 @@ public class WeaponMatProbe : MonoBehaviour
         L($"{SystemInfo.graphicsDeviceName} {Screen.width}x{Screen.height}; sun {(sun ? sun.intensity : 0):F2} at {Vector3.Angle(toSun, Vector3.up):F0} deg from overhead; time of day {TimeOfDay.Name}");
 
         var list = new List<(string name, System.Func<Transform, Transform> build)>();
-        string[] rifles = { "ak47", "ak74", "ak12", "ak103b", "ak103g" }, optics = { "iron", "holo", "reddot", "4x" };
+        string[] rifles = { "ak47", "ak74", "ak12", "ak103b", "ak103g", "m4a1", "hk416", "hk417", "scarh", "hk437", "famas", "g36k" }, optics = { "iron", "holo", "reddot", "4x" };
         for (int rk = 0; rk < GunFactory.RifleCount; rk++)
         {
             int r = rk; if (!GunFactory.RifleInstalled(r)) continue;
             list.Add(($"{rifles[r]}", p => GunFactory.AK(p, true, r)));
             for (int o = 1; o < 4; o++) { int oo = o; list.Add(($"{rifles[r]}_{optics[oo]}_kit", p => { var t = GunFactory.AK(p, true, r); GunFactory.RifleSetOptic(t, oo); GunFactory.RifleSetKit(t, oo == 1, oo == 2 ? 1 : oo == 3 ? 2 : 0); return t; })); }
-            if (GunFactory.ArsenalRifle(r)) for (int s = 1; s < GunFactory.AkStockCount; s++) { int ss = s; list.Add(($"{rifles[r]}_stock_{GunFactory.AkStockKeys[ss]}", p => { var t = GunFactory.AK(p, true, r); GunFactory.AkSetStock(t, ss); return t; })); }
+            if (GunFactory.RifleTakesStocks(r)) for (int s = 1; s < GunFactory.AkStockCount; s++) { int ss = s; list.Add(($"{rifles[r]}_stock_{GunFactory.AkStockKeys[ss]}", p => { var t = GunFactory.AK(p, true, r); GunFactory.AkSetStock(t, ss); return t; })); }
         }
         for (int mk = 0; mk < GunFactory.MgCount; mk++)
         {
@@ -183,6 +183,19 @@ public class WeaponMatProbe : MonoBehaviour
                     {
                         Vector3 mid = holder.TransformPoint(new Vector3(0, 0.05f, 0.12f)); float dm = 0.20f / Mathf.Tan(half);
                         yield return Frame(mid + holder.right * dm + Vector3.up * dm * 0.12f, mid, fov, $"{name}_{side}_macro.png");
+                        // (-wmvariants, defect 247: where a glint comes from - the same picture with the normal maps off, then
+                        //  with no smoothness: what goes with the first is in the maps, with the second only in the geometry)
+                        if (side == "sun" && System.Environment.CommandLine.Contains("-wmvariants"))
+                        {
+                            var mats = holder.GetComponentsInChildren<MeshRenderer>(false).SelectMany(r => r.sharedMaterials).Where(m => m).Distinct().ToList();
+                            var bumps = mats.Select(m => m.HasProperty("_BumpScale") ? m.GetFloat("_BumpScale") : 1f).ToList();
+                            var smooths = mats.Select(m => m.HasProperty("_Smoothness") ? m.GetFloat("_Smoothness") : 0.5f).ToList();
+                            foreach (var m in mats) { m.DisableKeyword("_NORMALMAP"); if (m.HasProperty("_BumpScale")) m.SetFloat("_BumpScale", 0f); }
+                            yield return Frame(mid + holder.right * dm + Vector3.up * dm * 0.12f, mid, fov, $"{name}_{side}_macro_nonormal.png");
+                            for (int i = 0; i < mats.Count; i++) { if (mats[i].GetTexture("_BumpMap")) mats[i].EnableKeyword("_NORMALMAP"); if (mats[i].HasProperty("_BumpScale")) mats[i].SetFloat("_BumpScale", bumps[i]); if (mats[i].HasProperty("_Smoothness")) mats[i].SetFloat("_Smoothness", 0f); }
+                            yield return Frame(mid + holder.right * dm + Vector3.up * dm * 0.12f, mid, fov, $"{name}_{side}_macro_nosmooth.png");
+                            for (int i = 0; i < mats.Count; i++) if (mats[i].HasProperty("_Smoothness")) mats[i].SetFloat("_Smoothness", smooths[i]);
+                        }
                     }
                 }
                 holding = false; ThirdPersonCamera.Hold = false;

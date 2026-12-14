@@ -108,6 +108,23 @@ public static class MenuAudio
         PlayOne(cOptic, 0.40f, 0.96f, 1.05f);
     }
 
+    /// <summary>A part seated on the gun in the gunsmith: a latch's snap under the glass detent, a little higher.</summary>
+    public static void Attach()
+    {
+        if (Silent) return;
+        Ensure();
+        PlayOne(cWeapon, 0.34f, 1.10f, 1.18f);
+        PlayOne(cOptic, 0.22f, 0.84f, 0.90f);
+    }
+
+    /// <summary>The armoury ring turned one place: a short dry detent, quieter than a click.</summary>
+    public static void RingTick()
+    {
+        if (Silent) return;
+        Ensure();
+        PlayOne(cClick, 0.22f, 1.18f, 1.28f);
+    }
+
     /// <summary>Multi-stage mechanical ordnance slide & latch for exploding/assembling weapons.</summary>
     public static void Disassemble()
     {

@@ -26,7 +26,9 @@ public static partial class GunFactory
     // where each rifle's rail goes: its top (the lugs' top), its middle along the gun, its length
     // (the arsenal: the AK-12 carries its own rail on its top cover - the optic stands on that, ahead of its rear sight,
     //  and no mount is made (len 0); the AK-74 and the AK-103 take the side mount, its bridge 4 mm over each one's own cover)
-    static (float top, float zc, float len) RailFor(int rk) => ArsenalRifle(rk) ? (rk == RifleAk12 ? (AkInfo(rk).coverTopY + 0.0008f, 0.150f, 0f) : (AkInfo(rk).coverTopY + 0.018f, 0.075f, 0.11f))
+    // (the NATO rifles: each optic on the rifle's own top rail, as measured by the build - no mount made)
+    static (float top, float zc, float len) RailFor(int rk) => NatoRifle(rk) ? (AkInfo(rk).railTopY + 0.0008f, AkInfo(rk).railZ, 0f)
+        : ArsenalRifle(rk) ? (rk == RifleAk12 ? (AkInfo(rk).coverTopY + 0.0008f, 0.150f, 0f) : (AkInfo(rk).coverTopY + 0.018f, 0.075f, 0.11f))
         : rk == RifleFal ? (0.112f, 0.13f, 0.16f) : rk == RifleG36 ? (0.160f, 0.13f, 0.17f) : (0.112f, 0.075f, 0.11f);      // (Round 4, 10 Dec 2026: the AK's rail 120 -> 112 mm, its bridge 4 mm over the dust cover's top at 94, not 9: a low side mount)
 
     /// <summary>The mount and the three optics on a rifle (all off); RifleSetOptic puts one on.</summary>
@@ -86,7 +88,7 @@ public static partial class GunFactory
         for (int i = 1; i < RifleOpticCount; i++) { var oi = Find(o, "Optic" + i); if (oi) oi.gameObject.SetActive(i == k); }
         var m = Find(rifle, "rifle mount"); if (m) m.gameObject.SetActive(k > 0);
         // what the rail replaces: the FAL's carrying handle, the G36's sights on its handle
-        foreach (var nm in new[] { "carry grip", "carry mount", "g36 sights" }) { var t = Find(rifle, nm); if (t) t.gameObject.SetActive(k == 0); }
+        foreach (var nm in new[] { "carry grip", "carry mount", "g36 sights", "cad rear sight" }) { var t = Find(rifle, nm); if (t) t.gameObject.SetActive(k == 0); }
         return k == 0 ? Find(rifle, "Sight") : Find(o, "Sight" + k);
     }
 

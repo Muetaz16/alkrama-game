@@ -52,10 +52,10 @@ RIFLES = [
     dict(key="ak12", src="AK 12 Stock.glb", name="AK-12", length=0.880, tris=38400, trig=1022, rb=200,
          mag_r=(916, 200, 898, 300), mag_f=(811, 200, 722, 460), stock=1148, grip=1190, handle=(860, 950, -0.004, 0.030),
          rear=(990, 1105), hg=(435, 728)),
-    dict(key="ak103b", src="Balcak AK103.glb", name="AK-103", length=0.943, tris=38600, trig=1050, rb=199,
+    dict(key="ak103b", src="Balcak AK103.glb", name="AK-103", length=0.943, tris=52000, tiers=(22000, 22000, 8000), trig=1050, rb=199,
          mag_r=(961, 199, 951, 300), mag_f=(838, 199, 660, 540), stock=1176, grip=1199, handle=(905, 990, -0.004, 0.030),
          rear=(695, 815), hg=(518, 772)),
-    dict(key="ak103g", src="Green AK103.glb", name="AK-103", length=0.943, tris=38600, trig=1050, rb=199,
+    dict(key="ak103g", src="Green AK103.glb", name="AK-103", length=0.943, tris=52000, tiers=(22000, 22000, 8000), trig=1050, rb=199,
          mag_r=(961, 199, 951, 300), mag_f=(838, 199, 660, 540), stock=1176, grip=1199, handle=(905, 990, -0.004, 0.030),
          rear=(695, 815), hg=(518, 772)),
 ]
@@ -187,11 +187,12 @@ def decimate(ob, target, protect=None):
     tm = ob.modifiers.new('tri', 'TRIANGULATE'); bpy.ops.object.modifier_apply(modifier=tm.name)
     return t0
 
-def taubin(bm):
+def taubin(bm, keep=None):
     """Six volume-keeping passes on the smooth, curved vertices (all faces round one within 58 degrees)."""
     cos_curve = math.cos(math.radians(58.0)); smooth = []
     for v in bm.verts:
         if v.is_boundary or len(v.link_faces) < 3: continue
+        if keep is not None and keep[v.index]: continue
         n0 = v.link_faces[0].normal
         if all(n0.dot(f.normal) >= cos_curve for f in v.link_faces[1:]): smooth.append(v)
     for lam in (0.36, -0.34, 0.32, -0.30, 0.26, -0.24):
@@ -400,12 +401,29 @@ def build_rifle(sp):
     print(f"  [{key}] source: {raw_tris} tris, {fr.size.x:.3f} x {fr.size.y:.3f} x {fr.size.z:.3f} units, picture 1600 x {fr.H}", flush=True)
     if raw_tris < 18000: soft_subsurf(ob, key, sp.get("crease", 0.35), sp.get("crease_deg", 68.0))
     # the first-person zone (rear sight, receiver top, 10 cm from the eye) gives up the fewest triangles
-    decimate(ob, sp["tris"], lambda c: 0.40 <= (c.x - fr.mn.x) / fr.size.x <= 0.80 and c.z > fr.ctr.z)
+    if sp.get("tiers"):                     # (14 Dec 2026) budgets per zone, the sights and the top kept: tier_decimate.py
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import tier_decimate as TD
+        meta0 = json.load(open(os.path.join(OUT_DIR, key + ".json")))
+        rs0 = meta0.get("sight") or meta0.get("rearSight");   # (the eye's anchor: rearSight is re-measured each build)
+        fs0 = meta0["frontSight"]; kx0 = meta0.get("lateralScale", 1.0)
+        sc0 = sp["length"] / fr.size.x; xt0 = fr.x(sp["trig"])
+        def classes(o):
+            co = TD.coords(o)
+            m = (co[:, 0] >= fr.mn.x + fr.size.x * 0.005) & (co[:, 0] <= fr.mn.x + fr.size.x * 0.05)
+            b0 = (co[m, 2].min() + co[m, 2].max()) * 0.5
+            U = np.stack([(co[:, 1] - fr.ctr.y) * sc0 * kx0, (co[:, 2] - b0) * sc0 + BORE_Y, (xt0 - co[:, 0]) * sc0 + TRIGGER_Z], 1)
+            c = TD.unity_classes(U, rs0, fs0)
+            return c
+        TD.run(ob, key, classes, sp["tiers"])
+        keep = (classes(ob) == 1) | (classes(ob) == 2)
+    else:
+        keep = None
+        decimate(ob, sp["tris"], lambda c: 0.40 <= (c.x - fr.mn.x) / fr.size.x <= 0.80 and c.z > fr.ctr.z)
 
     bm = bmesh.new(); bm.from_mesh(ob.data)
     bm.verts.ensure_lookup_table(); bm.faces.ensure_lookup_table()
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces); bm.normal_update()
-    taubin(bm)
+    taubin(bm, keep)
 
     # ---- where it goes in the game's weapon space
     sc = sp["length"] / fr.size.x
@@ -693,5 +711,8 @@ import sys as _sys, glob as _glob
 _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fix_bin_winding
 fix_bin_winding.run(sorted(_glob.glob(os.path.join(OUT_DIR, "*.bin"))), True)
+# the coarse sources' sights cut off: GunCadSights.cs makes machined ones on the same anchors (cad_sight_cut.py, 14 Dec 2026)
+import cad_sight_cut
+cad_sight_cut.run(list(cad_sight_cut.CUTS))
 if os.environ.get("NO_PICTURES", "0") != "1": pictures(manifest)
 print("[ak] done", flush=True)

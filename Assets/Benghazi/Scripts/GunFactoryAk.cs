@@ -9,6 +9,17 @@ using UnityEngine;
 //   4 = ak103g  AK-103 green   7.62x39, 0.943 m, olive furniture
 // (0 = the AK-47, Resources/Guns/ak_stein, is not made here and is not touched.)
 //
+// ---------- and the NATO rifles (13 Dec 2026), each with its own stock only ----------
+//   5 = m4a1   M4A1        5.56x45  0.838 m  30 rounds    9 = hk437  HK437       .300 BLK 0.820 m  30 rounds, short (CQB)
+//   6 = hk416  HK416       5.56x45  0.900 m  30 rounds   10 = famas  FAMAS       5.56x45  0.757 m  25 rounds, bullpup
+//   7 = hk417  HK417       7.62x51  0.985 m  20 rounds   11 = g36k   G36K        5.56x45  0.860 m  30 rounds
+//   8 = scarh  SCAR-H      7.62x51  0.997 m  20 rounds
+// Made the same way (Tools/blender/build_nato_rifles.py, Tools/weather_nato_rifles.py, Assets/Editor/NatoRiflesBuilder.cs)
+// into Resources/Weapons/NATO: the same parts and the same measured points (<key>.json), the bore 61 mm up and the
+// trigger at z 0.062. The charging handle is the part "bolt" where it could be cut clear of the body (the T-handle at
+// the back of an AR's upper, the SCAR's on its left, the FAMAS's lever under its carrying handle); the HK437's and the
+// G36K's stay on the body. Each optic stands on the rifle's own top rail (railTopY, railZ in its .json).
+//
 // Each is built from parts cut out of one generated model (Tools/blender/build_ak_arsenal.py, then
 // Tools/weather_ak_arsenal.py and Assets/Editor/AkArsenalBuilder.cs): the body, the magazine ("Magazine": it comes
 // out in the reload), the stub of the charging handle on the bolt carrier ("Bolt": it is racked) and the stock it came
@@ -25,7 +36,15 @@ using UnityEngine;
 public static partial class GunFactory
 {
     public const int AkStockCount = 5;
-    public static readonly string[] AkKeys = { null, "ak74", "ak12", "ak103b", "ak103g" };
+    public static readonly string[] AkKeys = { null, "ak74", "ak12", "ak103b", "ak103g", "m4a1", "hk416", "hk417", "scarh", "hk437", "famas", "g36k" };
+    /// <summary>Where a rifle's built files are: the AKs' folder or the NATO rifles'.</summary>
+    public static string RifleDir(int rk) => rk >= RifleNato0 ? "Weapons/NATO/" : "Weapons/AK/";
+    /// <summary>A rifle's key in file and picture names: "ak47", "ak74" ... "g36k".</summary>
+    public static string RifleKey(int rk) => rk <= 0 || rk >= AkKeys.Length ? "ak47" : AkKeys[rk];
+    /// <summary>One of the NATO rifles (5-11).</summary>
+    public static bool NatoRifle(int rk) => rk >= RifleNato0 && rk < AkKeys.Length;
+    /// <summary>A rifle that takes the four stocks (the AK arsenal's four): the NATO rifles keep their own.</summary>
+    public static bool RifleTakesStocks(int rk) => rk >= RifleAk74 && rk <= RifleAk103G;
     public static readonly string[] AkStockKeys = { null, "ak12_evo", "tactical", "wire_fold", "triangle_fold" };
 
     [Serializable]
@@ -34,6 +53,7 @@ public static partial class GunFactory
         public string key, name;
         public float length = 0.943f, zMin = -0.25f, zMax = 0.69f, boreY = 0.061f, halfWidth = 0.0165f, coverTopY = 0.102f, receiverBottomY = 0.030f, buttZ = -0.25f;
         public float handguardBottomY = 0.032f, handguardTopY = 0.107f, handguardHalf = 0.019f, gripBottomY = -0.085f, stockMountHeight = 0.05f, boltOut = 0.005f;
+        public float railTopY, railZ;                                       // (the NATO rifles: the top rail's lugs and the optic's middle on it)
         public bool aperture;
         public float[] muzzle, eject, sight, frontSight, frontTipModel, frontPost, stockMount, magPivot, magRear, magFront, magBottom, boltPos, gripL, grip, handguardZ, handguardAt;
 
@@ -68,7 +88,7 @@ public static partial class GunFactory
         public float[] min, max;
     }
 
-    static readonly AkMeta[] akMeta = new AkMeta[5];
+    static readonly AkMeta[] akMeta = new AkMeta[12];
     static readonly AkStockMeta[] akStockMeta = new AkStockMeta[AkStockCount];
 
     /// <summary>One of the arsenal's rifles (1-4): built here, off its own model.</summary>
@@ -78,7 +98,7 @@ public static partial class GunFactory
     {
         rk = Mathf.Clamp(rk, 1, AkKeys.Length - 1);
         if (akMeta[rk] != null) return akMeta[rk];
-        AkMeta m = null; var ta = Resources.Load<TextAsset>("Weapons/AK/" + AkKeys[rk]);
+        AkMeta m = null; var ta = Resources.Load<TextAsset>(RifleDir(rk) + AkKeys[rk]);
         if (ta && !string.IsNullOrEmpty(ta.text)) { try { m = JsonUtility.FromJson<AkMeta>(ta.text); } catch (Exception e) { Debug.LogWarning($"[ak] {AkKeys[rk]}.json: {e.Message}"); } }
         return akMeta[rk] = m ?? new AkMeta { key = AkKeys[rk] };
     }
@@ -93,7 +113,7 @@ public static partial class GunFactory
     }
 
     /// <summary>The stock on the player's rifle: his choice on a rifle of the arsenal, the rifle's own otherwise.</summary>
-    public static int RifleStockOn => ArsenalRifle(Rifle) ? Mathf.Clamp(HeroRoster.RifleStock, 0, AkStockCount - 1) : 0;
+    public static int RifleStockOn => RifleTakesStocks(Rifle) ? Mathf.Clamp(HeroRoster.RifleStock, 0, AkStockCount - 1) : 0;
     /// <summary>The player's rifle sights through an aperture (the AK-12): the eye goes to the middle of the ring.</summary>
     public static bool RifleAperture => ArsenalRifle(Rifle) && AkInfo(Rifle).aperture;
 
@@ -101,21 +121,22 @@ public static partial class GunFactory
     // painted material by ("GpmgMat_<key>": the pattern is laid over its base texture). The name is given here and not
     // read off the asset: an asset takes its file's name when first made.
     static readonly Dictionary<string, Material> akMats = new Dictionary<string, Material>();
-    static Material AkMat(string key)
+    static Material AkMat(string key, string dir = "Weapons/AK/")
     {
         if (akMats.TryGetValue(key, out var m) && m) return m;
-        var src = Resources.Load<Material>($"Weapons/AK/{key}_mat"); if (!src) return null;
+        var src = Resources.Load<Material>($"{dir}{key}_mat"); if (!src) return null;
         m = new Material(src) { name = "GpmgMat_" + key };
         akMats[key] = m; return m;
     }
 
     /// <summary>The player's rifle by its short name (the loadout's summary line).</summary>
-    public static string RifleShortName => Rifle == RifleAk74 ? "AK-74" : Rifle == RifleAk12 ? "AK-12" : Rifle >= RifleAk103B ? "AK-103" : "AK-47";
+    public static string RifleShortName => NatoRifle(Rifle) ? rifleName[Rifle] : Rifle == RifleAk74 ? "AK-74" : Rifle == RifleAk12 ? "AK-12" : Rifle >= RifleAk103B ? "AK-103" : "AK-47";
     public static string StockNameAr(int k) => k == 1 ? "أخمص EVO" : k == 2 ? "أخمص تكتيكي" : k == 3 ? "أخمص سلكي مطوي" : k == 4 ? "أخمص مثلث مطوي" : "";
     public static string StockNameEn(int k) => k == 1 ? "EVO stock" : k == 2 ? "tactical stock" : k == 3 ? "wire folding stock" : k == 4 ? "triangle folding stock" : "";
 
-    /// <summary>The player's rifle fires the small 5.45 round (the AK-74, the AK-12): its report is the AK-74's.</summary>
-    public static bool Rifle545 => Rifle == RifleAk74 || Rifle == RifleAk12;
+    /// <summary>The player's rifle fires a small round - the 5.45 (the AK-74, the AK-12) or the 5.56 (the M4A1, the HK416,
+    /// the FAMAS, the G36K): its report is the AK-74's sharper crack. (The 7.62s and the .300 BLK keep the AK's.)</summary>
+    public static bool Rifle545 => Rifle == RifleAk74 || Rifle == RifleAk12 || Rifle == RifleM4a1 || Rifle == RifleHk416 || Rifle == RifleFamas || Rifle == RifleG36k;
 
     /// <summary>What a rifle and six loaded magazines weigh (kg): the AK-47 as it always was (3.5 + 3); the arsenal's
     /// by their makers' figures - AK-74 3.3, AK-12 3.5, AK-103 3.4, six 5.45 magazines 2.6 and six 7.62 ones 3.0 -
@@ -123,6 +144,18 @@ public static partial class GunFactory
     public static float RifleKitKg(int rk, int stock)
     {
         if (!ArsenalRifle(rk)) return 3.5f + 3f;
+        // the NATO rifles, empty, by their makers' figures, and six loaded magazines of each one's own: 5.56 x 30 0.49 kg,
+        // 7.62x51 x 20 0.70, .300 BLK x 30 0.55, the FAMAS's 25 0.42, the G36's translucent 30 0.46
+        switch (rk)
+        {
+            case RifleM4a1: return 3.0f + 6 * 0.49f;
+            case RifleHk416: return 3.5f + 6 * 0.49f;
+            case RifleHk417: return 4.4f + 6 * 0.70f;
+            case RifleScarH: return 3.6f + 6 * 0.70f;
+            case RifleHk437: return 3.1f + 6 * 0.55f;
+            case RifleFamas: return 3.6f + 6 * 0.42f;
+            case RifleG36k: return 3.3f + 6 * 0.46f;
+        }
         float kg = rk == RifleAk74 ? 3.3f + 2.6f : rk == RifleAk12 ? 3.5f + 2.6f : 3.4f + 3.0f;
         return kg + (stock == 1 ? 0.05f : stock == 2 ? 0.10f : stock == 3 ? -0.25f : stock == 4 ? -0.10f : 0f);
     }
@@ -142,24 +175,32 @@ public static partial class GunFactory
     {
         if (rk <= 0 || rk >= AkKeys.Length) return null;
         InitPkm();
-        string key = AkKeys[rk]; var meta = AkInfo(rk);
-        var body = Resources.Load<Mesh>($"Weapons/AK/{key}_body"); if (!body) return null;
-        var mat = AkMat(key);
+        string key = AkKeys[rk]; var meta = AkInfo(rk); string dir = RifleDir(rk); bool nato = NatoRifle(rk);
+        var body = Resources.Load<Mesh>($"{dir}{key}_body"); if (!body) return null;
+        var mat = AkMat(key, dir);
         var g = Node(parent, rifleName[rk], Vector3.zero);
         AddAkMesh(g, key + " body", body, mat);
 
         var mag = Node(g, "Magazine", meta.MagPivotV);
-        AddAkMesh(mag, key + " magazine", Resources.Load<Mesh>($"Weapons/AK/{key}_mag"), mat);
+        AddAkMesh(mag, key + " magazine", Resources.Load<Mesh>($"{dir}{key}_mag"), mat);
 
         // the bolt carrier's handle: the model's own is a stub 4-7 mm out of the receiver's wall - the knob the hand
         // hooks stands on it (24 mm out, tipped a little up, as the real one)
         var bolt = Node(g, "Bolt", meta.BoltPosV);
-        AddAkMesh(bolt, key + " bolt", Resources.Load<Mesh>($"Weapons/AK/{key}_bolt"), mat);
-        Emit(bolt, "ak handle", pkSteel, s =>
+        AddAkMesh(bolt, key + " bolt", Resources.Load<Mesh>($"{dir}{key}_bolt"), mat);
+        // (a NATO rifle's handle is its own part, cut off its model, or stays on the body: no knob is added)
+        if (!nato) Emit(bolt, "ak handle", pkSteel, s =>
         {
             s.Cyl(V3(-0.013f, -0.0008f, 0), V3(0.006f, 0.0010f, 0), 0.0040f, 0.0006f, 12);
             s.Cyl(V3(0.004f, 0.0008f, 0), V3(0.012f, 0.0018f, 0), 0.0054f, 0.0012f, 12);
         }, new Vector3(meta.halfWidth + 0.014f, 0, 0)).name = "handle";
+        if (nato)
+        {
+            // the hand's mark on a NATO rifle's handle: the middle of the part cut off its model (or, where the handle stays
+            // on the body - the HK437, the G36K - the bolt's own point, which the build put on it)
+            var hm = Resources.Load<Mesh>($"{dir}{key}_bolt");
+            Node(bolt, "handle", hm && hm.vertexCount > 0 ? hm.bounds.center : Vector3.zero);
+        }
 
         var sm = Node(g, "StockMount", meta.StockMountV);
         Node(sm, "AkKind", new Vector3(rk, 0, 0));
@@ -169,7 +210,8 @@ public static partial class GunFactory
         // model's, its tip level with the notch's shoulders (the middle of the AK-12's aperture): the line of sight
         // level with the bore, as on the real rifle
         var fp = meta.frontPost;
-        if (fp != null && fp.Length >= 3 && fp[2] - fp[1] > 0.0034f)
+        if (HasCadSights(key)) MakeCadSights(g, key, meta, nato);      // (the five coarse ones: machined sights, GunCadSights.cs)
+        else if (fp != null && fp.Length >= 3 && fp[2] - fp[1] > 0.0034f)
             Emit(g, key + " front post", pkOptic, s => s.Box(V3(0, (fp[1] + fp[2]) * 0.5f, fp[0]), V3(0.0018f, fp[2] - fp[1], 0.0022f), 0.0003f));
 
         Node(g, "Sight", meta.SightV);
@@ -200,7 +242,7 @@ public static partial class GunFactory
     {
         var sm = rifle ? Find(rifle, "StockMount") : null; var kind = sm ? Find(sm, "AkKind") : null; if (!kind) return;
         int rk = Mathf.RoundToInt(kind.localPosition.x); if (!ArsenalRifle(rk)) return;
-        stock = Mathf.Clamp(stock, 0, AkStockCount - 1);
+        stock = RifleTakesStocks(rk) ? Mathf.Clamp(stock, 0, AkStockCount - 1) : 0;
         if (stock > 0 && !Resources.Load<Mesh>($"Weapons/AK/stock_{AkStockKeys[stock]}_stock")) stock = 0;
         string want = "Stock" + stock;
         for (int i = sm.childCount - 1; i >= 0; i--)
@@ -213,7 +255,7 @@ public static partial class GunFactory
         if (stock == 0)
         {
             var s0 = Node(sm, want, Vector3.zero);
-            AddAkMesh(s0, key + " stock", Resources.Load<Mesh>($"Weapons/AK/{key}_stock_factory"), AkMat(key));
+            AddAkMesh(s0, key + " stock", Resources.Load<Mesh>($"{RifleDir(rk)}{key}_stock_factory"), AkMat(key, RifleDir(rk)));
             return;
         }
         var (at, wide) = AkStockFit(rk, stock);

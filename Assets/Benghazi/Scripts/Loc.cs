@@ -50,9 +50,22 @@ public static class Loc
         };
     }
 
+    /// <summary>A NATO rifle's name in the HUD (13 Dec 2026): the HK417 and the SCAR-H as battle rifles, the HK437 as a carbine.</summary>
+    public static string NatoRifleName(int rk) => rk switch
+    {
+        GunFactory.RifleM4a1 => T("بندقية M4A1", "M4A1 CARBINE"),
+        GunFactory.RifleHk416 => T("بندقية HK416", "HK416 ASSAULT RIFLE"),
+        GunFactory.RifleHk417 => T("بندقية HK417", "HK417 BATTLE RIFLE"),
+        GunFactory.RifleScarH => T("بندقية SCAR-H", "SCAR-H BATTLE RIFLE"),
+        GunFactory.RifleHk437 => T("بندقية HK437", "HK437 CARBINE"),
+        GunFactory.RifleFamas => T("بندقية FAMAS", "FAMAS ASSAULT RIFLE"),
+        GunFactory.RifleG36k => T("بندقية G36K", "G36K CARBINE"),
+        _ => T("بندقية", "RIFLE")
+    };
+
     public static string WeaponName(int index, string fallback) => index switch
     {
-        0 => GunFactory.Rifle == GunFactory.RifleAk74 ? T("بندقية AK-74", "AK-74 ASSAULT RIFLE") : GunFactory.Rifle == GunFactory.RifleAk12 ? T("بندقية AK-12", "AK-12 ASSAULT RIFLE") : GunFactory.Rifle >= GunFactory.RifleAk103B ? T("بندقية AK-103", "AK-103 ASSAULT RIFLE") : T("بندقية AK-47", "AK-47 ASSAULT RIFLE"),
+        0 => GunFactory.NatoRifle(GunFactory.Rifle) ? NatoRifleName(GunFactory.Rifle) : GunFactory.Rifle == GunFactory.RifleAk74 ? T("بندقية AK-74", "AK-74 ASSAULT RIFLE") : GunFactory.Rifle == GunFactory.RifleAk12 ? T("بندقية AK-12", "AK-12 ASSAULT RIFLE") : GunFactory.Rifle >= GunFactory.RifleAk103B ? T("بندقية AK-103", "AK-103 ASSAULT RIFLE") : T("بندقية AK-47", "AK-47 ASSAULT RIFLE"),
         1 => HeroRoster.SvdSuppressed ? T("قناصة دراغونوف SVD · بكاتم صوت", "SVD DRAGUNOV · SUPPRESSED") : T("قناصة دراغونوف SVD", "SVD DRAGUNOV SNIPER RIFLE"),
         2 => T("سكين قتالي", "COMBAT KNIFE"),
         3 => MgName(HeroRoster.MachineGun, HeroRoster.PkmOptic),

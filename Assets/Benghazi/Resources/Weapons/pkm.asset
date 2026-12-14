@@ -21,7 +21,7 @@ MonoBehaviour:
   camo: 1
   fullCoat: 1
   optics: 1
-  muzzle: 0
+  muzzle: 1
   side: 0
   stocks: 0
   weightKg: 23.1

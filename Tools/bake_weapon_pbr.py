@@ -39,14 +39,20 @@ import weather_ak_arsenal as akw
 ROOT = os.path.dirname(HERE)
 MG_DIR = os.path.join(ROOT, "Assets", "Benghazi", "Resources", "Weapons", "MG"); MG_BAK = r"D:\Alkarama\mg_source\tex_backup"
 AK_DIR = os.path.join(ROOT, "Assets", "Benghazi", "Resources", "Weapons", "AK"); AK_BAK = akw.BAK_DIR
+NATO_DIR = os.path.join(ROOT, "Assets", "Benghazi", "Resources", "Weapons", "NATO"); NATO_BAK = r"D:\Alkarama\nato_source\tex_backup"; NATO_ZONES = r"D:\Alkarama\nato_source\zones"
 TEX = 2048
 MG_KEYS = ["pkm", "m249", "hk_mg5", "m240b", "pkp"]
 AK_KEYS = ["ak74", "ak12", "ak103b", "ak103g", "stock_ak12_evo", "stock_tactical", "stock_wire_fold", "stock_triangle_fold"]
+NATO_KEYS = ["m4a1", "hk416", "hk417", "scarh", "hk437", "famas", "g36k"]
 # what each set's furniture is made of, and its steel's own cast
 KIND = {
     "pkm": dict(wood=True, olive=True), "m249": dict(olive=True, tan=True), "hk_mg5": dict(olive=True, tan=True), "m240b": dict(), "pkp": dict(),
     "ak74": dict(wood=True), "ak12": dict(rail=True), "ak103b": dict(), "ak103g": dict(paint=True),
     "stock_ak12_evo": dict(pad=True), "stock_tactical": dict(alloy=True, pad=True), "stock_wire_fold": dict(), "stock_triangle_fold": dict(),
+    # the NATO rifles: an anodised aluminium receiver and rail (ar), or a polymer body (the G36K's, the FAMAS's); tan
+    # Cerakote/FDE where the source is tan (a coating: no metal); every one with its rubber butt pad
+    "m4a1": dict(nato=True, ar=True, tan=True), "hk416": dict(nato=True, ar=True, tan=True), "hk417": dict(nato=True, ar=True, tan=True),
+    "scarh": dict(nato=True, ar=True, tan=True), "hk437": dict(nato=True, ar=True), "famas": dict(nato=True, polybody=True), "g36k": dict(nato=True, polybody=True),
 }
 
 def read_bin(path):
@@ -122,7 +128,8 @@ def sources(key, folder, bak):
     return paths, baks, stamps
 
 def bake(key, idx):
-    mg = key in MG_KEYS; folder, bak = (MG_DIR, MG_BAK) if mg else (AK_DIR, AK_BAK); kind = KIND[key]
+    mg = key in MG_KEYS; nato = key in NATO_KEYS; kind = KIND[key]
+    folder, bak = (MG_DIR, MG_BAK) if mg else (NATO_DIR, NATO_BAK) if nato else (AK_DIR, AK_BAK)
     if not os.path.exists(os.path.join(folder, key + "_base.png")): print(f"[{key}] no textures - skipped"); return
     paths, baks, stamps = sources(key, folder, bak)
     trial = os.environ.get("BAKE_OUT")          # a trial run: the sheets written there, the game's left as they are
@@ -134,9 +141,14 @@ def bake(key, idx):
     norm = np.asarray(Image.open(baks["normal"]).convert("RGB").resize((w, h), Image.Resampling.LANCZOS), dtype=np.float32) / 255.0
     ms = np.asarray(Image.open(baks["ms"]).convert("RGBA").resize((w, h), Image.Resampling.BILINEAR), dtype=np.float32) / 255.0
     orig_metal, orig_ao = ms[:, :, 0], ms[:, :, 1]
+    if nato:
+        # the engravings and numbers: the 4K source was read down to 2K - its finest band (under 2 texels) lifted 35 %,
+        # the slow light and shade left alone (a frequency split, not a sharpen of everything: no halos on the outlines)
+        fine = base - gaussian_filter(base, (1.1, 1.1, 0))
+        base = np.clip(base + fine * 0.35, 0.0, 1.0)
     r, g, b = base[:, :, 0], base[:, :, 1], base[:, :, 2]; lum = 0.299 * r + 0.587 * g + 0.114 * b
 
-    parts = read_bin(os.path.join(folder, key + ".bin")); names = [p[0] for p in parts]
+    parts = [p for p in read_bin(os.path.join(folder, key + ".bin")) if len(p[3])]; names = [p[0] for p in parts]      # (an empty part: a rifle with no handle cut clear)
     pid, pos = raster(parts, w); valid = pid > 0
     X, Y, Z = pos[:, :, 0], pos[:, :, 1], pos[:, :, 2]
     def on(name): return (pid == names.index(name) + 1) if name in names else np.zeros_like(valid)
@@ -169,7 +181,7 @@ def bake(key, idx):
         rail_y = float(meta.get("railTopY", 9)); alu = spread((on("cover") & (Y > rail_y - 0.004) & (np.abs(X) < 0.013)).astype(np.float32), valid) * (1.0 - paint) if not kind.get("wood") else zero
         poly = np.clip(poly - rubber, 0, 1)
     else:
-        furn, blank = akw.zone_masks(key, w)
+        furn, blank = akw.zone_masks(key, w, NATO_ZONES if nato else None)
         if furn is None: furn = zero; blank = zero
         if kind.get("wood"):
             warm = smoothstep(0.03, 0.10, r - b) * smoothstep(0.20, 0.34, r)
@@ -182,6 +194,21 @@ def bake(key, idx):
         pad_from = zmin + 0.014
         if kind.get("pad"): rubber = spread((Z < pad_from).astype(np.float32) * valid, valid)
         elif "stock_factory" in names and not kind.get("wood"): rubber = spread((on("stock_factory") & (Z < pad_from)).astype(np.float32), valid)
+        if nato:
+            hgz = meta.get("handguardZ", [0.2, 0.42]); rear_z = float(meta.get("stockMount", [0, 0, -0.08])[2]) - 0.012
+            body = on("body"); recv = body & (Z > rear_z) & (Z < hgz[1] + 0.006)
+            grip_zone = body & (Z < hgz[0] - 0.004) & (Y < 0.022)                       # the pistol grip and the trigger guard under the receiver
+            if kind.get("tan"):                                                          # tan coating (Cerakote / FDE): kept in its colour, no metal
+                paint = (smoothstep(0.30, 0.44, r) * smoothstep(0.26, 0.40, g) * smoothstep(0.16, 0.28, b) * smoothstep(0.05, 0.12, r - b)).astype(np.float32)
+            if kind.get("ar"):
+                alu = spread(recv.astype(np.float32), valid) * (1.0 - spread(grip_zone.astype(np.float32), valid))
+                poly = np.clip(furn * (1.0 - alu), 0, 1)
+            if kind.get("polybody"):
+                poly = np.clip(np.maximum(furn, spread((body & (Z < hgz[1] + 0.006)).astype(np.float32), valid)), 0, 1)
+                rail = spread((body & (Y > float(meta.get("coverTopY", 0.11)) - 0.004) & (np.abs(X) < 0.012) & (Z > rear_z)).astype(np.float32), valid)
+                alu = rail; poly = np.clip(poly - rail, 0, 1)                            # (the optic rail on top: alloy)
+            paint = paint * valid; alu = np.clip(alu - paint, 0, 1); poly = np.clip(poly - paint, 0, 1)
+            rubber = spread((on("stock_factory") & (Z < zmin + 0.014)).astype(np.float32), valid)
         poly = np.clip(poly - rubber, 0, 1); alu = np.clip(alu - rubber, 0, 1)
     brass, wood, paint, rubber, alu, poly = [soft(np.clip(m, 0, 1), 1.2) for m in (brass, wood, paint, rubber, alu, poly)]
     steel = np.clip(1.0 - brass - wood - paint - rubber - alu - poly, 0.0, 1.0)
@@ -232,6 +259,12 @@ def bake(key, idx):
     brass_rgb = np.clip((base * 0.86 + lum[:, :, None] * 0.10) * bk * np.array((0.98, 0.95, 0.90), dtype=np.float32), 0, 0.62)   # field brass: dulled, never a white glint
     paint_rgb = base * np.array((0.96, 0.95, 0.93), dtype=np.float32)
     paint_rgb = paint_rgb * np.minimum(1.0, 0.60 / np.maximum(lum, 0.05))[:, :, None]                # (sand cloth and paint in the sun: never a white)
+    if nato and kind.get("tan"):
+        # (13 Dec 2026: the NATO rifles' FDE read salmon in the low sun - the source's tan is a warm pink-sand. A dull khaki:
+        #  25 % of the way to its own grey, 15 % darker, and the pins and screws inked near-black on it lifted to a dark grey)
+        pl = (0.299 * paint_rgb[:, :, 0] + 0.587 * paint_rgb[:, :, 1] + 0.114 * paint_rgb[:, :, 2])[:, :, None]
+        paint_rgb = (paint_rgb * 0.75 + pl * 0.25) * np.array((0.86, 0.85, 0.82), dtype=np.float32)
+        paint_rgb = np.maximum(paint_rgb, 0.075)
     rubber_rgb = np.clip(0.055 + lum * 0.10, 0.05, 0.11)[:, :, None] * np.ones(3, dtype=np.float32)
     out = (steel_rgb * steel[:, :, None] + alu_rgb * alu[:, :, None] + poly_rgb * poly[:, :, None] + wood_rgb * wood[:, :, None]
            + brass_rgb * brass[:, :, None] + paint_rgb * paint[:, :, None] + rubber_rgb * rubber[:, :, None])
@@ -257,9 +290,9 @@ def bake(key, idx):
     # ---------------- metal and smoothness (what the light sees)
     hand = (fbm_slow - 0.5) * 0.10                                                           # +-0.05: oil and hands
     m_out = (steel * np.clip(0.465 + (fbm_macro - 0.5) * 0.06 + (np.clip(orig_metal, 0, 1) - 0.5) * 0.03, 0.44, 0.58)
-             + alu * np.clip(0.42 + (fbm_macro - 0.5) * 0.08, 0.36, 0.48) + brass * np.clip(0.67 + (fbm_micro - 0.5) * 0.08, 0.62, 0.72)
+             + alu * (np.clip(0.44 + (fbm_macro - 0.5) * 0.08, 0.38, 0.50) if nato else np.clip(0.42 + (fbm_macro - 0.5) * 0.08, 0.36, 0.48)) + brass * np.clip(0.67 + (fbm_micro - 0.5) * 0.08, 0.62, 0.72)
              + poly * 0.02 + paint * 0.03)
-    s_out = (steel * np.clip(0.255 + hand * 0.6 - (fbm_micro - 0.5) * 0.03, 0.24, 0.36) + alu * np.clip(0.27 + hand * 0.8, 0.22, 0.32)
+    s_out = (steel * np.clip(0.255 + hand * 0.6 - (fbm_micro - 0.5) * 0.03, 0.24, 0.36) + alu * np.clip(0.27 + hand * 0.8, 0.22, 0.33 if nato else 0.32)
              + brass * np.clip(0.41 + hand * 0.8, 0.36, 0.46) + poly * np.clip(0.19 + hand * 0.8, 0.14, 0.24) + paint * np.clip(0.19 + hand * 0.8, 0.14, 0.24)
              + wood * np.clip(0.28 + hand, 0.22, 0.34) + rubber * np.clip(0.115 + hand * 0.5, 0.08, 0.15))
     # (13 Dec 2026, defect 244: the brief's worn edge, metal 0.65 / smooth 0.42, is the brightest thing URP can show at a grazing
@@ -267,7 +300,7 @@ def bake(key, idx):
     #  steel band, 0.58 / 0.36. And the steel itself sits at the low end of the table, 0.44-0.50 / 0.24-0.30: a broad cover seen
     #  along its length on the sights (the AK-74's, the AK-103's) took the sky like a mirror at 0.49 / 0.285)
     m_out = m_out * (1.0 - edge_k) + 0.58 * edge_k * metalish + m_out * edge_k * (1.0 - metalish)
-    s_out = s_out * (1.0 - edge_k) + 0.36 * edge_k * metalish + s_out * edge_k * (1.0 - metalish)
+    s_out = s_out * (1.0 - edge_k) + 0.22 * edge_k * metalish + s_out * edge_k * (1.0 - metalish)      # (defect 247: 0.36 sparkled; under the flat steel now)
     m_out = m_out * (1.0 - soot) + 0.05 * soot; s_out = s_out * (1.0 - soot) + 0.08 * soot
     dk = dust_k / 0.22 * 0.85
     m_out = m_out * (1.0 - dk); s_out = s_out * (1.0 - dk) + 0.06 * dk
@@ -290,6 +323,19 @@ def bake(key, idx):
     nzc = np.sqrt(np.clip(1.0 - nxc * nxc - nyc * nyc, 0.08, 1.0))
     Image.fromarray(np.clip(np.stack([nxc * 0.5 + 0.5, nyc * 0.5 + 0.5, nzc * 0.5 + 0.5], axis=2) * 255.0 + 0.5, 0, 255).astype(np.uint8), mode="RGB").save(paths["normal"], compress_level=3)
     Image.fromarray(np.clip(out * 255.0 + 0.5, 0, 255).astype(np.uint8), mode="RGB").save(paths["base"], compress_level=3)
+    # ---------------- specular anti-aliasing (13 Dec 2026, defect 247): a texel whose normals turn sharply within a few
+    # texels (a chamfer, a rail tooth, a screw head) is a spread of directions once mipped - one of them always meets the
+    # sun or the sky and the edge sparkles in a macro view. Toksvig: the shorter the mean normal of the neighbourhood, the
+    # rougher the texel; and on the mesh's own sharp convex edges (geo_edge) the worn steel is held under the flat steel
+    # beside it (it was over it, 0.36 against 0.24-0.30, and that was the sparkle). The colour of the wear is kept.
+    nbx, nby, nbz = (gaussian_filter(a, 1.6) for a in (nxc, nyc, nzc))
+    nlen = np.sqrt(nbx * nbx + nby * nby + nbz * nbz)
+    toks = np.clip(1.0 - (1.0 - nlen) * 10.0, 0.45, 1.0)
+    geo_k = np.clip(spread(geo_edge, valid, 2.0) * 1.4, 0.0, 1.0) * metalish
+    s_pre = s_out.copy()
+    s_out = np.clip(s_out * toks * (1.0 - 0.42 * geo_k), 0.05, 0.46)
+    sharp_sel = valid & (metalish > 0.5) & (geo_k > 0.5)
+    if sharp_sel.any(): print(f"    specular AA: smoothness on the sharp metal edges {float(np.median(s_pre[sharp_sel])):.2f} -> {float(np.median(s_out[sharp_sel])):.2f}, Toksvig cut on {100.0 * float((toks[valid] < 0.95).mean()):.1f}% of the sheet")
     rgba = np.zeros((h, w, 4), dtype=np.float32); rgba[:, :, 0] = m_out; rgba[:, :, 1] = ao_out; rgba[:, :, 3] = s_out
     Image.fromarray(np.clip(rgba * 255.0 + 0.5, 0, 255).astype(np.uint8), mode="RGBA").save(paths["ms"], compress_level=3)
     if not trial:
@@ -308,7 +354,7 @@ def bake(key, idx):
           + f"; smoothness max {float(s_out[valid].max()):.2f}, metal max {float(m_out[valid].max()):.2f}; slow wobble of the normals on the metal {wob0:.3f} -> {wob1:.3f} ({100.0 * (1 - wob1 / max(wob0, 1e-6)):.0f}% off)")
 
 def main(want):
-    keys = MG_KEYS + AK_KEYS
+    keys = MG_KEYS + AK_KEYS + NATO_KEYS
     for i, k in enumerate(keys):
         if not want or k in want: bake(k, i)
     print("weapons baked.")

@@ -46,6 +46,8 @@ public class WeaponController : MonoBehaviour
     public Weapon Get(int i) => weapons[i];
     public ViewModel View => vm;
     public Transform HandRifle => handGun[0];
+    /// <summary>The gun in his hands in third person now (the slot of the weapon he has out).</summary>
+    public Transform HandGunNow => handGun[VmSlot(current)];
 
     PlayerController player; ThirdPersonCamera camRig; Camera cam; Animator anim; ViewModel vm; CharacterController cc;
     Transform rifle, sniper, knife, launcher, chest;
@@ -194,8 +196,21 @@ public class WeaponController : MonoBehaviour
         // AK-12, 5.45x39, 700 rpm, 900 m/s: the same round, a little quicker and steadier. AK-103, 7.62x39, 600 rpm,
         // 715 m/s: the AK-47's round and hit in a modern rifle - a little less kick and spread than the old one.
         // All 30 rounds. (The stock chosen changes the weight carried, not these.)
-        int ak = GunFactory.Rifle; var a = weapons[0];
-        if (ak == GunFactory.RifleAk74) { a.name = "AK-74"; a.rpm = 650; a.damage = 30; a.spread = 1.0f; a.aimSpread = 0.055f; a.recoil = 0.72f; a.range = 500; a.muzzleVelocity = 880; a.magSize = 30; a.reloadTime = 3.2f; }
+        // The NATO rifles (13 Dec 2026, the owner's table): M4A1 5.56 30/240, fast to handle; HK416 5.56 30/240; HK417
+        // 7.62x51 20/160, heavy, a marksman's rifle - more hit and reach, slower and harder kicking; SCAR-H 7.62x51 20/160;
+        // HK437 .300 BLK 30/240, short and quick, its heavy slow round hitting harder near and falling off sooner; G36K
+        // 5.56 30/240; FAMAS 5.56 25/225, a bullpup at a very high rate (the F1: 900-1100 rpm). Velocities as their
+        // barrels give them (M4 14.5" 880, HK416 14.5" 890, HK417 16" 790, SCAR-H 16" 800, HK437 690, G36K 12.5" 870, FAMAS
+        // 19" 925 m/s).
+        int ak = GunFactory.Rifle; var a = weapons[0]; int rifleReserve = 240;
+        if (ak == GunFactory.RifleM4a1) { a.name = "M4A1"; a.rpm = 800; a.damage = 30; a.spread = 0.95f; a.aimSpread = 0.050f; a.recoil = 0.66f; a.range = 500; a.muzzleVelocity = 880; a.magSize = 30; a.reloadTime = 2.8f; }
+        else if (ak == GunFactory.RifleHk416) { a.name = "HK416"; a.rpm = 850; a.damage = 30; a.spread = 0.92f; a.aimSpread = 0.048f; a.recoil = 0.64f; a.range = 520; a.muzzleVelocity = 890; a.magSize = 30; a.reloadTime = 3.0f; }
+        else if (ak == GunFactory.RifleHk417) { a.name = "HK417"; a.rpm = 600; a.damage = 42; a.spread = 0.85f; a.aimSpread = 0.035f; a.recoil = 1.00f; a.range = 800; a.muzzleVelocity = 790; a.magSize = 20; a.reloadTime = 3.3f; rifleReserve = 160; }
+        else if (ak == GunFactory.RifleScarH) { a.name = "SCAR-H"; a.rpm = 600; a.damage = 42; a.spread = 0.90f; a.aimSpread = 0.040f; a.recoil = 0.98f; a.range = 750; a.muzzleVelocity = 800; a.magSize = 20; a.reloadTime = 3.2f; rifleReserve = 160; }
+        else if (ak == GunFactory.RifleHk437) { a.name = "HK437"; a.rpm = 700; a.damage = 36; a.spread = 0.95f; a.aimSpread = 0.055f; a.recoil = 0.70f; a.range = 300; a.muzzleVelocity = 690; a.magSize = 30; a.reloadTime = 3.0f; }
+        else if (ak == GunFactory.RifleG36k) { a.name = "G36K"; a.rpm = 750; a.damage = 30; a.spread = 0.95f; a.aimSpread = 0.050f; a.recoil = 0.66f; a.range = 480; a.muzzleVelocity = 870; a.magSize = 30; a.reloadTime = 3.0f; }
+        else if (ak == GunFactory.RifleFamas) { a.name = "FAMAS"; a.rpm = 1000; a.damage = 29; a.spread = 1.05f; a.aimSpread = 0.052f; a.recoil = 0.70f; a.range = 450; a.muzzleVelocity = 925; a.magSize = 25; a.reloadTime = 3.4f; rifleReserve = 225; }
+        else if (ak == GunFactory.RifleAk74) { a.name = "AK-74"; a.rpm = 650; a.damage = 30; a.spread = 1.0f; a.aimSpread = 0.055f; a.recoil = 0.72f; a.range = 500; a.muzzleVelocity = 880; a.magSize = 30; a.reloadTime = 3.2f; }
         else if (ak == GunFactory.RifleAk12) { a.name = "AK-12"; a.rpm = 700; a.damage = 30; a.spread = 0.95f; a.aimSpread = 0.05f; a.recoil = 0.68f; a.range = 520; a.muzzleVelocity = 900; a.magSize = 30; a.reloadTime = 3.1f; }
         else if (ak == GunFactory.RifleAk103B || ak == GunFactory.RifleAk103G) { a.name = "AK-103"; a.rpm = 600; a.damage = 34; a.spread = 1.05f; a.aimSpread = 0.058f; a.recoil = 0.86f; a.range = 470; a.muzzleVelocity = 715; a.magSize = 30; a.reloadTime = 3.2f; }
         else { a.name = "AK-47"; a.rpm = 600; a.damage = 34; a.spread = 1.1f; a.aimSpread = 0.06f; a.recoil = 0.9f; a.range = 450; a.muzzleVelocity = 715; a.magSize = 30; a.reloadTime = 3.2f; }
@@ -211,13 +226,14 @@ public class WeaponController : MonoBehaviour
             if (camRig && vm) SetView(camRig.firstPerson);
         }
         for (int i = 0; i < weapons.Length; i++) { weapons[i].mag = weapons[i].magSize; weapons[i].reserve = startReserve[i]; }
+        weapons[0].reserve = rifleReserve;                                        // (the rifle's own: 240, the 7.62x51s' 160, the FAMAS's 225)
         reloading = false;
         if (pack) pack.gameObject.SetActive(HeroRoster.Carries(4));
         if (!HeroRoster.Carries(current)) { switchTo = HeroRoster.StartWeapon; if (GameStart.MenuOpen) HoldForTest(HeroRoster.StartWeapon); }
     }
     public bool IsM249 => builtMg == 1;
     // the gun in his hands fires through a suppressor: the SVD with its can, or the rifle with its own
-    bool Quiet => (W.scope && HeroRoster.SvdSuppressed) || (current == 0 && GunFactory.RifleQuiet);
+    bool Quiet => (W.scope && HeroRoster.SvdSuppressed) || (current == 0 && GunFactory.RifleQuiet) || (current == 3 && GunFactory.MgQuiet);
     // the rifle as built: which one, its finish, the full coat, its optic - any change builds it anew
     static int RifleKey => GunFactory.Rifle * 1000 + GunFactory.RifleSkin * 100 + (GunFactory.RifleCamoFull ? 10 : 0) + GunFactory.RifleOpt + (GunFactory.RifleQuiet ? 10000 : 0) + GunFactory.RifleSideOn * 100000 + GunFactory.RifleStockOn * 1000000;
     // for BodyGear: the guns on the body, which one is in his hand, and whether the RPG pack is on his back
@@ -670,10 +686,11 @@ public class WeaponController : MonoBehaviour
         }
         if (!externalInput) ReadInput();
         if (cycleOptic) { cycleOptic = false; if (current == 3 && !reloading && !vm.Busy) { HeroRoster.PkmOptic = (HeroRoster.PkmOptic + 1) % 4; nextShot = Mathf.Max(nextShot, Time.time + 0.35f); CombatAudio.Reload("magin"); } }
-        if (shownOptic != HeroRoster.PkmOptic && !reloading)
+        int mgShowKey = HeroRoster.PkmOptic + (GunFactory.MgQuiet ? 10 : 0);          // its optic and its can (V2 brief)
+        if (shownOptic != mgShowKey && !reloading)
         {
-            shownOptic = HeroRoster.PkmOptic; vm.SetPkmOptic(shownOptic);
-            if (handGun[4]) GunFactory.PkmSetOptic(handGun[4], shownOptic);
+            shownOptic = mgShowKey; vm.SetPkmOptic(HeroRoster.PkmOptic);
+            if (handGun[4]) { GunFactory.PkmSetOptic(handGun[4], HeroRoster.PkmOptic); GunFactory.MgSetCan(handGun[4], GunFactory.MgQuiet); }
         }
         if (Time.unscaledTime - GameStart.MenuClosedUnscaledAt < 0.22f) fireHeld = false;
         if (frozen || player.Swimming) { fireHeld = aimHeld = reloadPressed = quickKnife = false; switchTo = -1; }      // both hands are busy in the water
@@ -908,7 +925,7 @@ public class WeaponController : MonoBehaviour
         }
         // PKM: from the shoulder a long burst walks off the target - short bursts of three to five; lying behind it
         // on the bipod it hardly moves
-        if (current == 3) k *= player.prone ? 0.35f : 0.8f + Mathf.Clamp(burstCount - 5, 0, 20) * 0.045f;
+        if (current == 3) k *= player.prone && !player.Urban ? 0.35f : 0.8f + Mathf.Clamp(burstCount - 5, 0, 20) * 0.045f;
         // Authentic per-GPMG recoil scaling (5.56 M249 softest; HK MG5 & heavy-barrel PKP/M240B tighter than PKM)
         if (current == 3) k *= builtMg == 1 ? 0.55f : builtMg == 2 ? 0.80f : builtMg == 4 ? 0.86f : builtMg == 3 ? 0.90f : 1.0f;
         k *= mult;
@@ -1007,7 +1024,7 @@ public class WeaponController : MonoBehaviour
         float spread = Aiming ? W.aimSpread * (1 + moving * 3f) : W.spread * (1 + moving * 0.6f);
         spread *= (1 + fatigue * 0.8f) * player.Unsteady * ((TryGetComponent<TacticalMechanics>(out var tmSpr) && tmSpr.IsMounted) ? 0.4f : 1f);
         spread += Mathf.Min(1.2f, Mathf.Max(0, burstCount) * (Aiming ? 0.05f : 0.12f));
-        if (current == 3 && player.prone) spread *= 0.45f;          // on the bipod
+        if (current == 3 && player.prone && !player.Urban) spread *= 0.45f;          // on the bipod (not rolled on his side)
         if (burstCount == 0 && moving < 0.1f) spread *= 0.4f;
         dir = Quaternion.AngleAxis(Random.Range(-spread, spread), ct.up) * Quaternion.AngleAxis(Random.Range(-spread, spread), ct.right) * dir;
 
@@ -1034,7 +1051,7 @@ public class WeaponController : MonoBehaviour
         if (!(W.scope && Aiming)) CombatFx.Tracer(muzzle, hit ? h.point : origin + dir * 200, true, heavyRound);
         bool quiet = Quiet;                                                  // the SVD or the rifle with its suppressor: no flame at the muzzle, a muffled report
         if (!quiet) CombatFx.Muzzle(muzzle, dir, heavyRound, true);
-        CombatAudio.Shot(current == 3 ? (builtMg == 1 ? CombatAudio.Saw : CombatAudio.Pkm) : W.scope ? (quiet ? CombatAudio.SvdQuiet : CombatAudio.Svd) : heavyRound ? CombatAudio.Heavy : current == 0 && quiet ? CombatAudio.RifleQuiet : CombatAudio.Ak, muzzle, true);
+        CombatAudio.Shot(current == 3 ? (quiet ? CombatAudio.RifleQuiet : builtMg == 1 ? CombatAudio.Saw : CombatAudio.Pkm) : W.scope ? (quiet ? CombatAudio.SvdQuiet : CombatAudio.Svd) : heavyRound ? CombatAudio.Heavy : current == 0 && quiet ? CombatAudio.RifleQuiet : CombatAudio.Ak, muzzle, true);
         Kick();
         vm.Fire(VmSlot(current), Aiming);
         if (current == 0) Shell(0); else if (current == 3) Shell(ViewModel.PKM);
@@ -1485,6 +1502,9 @@ public class WeaponController : MonoBehaviour
         if (GameStart.MenuOpen || DiverIntro.AnyCine) return;
         float w = Screen.width, h = Screen.height, cx = w / 2, cy = h / 2;
         var white = Texture2D.whiteTexture;
+        // a getting-up refused for want of room over him (under a table, a car): say why he is still down
+        if (player && Time.time - player.StandBlockedAt < 1.8f && UiKit.StHudCenter != null)
+            UiKit.LabelShadow(new Rect(cx - 400, h * 0.64f, 800, 36), UiKit.ShapeIfArabic(Loc.T("لا مجال للنهوض هنا: ازحف خارجاً أولاً", "No room to get up here: crawl out first")), UiKit.StHudCenter, UiKit.TextMain);
         if (Aiming && (W.scope || (Acog || RifleAcog) && !reloading) && aimT > 0.88f)
         {
             // the PSO-1: a round view, black around it, and its reticle to true scale (1 "thousandth" = 0.06 degree)

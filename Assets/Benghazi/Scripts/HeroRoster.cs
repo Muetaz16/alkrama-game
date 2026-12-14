@@ -49,6 +49,7 @@ public static class HeroRoster
     public static int RifleOptic = 0;                             // the rifle's optic: 0 its own sights, 1 holographic, 2 red dot, 3 4x (GunRifleOptics)
     public static bool RifleSuppressed = false;                   // the rifle's muzzle: false its own device (brake, compensator, flash hider), true a suppressor (GunRifleKit)
     public static int RifleSide = 0;                              // on the clamp on its barrel: 0 nothing, 1 a visible laser, 2 a weapon light
+    public static bool MgSuppressed = false;                      // the machine gun's heat-proof can (only the M249, the HK MG5 and the PKP take one: GunFactory.MgCanFits)
     public static bool SvdSuppressed = false;                     // the SVD he takes: false with its flash hider, true with a suppressor
     public static int Uniform = CmdInt("-uniform", 0);            // his uniform, chosen before the stage: 0 three-colour desert with sand-tan gloves, 1 army olive, 2 urban grey (SoldierUniform) - body and first-person arms alike
     static int CmdInt(string flag, int def) { var a = Environment.GetCommandLineArgs(); int i = Array.IndexOf(a, flag); return i >= 0 && i + 1 < a.Length && int.TryParse(a[i + 1], out int v) ? v : def; }
@@ -93,7 +94,7 @@ public static class HeroRoster
     static void ResetStatics()
     {
         All = null; SelectedSquad.Clear();
-        PrimaryWeapon = 0; MachineGun = 0; SecondWeapon = 0; Rifle = 0; RifleStock = 0; RifleCamo = 0; SvdCamo = 0; MgCamo = 0; RifleCamoFull = false; MgCamoFull = false; SvdCamoFull = false; RifleOptic = 0; RifleSuppressed = false; RifleSide = 0; SvdSuppressed = false; Grenade = 0; PkmOptic = 0; TacticalEquipment = 0; StartTimeOfDay = 0; Mode = MissionMode.VerticalSlice;
+        PrimaryWeapon = 0; MachineGun = 0; SecondWeapon = 0; Rifle = 0; RifleStock = 0; RifleCamo = 0; SvdCamo = 0; MgCamo = 0; RifleCamoFull = false; MgCamoFull = false; SvdCamoFull = false; RifleOptic = 0; RifleSuppressed = false; RifleSide = 0; SvdSuppressed = false; MgSuppressed = false; Grenade = 0; PkmOptic = 0; TacticalEquipment = 0; StartTimeOfDay = 0; Mode = MissionMode.VerticalSlice;
     }
 
     public static void EnsureLoaded()

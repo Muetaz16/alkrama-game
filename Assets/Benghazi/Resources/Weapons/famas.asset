@@ -1,0 +1,45 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c999b284c945fb84e83dbead89107da5, type: 3}
+  m_Name: famas
+  m_EditorClassIdentifier: Assembly-CSharp::WeaponDef
+  id: famas
+  category: 1
+  nameAr: "\u0628\u0646\u062F\u0642\u064A\u0629 FAMAS"
+  nameEn: FAMAS ASSAULT RIFLE
+  binding: 2
+  bindingKey: 10
+  camo: 1
+  fullCoat: 1
+  optics: 1
+  muzzle: 1
+  side: 1
+  stocks: 0
+  weightKg: 7.7999997
+  modelResource: 
+  explodeCuts: {x: 0.3, y: 0.6, z: 0.915}
+  variants:
+  - key: rifle
+    previewEntry: 36
+    nameAr: 
+    nameEn: 
+    subAr: "\u0628\u0646\u062F\u0642\u064A\u0629 \u0628\u0648\u0644\u0628\u0627\u0628  \xB7  5.56\xD745  \xB7  25 \u0637\u0644\u0642\u0629"
+    subEn: "Bullpup rifle  \xB7  5.56\xD745  \xB7  25 rounds"
+    line1Ar: "\u0627\u0644\u0645\u062E\u0632\u0646 \u062E\u0644\u0641 \u0627\u0644\u0642\u0628\u0636\u0629: \u0633\u0628\u0637\u0627\u0646\u0629 \u0637\u0648\u064A\u0644\u0629 \u0641\u064A \u0628\u0646\u062F\u0642\u064A\u0629 \u0642\u0635\u064A\u0631\u0629\u060C \u0648\u0645\u0639\u062F\u0644 \u0631\u0645\u064A \u0639\u0627\u0644\u064D \u062C\u062F\u0627\u064B."
+    line1En: 'The magazine behind the grip: a long barrel in a short rifle, and a very high rate of fire.'
+    line2Ar: "\u0627\u0644\u0645\u0647\u062F\u0627\u0641 \u062F\u0627\u062E\u0644 \u0645\u0642\u0628\u0636 \u0627\u0644\u062D\u0645\u0644\u061B \u0645\u062E\u0632\u0646 25 \u0637\u0644\u0642\u0629 \u064A\u0641\u0631\u063A \u0628\u0633\u0631\u0639\u0629."
+    line2En: The sights inside the carrying handle; a 25-round magazine empties fast.
+    sightAr: "\u0645\u0647\u062F\u0627\u0641 \u062F\u0627\u062E\u0644 \u0645\u0642\u0628\u0636 \u0627\u0644\u062D\u0645\u0644"
+    sightEn: Sights in the carrying handle
+    stats: {x: 0.45, y: 0.58, z: 0.8}
+    mag: 25 / 225
+    reload: 3.4

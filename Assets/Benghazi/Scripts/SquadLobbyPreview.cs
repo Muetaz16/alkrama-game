@@ -500,7 +500,7 @@ public static class SquadLobbyPreview
         {
             if (baseW == 3)
             {
-                GunFactory.PkmSetOptic(gun, HeroRoster.PkmOptic);
+                GunFactory.PkmSetOptic(gun, HeroRoster.PkmOptic); GunFactory.MgSetCan(gun, GunFactory.MgQuiet);
                 GunFactory.SetSkin(gun, GunFactory.MgSkin, HeroRoster.MgCamoFull);
             }
             else if (baseW == 0 && slot == 0)

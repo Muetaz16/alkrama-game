@@ -66,6 +66,7 @@ def run(files, write):
         changed = False
         for part in parts:
             nm, piv, P, N, U, T = part; W = P + piv
+            if len(T) == 0: continue                      # (a part the build left empty: a rifle with no handle cut clear)
             a, b, c = W[T[:, 0]], W[T[:, 1]], W[T[:, 2]]; fn = np.cross(b - a, c - a); area = np.linalg.norm(fn, axis=1) * 0.5
             # (Unity's winding is clockwise: the face's outward side is the one its vertex normals point to)
             vn = N[T].sum(1); sgn = np.where((fn * vn).sum(1) >= 0, 1.0, -1.0); fnu = fn * sgn[:, None]

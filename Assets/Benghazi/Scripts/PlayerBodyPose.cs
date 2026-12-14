@@ -101,6 +101,73 @@ public class PlayerBodyPose : MonoBehaviour
     public static float ScriptW; public static Vector3 ScriptL, ScriptR;
     public Transform Bone(HumanBodyBones b) => anim ? anim.GetBoneTransform(b) : null;
 
+    // Urban prone (PlayerController.UrbanT, owner's V2 brief M5): the lying pose the clips and everything above made is
+    // rolled, whole, 78 deg on to the side of the shoulder the rifle is in (Q: the left, E: the right - WeaponController puts
+    // the rifle in that shoulder), about his own middle line through the hips and parallel to the bore - the same turn as one
+    // about the bore, so the rifle stays laid on what he aims at and only turns about itself; only where it lies is different.
+    // (Rolled about the bore line itself, the hips and the legs swung a third of a metre into the ground and the body had to be
+    // lifted until the bore was 69 cm up.) Then both arms are laid again: the hands stay on the rifle where they were, and
+    // the elbows - one of them now pointing into the ground - come up and back off it. Last, the body is let down until the
+    // bore is at the eye's height (26 cm), but no lower than lets the hips and chest clear the ground by 13 cm, the head 10,
+    // the limbs 5-9 (the bones are the middle of each part: that is the flesh round them).
+    public static float UrbanBoreH = -1f, UrbanHeadH = -1f, UrbanRollDeg, UrbanLowest = -1f;
+    static readonly HumanBodyBones[] lieBones = { HumanBodyBones.Hips, HumanBodyBones.Spine, HumanBodyBones.Chest, HumanBodyBones.UpperChest, HumanBodyBones.Neck, HumanBodyBones.Head,
+        HumanBodyBones.LeftUpperArm, HumanBodyBones.RightUpperArm, HumanBodyBones.LeftLowerArm, HumanBodyBones.RightLowerArm, HumanBodyBones.LeftUpperLeg, HumanBodyBones.RightUpperLeg,
+        HumanBodyBones.LeftLowerLeg, HumanBodyBones.RightLowerLeg, HumanBodyBones.LeftFoot, HumanBodyBones.RightFoot };
+    static readonly float[] lieClear = { 0.13f, 0.13f, 0.13f, 0.13f, 0.10f, 0.10f, 0.06f, 0.06f, 0.05f, 0.05f, 0.09f, 0.09f, 0.06f, 0.06f, 0.05f, 0.05f };
+    public static string UrbanLowBone = ""; public static float UrbanAimErr;
+    void UrbanRoll()
+    {
+        float k = player ? Mathf.SmoothStep(0, 1, player.UrbanT) : 0f;
+        if (k <= 0f || !anim || !hips) { UrbanBoreH = UrbanHeadH = UrbanLowest = -1f; UrbanRollDeg = 0f; return; }
+        if (!wcRef) wcRef = GetComponent<WeaponController>();
+        if (!handR) handR = anim.GetBoneTransform(HumanBodyBones.RightHand);
+        var g = wcRef ? wcRef.HandGunNow : null; var mz = g ? GunFactory.Find(g, "Muzzle") : null;
+        Vector3 ax = g ? g.forward : transform.forward;
+        float ang = -player.UrbanSide * PlayerController.UrbanBodyRoll * k;
+        // the legs laid out first: the lying clip has them spread wide and one knee drawn up to the side (the feet half a metre
+        // off his middle line) - rolled on his side that knee stood up in the air and the lower foot went into the ground, and
+        // the body had to be lifted 50-90 cm. On his side the legs lie straight back along his body, one on the other, the
+        // knees a little bent, the feet a hand's breadth apart.
+        var nk0 = anim.GetBoneTransform(HumanBodyBones.Neck);
+        var back = -Vector3.ProjectOnPlane((nk0 ? nk0.position : hips.position + transform.forward) - hips.position, Vector3.up).normalized;
+        if (back.sqrMagnitude < 0.5f) back = -Vector3.ProjectOnPlane(transform.forward, Vector3.up).normalized;
+        var rt = Vector3.Cross(Vector3.up, back).normalized;
+        foreach (var (up, kn, ft, s) in new[] { (HumanBodyBones.LeftUpperLeg, HumanBodyBones.LeftLowerLeg, HumanBodyBones.LeftFoot, 1f), (HumanBodyBones.RightUpperLeg, HumanBodyBones.RightLowerLeg, HumanBodyBones.RightFoot, -1f) })
+        {
+            var u = anim.GetBoneTransform(up); var kb = anim.GetBoneTransform(kn); var f = anim.GetBoneTransform(ft); if (!u || !kb || !f) continue;
+            float len = Vector3.Distance(u.position, kb.position) + Vector3.Distance(kb.position, f.position);
+            var hipSide = Vector3.Dot(u.position - hips.position, rt);
+            var want = hips.position + rt * (hipSide * 0.5f) + back * (len * 0.94f) + Vector3.down * 0.04f;
+            var fr = f.rotation;
+            TwoBone(u, kb, f, Vector3.Lerp(f.position, want, k), Vector3.Lerp(kb.position - u.position, Vector3.down - back * 0.2f, k));
+            f.rotation = Quaternion.Slerp(fr, Quaternion.FromToRotation(fr * Vector3.forward, back) * fr, k * 0.5f);
+        }
+        // the hips and legs roll about his own long line (lying, he is at an angle to the rifle - rolled about the bore line the
+        // feet swung a third of a metre into the ground); the back then turns at the waist by the difference, so the chest, the
+        // arms and the rifle have rolled about the bore after all and the aim is where it was
+        var nk = anim.GetBoneTransform(HumanBodyBones.Neck); var sp = anim.GetBoneTransform(HumanBodyBones.Spine);
+        var bodyAx = Vector3.ProjectOnPlane((nk ? nk.position : hips.position + transform.forward) - hips.position, Vector3.up);
+        bodyAx = bodyAx.sqrMagnitude > 1e-4f ? bodyAx.normalized : Vector3.ProjectOnPlane(transform.forward, Vector3.up).normalized;
+        hips.RotateAround(hips.position, bodyAx, ang);
+        if (sp) { (Quaternion.AngleAxis(ang, ax) * Quaternion.Inverse(Quaternion.AngleAxis(ang, bodyAx))).ToAngleAxis(out float da, out Vector3 dax); if (da > 0.01f && dax.sqrMagnitude > 0.5f) sp.RotateAround(sp.position, dax, da); }
+        // the elbows laid again, up and back off the ground; the hands stay where the roll put them on the rifle
+        var pole = (Vector3.up - ax * 0.35f).normalized;
+        if (armL && foreL && handL) { var t = handL.position; var r = handL.rotation; var cur = (foreL.position - armL.position).normalized; TwoBone(armL, foreL, handL, t, Vector3.Slerp(cur, pole, k)); handL.rotation = r; }
+        if (armR && foreR && handR) { var t = handR.position; var r = handR.rotation; var cur = (foreR.position - armR.position).normalized; TwoBone(armR, foreR, handR, t, Vector3.Slerp(cur, pole, k)); handR.rotation = r; }
+        float gy = player.transform.position.y;
+        foreach (var gh in Physics.RaycastAll(player.transform.position + Vector3.up * 0.3f, Vector3.down, 1.2f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            if (!gh.collider.transform.IsChildOf(transform) && gh.point.y < player.transform.position.y + 0.3f) { gy = gh.point.y; break; }
+        float need = -1f; UrbanLowBone = "";
+        for (int i = 0; i < lieBones.Length; i++) { var b = anim.GetBoneTransform(lieBones[i]); if (!b) continue; float n = lieClear[i] * StatureScale - (b.position.y - gy); if (n > need) { need = n; UrbanLowBone = lieBones[i].ToString(); } }
+        float boreNow = (mz ? mz.position.y : g ? g.position.y : hips.position.y) - gy;
+        float lift = Mathf.Max(PlayerController.UrbanEye - boreNow, need) * k;
+        hips.position += Vector3.up * lift;
+        UrbanRollDeg = ang; UrbanBoreH = boreNow + lift; UrbanAimErr = g ? Vector3.Angle(ax, g.forward) : -1f;
+        var head = anim.GetBoneTransform(HumanBodyBones.Head); UrbanHeadH = head ? head.position.y - gy : -1f;
+        UrbanLowest = 9f; for (int i = 0; i < lieBones.Length; i++) { var b = anim.GetBoneTransform(lieBones[i]); if (b) UrbanLowest = Mathf.Min(UrbanLowest, b.position.y - gy - lieClear[i] * StatureScale); }
+    }
+
     // (the body pose's own time a frame, for the test's median, as the arms-and-gun's)
     public static bool CostCount; public static readonly float[] CostSamples = new float[512]; public static int CostN;
     static readonly System.Diagnostics.Stopwatch poseWatch = new System.Diagnostics.Stopwatch();
@@ -113,6 +180,7 @@ public class PlayerBodyPose : MonoBehaviour
     {
         Pose();
         if (armL && armR) ChestYaw = LineYaw(armL, armR);
+        UrbanRoll();
         if (ScriptW > 0.001f && armL && foreL && handL && armR && foreR)
         {
             if (!handR) handR = anim.GetBoneTransform(HumanBodyBones.RightHand);

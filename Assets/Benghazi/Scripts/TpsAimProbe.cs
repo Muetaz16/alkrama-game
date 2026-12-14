@@ -444,7 +444,7 @@ public class TpsAimProbe : MonoBehaviour
 
         if (shots) { yield return Pictures(); Finish(); yield break; }
         var guns = new List<(string, System.Action, int)>();
-        foreach (var (rifle, nm) in new[] { (GunFactory.RifleAk47, "ak47"), (GunFactory.RifleAk74, "ak74"), (GunFactory.RifleAk12, "ak12"), (GunFactory.RifleAk103B, "ak103b"), (GunFactory.RifleAk103G, "ak103g") })
+        foreach (var (rifle, nm) in new[] { (GunFactory.RifleAk47, "ak47"), (GunFactory.RifleAk74, "ak74"), (GunFactory.RifleAk12, "ak12"), (GunFactory.RifleAk103B, "ak103b"), (GunFactory.RifleAk103G, "ak103g"), (GunFactory.RifleM4a1, "m4a1"), (GunFactory.RifleHk416, "hk416"), (GunFactory.RifleHk417, "hk417"), (GunFactory.RifleScarH, "scarh"), (GunFactory.RifleHk437, "hk437"), (GunFactory.RifleFamas, "famas"), (GunFactory.RifleG36k, "g36k") })
             if (GunFactory.RifleInstalled(rifle)) guns.Add((nm, () => { HeroRoster.Rifle = rifle; }, 0));
         guns.Add(("pkm", () => { HeroRoster.MachineGun = 0; }, 3));
         guns.Add(("m249", () => { HeroRoster.MachineGun = 1; }, 3));

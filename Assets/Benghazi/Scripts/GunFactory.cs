@@ -869,14 +869,17 @@ public static partial class GunFactory
     // (13 Dec 2026, the owner: the old AK-74, the FN FAL and the G36 are out of the armoury. Their numbers are kept as
     //  values no rifle has, and Fal / G36 are never true: what was written for them in the hands and the views is dead
     //  code now, left in place - DEFECTS.md.)
+    // (13 Dec 2026: and the seven NATO rifles beside them, 5-11 - GunFactoryAk.cs: built and held the same way, off
+    //  their own models and measured points, from Resources/Weapons/NATO; each keeps its own stock)
     public const int RifleAk47 = 0, RifleAk74 = 1, RifleAk12 = 2, RifleAk103B = 3, RifleAk103G = 4;
+    public const int RifleM4a1 = 5, RifleHk416 = 6, RifleHk417 = 7, RifleScarH = 8, RifleHk437 = 9, RifleFamas = 10, RifleG36k = 11, RifleNato0 = 5;
     public const int RifleFal = -2, RifleG36 = -3;
-    static readonly string[] rifleName = { "AK-47", "AK-74", "AK-12", "AK-103", "AK-103 GREEN" };
-    static readonly int[] rifleState = { 1, -1, -1, -1, -1 };
+    static readonly string[] rifleName = { "AK-47", "AK-74", "AK-12", "AK-103", "AK-103 GREEN", "M4A1", "HK416", "HK417", "SCAR-H", "HK437", "FAMAS", "G36K" };
+    static readonly int[] rifleState = { 1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
     public static bool RifleInstalled(int k)
     {
         if (k <= 0 || k >= RifleCount) return k == 0;
-        if (rifleState[k] < 0) rifleState[k] = Resources.Load<Mesh>("Weapons/AK/" + AkKeys[k] + "_body") ? 1 : 0;
+        if (rifleState[k] < 0) rifleState[k] = Resources.Load<Mesh>(RifleDir(k) + AkKeys[k] + "_body") ? 1 : 0;
         return rifleState[k] == 1;
     }
     /// <summary>The player's rifle: the one chosen in the armory if its model is installed, else the AK-47.</summary>
@@ -886,7 +889,7 @@ public static partial class GunFactory
     public static bool Ak74 => Rifle >= RifleAk74;
     public static bool Fal => false;
     public static bool G36 => false;
-    public const int RifleCount = 5;
+    public const int RifleCount = 12;
     public static bool Ak74Installed => RifleInstalled(RifleAk74);
 
     // redDot: the player's own rifle (first person, his body, the armory) - the enemies and the squad pass false and

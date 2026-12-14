@@ -20,7 +20,29 @@ public class PlayerController : MonoBehaviour
     [HideInInspector] public Vector2 moveInput;  // -1..1, from keyboard/stick (or AutoTest)
     [HideInInspector] public bool sprint, walk, crouch, prone, jumpPressed, aiming;
     // how much the stance steadies the rifle: standing 1, kneeling 0.7, prone 0.4 (sway, recoil and spread scale with it)
-    public float Unsteady => prone ? 0.4f : crouch ? 0.7f : 1f;
+    public float Unsteady => prone ? (Urban ? 0.55f : 0.4f) : crouch ? 0.7f : 1f;
+
+    // ---------- the body's shape for each stance, and urban prone (owner's V2 brief, M5) ----------
+    // The capsule followed none of the stances: lying down he was still 1.8 m tall, so he could not lie under a table and
+    // his lying body was as big a target as his standing one. Now: standing and kneeling as the prefab has it (1.8 m),
+    // lying on his front 0.62 m, rolled on to his side 0.30 m.
+    // Urban prone (the low-aperture shot - under a car's sills, a half-open garage door, a table): lying down, Q or E
+    // rolls him on to that side, 78 deg (the brief's 70-85), the rifle with him, so the bore and his eye come down to
+    // 26 cm (the brief's 24-28) and go under the sills. His view tilts only 14 deg (12-16: a 78-degree horizon is
+    // unplayable); the view-model rifle takes the other 64 deg. He does not crawl rolled; he can turn on the spot.
+    // Getting up - or rolling back on to his front - first asks for room over him (a ball cast up through the body he is
+    // getting into, and an overlap test): under the car or the table he stays where he is.
+    public const float ProneH = 0.62f, ProneR = 0.30f, UrbanH = 0.30f, UrbanR = 0.15f, RollTime = 0.45f;
+    public const float UrbanBodyRoll = 78f, UrbanCamRoll = 14f, UrbanEye = 0.26f;
+    /// <summary>The side he is rolled towards: -1 his left side down (Q), +1 his right (E), 0 on his front.</summary>
+    public int UrbanSide { get; private set; }
+    /// <summary>0 on his front .. 1 fully on his side (eased over RollTime).</summary>
+    public float UrbanT { get; private set; }
+    public bool Urban => prone && UrbanT > 0.5f;
+    /// <summary>When a getting-up or a roll back was refused for want of room over him (for the HUD and the probe).</summary>
+    public float StandBlockedAt { get; private set; } = -10f;
+    public static int StandRefused;
+    float standH = 1.8f, standR = 0.35f, baseY = 0.02f; int bodyMask = ~0;
     [HideInInspector] public float leanInput;      // -1 left (Q) .. +1 right (E): peek round a corner
     public float Lean { get; private set; }
     /// <summary>His head bone (the camera fades him out when it comes in this close).</summary>
@@ -114,7 +136,9 @@ public class PlayerController : MonoBehaviour
     // is there something solid where his body would be, standing at p? (the ground and low kerbs do not count)
     bool Blocked(Vector3 p, float grow)
     {
-        float r = cc.radius * grow, lo = cc.stepOffset + r + 0.06f, hi = Mathf.Max(lo + 0.02f, cc.height - r);
+        // (the body as the capsule now is: lying down it is 0.62 m or 0.30 m tall, and a test made at standing height found the
+        //  table he lies under and put him out from under it)
+        float r = cc.radius * grow, top = baseY + cc.height - cc.radius, lo = Mathf.Min(cc.stepOffset + r + 0.06f, top), hi = Mathf.Max(lo + 0.02f, top);
         int n = Physics.OverlapCapsuleNonAlloc(p + Vector3.up * lo, p + Vector3.up * hi, r, hits, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
         for (int i = 0; i < n; i++) if (hits[i] && !hits[i].transform.IsChildOf(transform)) return true;
         return false;
@@ -189,6 +213,57 @@ public class PlayerController : MonoBehaviour
         anim = GetComponentInChildren<Animator>();
         weapon = GetComponent<WeaponController>();
         yaw = bodyYaw = transform.eulerAngles.y;
+        standH = cc.height; standR = cc.radius; baseY = cc.center.y - cc.height * 0.5f;
+        bodyMask = 0; for (int l = 0; l < 32; l++) if (!Physics.GetIgnoreLayerCollision(gameObject.layer, l)) bodyMask |= 1 << l;
+    }
+
+    /// <summary>Is there room over him, where he lies, for a body h tall and r round? Only the space ABOVE the body he has now
+    /// is asked about, up to the top of the one he is getting into: a ball the size of his body now cast straight up to that
+    /// height, and an overlap test of that space as wide as the new body. (The whole new body was tested at first: rolled on
+    /// his side in a hollow of the beach, the small capsule had settled into the sand and the bigger one's foot was in the
+    /// ground round it - he could never roll back.)</summary>
+    public bool RoomAbove(float h, float r)
+    {
+        var p = transform.position; float curTop = baseY + cc.height, top = baseY + h;
+        RoomBlocker = "";
+        if (top <= curTop + 0.01f) return true;
+        var mid = p + Vector3.up * ((curTop + top) * 0.5f + 0.01f); var half = new Vector3(r * 0.9f, (top - curTop) * 0.5f, r * 0.9f);
+        int n = Physics.OverlapBoxNonAlloc(mid, half, hits, Quaternion.Euler(0, bodyYaw, 0), bodyMask, QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < n; i++) if (hits[i] && !hits[i].transform.IsChildOf(transform)) { RoomBlocker = $"{hits[i].name} (layer {LayerMask.LayerToName(hits[i].gameObject.layer)}, over him)"; return false; }
+        float cr = cc.radius * 0.9f; var from = p + Vector3.up * (curTop - cc.radius);
+        foreach (var h2 in Physics.SphereCastAll(from, cr, Vector3.up, top - curTop + 0.02f, bodyMask, QueryTriggerInteraction.Ignore))
+            if (h2.collider && !h2.collider.transform.IsChildOf(transform) && h2.point.y > p.y + curTop - 0.02f) { RoomBlocker = $"{h2.collider.name} (layer {LayerMask.LayerToName(h2.collider.gameObject.layer)}, met going up at {h2.point.y - p.y:F2} m)"; return false; }
+        return true;
+    }
+    public bool RoomToStand => RoomAbove(standH, standR);
+    /// <summary>What the last refused room test met (for the probe).</summary>
+    [System.NonSerialized] public string RoomBlocker = "";
+
+    // the roll on to his side and back, and the room asked for before he leaves the ground
+    void Stances(float dt)
+    {
+        int want = prone && !Swimming && !frozen && Mathf.Abs(leanInput) > 0.5f ? (int)Mathf.Sign(leanInput) : 0;
+        bool gettingUp = wasProne && !prone && !Swimming && !frozen, leavingRoll = UrbanSide != 0 && want != UrbanSide && UrbanT > 0.5f;
+        if (gettingUp || leavingRoll)
+        {
+            bool room = gettingUp ? RoomAbove(standH, standR) : RoomAbove(ProneH, ProneR);
+            if (!room)
+            {
+                if (Time.time - StandBlockedAt > 1f) StandRefused++;
+                StandBlockedAt = Time.time;
+                if (gettingUp) { prone = true; crouch = false; sprint = false; }
+                if (UrbanSide != 0) want = UrbanSide;          // stays on his side, under it
+            }
+        }
+        if (UrbanSide == 0 && want != 0) UrbanSide = want;
+        UrbanT = Mathf.MoveTowards(UrbanT, UrbanSide != 0 && want == UrbanSide ? 1f : 0f, dt / RollTime);
+        if (UrbanT <= 0f) UrbanSide = 0;
+        if (UrbanT > 0f && UrbanT < 1f) StanceBusy = Mathf.Max(StanceBusy, 0.1f);      // no shot in the middle of the roll
+        // the capsule for the stance he is in
+        float h = standH, r = standR;
+        if (prone && !Swimming) { h = UrbanT > 0.5f ? UrbanH : ProneH; r = UrbanT > 0.5f ? UrbanR : ProneR; }
+        if (!Mathf.Approximately(cc.height, h) || !Mathf.Approximately(cc.radius, r))
+        { cc.radius = r; cc.height = h; cc.center = new Vector3(cc.center.x, baseY + h * 0.5f, cc.center.z); }
     }
 
     // The blend tree has a full set of clips laid out at walking pace, at running pace and (forwards) at
@@ -239,6 +314,7 @@ public class PlayerController : MonoBehaviour
 
         // getting down on to his front, or up off it, takes a moment (the clip runs 1.3 s): he hardly moves and
         // cannot shoot until he is down (or up)
+        Stances(dt);
         if (prone != wasProne && !Swimming) StanceBusy = prone ? 0.9f : 0.8f;
         wasProne = prone;
         StanceBusy = Mathf.Max(0, StanceBusy - dt);
@@ -290,6 +366,7 @@ public class PlayerController : MonoBehaviour
         top *= 1f - 0.35f * Mathf.Abs(Lean);
         top *= KitSpeed;                                   // the load he carries
         if (StanceBusy > 0) top *= 0.2f;                   // on the way down or up
+        if (UrbanT > 0f) top = 0f;                         // rolled on his side he does not crawl (he turns on the spot)
         if (Swimming) { top = sprint && input.y > 0.3f ? SwimSprint : SwimSpeed; if (input.y < -0.1f) top *= 0.55f; sprinting = false; tactical = false; }
         else if (WaterDepth > 0.35f) top *= Mathf.Lerp(1f, 0.45f, Mathf.InverseLerp(0.35f, SwimDepth, WaterDepth));     // wading: the deeper, the slower
         var wish = Quaternion.Euler(0, yaw, 0) * new Vector3(input.x, 0, input.y);

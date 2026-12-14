@@ -72,7 +72,7 @@ public class WeaponCatalog : ScriptableObject
     static WeaponDef W(string id, WeaponCategory c, string ar, string en, WeaponBinding b, int key, bool camo, bool full, bool optics, bool muzzle, float kg, Vector3 cuts, params WeaponVariant[] vs)
     {
         var d = CreateInstance<WeaponDef>(); d.name = id; d.id = id; d.category = c; d.nameAr = ar; d.nameEn = en; d.binding = b; d.bindingKey = key;
-        d.camo = camo; d.fullCoat = full; d.optics = optics; d.muzzle = muzzle; d.side = b == WeaponBinding.Rifle; d.stocks = b == WeaponBinding.Rifle && GunFactory.ArsenalRifle(key); d.weightKg = kg; d.explodeCuts = cuts; d.variants = vs; return d;      // (side: the assault rifles, the barrel clamp of GunRifleKit)
+        d.camo = camo; d.fullCoat = full; d.optics = optics; d.muzzle = muzzle; d.side = b == WeaponBinding.Rifle; d.stocks = b == WeaponBinding.Rifle && GunFactory.RifleTakesStocks(key); d.weightKg = kg; d.explodeCuts = cuts; d.variants = vs; return d;      // (side: the assault rifles, the barrel clamp of GunRifleKit)
     }
 
     public static WeaponCatalog Defaults()
@@ -83,7 +83,7 @@ public class WeaponCatalog : ScriptableObject
         c.weapons = new[]
         {
             // ---- the 5 real General-Purpose Machine Guns: every man carries one ----
-            W("pkm", WeaponCategory.MachineGun, "رشاش PKM", "PKM", WeaponBinding.MachineGun, 0, true, true, true, false, 7.5f + 4 * 3.9f, new Vector3(0.27f, 0.60f, 0.93f),
+            W("pkm", WeaponCategory.MachineGun, "رشاش PKM", "PKM", WeaponBinding.MachineGun, 0, true, true, true, true, 7.5f + 4 * 3.9f, new Vector3(0.27f, 0.60f, 0.93f),
                 V("iron", 1, "رشاش متوسط  ·  7.62×54R  ·  تلقيم يميني  ·  شريط 100 طلقة", "General-purpose MG  ·  7.62×54R  ·  Right-fed  ·  100-round belt",
                     "النسخة القتالية الكلاسيكية: تلقيم من اليمين وقذف يساري، متانة أسطورية ومهداف حديدي واسع.", "Classic Kalashnikov GPMG: right-fed, left-eject, legendary reliability with wide iron sights.",
                     "ارمِ برشقات قصيرة من 3 إلى 5 طلقات؛ السند أسفل أسطوانة الغاز.", "Fire controlled 3–5 round bursts; support hand grips beneath the gas tube.",
@@ -99,7 +99,7 @@ public class WeaponCatalog : ScriptableObject
                     "للتثبيت الناري البعيد؛ مجاله ضيق (7°) فهو أبطأ على الهدف القريب.", "For long-range fire support; narrow 7° field is slower up close.",
                     new Vector3(0.66f, 0.86f, 0.85f), "100 / 300", "6.4", "ناظور 4×: سهم أحمر وعلامات مسافة", "4x sight: red chevron and range marks", "رشاش PKM · ناظور 4×", "PKM · 4x SIGHT")),
 
-            W("m249", WeaponCategory.MachineGun, "رشاش M249 SAW", "M249 SAW", WeaponBinding.MachineGun, 1, true, true, true, false, 7.5f + 4 * 1.6f, new Vector3(0.30f, 0.62f, 0.92f),
+            W("m249", WeaponCategory.MachineGun, "رشاش M249 SAW", "M249 SAW", WeaponBinding.MachineGun, 1, true, true, true, true, 7.5f + 4 * 1.6f, new Vector3(0.30f, 0.62f, 0.92f),
                 V("iron", 4, "رشاش خفيف  ·  5.56×45  ·  تلقيم يساري  ·  حقيبة 100 طلقة", "Light machine gun  ·  5.56×45 NATO  ·  Left-fed  ·  100-round pouch",
                     "أقصر وأخف ارتداداً وأسرع رمياً (800 طلقة/د)، مثالي للاقتحام والحركة السريعة.", "Compact, low-recoil 800 RPM squad automatic weapon built for aggressive assaults.",
                     "طلقته أخف: ضررها أقل قليلاً لكن ثباتها عالٍ في الرشقات المتصلة.", "Lighter 5.56 round trades punch for superb controllability in sustained bursts.",
@@ -115,7 +115,7 @@ public class WeaponCatalog : ScriptableObject
                     "للرمي البعيد من الحامل الثنائي؛ مجاله ضيق (7°) فهو أبطأ على الهدف القريب.", "For long bursts off the bipod; narrow 7° field is slower on a close target.",
                     new Vector3(0.46f, 0.84f, 1.0f), "100 / 300", "5.6", "ناظور 4×: سهم أحمر وعلامات مسافة", "4x sight: red chevron and range marks", "رشاش M249 · ناظور 4×", "M249 SAW · 4x SIGHT")),
 
-            W("hk_mg5", WeaponCategory.MachineGun, "رشاش HK MG5 الألماني", "HK MG5", WeaponBinding.MachineGun, 2, true, true, true, false, 9.9f + 4 * 3.2f, new Vector3(0.29f, 0.61f, 0.92f),
+            W("hk_mg5", WeaponCategory.MachineGun, "رشاش HK MG5 الألماني", "HK MG5", WeaponBinding.MachineGun, 2, true, true, true, true, 9.9f + 4 * 3.2f, new Vector3(0.29f, 0.61f, 0.92f),
                 V("iron", 18, "رشاش أغراض عامة حديث  ·  7.62×51 الناتو  ·  تلقيم يساري  ·  100 طلقة", "Modern German GPMG  ·  7.62×51 NATO  ·  Left-fed  ·  100-round belt",
                     "رشاش النخبة الألماني من Heckler & Koch: دقة استثنائية ومعدل رمي 720 طلقة/د مع تحكم فائق.", "Heckler & Koch's flagship 7.62 NATO GPMG: 720 RPM, surgical precision, refined recoil balance.",
                     "تلقيم يساري وقذف يميني وسكة بيكاتيني كاملة على الغطاء العلوي.", "Left-fed, right-ejecting with full-length NATO rail for every optic.",
@@ -131,7 +131,7 @@ public class WeaponCatalog : ScriptableObject
                     "مثالي لإخماد النيران المعادية من الكورنيش والأسطح البعيدة.", "Ideal for neutralizing distant rooftops and fortified technicals.",
                     new Vector3(0.65f, 0.93f, 0.92f), "100 / 300", "5.8", "ناظور 4×: سهم أحمر وعلامات مسافة", "4x sight: red chevron and range marks", "رشاش HK MG5 · ناظور 4×", "HK MG5 · 4x SIGHT")),
 
-            W("m240b", WeaponCategory.MachineGun, "رشاش M240B / FN MAG", "M240B (FN MAG)", WeaponBinding.MachineGun, 3, true, true, true, false, 12.5f + 4 * 3.2f, new Vector3(0.28f, 0.60f, 0.93f),
+            W("m240b", WeaponCategory.MachineGun, "رشاش M240B / FN MAG", "M240B (FN MAG)", WeaponBinding.MachineGun, 3, true, true, true, true, 12.5f + 4 * 3.2f, new Vector3(0.28f, 0.60f, 0.93f),
                 V("iron", 22, "رشاش متوسط ثقيل  ·  7.62×51 الناتو  ·  تلقيم يساري وقذف سفلي", "Heavy GPMG  ·  7.62×51 NATO  ·  Left-fed, bottom-eject  ·  100 rounds",
                     "الرشاش الغربي الأشرس في اختراق التحصينات والمركبات، ثابت بوزنه العالي وقذفه السفلي.", "Legendary heavy 7.62 NATO workhorse: devastating penetration, bottom ejection, rock-steady weight.",
                     "قواعد المصنّع (TM 9-1005-313-10): يُسحب ذراع التعمير للخلف أولاً قبل فتح غطاء التلقيم.", "Authentic manual drill: bolt is cocked to the rear BEFORE lifting the feed cover.",
@@ -147,7 +147,7 @@ public class WeaponCatalog : ScriptableObject
                     "انبطح أو استند إلى ساتر لحسم الاشتباكات بعيدة المدى.", "Brace behind cover or go prone to dominate long-range lanes.",
                     new Vector3(0.70f, 0.89f, 0.84f), "100 / 300", "6.2", "ناظور 4×: سهم أحمر وعلامات مسافة", "4x sight: red chevron and range marks", "رشاش M240B · ناظور 4×", "M240B · 4x SIGHT")),
 
-            W("pkp", WeaponCategory.MachineGun, "رشاش PKP بيتشينيغ", "PKP PECHENEG", WeaponBinding.MachineGun, 4, true, true, true, false, 8.2f + 4 * 3.9f, new Vector3(0.28f, 0.61f, 0.93f),
+            W("pkp", WeaponCategory.MachineGun, "رشاش PKP بيتشينيغ", "PKP PECHENEG", WeaponBinding.MachineGun, 4, true, true, true, true, 8.2f + 4 * 3.9f, new Vector3(0.28f, 0.61f, 0.93f),
                 V("iron", 26, "رشاش روسي مطوّر  ·  7.62×54R  ·  سبطانة تبريد قسري  ·  100 طلقة", "Modernized Russian GPMG  ·  7.62×54R  ·  Forced-air shroud  ·  100 rounds",
                     "تطوير القوات الخاصة الروسية للـ PKM: سبطانة ثقيلة بتبريد هوائي قسري ودقة أعلى في الرشقات الطويلة.", "Russian Spetsnaz evolution of the PKM: heavy forced-air cooled barrel keeps groups tight under sustained fire.",
                     "تلقيم يميني وقذف يساري بقوة 7.62×54R الكاملة وثبات محسّن.", "Right-fed, left-ejecting full-power 7.62x54R with superior sustained accuracy.",
@@ -190,6 +190,42 @@ public class WeaponCatalog : ScriptableObject
                     "النسخة ذات الأثاث الزيتي: الطلقة والأداء نفساهما.", "The olive-furniture version: the same round and the same handling.",
                     "أقل ظهوراً بين الأشجار والركام؛ برشقات قصيرة بين المباني.", "Less seen among trees and rubble; short bursts between the buildings.",
                     new Vector3(0.52f, 0.54f, 0.70f), "30 / 240", "3.2", "مهداف حديدي", "Iron sights")),
+            // the NATO rifles (GunFactoryAk, 13 Dec 2026): each with its own stock; the optic stands on its own top rail
+            W("m4a1", WeaponCategory.Rifle, "بندقية M4A1", "M4A1 CARBINE", WeaponBinding.Rifle, 5, true, true, true, true, 3.0f + 9 * 0.49f, new Vector3(0.30f, 0.60f, 0.915f),
+                V("rifle", 31, "كاربين  ·  5.56×45  ·  30 طلقة", "Carbine  ·  5.56×45  ·  30 rounds",
+                    "خفيفة وقصيرة وسريعة التلقيم: الأسرع في اليد بين البنادق.", "Light, short and quick to reload: the fastest rifle in the hand.",
+                    "سكة علوية كاملة ومهداف خلفي بفتحة دائرية قابل للطي.", "A full top rail and a flip-up aperture rear sight.",
+                    new Vector3(0.46f, 0.60f, 0.82f), "30 / 240", "2.8", "مهداف حديدي قابل للطي", "Flip-up iron sights")),
+            W("hk416", WeaponCategory.Rifle, "بندقية HK416", "HK416 ASSAULT RIFLE", WeaponBinding.Rifle, 6, true, true, true, true, 3.5f + 9 * 0.49f, new Vector3(0.30f, 0.60f, 0.915f),
+                V("rifle", 32, "بندقية اقتحام  ·  5.56×45  ·  30 طلقة  ·  طلاء رملي", "Assault rifle  ·  5.56×45  ·  30 rounds  ·  sand finish",
+                    "مكبس غاز قصير: تبقى نظيفة وموثوقة في الغبار والرمل.", "A short-stroke gas piston: it stays clean and reliable in dust and sand.",
+                    "أثقل قليلاً من M4 وأثبت في الرشقات.", "A little heavier than the M4 and steadier in bursts.",
+                    new Vector3(0.47f, 0.64f, 0.78f), "30 / 240", "3.0", "مهداف حديدي قابل للطي", "Flip-up iron sights")),
+            W("hk417", WeaponCategory.Rifle, "بندقية HK417", "HK417 BATTLE RIFLE", WeaponBinding.Rifle, 7, true, true, true, true, 4.4f + 9 * 0.70f, new Vector3(0.30f, 0.60f, 0.915f),
+                V("rifle", 33, "بندقية رامي محدد  ·  7.62×51  ·  20 طلقة", "Marksman rifle  ·  7.62×51  ·  20 rounds",
+                    "طلقة 7.62 الثقيلة: ضرر ومدى أكبر، للرمي الدقيق البعيد.", "The heavy 7.62 round: more hit and reach, for precise long shots.",
+                    "ثقيلة وارتدادها قوي ومخزنها 20 طلقة: طلقات مفردة ورشقات قصيرة.", "Heavy, hard-kicking, a 20-round magazine: single shots and short bursts.",
+                    new Vector3(0.66f, 0.80f, 0.52f), "20 / 160", "3.3", "مهداف حديدي قابل للطي", "Flip-up iron sights")),
+            W("scarh", WeaponCategory.Rifle, "بندقية SCAR-H", "SCAR-H BATTLE RIFLE", WeaponBinding.Rifle, 8, true, true, true, true, 3.6f + 9 * 0.70f, new Vector3(0.30f, 0.60f, 0.915f),
+                V("rifle", 34, "بندقية قتال  ·  7.62×51  ·  20 طلقة  ·  مقبض تلقيم جانبي", "Battle rifle  ·  7.62×51  ·  20 rounds  ·  side charging handle",
+                    "طلقة 7.62 في هيكل أخف من HK417: مقبض التلقيم على الجانب الأيسر.", "The 7.62 round in a lighter frame than the HK417: the charging handle on the left.",
+                    "أخمص قابل للطي وسكة علوية طويلة؛ ارتداد قوي.", "A folding stock and a long top rail; a hard kick.",
+                    new Vector3(0.66f, 0.76f, 0.56f), "20 / 160", "3.2", "مهداف حديدي قابل للطي", "Flip-up iron sights")),
+            W("hk437", WeaponCategory.Rifle, "بندقية HK437", "HK437 CARBINE", WeaponBinding.Rifle, 9, true, true, true, true, 3.1f + 9 * 0.55f, new Vector3(0.30f, 0.60f, 0.915f),
+                V("rifle", 35, "كاربين قتال قريب  ·  300 BLK.  ·  30 طلقة", "Close-quarters carbine  ·  .300 BLK  ·  30 rounds",
+                    "قصيرة وسريعة بين الغرف: طلقة ثقيلة بطيئة تضرب بقوة عن قرب.", "Short and quick between rooms: a heavy, slow round that hits hard up close.",
+                    "تفقد قوتها بعد 300 متر؛ تعمل جيداً مع كاتم الصوت.", "It falls off past 300 m; it works well with the suppressor.",
+                    new Vector3(0.54f, 0.44f, 0.84f), "30 / 240", "3.0", "مهداف حديدي قابل للطي", "Flip-up iron sights")),
+            W("famas", WeaponCategory.Rifle, "بندقية FAMAS", "FAMAS ASSAULT RIFLE", WeaponBinding.Rifle, 10, true, true, true, true, 3.6f + 10 * 0.42f, new Vector3(0.30f, 0.60f, 0.915f),
+                V("rifle", 36, "بندقية بولباب  ·  5.56×45  ·  25 طلقة", "Bullpup rifle  ·  5.56×45  ·  25 rounds",
+                    "المخزن خلف القبضة: سبطانة طويلة في بندقية قصيرة، ومعدل رمي عالٍ جداً.", "The magazine behind the grip: a long barrel in a short rifle, and a very high rate of fire.",
+                    "المهداف داخل مقبض الحمل؛ مخزن 25 طلقة يفرغ بسرعة.", "The sights inside the carrying handle; a 25-round magazine empties fast.",
+                    new Vector3(0.45f, 0.58f, 0.80f), "25 / 225", "3.4", "مهداف داخل مقبض الحمل", "Sights in the carrying handle")),
+            W("g36k", WeaponCategory.Rifle, "بندقية G36K", "G36K CARBINE", WeaponBinding.Rifle, 11, true, true, true, true, 3.3f + 9 * 0.46f, new Vector3(0.30f, 0.60f, 0.915f),
+                V("rifle", 37, "كاربين  ·  5.56×45  ·  30 طلقة  ·  هيكل بوليمر", "Carbine  ·  5.56×45  ·  30 rounds  ·  polymer body",
+                    "هيكل بوليمر خفيف ومخزن شفاف ترى فيه الطلقات الباقية.", "A light polymer body and a translucent magazine that shows the rounds left.",
+                    "مقبض التلقيم أعلى الهيكل تحت سكة الحمل؛ أخمص قابل للطي.", "The charging handle on top under the carrying rail; a folding stock.",
+                    new Vector3(0.46f, 0.58f, 0.80f), "30 / 240", "3.0", "فتحة خلفية وشعيرة", "Aperture and post")),
 
             // ---- the sniper and marksman rifles
             W("svd", WeaponCategory.Sniper, "قناصة دراغونوف SVD", "SVD DRAGUNOV SNIPER RIFLE", WeaponBinding.Svd, 0, true, true, false, true, 2.6f + 6 * 0.35f, new Vector3(0.26f, 0.64f, 0.95f),

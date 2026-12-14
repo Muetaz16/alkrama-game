@@ -12,7 +12,7 @@ using UnityEngine.Rendering.Universal;
 // the SVD with its suppressor. The camera only runs while a menu is asking for the picture.
 public static class WeaponPreview
 {
-    public const int Count = 31;
+    public const int Count = 38;
     /// <summary>What each entry is: the weapon's number in the game, which sight is on it, and its kind (0..4 for the 5 GPMGs).</summary>
     public static readonly (int weapon, int optic, int kind)[] Entry =
     {
@@ -23,13 +23,14 @@ public static class WeaponPreview
         (3, 0, 2), (3, 1, 2), (3, 2, 2), (3, 3, 2),
         (3, 0, 3), (3, 1, 3), (3, 2, 3), (3, 3, 3),
         (3, 0, 4), (3, 1, 4), (3, 2, 4), (3, 3, 4),
-        (0, 0, 4)                                          // (the AK arsenal's fourth rifle: 14 AK-74, 15 AK-12, 16 AK-103 black, 30 AK-103 green)
+        (0, 0, 4),                                         // (the AK arsenal's fourth rifle: 14 AK-74, 15 AK-12, 16 AK-103 black, 30 AK-103 green)
+        (0, 0, 5), (0, 0, 6), (0, 0, 7), (0, 0, 8), (0, 0, 9), (0, 0, 10), (0, 0, 11)   // (the NATO rifles, 31-37: M4A1, HK416, HK417, SCAR-H, HK437, FAMAS, G36K)
     };
 
     public static int Index(int weapon, int optic, int kind = 0)
     {
         if (weapon == 9) return 9 + Mathf.Clamp(kind, 0, 2);
-        if (weapon == 0) return kind == 1 ? 14 : kind == 2 ? 15 : kind == 3 ? 16 : kind == 4 ? 30 : 0;
+        if (weapon == 0) return kind == 1 ? 14 : kind == 2 ? 15 : kind == 3 ? 16 : kind == 4 ? 30 : kind >= 5 && kind <= 11 ? 26 + kind : 0;
         if (weapon == 3)
         {
             int k = Mathf.Clamp(kind, 0, GunFactory.MgCount - 1);
@@ -42,6 +43,7 @@ public static class WeaponPreview
     }
 
     static Transform root, pivot; static Camera cam; static RenderTexture rt; static Keeper keeper;
+    static readonly Transform[] turn = new Transform[Count]; static Material shadowMat;
     static Light rimLamp; static float rimBasePower, snapFlashT;
     static DepthOfField weaponDof;
     static float userYaw = float.NaN, userPitch, userZoom = 1f;
@@ -69,13 +71,24 @@ public static class WeaponPreview
     /// <summary>Brief metallic rim-light glint when equipping an optic, suppressor, camo, or barrel clamp.</summary>
     public static void TriggerSnapFlash() => snapFlashT = 1f;
 
+    /// <summary>What the stand's own frame work took, ms (the ring laid out, the breakdown moved, the camera set) - for
+    /// the armoury's cost probe (-armoryperf). The render itself is the GPU's and shows in the frame time.</summary>
+    public static float KeeperMs;
+    static readonly System.Diagnostics.Stopwatch keeperSw = new System.Diagnostics.Stopwatch();
     class Keeper : MonoBehaviour
     {
         public int lastAsked;
         void LateUpdate()
         {
+            keeperSw.Restart();
+            Work();
+            KeeperMs = (float)keeperSw.Elapsed.TotalMilliseconds;
+        }
+        void Work()
+        {
             // nobody asked for the picture this frame or the last: stop photographing
             if (cam && cam.enabled && Time.frameCount > lastAsked + 2) cam.enabled = false;
+            if (ringOn && Time.frameCount > ringAsked + 2) { foreach (var k in ringEnt) if (model[k]) model[k].gameObject.SetActive(k == shown); }    // (off the armoury: the ring's other guns put away)
             // three-quarter view, muzzle towards the lens, swinging slowly a little either way, or 360° manual inspect
             if (pivot)
             {
@@ -90,6 +103,7 @@ public static class WeaponPreview
                     pivot.localRotation = Quaternion.Euler(0, targetYaw + Mathf.Sin(Time.unscaledTime * 0.5f) * swayAmp, 0) * Quaternion.Euler(-3f * tiltScale, 0, 4f * tiltScale);
                 }
             }
+            if (ringOn) RingLayout();
             if (snapFlashT > 0f)
             {
                 snapFlashT = Mathf.MoveTowards(snapFlashT, 0f, Time.unscaledDeltaTime / 0.36f);
@@ -105,10 +119,11 @@ public static class WeaponPreview
         root = new GameObject("Weapon preview stand").transform; root.position = Home;
         for (int k = 0; k < Count; k++) shownCamo[k] = -1;          // (the machine guns are built in the player's finish: always set it once)
         keeper = root.gameObject.AddComponent<Keeper>();
-        pivot = new GameObject("Turntable").transform; pivot.SetParent(root, false);
         for (int i = 0; i < Count; i++)
         {
-            var holder = new GameObject("Preview " + i).transform; holder.SetParent(pivot, false);
+            // each on a turntable of its own: alone in the middle for one picture, or on the ring with its kind (Ring)
+            turn[i] = new GameObject("Turntable " + i).transform; turn[i].SetParent(root, false);
+            var holder = new GameObject("Preview " + i).transform; holder.SetParent(turn[i], false);
             var (w, optic, kind) = Entry[i];
             Transform m = w == 0 ? GunFactory.AK(holder, true, kind) : w == 3 ? GunFactory.MG(holder, kind) : w == 1 ? GunFactory.Svd(holder, optic == 1) : w == 9 ? GunFactory.Grenade(holder, kind) : RpgModel.Build(holder, false);
             if (w == 3) GunFactory.PkmSetOptic(m, optic);
@@ -136,6 +151,7 @@ public static class WeaponPreview
             holder.localPosition = -fr.center; box[i] = bare; frame[i] = fr; model[i] = holder;
             holder.gameObject.SetActive(false);
         }
+        pivot = turn[0];
         var cg = new GameObject("Preview camera"); cg.transform.SetParent(root, false);
         cam = cg.AddComponent<Camera>();
         // a long lens from a little above: the proportions stay true and the gun has depth
@@ -149,7 +165,7 @@ public static class WeaponPreview
         // studio backdrop: a warm-neutral gunsmith pool of light behind the gun so dark parkerized steel separates crisply!
         backdrop = Sheet("Preview backdrop", Glow(new Color(0.28f, 0.29f, 0.30f), 1f), new Vector3(-1.6f, 0.1f, 0), Quaternion.LookRotation(Vector3.left), new Vector3(5.8f, 2.8f, 1));
         shadow = Sheet("Preview shadow", Glow(Color.black, 0.62f), Vector3.zero, Quaternion.LookRotation(Vector3.down, Vector3.forward), new Vector3(0.5f, 1.7f, 1));
-        shadow.SetParent(pivot, false);
+        shadow.SetParent(pivot, false); shadowMat = shadow.GetComponent<MeshRenderer>().sharedMaterial;
         // balanced AAA gunsmith studio lighting: warm key, broad camera-side soft fill (reveals flat steel receiver & dust!),
         // controlled cool back-rim (no harsh chrome outline), low bounce fill, and top Mediterranean rim
         Lamp(new Vector3(2.4f, 1.8f, 1.2f), new Color(1f, 0.95f, 0.88f), 3.3f);
@@ -212,10 +228,11 @@ public static class WeaponPreview
     {
         Ensure();
         i = Mathf.Clamp(i, 0, Count - 1);
+        if (ringOn) LeaveRing();
         if (i != shown)
         {
             for (int k = 0; k < Count; k++) model[k].gameObject.SetActive(k == i);
-            shown = i;
+            shown = i; Front(i);
             // the frame fits the longest weapon a little loosely, so they keep their sizes against each other
             bool small = Entry[i].weapon == 9;
             float len = Mathf.Max(frame[i].size.z, small ? 0.30f : 0.9f), tall = Mathf.Max(frame[i].size.y, small ? 0.13f : 0.2f);
@@ -223,23 +240,31 @@ public static class WeaponPreview
             baseDist = dist; cam.transform.localPosition = ViewDir * dist * (1f + 0.62f * explodeT); cam.transform.LookAt(root.position);
             if (shadow) { shadow.localPosition = new Vector3(0, -box[i].size.y * 0.5f - 0.03f, 0); shadow.localScale = small ? new Vector3(0.16f, 0.16f, 1) : new Vector3(0.55f, len * 1.25f, 1); }
         }
-        // each on show in the finish chosen for it (the material only: built once, swapped here) - the AK-74, FAL and
-        // G36, the SVD, the PKM and the M249; the AK-47, the RPG and the grenades have none
+        Finish(i);
+        keeper.lastAsked = Time.frameCount;
+        if (!cam.enabled) cam.enabled = true;
+        return rt;
+    }
+
+    // each on show in the finish chosen for it (the material only: built once, swapped here) - the AK-74, FAL and
+    // G36, the SVD, the PKM and the M249; the AK-47, the RPG and the grenades have none
+    static void Finish(int i)
+    {
         var (ew, _, ek) = Entry[i];
         int camo = ew == 0 ? (ek > 0 ? Mathf.Clamp(HeroRoster.RifleCamo, 0, GunFactory.CamoCount - 1) : 0) : ew == 1 ? GunFactory.SvdSkin : ew == 3 ? GunFactory.MgSkin : 0;
         bool full = camo > 0 && (ew == 0 ? ek > 0 && HeroRoster.RifleCamoFull : ew == 1 ? HeroRoster.SvdCamoFull : ew == 3 && HeroRoster.MgCamoFull);
         // the rifles with the optic chosen for them (GunRifleOptics), and the full coat
         // and its accessories (GunRifleKit): the suppressor, the laser or the light
-        int opt = ew == 0 ? GunFactory.RifleOpt : 0, kit = ew == 0 ? (GunFactory.RifleQuiet ? 1 : 0) + GunFactory.RifleSideOn * 2 : 0, key = camo * 10 + (full ? 100 : 0) + opt + kit * 1000;
+        bool mgCan = ew == 3 && HeroRoster.MgSuppressed && GunFactory.MgCanFits(ek);          // the machine gun's can (V2 brief)
+        int opt = ew == 0 ? GunFactory.RifleOpt : 0, kit = ew == 0 ? (GunFactory.RifleQuiet ? 1 : 0) + GunFactory.RifleSideOn * 2 : mgCan ? 1 : 0, key = camo * 10 + (full ? 100 : 0) + opt + kit * 1000;
         // a rifle of the arsenal with the stock chosen for it: the one stock changed on this picture's own copy. It was
         // broken down with its old stock: put together first, and broken down again if the breakdown is on show
-        int stk = ew == 0 && GunFactory.ArsenalRifle(ek) ? Mathf.Clamp(HeroRoster.RifleStock, 0, GunFactory.AkStockCount - 1) : 0;
+        int stk = ew == 0 && GunFactory.RifleTakesStocks(ek) ? Mathf.Clamp(HeroRoster.RifleStock, 0, GunFactory.AkStockCount - 1) : 0;
         if (stk != shownStock[i]) { shownStock[i] = stk; Unbreak(i); GunFactory.AkSetStock(model[i], stk); shownCamo[i] = -1; if (explode && i == shown) broken[i] = Break(i); }
-        if (key != shownCamo[i]) { shownCamo[i] = key; if (ew == 0) { GunFactory.RifleSetOptic(model[i], opt); GunFactory.RifleSetKit(model[i], GunFactory.RifleQuiet, GunFactory.RifleSideOn); } GunFactory.SetSkin(model[i], camo, full); }
-        keeper.lastAsked = Time.frameCount;
-        if (!cam.enabled) cam.enabled = true;
-        return rt;
+        if (key != shownCamo[i]) { shownCamo[i] = key; if (ew == 0) { GunFactory.RifleSetOptic(model[i], opt); GunFactory.RifleSetKit(model[i], GunFactory.RifleQuiet, GunFactory.RifleSideOn); } if (ew == 3) GunFactory.MgSetCan(model[i], mgCan); GunFactory.SetSkin(model[i], camo, full); }
     }
+    // the turntable in front: the one the camera, the breakdown and the contact shadow follow
+    static void Front(int i) { pivot = turn[i]; if (shadow) { shadow.SetParent(pivot, false); shadow.localPosition = new Vector3(0, -box[i].size.y * 0.5f - 0.03f, 0); } }
 
     // ---------------------------------------------------------------------------------------------------------
     // The modification view: the weapon broken down into its parts, drawn apart along it - the stock back, the
@@ -277,6 +302,7 @@ public static class WeaponPreview
             float k = i == shown ? e : 0f;
             foreach (var m in b.movers) if (m.t) m.t.localPosition = m.home + m.off * k;
         }
+        if (ringOn && cam && shown >= 0) { RingCamera(dt); return; }
         if (cam && shown >= 0 && baseDist > 0)
         {
             float len = Mathf.Max(0.4f, box[shown].size.z);
@@ -629,6 +655,201 @@ public static class WeaponPreview
                 }
             }
             if (x1 > x0) res[k] = Rect.MinMaxRect(x0, y0, x1, y1);
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // The armoury's ring (13 Dec 2026): all the weapons of one kind at once on a level ellipse round a point behind
+    // the one in front - that one whole and lit, the others round the back of it smaller, higher and further from
+    // the lamps, each turning slowly. A wheel step, an arrow or a click brings the next round the shortest way,
+    // eased (a spring). Each is shown at a length of its own kind's (grenades are not drawn at a machine gun's
+    // length, nor a machine gun at a grenade's), so none covers the next. Only the kind on show is in the ring, and
+    // the camera only runs while the armoury asks. The picture's ground is clear (alpha 0): the screen behind shows
+    // through it - no box. The modification: the others shrink away behind in 0.28 s, the one in front comes to the
+    // middle and breaks down into its parts there.
+    static bool ringOn; static int ringAsked = -10, ringFront; static int[] ringEnt = new int[0];
+    static float ringPos, ringVel, ringGs, ringGsTo, ringLen = 1f, ringAspect = 1.7f;
+    static RenderTexture ringRt;
+    static readonly float[] ringScale = new float[Count];
+    static Quaternion frontRot = Quaternion.identity;
+    const float RingFov = 26f;
+    static readonly Vector3 RingDir = new Vector3(1f, 0.17f, 0.02f).normalized, RingDirGs = new Vector3(1f, 0.34f, 0.02f).normalized;
+    /// <summary>Where the ring stands (in steps; the front is the whole number nearest).</summary>
+    public static float RingPos => ringPos;
+    /// <summary>0 the ring, 1 the modification (the others gone, the one in front in the middle).</summary>
+    public static float RingGunsmith => Mathf.SmoothStep(0, 1, ringGs);
+    public static bool RingSettled => Mathf.Abs(Mathf.Repeat(ringFront - ringPos + ringEnt.Length * 0.5f, Mathf.Max(1, ringEnt.Length)) - ringEnt.Length * 0.5f) < 0.02f;
+
+    /// <summary>The ring of one kind (entries in their order), 'front' the one brought round to the front; the picture's
+    /// width over its height; 'gunsmith' the modification. Call it every frame the ring is on the screen.</summary>
+    public static Texture Ring(int[] entries, int front, float aspect, bool gunsmith)
+    {
+        Ensure();
+        if (entries == null || entries.Length == 0) return null;
+        bool same = entries.Length == ringEnt.Length;
+        if (same) for (int j = 0; j < entries.Length; j++) if (entries[j] != ringEnt[j]) { same = false; break; }
+        front = Mathf.Clamp(front, 0, entries.Length - 1);
+        if (!same || !ringOn)
+        {
+            foreach (var k in ringEnt) if (model[k]) model[k].gameObject.SetActive(false);
+            if (shown >= 0 && model[shown]) model[shown].gameObject.SetActive(false);
+            ringEnt = (int[])entries.Clone(); ringPos = front; ringVel = 0f;
+            // one length for the kind (its longest, a grenade's kept small), each scaled to it within limits
+            float longest = 0f; bool nades = true;
+            foreach (var k in ringEnt) { longest = Mathf.Max(longest, frame[k].size.z); if (Entry[k].weapon != 9) nades = false; }
+            ringLen = nades ? 0.42f : Mathf.Clamp(longest, 0.9f, 1.25f);
+            // (a grenade is taller than it is long: by its largest size, or the M67 filled the stage)
+            foreach (var k in ringEnt) ringScale[k] = nades ? Mathf.Clamp(ringLen * 0.50f / Mathf.Max(0.03f, Mathf.Max(frame[k].size.x, Mathf.Max(frame[k].size.y, frame[k].size.z))), 0.75f, 4.5f)
+                                                            : Mathf.Clamp(ringLen * 0.94f / Mathf.Max(0.05f, frame[k].size.z), 0.75f, 4.5f);
+            foreach (var k in ringEnt) { model[k].gameObject.SetActive(true); turn[k].localScale = Vector3.one * ringScale[k]; }
+            ringOn = true; ringFront = front; shown = -1;
+        }
+        ringFront = front; ringGsTo = gunsmith ? 1f : 0f; ringAsked = Time.frameCount;
+        int lead = ringEnt[ringFront];
+        if (lead != shown) { if (explode && shown >= 0) { explode = false; } shown = lead; Front(lead); shadow.localScale = new Vector3(0.5f, frame[lead].size.z * 1.15f, 1); }
+        foreach (var k in ringEnt) { if (!model[k].gameObject.activeSelf) model[k].gameObject.SetActive(true); Finish(k); }
+        // the picture in the shape it is drawn in, its ground clear
+        if (!ringRt || Mathf.Abs(ringRt.width / (float)ringRt.height - aspect) > 0.02f)
+        {
+            if (ringRt) { if (cam.targetTexture == ringRt) cam.targetTexture = null; ringRt.Release(); Object.Destroy(ringRt); }
+            ringAspect = Mathf.Clamp(aspect, 1.0f, 2.6f);
+            ringRt = new RenderTexture(1680, Mathf.RoundToInt(1680 / ringAspect), 24, RenderTextureFormat.ARGB32) { name = "Weapon ring", antiAliasing = 4 };
+        }
+        if (cam.targetTexture != ringRt)
+        {
+            cam.targetTexture = ringRt; cam.fieldOfView = RingFov; cam.allowHDR = false; cam.farClipPlane = 30f;
+            cam.backgroundColor = new Color(0f, 0f, 0f, 0f);
+            if (backdrop) backdrop.gameObject.SetActive(false);
+        }
+        keeper.lastAsked = Time.frameCount;
+        if (!cam.enabled) cam.enabled = true;
+        return ringRt;
+    }
+
+    /// <summary>Bring the slot 'j' of the ring to the front (the shortest way round).</summary>
+    public static void RingTo(int j) { if (ringEnt.Length > 0) ringFront = ((j % ringEnt.Length) + ringEnt.Length) % ringEnt.Length; }
+
+    static void LeaveRing()
+    {
+        ringOn = false;
+        foreach (var k in ringEnt) if (turn[k]) { turn[k].localPosition = Vector3.zero; turn[k].localScale = Vector3.one; if (model[k]) model[k].gameObject.SetActive(false); }
+        ringEnt = new int[0]; shown = -1; ringGs = 0f;
+        cam.targetTexture = rt; cam.fieldOfView = Fov; cam.allowHDR = true; cam.farClipPlane = 12f;
+        cam.backgroundColor = new Color(0.036f, 0.040f, 0.046f, 1f);
+        if (backdrop) backdrop.gameObject.SetActive(true);
+    }
+
+    static float Ease(float x) => x * x * (3f - 2f * x);
+    static void RingLayout()
+    {
+        float dt = Mathf.Min(0.05f, Time.unscaledDeltaTime);
+        int n = ringEnt.Length; if (n == 0) return;
+        if (pivot) frontRot = pivot.localRotation;          // (the front one's own turn, set just before: the slow swing or the user's)
+        float d = Mathf.Repeat(ringFront - ringPos + n * 0.5f, n) - n * 0.5f;
+        ringPos = Mathf.SmoothDamp(ringPos, ringPos + d, ref ringVel, 0.20f, Mathf.Infinity, dt);
+        if (Mathf.Abs(ringPos) > 1000f) ringPos = Mathf.Repeat(ringPos, n);
+        ringGs = Mathf.MoveTowards(ringGs, ringGsTo, dt / 0.28f);
+        float g = Ease(ringGs), L = ringLen, rx = 0.86f * L, rz = 0.92f * L, lift = 0.58f * L;
+        float t = Time.unscaledTime;
+        // (13 Dec 2026, the twelve rifles: a ring of more than seven keeps seven places round it - the front one and three
+        //  each side, as the five machine guns stand - and the rest wait hidden behind, coming round as it turns)
+        int places = Mathf.Min(n, 7);
+        for (int j = 0; j < n; j++)
+        {
+            int k = ringEnt[j];
+            float dj = n > 7 ? Mathf.Repeat(j - ringPos + n * 0.5f, n) - n * 0.5f : j - ringPos;
+            float th = n > 1 ? dj * Mathf.PI * 2f / places : 0f;
+            float back = (1f - Mathf.Cos(th)) * 0.5f;
+            if (n > 7 && k != shown && Mathf.Abs(dj) > 3.45f) { turn[k].gameObject.SetActive(false); continue; }
+            var p = new Vector3(-rz + rz * Mathf.Cos(th), lift * back, rx * Mathf.Sin(th));
+            float s = ringScale[k] * Mathf.Lerp(1f, 0.52f, back);
+            float near = Mathf.Clamp01(1f - back * 3.2f);             // how much of the front one's turn it has
+            if (k != shown)
+            {
+                // the modification: the others shrink away behind
+                s *= 1f - g; p += new Vector3(-0.8f * L * g, 0.15f * L * g, 0f);
+                turn[k].gameObject.SetActive(s > 0.01f);
+            }
+            else turn[k].gameObject.SetActive(true);
+            turn[k].localPosition = p; turn[k].localScale = Vector3.one * Mathf.Max(0.001f, s);
+            var own = Quaternion.Euler(0, 28f + 12f * Mathf.Sin(t * 0.21f + j * 1.7f) + j * 9f, 0) * Quaternion.Euler(-2f, 0, 3f);
+            turn[k].localRotation = Quaternion.Slerp(own, frontRot, near);
+        }
+        if (shadowMat) shadowMat.color = new Color(1, 1, 1, Mathf.Clamp01(1f - Mathf.Abs(ringFront - ringPos) * 2f));
+    }
+
+    static Vector3 frontC; static int frontCOf = -1; static readonly List<Renderer> frontRs = new();
+    static void RingCamera(float dt)
+    {
+        // where the gun in front really is (its parts' box, broken down or whole), not where its model's origin is:
+        // an AK's origin sits back by the grip and put it a hand left of the middle
+        if (shown >= 0 && model[shown])
+        {
+            model[shown].GetComponentsInChildren(false, frontRs);
+            var bb = new Bounds(); bool any = false;
+            foreach (var r in frontRs) { if (!r.enabled) continue; if (!any) { bb = r.bounds; any = true; } else bb.Encapsulate(r.bounds); }
+            if (any) { var lc = root.InverseTransformPoint(bb.center); frontC = frontCOf == shown ? Vector3.Lerp(frontC, lc, 1f - Mathf.Exp(-dt * 8f)) : lc; frontCOf = shown; }
+        }
+        float g = Ease(ringGs), L = ringLen, rz = 0.92f * L;
+        float tanH = Mathf.Tan(RingFov * 0.5f * Mathf.Deg2Rad) * ringAspect;
+        // the ring: the front one in the middle, a little under half the width, the ring's back over it, smaller; the
+        // modification: the broken-down gun on about 60 % of the width in the upper part, the dial of points under it
+        var lookRing = new Vector3(-0.12f * L, 0.03f * L, frontC.z);
+        var lookGs = new Vector3(0f, -0.12f * L, frontC.z);
+        float distRing = 1.02f * L / tanH, distGs = 0.80f * L / tanH;
+        float rate = 1f - Mathf.Exp(-dt * 7f);
+        curZoomMul = Mathf.Lerp(curZoomMul, g > 0.5f ? userZoom : 1f, rate);
+        var look = Vector3.Lerp(lookRing, lookGs, g);
+        float dist = Mathf.Lerp(distRing, distGs, g) * curZoomMul;
+        cam.transform.localPosition = look + Vector3.Slerp(RingDir, RingDirGs, g) * dist;
+        cam.transform.LookAt(root.TransformPoint(look));
+        // only as deep as the ring itself: a longer reach saw the street the stand is parked over (a pale bar across the top)
+        cam.farClipPlane = Mathf.Max(3f, dist + 2.4f * L);
+        if (weaponDof) { weaponDof.focusDistance.value = Vector3.Distance(cam.transform.position, pivot ? pivot.position : root.position); weaponDof.aperture.value = Mathf.Lerp(3.2f, 8f, g); }
+    }
+
+    /// <summary>The ring slot whose gun is under a point of the ring's picture (0..1 across and up), the nearest first; -1 none.</summary>
+    public static int RingPick(Vector2 vp)
+    {
+        if (!ringOn || !cam) return -1;
+        int best = -1; float bestD = float.MaxValue;
+        for (int j = 0; j < ringEnt.Length; j++)
+        {
+            int k = ringEnt[j]; if (!turn[k].gameObject.activeInHierarchy) continue;
+            var r = ViewRect(k); if (!r.Contains(vp)) continue;
+            float dd = Vector3.Distance(cam.transform.position, turn[k].position);
+            if (dd < bestD) { bestD = dd; best = j; }
+        }
+        return best;
+    }
+    /// <summary>The box a gun of the ring covers in its picture (0..1, y up).</summary>
+    public static Rect ViewRect(int k)
+    {
+        if (!cam || k < 0 || !model[k]) return Rect.zero;
+        float x0 = 2, y0 = 2, x1 = -1, y1 = -1;
+        foreach (var r in model[k].GetComponentsInChildren<Renderer>(false))
+        {
+            if (!r.enabled) continue; var bb = r.bounds;
+            for (int c = 0; c < 8; c++)
+            {
+                var w = new Vector3((c & 1) == 0 ? bb.min.x : bb.max.x, (c & 2) == 0 ? bb.min.y : bb.max.y, (c & 4) == 0 ? bb.min.z : bb.max.z);
+                var v = cam.WorldToViewportPoint(w); x0 = Mathf.Min(x0, v.x); x1 = Mathf.Max(x1, v.x); y0 = Mathf.Min(y0, v.y); y1 = Mathf.Max(y1, v.y);
+            }
+        }
+        return x1 > x0 ? Rect.MinMaxRect(x0, y0, x1, y1) : Rect.zero;
+    }
+    /// <summary>A level circle on the ground under the gun in front (radius in its lengths), as points of the ring's
+    /// picture (0..1, y up), 'turn' degrees round from its start - the dial under the ring.</summary>
+    public static void RingGround(Vector2[] pts, float radius, float turnDeg)
+    {
+        if (!cam || shown < 0) return;
+        float y = -box[shown].size.y * 0.5f * ringScale[shown] - 0.03f;
+        var c = root.TransformPoint(new Vector3(-0.92f * ringLen * 0.62f * (1f - Ease(ringGs)), y, 0f));
+        for (int i = 0; i < pts.Length; i++)
+        {
+            float a = (turnDeg + i * 360f / pts.Length) * Mathf.Deg2Rad;
+            var v = cam.WorldToViewportPoint(c + new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * radius * ringLen);
+            pts[i] = new Vector2(v.x, v.y);
         }
     }
 

@@ -264,7 +264,7 @@ public class SetupProbe : MonoBehaviour
             foreach (var (tag, yaw, ac) in new[] { ("front", 0f, 0.12f), ("quarter", 35f, 0.16f), ("side", 80f, 0.20f) })
             { CharacterPreview.HoldYaw = yaw; CharacterPreview.Aim(1.36f, 0.19f, ac); yield return null; yield return null; CharacterPreview.Save(Path.Combine(dir, $"setup_knife_{tag}.png")); }
             CharacterPreview.ReadyWanted = true;
-            var guns = new (int w, int rifle, int mg, string nm)[] { (0, 0, -1, "ak47"), (0, 1, -1, "ak74"), (0, 2, -1, "ak12"), (0, 3, -1, "ak103b"), (0, 4, -1, "ak103g"), (1, -1, -1, "svd"), (3, -1, 0, "pkm"), (3, -1, 1, "m249") };
+            var guns = new (int w, int rifle, int mg, string nm)[] { (0, 0, -1, "ak47"), (0, 1, -1, "ak74"), (0, 2, -1, "ak12"), (0, 3, -1, "ak103b"), (0, 4, -1, "ak103g"), (0, 5, -1, "m4a1"), (0, 6, -1, "hk416"), (0, 7, -1, "hk417"), (0, 8, -1, "scarh"), (0, 9, -1, "hk437"), (0, 10, -1, "famas"), (0, 11, -1, "g36k"), (1, -1, -1, "svd"), (3, -1, 0, "pkm"), (3, -1, 1, "m249") };
             foreach (var (w, rifle, mg, nm) in guns)
             {
                 if (!wcP) break; if (rifle > 0 && !GunFactory.RifleInstalled(rifle)) { L($"ready {nm}: not installed"); continue; }
@@ -395,6 +395,7 @@ public class SetupProbe : MonoBehaviour
         CharacterRoster.Select(0); SoldierUniform.DressPlayer(); if (wc) wc.SetView(false);
         var gear = pc.GetComponent<BodyGear>(); var thigh = an.GetBoneTransform(HumanBodyBones.RightUpperLeg); var knee = an.GetBoneTransform(HumanBodyBones.RightLowerLeg);
         var shin = an.GetBoneTransform(HumanBodyBones.RightFoot);
+        var thighL = an.GetBoneTransform(HumanBodyBones.LeftUpperLeg); var kneeL = an.GetBoneTransform(HumanBodyBones.LeftLowerLeg); var shinL = an.GetBoneTransform(HumanBodyBones.LeftFoot);
         float waited = 0f; while (DiverIntro.AnyCine && waited < 120f) { waited += Time.unscaledDeltaTime; yield return null; }          // (the opening scene moves him itself: wait for the controls)
         C($"the opening scene handed him over after {waited:F0} s", !DiverIntro.AnyCine);
         bool ext0 = pc.externalInput; pc.externalInput = true;          // (the keyboard would take the run and the kneel back each frame)
@@ -420,8 +421,12 @@ public class SetupProbe : MonoBehaviour
             bool meshy = gear && gear.MeshyCarrier; Transform shK = null; if (meshy) foreach (var t in pc.GetComponentsInChildren<Transform>(true)) if (t.name == "chest knife sheath") { shK = t; break; }
             float inSheath = kn && shK ? Vector3.Distance(kn.position, shK.position) : -1f;
             bool knifeShown = kn && kn.gameObject.activeInHierarchy && (st == "knife" || (kOff > 0.08f && kOff < 0.32f)) && (meshy ? st == "knife" || (shK && inSheath < 0.2f) : hol && hol.gameObject.activeInHierarchy && hOff > 0.08f && hOff < 0.3f);
-            float bend = thigh && knee && shin ? Vector3.Angle(knee.position - thigh.position, shin.position - knee.position) : 0f;
-            C($"in the stage, {st}: nothing on his thigh {!onThigh}, knife and pistol on him {knifeShown} (knife {kOff * 100:F0} cm, holster {(meshy ? "his carrier's own" : (hOff * 100).ToString("F0") + " cm")} from the chest bone{(meshy ? $", the knife {inSheath * 100:F0} cm from its sheath's middle" : "")}), knee bent {bend:F0} deg (slot {(wc ? wc.current : -1)}, crouched {pc.crouch}, sprinting {pc.Sprinting}, sprinted in it {ran}, fastest {fastest:F1} m/s, stamina {pc.Stamina:F2}, swimming {pc.Swimming})", !onThigh && knifeShown && (st != "kneel" || (pc.crouch && bend > 45f)) && (st != "stand" || (!pc.crouch && bend < 30f)) && (st != "run" || ran));
+            float bendR = thigh && knee && shin ? Vector3.Angle(knee.position - thigh.position, shin.position - knee.position) : 0f;
+            float bendL = thighL && kneeL && shinL ? Vector3.Angle(kneeL.position - thighL.position, shinL.position - kneeL.position) : bendR;
+            // (standing: the straighter leg - on the beach rocks the foot set on a rock bends its knee 60 deg while he stands
+            //  upright on the other, 13 Dec 2026; kneeling: the more bent one, the knee he kneels on)
+            float bend = st == "kneel" ? Mathf.Max(bendR, bendL) : Mathf.Min(bendR, bendL);
+            C($"in the stage, {st}: nothing on his thigh {!onThigh}, knife and pistol on him {knifeShown} (knife {kOff * 100:F0} cm, holster {(meshy ? "his carrier's own" : (hOff * 100).ToString("F0") + " cm")} from the chest bone{(meshy ? $", the knife {inSheath * 100:F0} cm from its sheath's middle" : "")}), knee bent {bend:F0} deg (right {bendR:F0}, left {bendL:F0}; slot {(wc ? wc.current : -1)}, crouched {pc.crouch}, sprinting {pc.Sprinting}, sprinted in it {ran}, fastest {fastest:F1} m/s, stamina {pc.Stamina:F2}, swimming {pc.Swimming})", !onThigh && knifeShown && (st != "kneel" || (pc.crouch && bend > 45f)) && (st != "stand" || (!pc.crouch && bend < 30f)) && (st != "run" || ran));
             yield return Shot($"setup_6_stage_{st}.png");
             if (st == "stand" && meshy && shK && Camera.main)
             {

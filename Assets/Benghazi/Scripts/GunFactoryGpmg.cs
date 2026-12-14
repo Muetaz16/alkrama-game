@@ -154,11 +154,43 @@ public static partial class GunFactory
         Node(g, "Sight", meta.SightIronV);
         Node(g, "FrontSight", meta.FrontSightV);
         Node(g, "Muzzle", meta.MuzzleV);
+        if (MgCanFits(kind)) MgCan(g, meta.MuzzleV, key);
         Node(g, "Eject", meta.EjectV);
         Node(g, "GripR", meta.GripRV);
         Node(g, "GripL", meta.GripLV);
 
         PkmSetOptic(g, 0);
         return g;
+    }
+
+    // ---- the machine gun's suppressor (V2 brief, 14 Dec 2026): a heavy heat-proof can (Inconel baffles) for the three
+    // that take one in service - the M249, the HK MG5 and the PKP Pecheneg; none for the PKM and the M240B, whose
+    // service versions carry no can (their long bursts cook a plain one: the armoury says so). 52 mm across, 200 mm out
+    // past the muzzle, its rear 55 mm back over the flash hider; the "Muzzle" point goes to its front while it is on.
+    public static bool MgCanFits(int kind) => kind == 1 || kind == 2 || kind == 4;
+    public static bool MgQuiet => HeroRoster.MgSuppressed && MgCanFits(HeroRoster.MachineGun);
+    static void MgCan(Transform g, Vector3 muzzle, string key)
+    {
+        Node(g, "Muzzle home", muzzle);
+        const float r = 0.026f, back = 0.055f, len = back + 0.20f;
+        var can = Node(g, "mg suppressor", muzzle - new Vector3(0, 0, back));
+        Emit(can, $"{key} suppressor", pkOptic, s =>
+        {
+            s.seg = 28;
+            s.Rev(0, 0, 0f, r - 0.007f, 0.006f, r - 0.006f, 0.016f, r - 0.006f, 0.024f, r, len - 0.006f, r, len, r - 0.003f);
+            s.Ring(0, 0, 0.005f, r - 0.0052f, 0.014f, r - 0.0052f, 0.014f, r - 0.0062f, 0.005f, r - 0.0062f);      // the locking collar
+            foreach (float z in new[] { 0.30f, 0.52f, 0.74f }) s.Ring(0, 0, len * z, r + 0.0005f, len * z + 0.005f, r + 0.0005f, len * z + 0.005f, r - 0.0001f, len * z, r - 0.0001f);
+        });
+        Emit(can, $"{key} suppressor bore", pkBlack, s => { s.seg = 16; s.Rev(0, 0, len - 0.0004f, 0.0060f, len + 0.0004f, 0.0060f); });
+        Node(can, "can front", new Vector3(0, 0, len + 0.002f));
+        can.gameObject.SetActive(false);
+    }
+    /// <summary>The machine gun's suppressor on or off (only where it fits), and its "Muzzle" point with it.</summary>
+    public static void MgSetCan(Transform mg, bool on)
+    {
+        var can = mg ? Find(mg, "mg suppressor") : null; if (!can) return;
+        can.gameObject.SetActive(on);
+        var muzzle = Find(mg, "Muzzle"); var home = Find(mg, "Muzzle home"); var front = Find(can, "can front");
+        if (muzzle && home) muzzle.position = on && front ? front.position : home.position;
     }
 }

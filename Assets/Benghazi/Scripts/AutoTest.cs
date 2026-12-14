@@ -25,6 +25,7 @@ public class AutoTest : MonoBehaviour
         if (!Application.isEditor) outDir = Path.GetFullPath(Path.Combine(Application.dataPath, "../../../unity_shots_hdrp"));
         Directory.CreateDirectory(outDir);
         log = new StreamWriter(Path.Combine(outDir, "autotest.log"));
+        ViewModel.WrapDebugOn = true;      // (the fingers' words, written into this log at the framing shots)
         log.WriteLine($"loaded after {Time.realtimeSinceStartup:F1} s, {SystemInfo.graphicsDeviceName}, {Screen.width}x{Screen.height}{(PlayerController.LegacyGait ? ", LEGACY GAIT" : "")}{(PlayerController.GaitScale != 1f ? $", gait scale {PlayerController.GaitScale}" : "")}"); log.Flush();
         StartCoroutine(Run());
     }
@@ -270,11 +271,11 @@ public class AutoTest : MonoBehaviour
     // magazine, the belt box, the rocket) on every frame - none inside it, none standing off it, none out straight
     IEnumerator ReloadHands(WeaponController gun)
     {
-        var list = new (int slot, int mg, string name)[] { (0, -1, "ak"), (0, -2, "ak74"), (0, -3, "ak12"), (0, -4, "ak103b"), (0, -5, "ak103g"), (3, 0, "pkm"), (3, 1, "m249"), (1, -1, "svd"), (4, -1, "rpg") };
+        var list = new (int slot, int mg, string name)[] { (0, -1, "ak"), (0, -2, "ak74"), (0, -3, "ak12"), (0, -4, "ak103b"), (0, -5, "ak103g"), (0, -6, "m4a1"), (0, -7, "hk416"), (0, -8, "hk417"), (0, -9, "scarh"), (0, -10, "hk437"), (0, -11, "famas"), (0, -12, "g36k"), (3, 0, "pkm"), (3, 1, "m249"), (1, -1, "svd"), (4, -1, "rpg") };
         int bad = 0;
         foreach (var (slot, mg, nm) in list)
         {
-            int rifle = mg == -2 ? 1 : mg == -3 ? 2 : mg == -4 ? 3 : mg == -5 ? 4 : 0;
+            int rifle = slot == 0 && mg <= -2 ? -mg - 1 : 0;
             if (rifle > 0 && !GunFactory.RifleInstalled(rifle)) continue; if (slot == 0 && HeroRoster.Rifle != rifle) { HeroRoster.Rifle = rifle; gun.ApplyLoadout(); yield return null; }
             if (mg >= 0) { HeroRoster.MachineGun = mg; gun.ApplyLoadout(); yield return null; }
             gun.aimHeld = false; gun.switchTo = slot; yield return new WaitForSeconds(1.8f);
@@ -325,11 +326,11 @@ public class AutoTest : MonoBehaviour
 
     IEnumerator AllGrips(WeaponController gun)
     {
-        var list = new (int slot, int mg, string name)[] { (0, -1, "ak"), (0, -2, "ak74"), (0, -3, "ak12"), (0, -4, "ak103b"), (0, -5, "ak103g"), (3, 0, "pkm"), (3, 1, "m249"), (1, -1, "svd"), (4, -1, "rpg") };      // mg -2 / -3: the AK-74 / the FAL (when installed)
+        var list = new (int slot, int mg, string name)[] { (0, -1, "ak"), (0, -2, "ak74"), (0, -3, "ak12"), (0, -4, "ak103b"), (0, -5, "ak103g"), (0, -6, "m4a1"), (0, -7, "hk416"), (0, -8, "hk417"), (0, -9, "scarh"), (0, -10, "hk437"), (0, -11, "famas"), (0, -12, "g36k"), (3, 0, "pkm"), (3, 1, "m249"), (1, -1, "svd"), (4, -1, "rpg") };      // mg -2 .. -12: the rifles 1-11 (when installed)
         int bad = 0;
         foreach (var (slot, mg, nm) in list)
         {
-            int rifle = mg == -2 ? 1 : mg == -3 ? 2 : mg == -4 ? 3 : mg == -5 ? 4 : 0;
+            int rifle = slot == 0 && mg <= -2 ? -mg - 1 : 0;
             if (rifle > 0 && !GunFactory.RifleInstalled(rifle)) { log.WriteLine($"hands on the {nm}: not installed - skipped"); continue; } if (HeroRoster.Rifle != rifle) { HeroRoster.Rifle = rifle; gun.ApplyLoadout(); yield return null; }
             if (mg >= 0) { HeroRoster.MachineGun = mg; gun.ApplyLoadout(); yield return null; }
             gun.switchTo = slot; yield return new WaitForSeconds(1.6f);
@@ -658,7 +659,7 @@ public class AutoTest : MonoBehaviour
                 log.WriteLine($"[fpframe] rifle {rk}: {gun.View.CoverEndDebug(0)}; {gun.View.FramingDebug()}"); log.WriteLine($"[fpframe] rifle {rk} profile: {gun.View.ProfileDebug(0)}");
                 log.WriteLine($"[fpframe] fp_frame_0r{rk} ready pose: {gun.View.PoseDebug()}; {gun.View.WristDebug()}; {gun.View.ArmsDebug().Split(';')[0]}");
                 yield return new WaitForEndOfFrame(); log.WriteLine($"[fpframe] fp_frame_0r{rk} ready hold: {gun.View.CoverDebug()}; {gun.View.TwistDebug()}");
-                if (macro) yield return SupportMacros(gun, camC, near, new[] { "ak47", "ak74", "ak12", "ak103b", "ak103g" }[Mathf.Min(rk, 4)]);
+                if (macro) yield return SupportMacros(gun, camC, near, GunFactory.RifleKey(rk));
                 if (quick && qLeft)
                 {
                     // (-fpql: the left shoulder's ready hold too, for tuning the mirror)
