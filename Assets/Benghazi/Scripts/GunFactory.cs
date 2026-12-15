@@ -1122,24 +1122,122 @@ public static partial class GunFactory
     }
 
     // a fired case for the ejection: a real bottle-necked case (rim, extractor groove, tapered body, shoulder,
-    // neck, hollow sooty mouth) lying along z, in tarnished brass
-    static Mesh caseSmall, caseBig;
-    public static GameObject Shell(bool big)
+    // neck, hollow sooty mouth) lying along z.
+    // (15 Dec 2026, owner's casing brief, corrected) each gun throws its own: the real case's length and base, its neck, the
+    // 7.62x54R's rim, and lacquered steel for the AK's 5.45x39 and 7.62x39 (brass on the rest). There were two: 39 mm for
+    // every rifle AND the five machine guns (their 51-54 mm cases a quarter short), 64 mm for the SVD (no such case).
+    public struct Calibre { public string name; public float len, rad, neck, rim; public bool steel; }
+    public static readonly Calibre[] Calibres =
+    {
+        new Calibre { name = "7.62x39",  len = 0.0387f, rad = 0.00567f, neck = 0.76f, rim = 1f,    steel = true },
+        new Calibre { name = "5.45x39",  len = 0.0398f, rad = 0.00500f, neck = 0.63f, rim = 1f,    steel = true },
+        new Calibre { name = "5.56x45",  len = 0.0447f, rad = 0.00479f, neck = 0.67f, rim = 1f,    steel = false },
+        new Calibre { name = "7.62x51",  len = 0.0512f, rad = 0.00597f, neck = 0.73f, rim = 1f,    steel = false },
+        new Calibre { name = "7.62x54R", len = 0.0536f, rad = 0.00618f, neck = 0.69f, rim = 1.17f, steel = false },
+        new Calibre { name = ".300 BLK", len = 0.0347f, rad = 0.00480f, neck = 0.89f, rim = 1f,    steel = false },
+    };
+    public const int Cal762x39 = 0, Cal545 = 1, Cal556 = 2, Cal762x51 = 3, Cal762x54R = 4, Cal300 = 5;
+    /// <summary>The rifle's (AkKeys order): AK-47 and AK-103 7.62x39, AK-74 and AK-12 5.45x39, HK417 and SCAR-H 7.62x51,
+    /// HK437 .300 BLK, the rest 5.56x45.</summary>
+    public static int RifleCalibre(int rifle) => rifle switch { 1 or 2 => Cal545, 0 or 3 or 4 => Cal762x39, 7 or 8 => Cal762x51, 9 => Cal300, _ => Cal556 };
+    /// <summary>The machine gun's (MgKeys order): PKM and PKP 7.62x54R, M249 5.56x45, MG5 and M240B 7.62x51.</summary>
+    public static int MgCalibre(int kind) => kind switch { 0 or 4 => Cal762x54R, 1 => Cal556, _ => Cal762x51 };
+    /// <summary>Disintegrating links (M27 on the M249, M13 / DM6 on the M240B and MG5) fly out with each round; the PKM's
+    /// and PKP's belt is not disintegrating - its empty links stay joined.</summary>
+    public static bool MgThrowsLinks(int kind) => kind == 1 || kind == 2 || kind == 3;
+    static readonly Mesh[] caseMeshes = new Mesh[6]; static Mesh linkMesh; static Material lacquer, linkSteel;
+    public static GameObject Shell(int cal)
     {
         Init();
-        if (!caseSmall) { caseSmall = CaseMesh(0.039f, 0.0056f); caseBig = CaseMesh(0.064f, 0.006f); }
-        var g = new GameObject("Shell");
-        var body = Part(g.transform, big ? caseBig : caseSmall, brass, Vector3.zero, Vector3.one, default, "case");
+        cal = Mathf.Clamp(cal, 0, Calibres.Length - 1); var c = Calibres[cal];
+        if (!caseMeshes[cal]) caseMeshes[cal] = CaseMesh(c.len, c.rad, c.neck, c.rim);
+        if (!lacquer) lacquer = Lit(new Color(0.33f, 0.29f, 0.19f), 0.30f, 0.52f, null, "LacquerSteel");      // the olive-brown lacquer on Russian steel cases
+        var g = new GameObject("Shell " + c.name);
+        var body = Part(g.transform, caseMeshes[cal], c.steel ? lacquer : brass, Vector3.zero, Vector3.one, default, "case");
         body.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.On;
         return g;
     }
 
-    static Mesh CaseMesh(float len, float rad)
+    /// <summary>One link of a disintegrating belt (M13 / M27): two loops round where the case lay, open underneath, and
+    /// the tongue between them, in dark parkerised steel; lying along z like a case.</summary>
+    public static GameObject Link(int cal)
+    {
+        Init();
+        if (!linkMesh) linkMesh = LinkMesh();
+        if (!linkSteel) linkSteel = Lit(new Color(0.16f, 0.16f, 0.17f), 0.55f, 0.34f, null, "LinkSteel");
+        var g = new GameObject("Link");
+        float k = Calibres[Mathf.Clamp(cal, 0, Calibres.Length - 1)].rad / 0.00597f;          // the 5.56's M27 a size down from the M13
+        var body = Part(g.transform, linkMesh, linkSteel, Vector3.zero, Vector3.one * k, default, "link");
+        body.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.On;
+        return g;
+    }
+
+    /// <summary>(15 Dec 2026, owner: "every magazine change but the AK-47's shows the magazine empty") a whole cartridge of the
+    /// calibre lying along z, its middle at 0: the case (submesh 0, brass or lacquered steel as Shell) and the bullet seated
+    /// in its neck (submesh 1, gilding metal), the overall length the round's own.</summary>
+    static readonly float[] Oal = { 0.0560f, 0.0570f, 0.0570f, 0.0710f, 0.0775f, 0.0570f };
+    static readonly Mesh[] roundMeshes = new Mesh[6]; static Material bulletCopper;
+    public static float RoundLength(int cal) => Oal[Mathf.Clamp(cal, 0, Oal.Length - 1)];
+    public static Mesh RoundMesh(int cal, out Material caseMat, out Material bulletMat)
+    {
+        Init();
+        cal = Mathf.Clamp(cal, 0, Calibres.Length - 1); var c = Calibres[cal];
+        if (!lacquer) lacquer = Lit(new Color(0.33f, 0.29f, 0.19f), 0.30f, 0.52f, null, "LacquerSteel");
+        if (!bulletCopper) bulletCopper = Lit(new Color(0.50f, 0.30f, 0.20f), 0.80f, 0.46f, null, "BulletCopper");
+        caseMat = c.steel ? lacquer : brass; bulletMat = bulletCopper;
+        if (roundMeshes[cal]) return roundMeshes[cal];
+        float oal = Oal[cal], zb = -oal / 2f, ze = zb + c.len, rb = c.rad * (c.neck - 0.07f);
+        var cm = CaseMesh(c.len, c.rad, c.neck, c.rim);
+        var v = new List<Vector3>(); var n = new List<Vector3>(); var uv = new List<Vector2>(); var t0 = new List<int>(); var t1 = new List<int>();
+        void Add(Mesh m, Vector3 off, List<int> into)
+        {
+            int b = v.Count; foreach (var p in m.vertices) v.Add(p + off); n.AddRange(m.normals); uv.AddRange(m.uv.Length == m.vertexCount ? m.uv : new Vector2[m.vertexCount]);
+            foreach (var i in m.triangles) into.Add(b + i);
+        }
+        Add(cm, new Vector3(0, 0, zb + c.len / 2f), t0);
+        float zs = ze - c.len * 0.12f, exp = oal / 2f - ze, zm = ze + exp * 0.30f, zo = ze + exp * 0.72f;
+        Add(Lathe(zs, zm, rb, rb, 0f, 12), Vector3.zero, t1);                 // the shank in the neck and just out of it
+        Add(Lathe(zm, zo, rb, rb * 0.70f, 0f, 12), Vector3.zero, t1);         // the ogive
+        Add(Lathe(zo, oal / 2f, rb * 0.70f, rb * 0.14f, 0f, 12), Vector3.zero, t1);
+        var mesh = new Mesh { name = "round " + c.name, subMeshCount = 2 };
+        mesh.SetVertices(v); mesh.SetNormals(n); mesh.SetUVs(0, uv); mesh.SetTriangles(t0, 0); mesh.SetTriangles(t1, 1); mesh.RecalculateBounds();
+        return roundMeshes[cal] = mesh;
+    }
+
+    static Mesh LinkMesh()
+    {
+        var v = new List<Vector3>(); var n = new List<Vector3>(); var tri = new List<int>();
+        const int seg = 12; float r = 0.0062f, t = 0.0005f;
+        void Loop(float z0, float z1, float a0, float a1)
+        {
+            for (int side = 0; side < 2; side++)                  // outer and inner faces
+            {
+                int b = v.Count; float rr = side == 0 ? r + t : r;
+                for (int i = 0; i <= seg; i++)
+                {
+                    float a = Mathf.Lerp(a0, a1, i / (float)seg) * Mathf.Deg2Rad; var d = new Vector3(Mathf.Cos(a), Mathf.Sin(a), 0);
+                    var nn = side == 0 ? d : -d;
+                    v.Add(d * rr + Vector3.forward * z0); n.Add(nn); v.Add(d * rr + Vector3.forward * z1); n.Add(nn);
+                }
+                for (int i = 0; i < seg; i++)
+                {
+                    int a0i = b + i * 2, a1i = a0i + 1, b0 = a0i + 2, b1 = a0i + 3;
+                    if (side == 0) tri.AddRange(new[] { a0i, b0, a1i, a1i, b0, b1 }); else tri.AddRange(new[] { a0i, a1i, b0, a1i, b1, b0 });
+                }
+            }
+        }
+        Loop(-0.0090f, -0.0050f, -50f, 230f); Loop(0.0040f, 0.0080f, -50f, 230f);            // the two loops, open below
+        Loop(-0.0050f, 0.0040f, 60f, 120f);                                                 // the tongue over the top joining them
+        var m = new Mesh { name = "belt link" }; m.SetVertices(v); m.SetNormals(n); m.SetTriangles(tri, 0); m.RecalculateBounds(); return m;
+    }
+
+    static Mesh CaseMesh(float len, float rad, float neck = 0.76f, float rim = 1f)
     {
         const int seg = 14; float z0 = -len / 2;
-        // profile: z as a share of the length, r as a share of the body radius
-        float[] pz = { 0f, 0.008f, 0.03f, 0.036f, 0.062f, 0.07f, 0.79f, 0.86f, 1f }, pr = { 0.93f, 1f, 1f, 0.84f, 0.84f, 1f, 0.9f, 0.76f, 0.76f };
-        float inner = rad * 0.68f, depth = len * 0.22f;
+        // profile: z as a share of the length, r as a share of the body radius (a rimmed case: its rim over the body, no groove)
+        float[] pz = { 0f, 0.008f, 0.03f, 0.036f, 0.062f, 0.07f, 0.79f, 0.86f, 1f };
+        float[] pr = rim > 1f ? new[] { rim * 0.97f, rim, rim, 1f, 1f, 1f, 0.9f, neck, neck } : new[] { 0.93f, 1f, 1f, 0.84f, 0.84f, 1f, 0.9f, neck, neck };
+        float inner = rad * (neck - 0.08f), depth = len * 0.22f;
         var v = new List<Vector3>(); var n = new List<Vector3>(); var uv = new List<Vector2>(); var tri = new List<int>();
         void Band(float za, float ra, float zb, float rb, float va, float vb, bool outward)
         {

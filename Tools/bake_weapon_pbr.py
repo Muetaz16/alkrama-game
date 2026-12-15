@@ -35,6 +35,7 @@ from scipy.ndimage import gaussian_filter
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 from weather_5_gpmgs import smoothstep, tileable_fbm, normal_cavity_and_edge
 import weather_ak_arsenal as akw
+import weapon_markings
 
 ROOT = os.path.dirname(HERE)
 MG_DIR = os.path.join(ROOT, "Assets", "Benghazi", "Resources", "Weapons", "MG"); MG_BAK = r"D:\Alkarama\mg_source\tex_backup"
@@ -111,6 +112,18 @@ def spread(mask, valid, r=5.0):
     """A mask known only on the drawn texels, carried a few texels over the islands' edges (the mips read there)."""
     v = valid.astype(np.float32); ext = gaussian_filter(mask * v, r) / np.maximum(gaussian_filter(v, r), 1e-4)
     return np.where(valid, mask, ext)
+
+def safe_save(im, path, tries=6):
+    """(15 Dec 2026) written beside it and swapped in, again after a pause if Windows has the file held a moment (the 12-gun
+    bake stopped twice on "Errno 22 Invalid argument" on its second gun's sheets while another program read them)"""
+    import time
+    for i in range(tries):
+        tmp = path + ".tmp"
+        try:
+            im.save(tmp, format="PNG", compress_level=3); os.replace(tmp, path); return
+        except OSError as e:
+            if i == tries - 1: raise
+            print(f"    (the sheet {os.path.basename(path)} could not be written: {e}; again in 2 s)"); time.sleep(2.0)
 
 def soft(mask, r=2.0):
     return gaussian_filter(np.clip(mask, 0, 1).astype(np.float32), r)
@@ -308,11 +321,12 @@ def bake(key, idx):
         paint_rgb = (paint_rgb * 0.75 + pl * 0.25) * np.array((0.86, 0.85, 0.82), dtype=np.float32)
         paint_rgb = np.maximum(paint_rgb, 0.075)
     if kind.get("ral8000"):
-        # (15 Dec 2026, owner's reference photograph) one even tan, 140/115/78, the pouch's cloth a step darker (111/90/59):
+        # (15 Dec 2026, owner's reference photographs) one even tan, 128/105/67 (the second set, four views: 126-131 / 103-108 /
+        # 65-70), the pouch's cloth a step darker (107/88/58):
         # the source's own light and shade kept at a quarter of its swing, so the patchwork does not come back as blotches
         psel = (paint > 0.9) & valid; pm = float(np.median(lum[psel])) if psel.sum() > 400 else 0.4
-        k = np.clip(1.0 + 0.25 * (lum / max(pm, 0.05) - 1.0), 0.80, 1.15)[:, :, None]
-        tan_t = np.array((140, 115, 78), dtype=np.float32) / 255.0; pouch_t = np.array((111, 90, 59), dtype=np.float32) / 255.0
+        k = np.clip(1.0 + 0.14 * (lum / max(pm, 0.05) - 1.0), 0.89, 1.09)[:, :, None]      # (15 Dec 2026: 0.10 / 0.92-1.06 read flat; 0.18 brought the blotches back)      # (the source's island-by-island tones read as mottling: 0.25 / 0.80-1.15 before)
+        tan_t = weapon_markings._desert(np.array((128, 105, 67), dtype=np.float32) / 255.0); pouch_t = np.array((107, 88, 58), dtype=np.float32) / 255.0
         pouch = spread(on("mag").astype(np.float32), valid)[:, :, None]
         paint_rgb = (tan_t * (1.0 - pouch) + pouch_t * pouch) * k
     rubber_rgb = np.clip(0.055 + lum * 0.10, 0.05, 0.11)[:, :, None] * np.ones(3, dtype=np.float32)
@@ -355,6 +369,11 @@ def bake(key, idx):
     dk = dust_k / 0.22 * 0.85
     m_out = m_out * (1.0 - dk); s_out = s_out * (1.0 - dk) + 0.06 * dk
     m_out = np.clip(m_out, 0.0, 0.72); s_out = np.clip(s_out, 0.05, 0.46)
+    # (15 Dec 2026, owner's reference photographs) each part in the reference's colour by its place, and the engravings
+    # (15 Dec 2026) the coat's wear for the palette pass: the sharp convex edges, in runs (never an outline), on any part
+    paint_wear = smoothstep(0.48, 0.88, edge) * (0.5 + 0.5 * fbm_micro) * smoothstep(0.42, 0.62, tileable_fbm(h, w, seed=877 + idx * 13))
+    mk_rep = weapon_markings.apply(key, meta, out, m_out, s_out, valid, X, Y, Z, on, parts, wear=paint_wear * valid, cav=cavity, paint=paint)
+    for r_ in mk_rep: print(f"    [{key}] {r_}")
     ao_out = np.clip(np.minimum(np.maximum(orig_ao, 0.45), 1.0 - cavity * 0.42), 0.50, 1.0)
 
     # ---------------- the normal map: 70 % of the slow wobble off the metal, half off the polymer, the fine relief kept
@@ -371,8 +390,8 @@ def bake(key, idx):
     nxc = np.clip(nx_lo * (1.0 - flat_k) + (nx - nx_lo) * 0.88 + gx * metalish, -0.92, 0.92)
     nyc = np.clip(ny_lo * (1.0 - flat_k) + (ny - ny_lo) * 0.88 + gy * metalish, -0.92, 0.92)
     nzc = np.sqrt(np.clip(1.0 - nxc * nxc - nyc * nyc, 0.08, 1.0))
-    Image.fromarray(np.clip(np.stack([nxc * 0.5 + 0.5, nyc * 0.5 + 0.5, nzc * 0.5 + 0.5], axis=2) * 255.0 + 0.5, 0, 255).astype(np.uint8), mode="RGB").save(paths["normal"], compress_level=3)
-    Image.fromarray(np.clip(out * 255.0 + 0.5, 0, 255).astype(np.uint8), mode="RGB").save(paths["base"], compress_level=3)
+    safe_save(Image.fromarray(np.clip(np.stack([nxc * 0.5 + 0.5, nyc * 0.5 + 0.5, nzc * 0.5 + 0.5], axis=2) * 255.0 + 0.5, 0, 255).astype(np.uint8), mode="RGB"), paths["normal"])
+    safe_save(Image.fromarray(np.clip(out * 255.0 + 0.5, 0, 255).astype(np.uint8), mode="RGB"), paths["base"])
     # ---------------- specular anti-aliasing (13 Dec 2026, defect 247): a texel whose normals turn sharply within a few
     # texels (a chamfer, a rail tooth, a screw head) is a spread of directions once mipped - one of them always meets the
     # sun or the sky and the edge sparkles in a macro view. Toksvig: the shorter the mean normal of the neighbourhood, the
@@ -387,9 +406,34 @@ def bake(key, idx):
     sharp_sel = valid & (metalish > 0.5) & (geo_k > 0.5)
     if sharp_sel.any(): print(f"    specular AA: smoothness on the sharp metal edges {float(np.median(s_pre[sharp_sel])):.2f} -> {float(np.median(s_out[sharp_sel])):.2f}, Toksvig cut on {100.0 * float((toks[valid] < 0.95).mean()):.1f}% of the sheet")
     rgba = np.zeros((h, w, 4), dtype=np.float32); rgba[:, :, 0] = m_out; rgba[:, :, 1] = ao_out; rgba[:, :, 3] = s_out
-    Image.fromarray(np.clip(rgba * 255.0 + 0.5, 0, 255).astype(np.uint8), mode="RGBA").save(paths["ms"], compress_level=3)
+    safe_save(Image.fromarray(np.clip(rgba * 255.0 + 0.5, 0, 255).astype(np.uint8), mode="RGBA"), paths["ms"])
     if not trial:
         for kk in paths: open(stamps[kk], "w").write(repr(os.path.getmtime(paths[kk])))
+    # (15 Dec 2026, owner: "the optic in the same paint as the gun's top rail") the colour of the rail's top as baked - the
+    # flats of its teeth over the clamps' place, the median of the sheet there - into Weapons/rail_paint.json, which the game
+    # reads to paint each gun's optics, risers and mount (GunOptics.PaintOpticsLikeRail)
+    # (15 Dec 2026, owner: "every optic repainted in the metal of the gun's rail; the desert guns' in the black of their
+    # sights, that looks like black plastic") with the rail's metal and smoothness too ("ms"); a gun with no top rail of
+    # its own (the AKs' and the PKM's side mounts) the receiver's side wall by the ejection port, where the mount clamps
+    # (a tan gun's optics take its sights' black in the game: GunOptics.PaintOpticsLikeRail)
+    rsel = np.zeros_like(valid)
+    if "railTopY" in meta and "railZ" in meta:
+        ry, rz = float(meta["railTopY"]), float(meta["railZ"])
+        rsel = valid & (on("body") | on("cover")) & (Y > ry - 0.0025) & (Y < ry + 0.0008) & (np.abs(X) < 0.009) & (np.abs(Z - rz) < 0.05)
+    where = "top rail"
+    if rsel.sum() <= 200 and "eject" in meta:
+        ex, ey, ez = (float(v) for v in meta["eject"]); hwid = float(meta.get("halfWidth", abs(ex) * 0.8))
+        rsel = valid & on("body") & (np.abs(X) > hwid * 0.80) & (np.abs(Y - ey) < 0.012) & (np.abs(Z - ez) < 0.035)
+        where = "receiver wall"
+    if rsel.sum() > 200:
+        rail_rgb = [round(float(v), 4) for v in np.median(out[rsel], axis=0)]
+        item = {"key": key, "rgb": rail_rgb, "ms": [round(float(np.median(m_out[rsel])), 3), round(float(np.median(s_out[rsel])), 3)]}
+        print(f"    {where} colour rgb {' '.join(str(int(v * 255)) for v in rail_rgb)} metal {item['ms'][0]} smooth {item['ms'][1]} ({int(rsel.sum())} texels)")
+        if not trial:
+            rp = os.path.join(os.path.dirname(folder), "rail_paint.json")
+            rj = json.load(open(rp)) if os.path.exists(rp) else {"items": []}
+            rj["items"] = [it for it in rj["items"] if it["key"] != key] + [item]
+            rj["items"].sort(key=lambda it: it["key"]); json.dump(rj, open(rp, "w"), indent=1)
 
     def rng2(a, m): return "%.2f-%.2f" % (float(np.percentile(a[m], 2)), float(np.percentile(a[m], 98))) if m.any() else "-"
     olum = out.mean(axis=2); rep = []

@@ -25,6 +25,24 @@ public class OpticFitProbe : MonoBehaviour
     }
     StreamWriter log; string dir; Camera cam;
     void L(string s) { log.WriteLine(s); log.Flush(); }
+
+    // (15 Dec 2026, owner: "a NATO gun's rear sight folds down to lie on the rail under any optic") the machined rear sight's
+    // leaf: with an optic on, turned 90 degrees and its highest point how far over its own hinge; with the iron sights, standing
+    static readonly string[] FoldGuns = { "m4a1", "hk416", "hk417", "scarh", "hk437", "famas", "g36k", "m249", "hk_mg5" };
+    void Fold(Transform gun, string name, int k)
+    {
+        var pv = GunFactory.Find(gun, "cad rear sight"); string on = k == 0 ? "iron" : new[] { "", "holo", "reddot", "4x" }[k];
+        if (!pv) { if (System.Array.IndexOf(FoldGuns, name) >= 0) L($"{name,-14} {on,-6} REAR SIGHT: no folding sight made - FAIL"); return; }
+        float top = float.MinValue, hingeY = gun.InverseTransformPoint(pv.position).y;
+        foreach (var mf in pv.GetComponentsInChildren<MeshFilter>(true))
+        {
+            if (!mf.sharedMesh) continue; var m = gun.worldToLocalMatrix * mf.transform.localToWorldMatrix;
+            foreach (var v in mf.sharedMesh.vertices) top = Mathf.Max(top, m.MultiplyPoint3x4(v).y);
+        }
+        float ang = Quaternion.Angle(pv.localRotation, Quaternion.identity); bool shown = pv.gameObject.activeInHierarchy;
+        bool ok = k == 0 ? shown && ang < 0.5f : !shown || Mathf.Abs(ang - 90f) < 0.5f;
+        L($"{name,-14} {on,-6} REAR SIGHT: {(k == 0 ? "standing" : shown ? "folded" : "taken off")}, turned {ang:F0} deg, its top {(top - hingeY) * 1000f:F1} mm over its hinge - {(ok ? "PASS" : "FAIL")}");
+    }
     static readonly string[] OptKey = { "", "optic_holo", "optic_reddot", "optic_sniper" }, OptName = { "iron", "holo", "reddot", "4x" };
     static readonly string[] Glass = { "holo window", "dot lens", "4x lens", "4x eyepiece" };
 
@@ -151,8 +169,8 @@ public class OpticFitProbe : MonoBehaviour
             {
                 var holder = new GameObject("fit holder").transform; holder.position = stage; holder.rotation = Quaternion.identity;
                 var t = GunFactory.AK(holder, true, rk); GunFactory.RifleSetOptic(t, k); GunFactory.RifleSetKit(t, true, 0);
-                yield return null; Optic(t, rifles[rk], k);
-                if (k == 1) Can(t, rifles[rk]);
+                yield return null; Optic(t, rifles[rk], k); Fold(t, rifles[rk], k);
+                if (k == 1) { Can(t, rifles[rk]); GunFactory.RifleSetOptic(t, 0); Fold(t, rifles[rk], 0); GunFactory.RifleSetOptic(t, k); }
                 Destroy(holder.gameObject); yield return null;
             }
         }
@@ -161,7 +179,8 @@ public class OpticFitProbe : MonoBehaviour
             {
                 var holder = new GameObject("fit holder").transform; holder.position = stage; holder.rotation = Quaternion.identity;
                 var t = GunFactory.GPMG(holder, mk); GunFactory.PkmSetOptic(t, k);
-                yield return null; Optic(t, GunFactory.MgKeys[mk], k);
+                yield return null; Optic(t, GunFactory.MgKeys[mk], k); Fold(t, GunFactory.MgKeys[mk], k);
+                if (k == 1) { GunFactory.PkmSetOptic(t, 0); Fold(t, GunFactory.MgKeys[mk], 0); GunFactory.PkmSetOptic(t, k); }
                 Destroy(holder.gameObject); yield return null;
             }
         // (owner, 14 Dec 2026: "mounted right, or reversed?") each optic on the M4A1 and each can, from its right, its left, above

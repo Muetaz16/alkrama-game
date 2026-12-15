@@ -632,5 +632,5 @@ import fix_bin_winding
 fix_bin_winding.run(sorted(b for b in _glob.glob(os.path.join(OUT_DIR, "*.bin")) if not ONLY or os.path.basename(b)[:-4] in ONLY), True)
 # the MG5's generated sights cut off its cover and gas block: GunCadSights.cs makes machined ones on its anchors (15 Dec 2026)
 import cad_sight_cut
-cad_sight_cut.run([k for k in ("hk_mg5",) if not ONLY or k in ONLY])
+cad_sight_cut.run([k for k in ("hk_mg5", "m249") if not ONLY or k in ONLY])
 print("[gpmg] ALL 5 GPMGs BUILT SUCCESSFULLY!", flush=True)

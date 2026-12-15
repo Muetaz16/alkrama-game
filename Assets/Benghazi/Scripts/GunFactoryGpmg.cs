@@ -28,7 +28,7 @@ public static partial class GunFactory
         public string key;
         public float length = 1.15f, zMin = -0.40f, zMax = 0.75f, boreY = 0.045f;
         public int feedSide = 1;       // +1 right-fed (PKM, PKP), -1 left-fed (M249, HK MG5, M240B)
-        public int ejectSide = -1;     // -1 left (PKM, PKP), +1 right (M249, HK MG5), 0 bottom (M240B)
+        public int ejectSide = -1;     // -1 left (PKM, PKP), +1 right (M249), 0 bottom (M240B); the MG5 throws DOWN whatever its json says and the M249 down and right (WeaponController.Shell, 15 Dec 2026)
         public string reloadStyle = "pk_right";
         public bool hasForegrip;
         public float[] muzzle, eject, sightIron, frontSight, gripR, gripL, coverHinge, coverGrip, magPivot, boltPos;
@@ -142,6 +142,7 @@ public static partial class GunFactory
             }
         }
         FitOptics(g, railMount, key, true);
+        PaintOpticsLikeRail(key, railMount);          // (15 Dec 2026: the optics and risers in the rail's paint)
 
         // 3. Ammo box / soft pouch under receiver (swapped during reload)
         var mag = Node(g, "Magazine", meta.MagPivotV);

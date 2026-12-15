@@ -23,6 +23,15 @@ CUTS = {
     # top cover (it lifts with it) above its base block, the front sight above its column; GunCadSights.cs makes them again
     # on the anchors. A fifth value names the part when it is not the body
     "hk_mg5": ("MG",  [(0.0125, 0.1125, -0.1050, -0.0870, "cover"), (0.0160, 0.0900, 0.4720, 0.4925)]),
+    # (15 Dec 2026, owner: "a NATO gun's rear sight must fold or come off under any optic") the rear sights that were part
+    # of the mesh - the M4A1's and HK437's towers and rings, the G36K's housing with its wings, the M249's guarded leaf on
+    # its cover - cut off above their bases; GunCadSights.cs stands a machined one there that folds flat under an optic.
+    # Their front sights stay as they were
+    "m4a1":  ("NATO", [(0.0075, 0.1080, 0.0270, 0.0440)]),
+    "hk437": ("NATO", [(0.0075, 0.1260, -0.0065, 0.0095)]),
+    "g36k":  ("NATO", [(0.0145, 0.1458, -0.0240, 0.0365)]),
+    "m249":  ("MG",   [(0.0225, 0.0995, -0.1320, -0.0690, "cover"), (0.0225, 0.0995, -0.1370, -0.1170),
+                       (0.0360, 0.0995, -0.1320, -0.1040, "cover"), (0.0360, 0.0995, -0.1370, -0.1040)]),   # (its drums, 3 cm left)
 }
 
 def read_bin(path):

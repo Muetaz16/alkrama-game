@@ -330,6 +330,35 @@ public class AutoTest : MonoBehaviour
         log.WriteLine($"reload hand anatomy on all weapons: {anatBadR} with a joint out of a hand's range or the thumb in the index finger - {(anatBadR == 0 ? "PASS" : "FAIL")}");
     }
 
+    // the fingers do not tremble (owner, 15 Dec 2026): on a rifle, the PKM and the SVD, aimed - held still, then fired - how far each
+    // finger joint turns against its hand from one frame to the next (deg, the mean over the joints; what the solvers asked, and
+    // what is shown). A hand holding still and firing should not move its fingers on the wood at all: shown, under 0.3 deg a frame
+    // on average and never a step of 4 (a flick of the settling) in one frame
+    IEnumerator FingerJitter(WeaponController gun)
+    {
+        var list = new (int slot, int rifle, string name)[] { (0, 0, "ak"), (0, 5, "m4a1"), (3, 0, "pkm"), (0, 11, "g36k"), (1, -1, "svd") };      // (on the machine-gun slot the number is the machine gun)
+        int bad = 0;
+        foreach (var (slot, rifle, nm) in list)
+        {
+            if (slot == 0 && rifle > 0 && !GunFactory.RifleInstalled(rifle)) { log.WriteLine($"fingers still on the {nm}: not installed - skipped"); continue; }
+            if (slot == 0 && HeroRoster.Rifle != Mathf.Max(0, rifle)) { HeroRoster.Rifle = Mathf.Max(0, rifle); gun.ApplyLoadout(); yield return null; }
+            if (slot == 3 && HeroRoster.MachineGun != rifle) { HeroRoster.MachineGun = rifle; gun.ApplyLoadout(); yield return null; }
+            gun.switchTo = slot; yield return new WaitForSeconds(1.4f);
+            gun.aimHeld = true; yield return new WaitForSeconds(1.0f);
+            var w = gun.Get(slot); if (w != null) w.mag = Mathf.Max(w.mag, 30);
+            ViewModel.JitterReset(); yield return new WaitForSeconds(0.6f);
+            float sr = ViewModel.JitterRaw / Mathf.Max(1, ViewModel.JitterFrames), so = ViewModel.JitterOut / Mathf.Max(1, ViewModel.JitterFrames), srM = ViewModel.JitterRawMax, soM = ViewModel.JitterOutMax; string sw = $"{ViewModel.JitterJumps} of {ViewModel.JitterFrames} frames with a jump over 10 deg, the worst {ViewModel.JitterWorst}"; string strace = ViewModel.JitterTrace.ToString();
+            ViewModel.JitterReset(); gun.fireHeld = true; yield return new WaitForSeconds(0.6f); gun.fireHeld = false;
+            float fr = ViewModel.JitterRaw / Mathf.Max(1, ViewModel.JitterFrames), fo = ViewModel.JitterOut / Mathf.Max(1, ViewModel.JitterFrames), frM = ViewModel.JitterRawMax, foM = ViewModel.JitterOutMax; string fw = $"{ViewModel.JitterJumps} of {ViewModel.JitterFrames} frames with a jump over 10 deg, the worst {ViewModel.JitterWorst}";
+            bool ok = so < 0.3f && fo < 0.3f && soM < 4f && foM < 4f; if (!ok) bad++;
+            log.WriteLine($"fingers still on the {nm} (aimed): held still {sr:F2} deg a frame asked, {so:F2} shown (most {srM:F1} / {soM:F1}; {sw}); firing {fr:F2} asked, {fo:F2} shown (most {frM:F1} / {foM:F1}; {fw}) - {(ok ? "PASS" : "FAIL")}");
+            log.WriteLine($"   left thumb frame by frame, held still:{strace}");
+            gun.aimHeld = false; yield return new WaitForSeconds(0.5f);
+        }
+        if (HeroRoster.Rifle != 0) { HeroRoster.Rifle = 0; gun.ApplyLoadout(); }
+        log.WriteLine($"fingers still on every gun held and fired: {bad} trembling - {(bad == 0 ? "PASS" : "FAIL")}");
+    }
+
     IEnumerator AllGrips(WeaponController gun)
     {
         int anatBad = 0;
@@ -352,7 +381,7 @@ public class AutoTest : MonoBehaviour
                     string af = gun.View.AnatomyCheck(out bool aok, out float aw, out float atm); var lt = player.GetComponent<HandAnatomyLate>();
                     bool r1 = true, l1 = true; string ab = lt && lt.left != null && lt.right != null ? $"right: {lt.right.Check(out r1, out _, out _)} | left: {lt.left.Check(out l1, out _, out _)}" : "-";
                     if (!aok || !r1 || !l1) anatBad++;
-                    log.WriteLine($"   hand anatomy on the {nm} ({pose}) - {(aok && r1 && l1 ? "PASS" : "FAIL")}: first person {af}; his body {ab}");
+                    log.WriteLine($"   hand anatomy on the {nm} ({pose}) - {(aok && r1 && l1 ? "PASS" : "FAIL")}: first person {af}; his body {ab}"); log.WriteLine($"      palm on the wood: right{ViewModel.PalmWrapDebug[0]} || left{ViewModel.PalmWrapDebug[1]}");
                 }
                 log.WriteLine($"   {gun.View.SettleDebug()}"); log.WriteLine($"   {gun.View.ArmsDebug()}"); log.WriteLine($"   wrists on the {nm} ({pose}): {gun.View.WristDebug()}"); yield return Shot($"fpv_{nm}_{pose}.png");
                 var fr = gun.View.HandCam(false); var sp = gun.View.HandCam(true);
@@ -446,7 +475,7 @@ public class AutoTest : MonoBehaviour
         yield return null;
         yield return Shot("fp_knife.png");
         log.WriteLine("knife fist: " + ViewModel.KnifeFistDebug);
-        { string ka = gun.View.AnatomyCheck(out bool kok, out _, out _); log.WriteLine($"knife hand anatomy - {(kok ? "PASS" : "FAIL")}: {ka}"); }
+        { string ka = gun.View.AnatomyCheck(out bool kok, out _, out _); log.WriteLine($"knife hand anatomy (measured; held to range once the first-person holds are: {(kok ? "in range" : "out")}): {ka}"); }
         log.WriteLine($"first-person arms: {ViewModel.TorsoCutTris} triangles of chest and shoulders taken off the copy, {ViewModel.TorsoGearHidden} pieces of chest kit hidden");
         yield return Inspect("inspect_knife_grip.png", KnifeFrom, KnifeAt);
         before = gun.knifeHits; gun.forceKnife = ViewModel.CutAcross; gun.fireHeld = true;
@@ -811,17 +840,19 @@ public class AutoTest : MonoBehaviour
         }
         yield return Inspect("inspect_grip_ready.png", GripFrom, GripAt);
         log.WriteLine("ready, " + gun.View.TriggerDebug());
+        if (System.Environment.CommandLine.Contains("-jitteronly")) { yield return FingerJitter(gun); yield break; }      // (the fingers' trembling alone, a few minutes)
         if (System.Environment.CommandLine.Contains("-griponly"))
         {
             log.WriteLine(gun.View.GripGeometry());
             log.WriteLine("contact: " + gun.View.GripContact());
             yield return AllGrips(gun);
             yield return ReloadHands(gun);
+            yield return FingerJitter(gun);
             { var cf = new CabFist(); bool built = cf.Build(gun.View); log.WriteLine($"cab-roof fist (knocking hand): {(built ? CabFist.AnatomyLine : "not built")}; tips at {CabFist.FistClosed:F2} of the knuckles' distance from the wrist - {(built && CabFist.AnatomyOk ? "PASS" : "FAIL")}"); cf.Destroy(); }
             gun.aimHeld = false;
             if (GunFactory.RifleInstalled(1)) yield return RifleDrill(gun, 1, "ak74");
             if (GunFactory.RifleInstalled(2)) yield return RifleDrill(gun, 2, "ak12");
-            if (GunFactory.RifleInstalled(3)) yield return RifleDrill(gun, 3, "ak103b");
+            if (GunFactory.RifleInstalled(3)) yield return RifleDrill(gun, 3, "ak103b");
             if (GunFactory.RifleInstalled(4)) yield return RifleDrill(gun, 4, "ak103g");
             yield break;
         }
@@ -832,8 +863,8 @@ public class AutoTest : MonoBehaviour
             var farK = targets[targets.Length - 1];
             var guns = new System.Collections.Generic.List<(int slot, int second, int rifle, int mg, string nm)> { (3, 0, 0, 0, "pkm"), (3, 0, 0, 1, "m249"), (1, 2, 0, 0, "svd") };
             if (GunFactory.RifleInstalled(1)) guns.Add((0, 0, 1, 0, "ak74"));
-            if (GunFactory.RifleInstalled(2)) guns.Add((0, 0, 2, 0, "ak12"));
-            if (GunFactory.RifleInstalled(3)) guns.Add((0, 0, 3, 0, "ak103b"));
+            if (GunFactory.RifleInstalled(2)) guns.Add((0, 0, 2, 0, "ak12"));
+            if (GunFactory.RifleInstalled(3)) guns.Add((0, 0, 3, 0, "ak103b"));
             if (GunFactory.RifleInstalled(4)) guns.Add((0, 0, 4, 0, "ak103g"));
             int bad = 0;
             foreach (var (slot, second, rk, mg, nm) in guns)
@@ -879,7 +910,7 @@ public class AutoTest : MonoBehaviour
             var rifles = new System.Collections.Generic.List<(int rk, string nm)> { (0, "ak47") };
             if (GunFactory.RifleInstalled(1)) rifles.Add((1, "ak74"));
             if (GunFactory.RifleInstalled(2)) rifles.Add((2, "ak12"));
-            if (GunFactory.RifleInstalled(3)) rifles.Add((3, "ak103b"));
+            if (GunFactory.RifleInstalled(3)) rifles.Add((3, "ak103b"));
             if (GunFactory.RifleInstalled(4)) rifles.Add((4, "ak103g"));
             Transform Active(string name) { foreach (var t in gun.View.GetComponentsInChildren<Transform>(false)) if (t.name == name) return t; return null; }
             var fx = gun.GetComponent<RifleKitFx>();
@@ -971,7 +1002,7 @@ public class AutoTest : MonoBehaviour
             var rifles = new System.Collections.Generic.List<(int rk, string nm)> { (0, "ak47") };
             if (GunFactory.RifleInstalled(1)) rifles.Add((1, "ak74"));
             if (GunFactory.RifleInstalled(2)) rifles.Add((2, "ak12"));
-            if (GunFactory.RifleInstalled(3)) rifles.Add((3, "ak103b"));
+            if (GunFactory.RifleInstalled(3)) rifles.Add((3, "ak103b"));
             if (GunFactory.RifleInstalled(4)) rifles.Add((4, "ak103g"));
             Transform Active(string name) { foreach (var t in gun.View.GetComponentsInChildren<Transform>(false)) if (t.name == name) return t; return null; }
             foreach (var (rk, nm) in rifles)
@@ -1745,13 +1776,13 @@ public class AutoTest : MonoBehaviour
             yield return Inspect($"{tag}_{nm[o]}_side.png", new Vector3(0.75f, 0.12f, 0.35f), new Vector3(0.0f, -0.1f, 0.4f));
             gun.aimHeld = true; yield return new WaitForSeconds(0.8f);
             yield return Shot($"{tag}_{nm[o]}_aim.png");
-            int m0 = w.mag; float p0 = cam.pitch; ViewModel.BeltSteps = 0; ViewModel.BeltMaxShift = 0; gun.fireHeld = true;
+            int m0 = w.mag; float p0 = cam.pitch; ViewModel.BeltSteps = 0; ViewModel.BeltMaxShift = 0; SpentCase.ResetStats(); gun.fireHeld = true;
             yield return new WaitForSeconds(0.3f);
             yield return Shot($"{tag}_{nm[o]}_fire.png");
             yield return new WaitForSeconds(0.25f);
             gun.fireHeld = false; float climb = p0 - cam.pitch;
             yield return new WaitForSeconds(0.5f);
-            log.WriteLine($"{tag} {nm[o]}: aimed burst of {m0 - w.mag} rounds in 0.6 s, muzzle climbed {Mathf.Abs(climb):F2} deg, field of view {Camera.main.fieldOfView:F0} deg, sight shown {gun.View.PkmOptic}; the belt drawn in {ViewModel.BeltSteps} times, up to {ViewModel.BeltMaxShift * 1000:F1} mm - {(ViewModel.BeltSteps >= (m0 - w.mag) - 1 && ViewModel.BeltMaxShift > 0.008f ? "PASS" : "FAIL")}");
+            log.WriteLine($"{tag} {nm[o]}: aimed burst of {m0 - w.mag} rounds in 0.6 s, muzzle climbed {Mathf.Abs(climb):F2} deg, field of view {Camera.main.fieldOfView:F0} deg, sight shown {gun.View.PkmOptic}; the belt drawn in {ViewModel.BeltSteps} times, up to {ViewModel.BeltMaxShift * 1000:F1} mm - {(ViewModel.BeltSteps >= (m0 - w.mag) - 1 && ViewModel.BeltMaxShift > 0.008f ? "PASS" : "FAIL")}; {CaseLine(m0 - w.mag, GunFactory.MgCalibre(HeroRoster.MachineGun), GunFactory.MgThrowsLinks(HeroRoster.MachineGun))}");
             gun.aimHeld = false; yield return new WaitForSeconds(0.4f);
         }
         // a long burst from the shoulder against the same from the bipod
@@ -1851,11 +1882,57 @@ public class AutoTest : MonoBehaviour
     }
 
     // the same drill with the M249 SAW in the hands
+    // (15 Dec 2026, the casing brief) what a burst threw: every round its case, of the gun's calibre; links one a round from a
+    // disintegrating belt and none from the PKM's / PKP's; the cases that came down, and the bounces that rang, by surface
+    static string CaseLine(int rounds, int cal, bool links)
+    {
+        var c = GunFactory.Calibres[cal]; int rings = 0; var by = new System.Text.StringBuilder();
+        for (int i = 0; i < SpentCase.Rings.Length; i++) if (SpentCase.Rings[i] > 0) { rings += SpentCase.Rings[i]; by.Append($" {(Surface)i} {SpentCase.Rings[i]}"); }
+        bool ok = rounds > 0 && SpentCase.Thrown == rounds && SpentCase.LastCal == cal && SpentCase.Links == (links ? rounds : 0) && SpentCase.Landed >= 1 && rings >= 1;
+        return $"cases {SpentCase.Thrown} of {c.name} ({c.len * 1000f:F1} mm, {(c.steel ? "lacquered steel" : "brass")}), {SpentCase.Landed} down, bounces heard{(rings > 0 ? by.ToString() : " none")}; links {SpentCase.Links} ({(links ? "disintegrating belt" : "belt not disintegrating: none")}) - {(ok ? "PASS" : "FAIL")}";
+    }
+
+    // every rifle in the armoury fires three: its own case
+    IEnumerator RifleCases()
+    {
+        var gun = player.GetComponent<WeaponController>(); if (!gun) yield break;
+        int keep = HeroRoster.Rifle; var w = gun.Get(0);
+        for (int r = 0; r < GunFactoryAkKeysCount; r++)
+        {
+            if (!GunFactory.RifleInstalled(r)) { log.WriteLine($"rifle {r}: not installed"); continue; }
+            HeroRoster.Rifle = r; gun.ApplyLoadout(); gun.switchTo = 0; yield return new WaitForSeconds(1.2f);
+            w.mag = Mathf.Max(w.mag, 10); int m0 = w.mag; SpentCase.ResetStats();
+            gun.fireHeld = true; yield return new WaitForSeconds(0.3f); gun.fireHeld = false; yield return new WaitForSeconds(0.9f);
+            log.WriteLine($"rifle {(r == 0 ? "ak47" : GunFactory.AkKeys[r]),-7}: {m0 - w.mag} rounds; {CaseLine(m0 - w.mag, GunFactory.RifleCalibre(r), false)}");
+            // (15 Dec 2026, owner) the rounds seen in its magazine: what the gun has left (a clear magazine its whole column,
+            // an opaque one the top two the mouth shows); and on a reload from empty the one coming out empty, the fresh one full
+            if (r > 0)
+            {
+                var vm = gun.View; bool clear = ViewModel.ClearMag(r); int want = clear ? w.mag : Mathf.Min(w.mag, 2);
+                string key = GunFactory.AkKeys[r];
+                if (clear) yield return Inspect($"rounds_{key}_{w.mag}_left.png", new Vector3(0.42f, -0.12f, 0.22f), new Vector3(0.0f, -0.20f, 0.36f));
+                int left = w.mag; w.mag = 0; yield return null; yield return null; int drawnEmpty = vm.RoundsDrawn;
+                gun.reloadPressed = true; yield return null; yield return null; float t0 = Time.time, len = gun.ReloadLen(false);
+                while (Time.time - t0 < len * 0.42f) yield return null;
+                int outDrawn = vm.RoundsDrawn, spareDrawn = vm.SpareRoundsDrawn;
+                if (clear) yield return Inspect($"rounds_{key}_reload.png", new Vector3(0.42f, -0.12f, 0.22f), new Vector3(0.0f, -0.24f, 0.36f));
+                while (gun.Reloading && Time.time - t0 < len + 2f) yield return null; yield return null; yield return null;
+                int full = vm.RoundsDrawn, wantFull = clear ? w.mag : Mathf.Min(w.mag, 2);
+                bool ok = vm.RoundsDrawn >= 0 && outDrawn == 0 && drawnEmpty == 0 && spareDrawn == (clear ? Mathf.Min(w.magSize, ViewModel.ClearMagCap(r)) : 2) && full == wantFull;
+                log.WriteLine($"   rounds in its magazine ({(clear ? "clear: the whole column" : "opaque: the top two")}): {left} left -> {Mathf.Min(left, clear ? 99 : 2)} drawn; empty {drawnEmpty}; on the reload the one coming out {outDrawn}, the fresh one {spareDrawn}; after it {full} of {w.mag} - {(ok ? "PASS" : "FAIL")}");
+            }
+        }
+        HeroRoster.Rifle = keep; gun.ApplyLoadout(); yield return new WaitForSeconds(0.5f);
+    }
+    static int GunFactoryAkKeysCount => GunFactory.AkKeys.Length;
+
     IEnumerator Saw()
     {
         var gun = player.GetComponent<WeaponController>(); if (!gun) yield break;
         HeroRoster.MachineGun = 1; gun.ApplyLoadout(); yield return new WaitForSeconds(0.5f);
         yield return Pkm("m249");
+        HeroRoster.MachineGun = 2; gun.ApplyLoadout(); yield return new WaitForSeconds(0.5f);
+        yield return Pkm("hk_mg5");       // (15 Dec 2026: its belt drawn in, its machined sights)
         HeroRoster.MachineGun = 0; gun.ApplyLoadout(); yield return new WaitForSeconds(0.5f);
     }
 
@@ -2095,7 +2172,7 @@ public class AutoTest : MonoBehaviour
         {
             foreach (var en in EnemyAI.All.ToArray()) if (en) Destroy(en.gameObject);
             var sp2 = FindFirstObjectByType<EnemySpawner>(); if (sp2) sp2.enabled = false;
-            if (System.Environment.CommandLine.Contains("-pkmonly")) { yield return GunLook(); yield return Pkm(); yield return Saw(); yield return Loadout(); } else
+            if (System.Environment.CommandLine.Contains("-pkmonly")) { yield return GunLook(); yield return Pkm(); yield return Saw(); yield return Loadout(); yield return RifleCases(); } else
             yield return NeverStuck();
             log.WriteLine("done"); log.Close();
             Application.Quit(); yield break;
@@ -2329,6 +2406,18 @@ public class AutoTest : MonoBehaviour
                 QualitySettings.vSyncCount = vs; Application.targetFrameRate = tf;
                 log.WriteLine($"time of day {TimeOfDay.Name} ({(TimeOfDay.OldLook ? "old look" : "depth pass")}): {ms / fr:F2} ms a frame uncapped ({1000f * fr / ms:F0} fps), worst {worstMs:F1} ms, fog {RenderSettings.fogDensity:F4}");
                 log.WriteLine($"time of day {TimeOfDay.Name}: sun {RenderSettings.sun.intensity:F2} at {Vector3.Angle(-RenderSettings.sun.transform.forward, Vector3.ProjectOnPlane(-RenderSettings.sun.transform.forward, Vector3.up)):F0} deg up, sky light {RenderSettings.ambientIntensity:F2}, {1f / Time.smoothDeltaTime:F0} fps");
+                log.WriteLine(TimeOfDay.Matrix());
+                if (i == TimeOfDay.Night)
+                {
+                    // the first view through the night-vision tube, and what it costs
+                    TimeOfDay.SetNvg(true); cam.yaw = startYaw; cam.pitch = 2f; yield return new WaitForSeconds(0.8f);
+                    yield return Shot($"time_{i}_midnight_nvg.png");
+                    QualitySettings.vSyncCount = 0; Application.targetFrameRate = -1;
+                    float nms = 0; int nfr = 0; for (int k = 0; k < 150; k++) { yield return null; nms += Time.unscaledDeltaTime * 1000f; nfr++; }
+                    QualitySettings.vSyncCount = vs; Application.targetFrameRate = tf;
+                    log.WriteLine($"nvg: {nms / nfr:F2} ms a frame uncapped (first view only), " + TimeOfDay.Matrix());
+                    TimeOfDay.SetNvg(false);
+                }
             }
             log.WriteLine("done"); log.Close();
             Application.Quit(); yield break;

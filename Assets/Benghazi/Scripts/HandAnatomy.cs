@@ -28,7 +28,9 @@ public sealed class HandAnatomy
 
     // for the tests: what the last Clamp found and did
     public float worstOver, thumbIndexBefore, thumbIndexAfter; public int clamped;
-    public string worstAt = "";
+    // (the worst joint kept as numbers and written out only when asked: a string a frame in the solvers otherwise)
+    int wI = -1, wJ; float wB, wL, wT;
+    public string worstAt => wI < 0 ? "" : $"{FingerName[wI]} {wJ + 1} bend {wB:F0} lean {wL:F0} twist {wT:F0}";
 
     static readonly Dictionary<Avatar, Dictionary<string, SkeletonBone>> skel = new Dictionary<Avatar, Dictionary<string, SkeletonBone>>();
     static readonly string[] FingerName = { "Index", "Middle", "Ring", "Little", "Thumb" };
@@ -121,6 +123,9 @@ public sealed class HandAnatomy
     /// <summary>A finger to a hand's shape: the three joints' bends (deg).</summary>
     public void Finger(int i, float mcp, float pip, float dip, float w = 1f) { Set(i, 0, mcp, w); Set(i, 1, pip, w); Set(i, 2, dip, w); }
 
+    /// <summary>A joint's bend as a hand's joint reads (deg, + toward the palm).</summary>
+    public float Bend(int i, int j) { Read(i, j, out float b, out _, out _, out _); return b; }
+
     // the three readings of a joint against its rest: bend toward the palm (as a hand's joint reads), lean out of its plane, turn about its length
     void Read(int i, int j, out float bend, out float lean, out float twist, out Quaternion tw)
     {
@@ -137,35 +142,48 @@ public sealed class HandAnatomy
     }
 
     /// <summary>Every joint held to a hand's range, then the thumb kept off the index finger. Call after everything else that poses the hand.</summary>
-    public void Clamp()
+    /// <param name="bends">false: only the lean, the twist and the thumb (the bends left as they are)</param>
+    /// <param name="thumbJoints">false: the thumb's joints left as they are - only kept off the index finger</param>
+    public void Clamp(bool bends = true, bool thumbJoints = true)
     {
-        worstOver = 0f; clamped = 0; worstAt = "";
-        for (int i = 0; i < 5; i++)
+        worstOver = 0f; clamped = 0; wI = -1; keepBend = !bends;
+        for (int i = 0; i < (thumbJoints ? 5 : 4); i++)
             for (int j = 0; j < 3; j++) ClampJoint(i, j);
+        ThumbOffIndex(thumbJoints);
+    }
+
+    /// <summary>The thumb kept off the index finger: its root turned away from where they meet, a little at a time.</summary>
+    public void ThumbOffIndex(bool clampRoot = true)
+    {
+        bool thumbJoints = clampRoot;
         thumbIndexBefore = thumbIndexAfter = ThumbToIndex(out var pt, out var pi);
-        // the thumb kept off the index finger: its root turned away from where they meet, a little at a time
         for (int k = 0; k < 8 && thumbIndexAfter < ThumbIndexSep; k++)
         {
             var away = pt - pi; if (away.sqrMagnitude < 1e-10f) away = -Vector3.Cross(Hinge(4, 0), (f[4][1].position - f[4][0].position)); away.Normalize();
             var lever = pt - f[4][0].position; var axis = Vector3.Cross(lever, away); if (axis.sqrMagnitude < 1e-10f || lever.magnitude < 0.01f) break;
             float deg = Mathf.Min(8f, (ThumbIndexSep - thumbIndexAfter + 0.001f) / lever.magnitude * Mathf.Rad2Deg);
             f[4][0].rotation = Quaternion.AngleAxis(deg, axis.normalized) * f[4][0].rotation;
-            ClampJoint(4, 0);
+            if (thumbJoints) ClampJoint(4, 0);
             thumbIndexAfter = ThumbToIndex(out pt, out pi);
         }
     }
 
+    /// <summary>One finger held to a hand's range (bends false: only its lean and twist), inside a solver - before what it touches is settled.</summary>
+    public void ResetCounts() { worstOver = 0f; clamped = 0; wI = -1; }
+    public void ClampFinger(int i, bool bends = true) { keepBend = !bends; for (int j = 0; j < 3; j++) ClampJoint(i, j); keepBend = false; }
+
+    bool keepBend;
     void ClampJoint(int i, int j)
     {
         bool th = i == 4;
         Read(i, j, out float bend, out float lean, out float twist, out _);
-        float bC = Mathf.Clamp(bend, th ? ThumbFlexMin[j] : FlexMin[j], th ? ThumbFlexMax[j] : FlexMax[j]);
+        float bC = keepBend ? bend : Mathf.Clamp(bend, th ? ThumbFlexMin[j] : FlexMin[j], th ? ThumbFlexMax[j] : FlexMax[j]);
         float lm = th ? ThumbLeanMax[j] : LeanMax[j], tm = th ? ThumbTwistMax[j] : TwistMax[j];
         float lC = Mathf.Clamp(lean, -lm, lm), tC = Mathf.Clamp(twist, -tm, tm);
         float over = Mathf.Max(Mathf.Abs(bend - bC), Mathf.Max(Mathf.Abs(lean - lC), Mathf.Abs(twist - tC)));
-        if (over < 0.05f) return;
+        if (over < 0.5f) return;      // (within the check's own half degree: not written - a dozen joints a frame otherwise)
         clamped++;
-        if (over > worstOver) { worstOver = over; worstAt = $"{FingerName[i]} {(j == 0 ? "1" : j == 1 ? "2" : "3")} bend {bend:F0} lean {lean:F0} twist {twist:F0}"; }
+        if (over > worstOver) { worstOver = over; wI = i; wJ = j; wB = bend; wL = lean; wT = twist; }
         Vector3 a = A[i][j], h = H[i][j], p = Vector3.Cross(h, a);
         float br = (bC - restBend[i][j]) * Mathf.Deg2Rad, lr = lC * Mathf.Deg2Rad;
         var a2 = (a * Mathf.Cos(br) + p * Mathf.Sin(br)) * Mathf.Cos(lr) + h * Mathf.Sin(lr);
@@ -213,6 +231,17 @@ public sealed class HandAnatomy
                 sb.Append($"{bend:F0}{(j < 2 ? "/" : "")}");
             }
         thumbMm = ThumbToIndex(out _, out _) * 1000f;
+        // the knuckles read from the points alone (no rest pose): the turn from the back of the hand (wrist -> knuckle) to the
+        // finger's first bone, + toward the palm as the hand lies now - a check on the readings above
+        Vector3 aFn = (f[1][0].position - hand.position).normalized, acn = (f[0][0].position - f[3][0].position).normalized;
+        var palmN = Vector3.Cross(aFn, acn).normalized * (left ? -1f : 1f);
+        sb.Append("; knuckles by the points");
+        for (int i = 0; i < 4; i++)
+        {
+            var meta = (f[i][0].position - hand.position).normalized; var prox = (f[i][1].position - f[i][0].position).normalized;
+            float g = Vector3.Angle(meta, prox) * (Vector3.Dot(prox - meta, palmN) >= 0f ? 1f : -1f);
+            sb.Append(' ').Append(g.ToString("F0"));
+        }
         inRange = worst <= 0.5f && thumbMm >= ThumbIndexSep * 1000f - 0.5f;
         return $"bends {sb}; worst {(worst > 0.5f ? $"{worst:F1} deg out ({at})" : "in range")}; thumb {thumbMm:F1} mm from the index (touching {ThumbIndexSep * 1000f:F1})";
     }

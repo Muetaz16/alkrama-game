@@ -312,7 +312,9 @@ public class ViewModel : MonoBehaviour
                 float mt = Mathf.InverseLerp(am.MagPivotV.y, am.MagBottomV.y, -0.06f); magCentre[i] = new Vector3(0, -0.06f, Mathf.Lerp(am.MagPivotV.z, am.MagBottomV.z, mt) + 0.004f);
             }
             if (i == AK && GunFactory.RealAK && !GunFactory.SteinAK) MagTop(mag[i], magFront[i], magRear[i]);
+            if (i == AK && GunFactory.ArsenalRifle(GunFactory.Rifle)) BuildRounds(i);
             spare[i] = Instantiate(mag[i].gameObject, mag[i].parent, false).transform; spare[i].name = "Spare mag";
+            if (i == AK && magRounds) { spareRounds = spare[i].Find("Mag rounds")?.GetComponent<MeshFilter>(); if (spareRounds) spareRounds.sharedMesh = Instantiate(magRounds.sharedMesh); spareShown = -1; }
             spare[i].localPosition = magHome[i]; spare[i].localRotation = Quaternion.identity; spare[i].gameObject.SetActive(false);
         }
         if (i == PKM)
@@ -601,12 +603,23 @@ public class ViewModel : MonoBehaviour
         var palm = Vector3.Cross(aF, axis).normalized * (h == 0 ? 1 : -1);
         const float R = 0.0065f, step = 4f; bool learning = false;
         bool work = support && ReloadFingers && (settleW != Launcher || (RocketMode & 4) != 0) && Playing(reloadAnim) && reloadAnim.weapon == settleW;
+        // (15 Dec 2026, owner: joints bent past what a hand can. A finger cutting the gun was opened 4 deg at a time while its
+        //  bone cut - up to 56 deg, and the learned opening up to 60 more - and a first bone whose capsule starts at a knuckle
+        //  lying on the wood cuts however far it opens: the AK's firing knuckles came out of the wrap at +14 deg and left here at
+        //  -24..-57, laid back. A joint now opens no further than a hand's joint opens, and closes no further than it closes
+        //  (HandAnatomy's range); the thumb keeps the old way. -hg 348 0: off)
+        var an = HG(348, 1f) > 0.5f && !(support && Playing(reloadAnim)) ? anat[h] : null;      // (not the reload's working hand - the launcher's too: held to range, the RPG's fingers stayed 18-20 mm in the round)
+        bool Opens(int fi, int fj) => an == null || fi == 4 || an.Bend(fi, fj) - step >= HandAnatomy.FlexMin[fj];
+        bool Closes(int fi, int fj) => an == null || fi == 4 || an.Bend(fi, fj) + step <= HandAnatomy.FlexMax[fj];
+        // (how many steps a joint may still close, read once - not before every step: 0.33 -> 0.45 ms a frame)
+        int CloseRoom(int fi, int fj) => an == null || fi == 4 ? 99 : Mathf.FloorToInt((HandAnatomy.FlexMax[fj] - an.Bend(fi, fj)) / step);
         // (V5 cost: the search below asks the physics about a thousand times a frame - 4 ms of the arms' 9. The hand holds
         //  still on the gun, so the full search runs one frame in four (the hands on different frames) and in between the
         //  steps it found are turned at once; on anything that moves the hand on the gun - a new weapon or role, the aim
         //  coming or going, learning - it runs every frame)
         int key = settleW * 2 + (support ? 1 : 0);
         bool full = work || setKey[h] != key || (aimT > 0.01f && aimT < 0.99f) || openTries[settleW, support ? 1 : 0] < 30 || ((Time.frameCount + h * 2) & 3) == 0;
+        settleFull[h] = full;
         setKey[h] = key;
         float wHeld = 0, wGun = 1, w0 = 1; Transform held = null;
         if (work)
@@ -627,6 +640,12 @@ public class ViewModel : MonoBehaviour
             // drove that finger 12 mm into the grip.) The thumb, turned about another line, keeps the old test.
             float sgn;
             if (!thumb) sgn = Vector3.Dot(Vector3.Cross(ax, aF), palm) >= 0 ? 1 : -1;
+            // (owner, 15 Dec 2026: "the fingers tremble on what they hold ... the support hand on the handguard while firing". It
+            //  was the support thumb: laid along the handguard its tip goes nearly as far toward the palm turned either way, the
+            //  test below came out one way one frame and the other the next, and the thumb was opened up to 56 deg one way or
+            //  the other - 90-150 deg flicks on half the frames, held still or firing. Its own hinge (HandAnatomy) says which way
+            //  closes it, the same every frame. -hg 353 0: the old test)
+            else if (anat[h] != null && HG(353, 1f) > 0.5f) { ax = anat[h].Hinge(4, 0); sgn = 1; }
             else
             {
                 var before = f[0].rotation;
@@ -642,7 +661,7 @@ public class ViewModel : MonoBehaviour
                 var l0 = l0Buf; for (int j = 0; j < 3; j++) if (f[j]) l0[j] = f[j].localRotation;
                 if (wGun > 0.01f)
                 {
-                    for (int j = 0; j < 3; j++) { if (!f[j]) continue; for (int k = 0; k < 14 && SegCuts(f, j, r); k++) f[j].rotation = Quaternion.AngleAxis(-step * sgn, ax) * f[j].rotation; }
+                    for (int j = 0; j < 3; j++) { if (!f[j]) continue; for (int k = 0; k < 14 && SegCuts(f, j, r) && Opens(i, j); k++) f[j].rotation = Quaternion.AngleAxis(-step * sgn, ax) * f[j].rotation; }
                     for (int j = 0; j < 3; j++) if (f[j]) { var la = f[j].localRotation; f[j].localRotation = Quaternion.Slerp(l0[j], la, wGun); }
                     if (w0 > 0.01f) for (int j = 0; j < 3; j++) if (f[j] && openAdd[settleW, 1, i, j] != 0) f[j].rotation = Quaternion.AngleAxis(-openAdd[settleW, 1, i, j] * w0 * sgn, ax) * f[j].rotation;
                 }
@@ -650,7 +669,7 @@ public class ViewModel : MonoBehaviour
                 {
                     for (int j = 0; j < 3; j++) if (f[j]) l0[j] = f[j].localRotation;
                     cutIn = held; cutAt = heldCol[settleW].position;
-                    for (int j = 0; j < 3; j++) { workOpen[i, j] = 0; workClose[i, j] = 0; if (!f[j]) continue; for (int k = 0; k < 14 && SegCuts(f, j, r); k++) { f[j].rotation = Quaternion.AngleAxis(-step * sgn, ax) * f[j].rotation; workOpen[i, j]++; } }
+                    for (int j = 0; j < 3; j++) { workOpen[i, j] = 0; workClose[i, j] = 0; if (!f[j]) continue; for (int k = 0; k < 14 && SegCuts(f, j, r) && Opens(i, j); k++) { f[j].rotation = Quaternion.AngleAxis(-step * sgn, ax) * f[j].rotation; workOpen[i, j]++; } }
                     for (int pass = 0; pass < 2; pass++)
                         for (int j = 0; j < 3; j++)
                         {
@@ -659,6 +678,7 @@ public class ViewModel : MonoBehaviour
                             int kc = 0;
                             for (int k = 0; k < 9; k++)
                             {
+                                if (!Closes(i, j)) break;
                                 f[j].rotation = Quaternion.AngleAxis(step * sgn, ax) * f[j].rotation; kc++;
                                 if (FingerCuts(f, j, R) || BoneThrough(f, j)) { f[j].rotation = Quaternion.AngleAxis(-step * sgn, ax) * f[j].rotation; kc--; met = true; break; }
                             }
@@ -686,8 +706,12 @@ public class ViewModel : MonoBehaviour
                 if (!f[j]) continue;
                 // (the firing hand round its pistol grip and the trigger finger keep the old way: all beyond the joint)
                 int n = 0;
-                for (int k = 0; k < 14 && (support ? SegCuts(f, j, r) : FingerCuts(f, j, r)); k++) { f[j].rotation = Quaternion.AngleAxis(-step * sgn, ax) * f[j].rotation; SettleOpened++; n++; }
+                for (int k = 0; k < 14 && (support ? SegCuts(f, j, r) : FingerCuts(f, j, r)) && Opens(i, j); k++) { f[j].rotation = Quaternion.AngleAxis(-step * sgn, ax) * f[j].rotation; SettleOpened++; n++; }
                 setOpenN[h, i, j] = n;
+                // (a joint already as open as a hand's opens, its bone still in the wood: the joint before it opens instead -
+                //  the support index fingers' tips 0-2 mm in the handguards at the sights)
+                if (an != null && j > 0 && f[j - 1])
+                    for (int k = 0; k < 4 && (support ? SegCuts(f, j, r) : FingerCuts(f, j, r)) && !Opens(i, j) && Opens(i, j - 1); k++) { f[j - 1].rotation = Quaternion.AngleAxis(-step * sgn, ax) * f[j - 1].rotation; SettleOpened++; setOpenN[h, i, j - 1]++; }
             }
             // a finger that belongs on the gun with its tip in the air: close it onto the surface - the knuckle until the
             // finger meets the gun, then the middle joint, then the last, each on its own (one joint touching first no
@@ -704,8 +728,8 @@ public class ViewModel : MonoBehaviour
                     for (int j = 0; j < 3; j++)
                     {
                         if (!f[j]) continue;
-                        int n = 0;
-                        for (int k = 0; k < 9; k++)
+                        int n = 0, room = CloseRoom(i, j);
+                        for (int k = 0; k < 9 && k < room; k++)
                         {
                             f[j].rotation = Quaternion.AngleAxis(step * sgn, ax) * f[j].rotation; SettleClosed++; n++;
                             if (FingerCuts(f, j, R) || BoneThrough(f, j) || (support && TipHigh(f))) { f[j].rotation = Quaternion.AngleAxis(-step * sgn, ax) * f[j].rotation; n--; break; }
@@ -717,7 +741,7 @@ public class ViewModel : MonoBehaviour
             //  handguard with nothing to meet went on up over the top, its tip standing over the receiver by the rear sight.
             //  The tips stop at the top of the lower handguard, under the gas tube, where a real grip stops)
             if (full && support && still && !thumb)
-                for (int j = 2; j >= 0; j--) { if (!f[j]) continue; int n = 0; for (int k = 0; k < 14 && TipHigh(f); k++) { f[j].rotation = Quaternion.AngleAxis(-step * sgn, ax) * f[j].rotation; n++; } setHighN[h, i, j] = n; }
+                for (int j = 2; j >= 0; j--) { if (!f[j]) continue; int n = 0; for (int k = 0; k < 14 && TipHigh(f) && Opens(i, j); k++) { f[j].rotation = Quaternion.AngleAxis(-step * sgn, ax) * f[j].rotation; n++; } setHighN[h, i, j] = n; }
             // the exact test (the gun's own triangles: a capsule wholly inside a part touches none of its faces, so the
             // physics above never sees the deepest ones): a joint or the tip inside the gun opens the joint before it;
             // what was learned in the first moments a weapon is held is kept for it, hand by hand, from then on
@@ -740,7 +764,7 @@ public class ViewModel : MonoBehaviour
                     float now = Depth(), bestD = now; int bj = -1; float bs = 0;
                     foreach (var (cj, cs) in new[] { (pj, -step), (pj, step), (0, -step) })
                     {
-                        if (!f[cj] || Mathf.Abs(openAdd[w, role, i, cj] - cs) > 60f) continue;
+                        if (!f[cj] || Mathf.Abs(openAdd[w, role, i, cj] - cs) > 60f || (cs < 0 ? !Opens(i, cj) : !Closes(i, cj))) continue;
                         var keep = f[cj].rotation; f[cj].rotation = Quaternion.AngleAxis(cs * sgn, ax) * keep;
                         float d = Depth(); f[cj].rotation = keep;
                         if (d < bestD - 1e-4f) { bestD = d; bj = cj; bs = cs; }
@@ -807,7 +831,9 @@ public class ViewModel : MonoBehaviour
         float t = Time.time - beltShotT;
         if (Shown != PKM || !belt.gameObject.activeInHierarchy || t > 0.6f || Playing(reloadAnim)) { belt.localPosition = Vector3.zero; belt.localRotation = Quaternion.identity; return; }
         var gm = GunFactory.GpmgInfo(mgKind); float pitch = BeltPitch[Mathf.Clamp(mgKind, 0, BeltPitch.Length - 1)];
-        float step = t < 0.055f ? Sm(t, 0f, 0.055f) : 0f;                        // the pull; at 0.055 s the next link is where this one was
+        bool fresh = beltCounted != beltShots;                                    // a shot this frame has not shown yet
+        float step = t < 0.055f ? Sm(t, 0f, 0.055f) : (fresh ? 1f : 0f);          // the pull; at 0.055 s the next link is where this one was
+                                                                                  // (a frame longer than the pull still shows it once: pk2, M249 4 pulls for 8 rounds)
         float sway = Mathf.Sin(t * 38f) * Mathf.Exp(-t * 9f);                       // the hanging run swinging after the pull
         belt.localPosition = new Vector3(-gm.feedSide * pitch * step, -0.0012f * Mathf.Abs(sway), 0f);
         belt.localRotation = Quaternion.Euler(0f, 0f, gm.feedSide * 1.1f * sway);
@@ -1225,6 +1251,92 @@ public class ViewModel : MonoBehaviour
         return b;
     }
 
+    // ---------- the rounds in a rifle's magazine (15 Dec 2026, owner) ----------
+    // "Every magazine change but the AK-47's looks a joke: each gun's magazine is shown empty of rounds" - the arsenal's
+    // magazines were empty shells. Their rounds now: a double column of the rifle's own cartridge (GunFactory.RoundMesh),
+    // the top one under the feed lips, each next half a case lower and to the other side, following the magazine's curve
+    // (an arc from the mouth, falling straight down, through the magazine's bottom), bullets forward and their bases at the
+    // back wall. One mesh, the rounds ordered top first, so that showing n rounds is two index counts - no renderer per
+    // round, nothing built while firing. "Clear plastic magazines must show empty on the reload and the rounds must go down
+    // with every shot": the HK417's and the G36's smoked translucent magazines are see-through (a transparent copy of the
+    // gun's material on the magazine only) with the whole column inside; the others, opaque, carry only the top two, the
+    // ones the mouth shows. The magazine in the gun shows what the gun has left; the fresh one in the hand is full.
+    MeshFilter magRounds, spareRounds; int roundCap, roundsBuilt, roundsShown = -1, spareShown = -1, perCase, perBullet;
+    public static int ClearMagCap(int rifle) { var k = rifle > 0 && rifle < GunFactory.AkKeys.Length ? GunFactory.AkKeys[rifle] : null; return k == "hk417" || k == "scarh" ? 20 : 30; }
+    public static bool ClearMag(int rifle) { var k = rifle > 0 && rifle < GunFactory.AkKeys.Length ? GunFactory.AkKeys[rifle] : null; return k == "hk417" || k == "g36k"; }
+    public int RoundsShown => roundsShown;
+    public int RoundsDrawn => magRounds ? (int)magRounds.sharedMesh.GetSubMesh(0).indexCount / Mathf.Max(perCase, 1) : -1;
+    public int SpareRoundsDrawn => spareRounds ? (int)spareRounds.sharedMesh.GetSubMesh(0).indexCount / Mathf.Max(perCase, 1) : -1;
+    void BuildRounds(int i)
+    {
+        int rifle = GunFactory.Rifle, cal = GunFactory.RifleCalibre(rifle); var c = GunFactory.Calibres[cal];
+        var am = GunFactory.AkInfo(rifle); bool clear = ClearMag(rifle);
+        var rm = GunFactory.RoundMesh(cal, out var caseMat, out var bulletMat);
+        roundCap = ClearMagCap(rifle);
+        int n = clear ? roundCap : 2;
+        float d = c.rad * 2f, oal = GunFactory.RoundLength(cal);
+        Vector3 front = magFront[i], rear = magRear[i], p0 = am.MagPivotV, bot = am.MagBottomV;
+        float topY = Mathf.Max(front.y, rear.y) - d * 0.62f, midZ = (front.z + rear.z) * 0.5f;
+        float dz = bot.z - midZ, dy = bot.y - topY;                                          // the arc: straight down at the mouth, through the bottom
+        float rc = Mathf.Abs(dz) > 1e-3f ? (dz * dz + dy * dy) / (2f * dz) : 0f;
+        float back = Mathf.Min(front.z, rear.z) + 0.0025f + oal * 0.5f - midZ;               // the bases at the back wall
+        var par = mag[i].parent; var mt = mag[i];
+        var src = rm.vertices; var srcN = rm.normals; var s0 = rm.GetTriangles(0); var s1 = rm.GetTriangles(1);
+        var v = new System.Collections.Generic.List<Vector3>(); var nn = new System.Collections.Generic.List<Vector3>(); var t0 = new System.Collections.Generic.List<int>(); var t1 = new System.Collections.Generic.List<int>();
+        for (int r = 0; r < n; r++)
+        {
+            float s = r * d * 0.5f, phi = rc != 0f ? s / Mathf.Abs(rc) : 0f;
+            float z = rc != 0f ? rc * (1f - Mathf.Cos(phi)) : 0f, y = rc != 0f ? -Mathf.Abs(rc) * Mathf.Sin(phi) : -s;
+            var rot = Quaternion.AngleAxis(-phi * Mathf.Rad2Deg * Mathf.Sign(rc == 0f ? 1f : rc), Vector3.right);
+            var at = new Vector3(front.x + ((r & 1) == 0 ? 1f : -1f) * d * 0.43f, topY + y, midZ + z) + rot * new Vector3(0, 0, back);
+            // gun space -> the magazine's own
+            var M = mt.worldToLocalMatrix * par.localToWorldMatrix * Matrix4x4.TRS(at, rot, Vector3.one);
+            int b = v.Count;
+            for (int k = 0; k < src.Length; k++) { v.Add(M.MultiplyPoint3x4(src[k])); nn.Add(M.MultiplyVector(srcN[k]).normalized); }
+            foreach (var q in s0) t0.Add(b + q); foreach (var q in s1) t1.Add(b + q);
+        }
+        perCase = s0.Length; perBullet = s1.Length; roundsBuilt = n;
+        var mesh = new Mesh { name = "mag rounds", subMeshCount = 2 };
+        if (v.Count > 65000) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+        mesh.SetVertices(v); mesh.SetNormals(nn); mesh.SetTriangles(t0, 0); mesh.SetTriangles(t1, 1); mesh.RecalculateBounds();
+        var go = new GameObject("Mag rounds"); go.layer = mt.gameObject.layer; go.transform.SetParent(mt, false);
+        magRounds = go.AddComponent<MeshFilter>(); magRounds.sharedMesh = mesh;
+        var mr = go.AddComponent<MeshRenderer>(); mr.sharedMaterials = new[] { caseMat, bulletMat }; mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        roundsShown = -1;
+        if (clear)
+            foreach (var rr in mt.GetComponentsInChildren<Renderer>(true))
+            {
+                if (rr == mr) continue;
+                var mats = rr.sharedMaterials;
+                for (int k = 0; k < mats.Length; k++)
+                {
+                    if (!mats[k]) continue;
+                    var m = new Material(mats[k]) { name = mats[k].name + " (smoked clear)" };
+                    m.SetFloat("_Surface", 1); m.SetFloat("_Blend", 0); m.SetOverrideTag("RenderType", "Transparent");
+                    m.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha); m.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                    if (m.HasProperty("_SrcBlendAlpha")) { m.SetFloat("_SrcBlendAlpha", (float)UnityEngine.Rendering.BlendMode.One); m.SetFloat("_DstBlendAlpha", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha); }
+                    m.SetFloat("_ZWrite", 0); m.SetFloat("_Cull", 0f); m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT"); m.renderQueue = 3000;
+                    var col = m.GetColor("_BaseColor"); col.a = 0.58f; m.SetColor("_BaseColor", col);
+                    mats[k] = m;
+                }
+                rr.sharedMaterials = mats;
+            }
+    }
+    void ShowRounds(MeshFilter f, int n)
+    {
+        var m = f.sharedMesh; n = Mathf.Clamp(n, 0, roundsBuilt);
+        const UnityEngine.Rendering.MeshUpdateFlags fl = UnityEngine.Rendering.MeshUpdateFlags.DontRecalculateBounds | UnityEngine.Rendering.MeshUpdateFlags.DontValidateIndices | UnityEngine.Rendering.MeshUpdateFlags.DontNotifyMeshUsers;
+        m.SetSubMesh(0, new UnityEngine.Rendering.SubMeshDescriptor(0, n * perCase), fl);
+        m.SetSubMesh(1, new UnityEngine.Rendering.SubMeshDescriptor(roundsBuilt * perCase, n * perBullet), fl);
+    }
+    /// <summary>The rifle's magazine holds "inMag" (the spare in the hand is always full): called each frame by the
+    /// WeaponController; only a change touches the meshes.</summary>
+    public void SetMagRounds(int inMag)
+    {
+        if (magRounds && inMag != roundsShown) { roundsShown = inMag; ShowRounds(magRounds, inMag); }
+        if (spareRounds && spareShown != roundCap) { spareShown = roundCap; ShowRounds(spareRounds, roundCap); }
+    }
+
     // a mag's pose: rotated about the magwell's front lug by ang (bottom swinging forward), then offset
     void PoseMag(Transform t, int w, float ang, Vector3 off)
     {
@@ -1425,6 +1537,8 @@ public class ViewModel : MonoBehaviour
     {
         var m = mag[w]; if (!m) return;
         var go = Instantiate(m.gameObject); go.name = "Dropped mag";
+        // (its rounds: a copy of what it held then, not the magazine's mesh, which the fresh one goes on to fill)
+        var dr = go.transform.Find("Mag rounds"); if (dr && magRounds) { var f = dr.GetComponent<MeshFilter>(); f.sharedMesh = Instantiate(magRounds.sharedMesh); }
         foreach (var oldC in go.GetComponentsInChildren<Collider>(true)) DestroyImmediate(oldC);
         foreach (var oldRb in go.GetComponentsInChildren<Rigidbody>(true)) DestroyImmediate(oldRb);
         go.transform.SetPositionAndRotation(m.position - cam.transform.up * 0.14f + cam.transform.forward * 0.22f, m.rotation);
@@ -2821,19 +2935,76 @@ public class ViewModel : MonoBehaviour
     static void PA(string k, double t0) { if (!Profiling) return; Prof[k] = (Prof.TryGetValue(k, out var v) ? v : 0) + profW.Elapsed.TotalMilliseconds - t0; }
     void LateUpdate()
     {
-        costWatch.Restart(); LateUpdateInner(); ClampHands(); costWatch.Stop();
+        costWatch.Restart(); for (int h = 0; h < 2; h++) anat[h]?.ResetCounts(); LateUpdateInner(); ClampHands(); SteadyFingers(); costWatch.Stop();
         CostMs = Mathf.Lerp(CostMs, (float)costWatch.Elapsed.TotalMilliseconds, 0.05f);
         if (CostCount && CostN < CostSamples.Length) CostSamples[CostN++] = (float)costWatch.Elapsed.TotalMilliseconds;
     }
     // every joint of both hands held to a hand's range after all that posed them this frame (curl, wrap, settle, pad, seat)
+    // ---------- fingers that do not tremble ----------
+    // (owner, 15 Dec 2026: "the fingers tremble on whatever they hold - most of all on the pistol grip and the trigger, and the
+    //  support hand on the foregrip or the gas tube while firing". The fingers are laid on the wood again every frame, and the
+    //  settling that keeps them out of it searches in 4-degree steps one frame in four and replays its last answer in between:
+    //  with the gun shaking under the shots the answers changed frame to frame and the joints flicked a step or two back and
+    //  forth.) Each joint now follows where the solvers put it at a rate (1 - e^(-16 dt) a frame): a flick of a few degrees is
+    //  smoothed away, while a real move - more than 10 deg in a frame, the finger to the trigger, a new hold - is taken at once.
+    //  Not on the reload's working hand, which moves with what it carries. -hg 351 0: off; 352: the rate.
+    readonly Quaternion[,] fingPrev = new Quaternion[2, 15]; readonly int[] fingPrevFrame = { -9, -9 }; readonly bool[] placedSupport = new bool[2]; int fingPrevShown = -2;
+    public static float JitterRaw, JitterOut, JitterRawMax, JitterOutMax; public static int JitterFrames;
+    public static int JitterJumps, jwH = -1, jwI, jwJ;
+    static readonly string[] JitterFinger = { "index", "middle", "ring", "little", "thumb" };
+    public static string JitterWorst => jwH < 0 ? "-" : $"{(jwH == 0 ? "right" : "left")} {JitterFinger[jwI]} {jwJ + 1}";
+    readonly bool[] settleFull = new bool[2];
+    public static readonly System.Text.StringBuilder JitterTrace = new System.Text.StringBuilder();
+    public static void JitterReset() { JitterTrace.Clear(); JitterRaw = JitterOut = JitterRawMax = JitterOutMax = 0f; JitterFrames = 0; JitterJumps = 0; jwH = -1; }
+    readonly Quaternion[,] rawPrev = new Quaternion[2, 15];
+    void SteadyFingers()
+    {
+        bool on = HG(351, 1f) > 0.5f;
+        if (!visible) { fingPrevFrame[0] = fingPrevFrame[1] = -9; return; }
+        bool same = fingPrevShown == Shown; fingPrevShown = Shown;
+        float t = 1f - Mathf.Exp(-Time.deltaTime * HG(352, 16f));
+        float raw = 0f, outv = 0f, rawMax = 0f, outMax = 0f; int n = 0; bool jump = false;
+        for (int h = 0; h < 2; h++)
+        {
+            bool live = same && fingPrevFrame[h] == Time.frameCount - 1; fingPrevFrame[h] = Time.frameCount;
+            bool skip = !on || (placedSupport[h] && Playing(reloadAnim));
+            // (for the tests: the left thumb frame by frame - F a full settling search, r a replay of it - and how far each of its joints turned since the last frame)
+            bool trace = h == 1 && live && JitterTrace.Length < 900; if (trace) JitterTrace.Append(settleFull[1] ? " F" : " r");
+            for (int i = 0; i < 5; i++)
+                for (int j = 0; j < 3; j++)
+                {
+                    var b = fing[h][i][j]; if (!b) continue; int k = i * 3 + j;
+                    var now = b.localRotation; var rawNow = now;
+                    if (live)
+                    {
+                        float ar = Quaternion.Angle(rawPrev[h, k], rawNow); raw += ar; if (ar > 10f) jump = true;
+                        if (trace && i == 4) JitterTrace.Append(j == 0 ? "" : "/").Append(ar.ToString("F0"));
+                        if (ar > rawMax) { rawMax = ar; if (ar > JitterRawMax) { jwH = h; jwI = i; jwJ = j; } }
+                        if (!skip && Quaternion.Angle(fingPrev[h, k], now) < 10f) { now = Quaternion.Slerp(fingPrev[h, k], now, t); b.localRotation = now; }
+                        float ao = Quaternion.Angle(fingPrev[h, k], now); outv += ao; outMax = Mathf.Max(outMax, ao); n++;
+                    }
+                    fingPrev[h, k] = now; rawPrev[h, k] = rawNow;
+                }
+        }
+        if (n > 0) { if (jump) JitterJumps++; JitterRaw += raw / n; JitterOut += outv / n; JitterRawMax = Mathf.Max(JitterRawMax, rawMax); JitterOutMax = Mathf.Max(JitterOutMax, outMax); JitterFrames++; }
+    }
+
     void ClampHands()
     {
         AnatomyClamped = 0; AnatomyWorst = 0f;
-        if (!visible || HG(343, 1f) < 0.5f) return;
+        // (what the solvers held to range this frame is counted from here: the counts start again each frame)
+        for (int h = 0; h < 2; h++) if (anat[h] != null) { AnatomyClamped += anat[h].clamped; AnatomyWorst = Mathf.Max(AnatomyWorst, anat[h].worstOver); }
+        // (-hg 343: 0 off; 1 the whole range; 2 lean, twist and thumb only; 3 - the default - the four fingers to the whole range
+        //  and the thumb only kept off the index finger. 15 Dec 2026: the knuckles laid back 24-99 deg were the settling's - it
+        //  opened a finger cutting the gun without end (Settle, now held to a hand's range); the thumb's own range held here took
+        //  its tip 24-35 mm off the magazine in every reload, and the thumb's joints are left to the holds)
+        //  (but held over everything at the end of the frame even the fingers left the wood: 17 reloads and 31 holds off it -
+        //  the range is kept inside the solvers instead (Settle, the knuckle turn in Place), and this stays off: -hg 343 3)
+        float mode = HG(343, 0f); if (!visible || mode < 0.5f) return;
         for (int h = 0; h < 2; h++)
         {
             var an = anat[h]; if (an == null) continue;
-            an.Clamp(); AnatomyClamped += an.clamped; AnatomyWorst = Mathf.Max(AnatomyWorst, an.worstOver);
+            an.Clamp(mode < 1.5f || mode > 2.5f, mode < 2.5f); AnatomyClamped += an.clamped; AnatomyWorst = Mathf.Max(AnatomyWorst, an.worstOver);
         }
     }
     /// <summary>For the tests: both hands' joints against a hand's range, and the thumb against the index finger.</summary>
@@ -3307,7 +3478,8 @@ public class ViewModel : MonoBehaviour
     readonly Transform[][][] fing = new Transform[2][][];                          // [hand][index, middle, ring, little, thumb][3 joints]
     readonly Quaternion[][][] fingRest = new Quaternion[2][][];
     // each hand's fingers as a man's are: their own hinges and a hand's range (HandAnatomy; owner, 15 Dec 2026: the thumb
-    // through the index finger, joints bent past what a hand can). Held to it last each frame (LateUpdate); -hg 343 0: off
+    // through the index finger, joints bent past what a hand can). Curl bends about the hinges (-hg 344 0: the old way);
+    // the range held last each frame (ClampHands) is off until the holds lay the palm on the wood
     readonly HandAnatomy[] anat = new HandAnatomy[2];
     public static int AnatomyClamped; public static float AnatomyWorst;
     readonly Vector3[] gripR = new Vector3[Slots], gripL = new Vector3[Slots];
@@ -3401,6 +3573,21 @@ public class ViewModel : MonoBehaviour
             b.rotation = Quaternion.AngleAxis(ang, d) * b.rotation;
         }
         twistSum[h] = 0; twistN[h] = 0;
+        // (15 Dec 2026: which way round was asked of each finger by the way it pointed out of its knuckle - with the fingers
+        //  pointing straight at the handguard that came out differently finger to finger: on the AK the support hand's index
+        //  and middle fingers went round one way and its ring and little fingers the other, knuckles -99 and +88. A hand's
+        //  fingers all close toward its palm: the way is asked once, of the middle finger, by where it points AND where the
+        //  palm faces. -hg 346 0: finger by finger as before)
+        int handSgn = 0;
+        if (HG(346, 1f) > 0.5f && (wrapLimit || settleW != Launcher))      // (not on the RPG's round in a reload: gripped round its warhead one way, fingers 20 mm in it; the AK's magazine wants it - its index tip 24 mm off a frame or two without)
+        {
+            var M = midH[h].position; var Cp = g.c + a * Vector3.Dot(M - g.c, a);
+            if (g.line.sqrMagnitude > 0.5f) { float la = Vector3.Dot(g.line, a); if (Mathf.Abs(la) > 0.05f) Cp = g.c + g.line * (Vector3.Dot(M - g.c, a) / la); }
+            var v = M - Cp; float t = Mathf.Atan2(Vector3.Dot(v, ey) / g.ey, Vector3.Dot(v, ex) / g.ax);
+            var T = (ex * (-Mathf.Sin(t) * g.ax) + ey * (Mathf.Cos(t) * g.ey));
+            var palmOut = Vector3.Cross(aF, across0).normalized * (h == 0 ? 1 : -1);
+            handSgn = Vector3.Dot(T, aF + palmOut) >= 0 ? 1 : -1;
+        }
         for (int i = g.first; i < 4; i++)
         {
             var f = fs[i]; if (!f[0] || !f[1] || !f[2]) continue;
@@ -3413,7 +3600,7 @@ public class ViewModel : MonoBehaviour
             Vector3 P(float t) => Cp + ex * (Mathf.Cos(t) * g.ax) + ey * (Mathf.Sin(t) * g.ey);
             var v = M - Cp; float t0 = Mathf.Atan2(Vector3.Dot(v, ey) / g.ey, Vector3.Dot(v, ex) / g.ax);
             // which way round: the way the finger points out of the knuckle
-            float sgn = Vector3.Dot(P(t0 + 0.2f) - P(t0 - 0.2f), aF) >= 0 ? 1 : -1;
+            float sgn = handSgn != 0 ? handSgn : Vector3.Dot(P(t0 + 0.2f) - P(t0 - 0.2f), aF) >= 0 ? 1 : -1;
             float L1 = Vector3.Distance(f[0].position, f[1].position), L2 = Vector3.Distance(f[1].position, f[2].position);
             float L3 = f[2].childCount > 0 ? Vector3.Distance(f[2].position, f[2].GetChild(0).position) : L2 * 0.9f;
             // walk round the outline until the chord from 'from' is as long as the bone
@@ -3459,6 +3646,10 @@ public class ViewModel : MonoBehaviour
             var tipNow = f[2].childCount > 0 ? f[2].GetChild(0).position - f[2].position : f[2].position - f[1].position;
             Aim(f[2], tipNow, Q(f[2].position, t3, L3) - f[2].position);
             if (untw) Untwist(f[2], f[2].childCount > 0 ? f[2].GetChild(0).position - f[2].position : f[2].position - f[1].position, hinge[2]);
+            // (15 Dec 2026: each finger to a hand's range as it is laid round - where the room round the wood ran out the last
+            //  bones folded back the way they came, the M4's support little finger 170/124/111 deg. Settle then finds the wood
+            //  within the range. -hg 349 0: off)
+            if (wrapLimit && anat[h] != null && HG(349, 1f) > 0.5f) anat[h].ClampFinger(i);
             if (w < 0.999f) for (int j = 0; j < 3; j++) f[j].localRotation = Quaternion.Slerp(keep[j], f[j].localRotation, w);
             if (dbg == null) continue;
             var j2 = model[Shown] ? model[Shown].InverseTransformPoint(f[1].position) * 1000 : Vector3.zero;
@@ -3493,7 +3684,27 @@ public class ViewModel : MonoBehaviour
                 if (e < 1f && e > 1e-4f) joint = ax0 + off / e;
             }
             var palm = Vector3.Cross(aF, (idxH[h].position - litH[h].position).normalized) * (h == 0 ? 1 : -1);
-            TwoBone(th[0], th[1], th[2], joint, -palm + a * 0.3f);
+            // (owner, 15 Dec 2026: "the fingers tremble on what they hold - the support hand on the handguard while firing". It was
+            //  the support thumb: the way its middle joint is to bend (off the palm, a little along the grip) lay nearly along the
+            //  line from its root to its place, what was left of it square to that line was a few hundredths long and turned over
+            //  with the least sway of the hand - the whole thumb flicked 90-150 deg between two shapes on a frame in two, held
+            //  still or firing. Where that is weak the side the joint went last time is kept - in the hand's own frame, so it
+            //  turns with the hand. -hg 354 0: as before)
+            var pole = -palm + a * 0.3f;
+            if (HG(354, 1f) > 0.5f)
+            {
+                var dir = (joint - th[0].position).normalized; var perp = pole - dir * Vector3.Dot(pole, dir);
+                float strength = perp.magnitude / Mathf.Max(1e-4f, pole.magnitude);
+                if (thumbSideSet[h])
+                {
+                    var was = hand.TransformDirection(thumbSide[h]); was -= dir * Vector3.Dot(was, dir);
+                    // weak: the last side; between 0.25 and 0.5 a blend to the asked one; strong: as asked
+                    float k = Mathf.Clamp01((strength - 0.25f) / 0.25f);
+                    if (was.sqrMagnitude > 1e-6f) perp = Vector3.Slerp(was.normalized, perp.sqrMagnitude > 1e-8f ? perp.normalized : was.normalized, k);
+                }
+                if (perp.sqrMagnitude > 1e-8f) { thumbSide[h] = hand.InverseTransformDirection(perp.normalized); thumbSideSet[h] = true; pole = perp.normalized; }
+            }
+            TwoBone(th[0], th[1], th[2], joint, pole);
             var tdir = th[2].childCount > 0 ? th[2].GetChild(0).position - th[2].position : th[2].position - th[1].position;
             Aim(th[2], tdir, tip - th[2].position);
             if (w < 0.999f) for (int j = 0; j < 3; j++) th[j].localRotation = Quaternion.Slerp(keep[j], th[j].localRotation, w);
@@ -4704,7 +4915,7 @@ public class ViewModel : MonoBehaviour
             g.wrist += so; if (g.wrapW > 0.01f) g.wrap.knuckle += so;
         }
         var a = arm[h];
-        var hand = a[2];
+        var hand = a[2]; placedSupport[h] = g.support;
         bool wrap = g.wrapW > 0.01f && midH[h] && idxH[h] && litH[h];
         var wrist = g.wrist;
         // A loose wrist (owner, Dec 2026: "the wrist does not move freely"). With the hand exactly on its mark and the
@@ -4767,6 +4978,7 @@ public class ViewModel : MonoBehaviour
             }
         }
         double tP = PT();
+        var lastPole = pole;
         for (int pass = 0; pass < (wrap ? 3 : 1); pass++)
         {
             // the firing elbow behind the wrist on the line of the hand, so the forearm runs on in to the hand (owner, Dec 2026:
@@ -4775,7 +4987,7 @@ public class ViewModel : MonoBehaviour
             if (wrap && !g.support) { var ew = wrist - (g.rot * Vector3.forward) * Vector3.Distance(a[2].position, a[1].position); var pe = (ew - a[0].position).normalized; var ctp = cam.transform; float upc = Vector3.Dot(pe, ctp.up); if (upc > -0.55f) pe += ctp.up * (-0.55f - upc);       // (owner, Dec 2026: on that line alone the elbow stood up at the right of the picture, level with his eye, a dark block of sleeve and pad over a fifth of the view - the elbow stays down by his ribs, and the line of the hand only turns it there)
                 poleP = pe.normalized * 0.6f + g.pole.normalized * 0.8f; }
             if (g.support && h == fitArm && g.armLine.sqrMagnitude > 0.5f) a[0].position = SupportShoulderAt(wrist, fitDir, h == 1 ? 1 : -1, fitReach);
-            TwoBone(a[0], a[1], a[2], wrist, poleP);
+            TwoBone(a[0], a[1], a[2], wrist, poleP); lastPole = poleP;
             if (!midH[h] || !idxH[h] || !litH[h]) { wristMiss[h] = Vector3.Distance(a[2].position, g.wrist); return; }
             Vector3 cF = (midH[h].position - hand.position).normalized, cA = (idxH[h].position - litH[h].position).normalized;
             var gr = g.rot;
@@ -4796,6 +5008,7 @@ public class ViewModel : MonoBehaviour
         // thin as a stick. In a real arm the two bones of the forearm roll over each other and the whole forearm turns:
         // so most of the hand's twist (60%) is given to the forearm, about its own length - the wrist stays where it
         // is, the hand keeps its exact place and turn, and only the rest of the twist is left at the wrist.
+        void ForearmTurn()
         {
             var fa = a[1]; var axisL = hand.localPosition.normalized;
             if (axisL.sqrMagnitude > 0.5f)
@@ -4809,6 +5022,7 @@ public class ViewModel : MonoBehaviour
                 wristTwist[h] = ang;
             }
         }
+        ForearmTurn();
         if (g.support && h == fitArm && g.armLine.sqrMagnitude > 0.5f)
         {
             var frn = (a[2].position - a[1].position).normalized;
@@ -4822,6 +5036,10 @@ public class ViewModel : MonoBehaviour
         if (wrap) wristMissV[h] = (midH[h].position - g.wrap.knuckle) * g.wrapW;
         PA("place: arm passes", tP); double tC = PT();
         Curl(h, g.i, g.m, g.r, g.l, g.t);
+        // (the reload's working hand keeps the old way - contact first: held to range in the wrap and turned at the knuckles the
+        //  AK's magazine lost its index finger's tip by 30 mm, the PKP's belt a straight little finger and the RPG's round had
+        //  fingers 20 mm in it. As in Settle, the hand's range is kept in the holds on the gun)
+        wrapLimit = !(g.support && Playing(reloadAnim));
         if (wrap) WrapFingers(h, g.wrap, g.wrapW);
         PA("place: curl+wrap", tC); double tG = PT();
         if (g.support && Shown >= 0 && model[Shown] && gunTris[Shown] != null && midH[h] && idxH[h] && litH[h])
@@ -4859,6 +5077,47 @@ public class ViewModel : MonoBehaviour
         PA("place: palm gap", tG); double tI = PT();
         padMiss[h] = -1;
         if (g.padW > 0.01f) IndexPad(h, g.pad, g.padW);
+        // THE BACK OF THE HAND ON THE LINE OF THE FINGERS (owner, 15 Dec 2026: joints bent past what a hand can). Measured
+        // from the points alone, the holds stood the hand up off the wood - the AK's firing hand's knuckles laid BACK 24-56 deg,
+        // so its fingers could follow the outline at all. A hand round a bar has the back of the hand running on from the
+        // first bones of the fingers, the knuckles bent forward. Laid round the wood the fingers' places are fixed; turning the
+        // hand back about its own knuckle row leaves every knuckle where it is and every finger where it lies, and bends every
+        // knuckle that much more - so the hand is turned until the knuckles read 15 deg on the average (never more than 60),
+        // the arm solved to where the wrist then is, and the forearm turned with it again. -hg 345 0: off; 347: the bend.
+        if (wrap && wrapLimit && !g.support && anat[h] != null && HG(345, 1f) > 0.5f)      // (the firing hand: the support hand turned took its thumb 30 mm off the HK416's handguard)
+        {
+            // (and the trigger finger with them: laid on the trigger, its knuckle read -17..-30 - the trigger above the line of
+            //  the back of the hand. The hand turns back until its least knuckle reads 0, or its most 85 - whichever comes first)
+            var an = anat[h]; float sum = 0f, lo = 999f, hi = -999f; int n = 0;
+            for (int i = g.padW > 0.01f ? 0 : g.wrap.first; i < 4; i++) if (fing[h][i][0]) { float b = an.Bend(i, 0); sum += b; lo = Mathf.Min(lo, b); hi = Mathf.Max(hi, b); n++; }
+            // (the trigger finger, put on its trigger again after the turn, comes back ~8 deg short of where the turn left it: aimed 8 past 0)
+            float need = n > 0 ? Mathf.Min(Mathf.Max(HG(347, 15f) - sum / n, (g.padW > 0.01f ? HG(350, 8f) : 0f) - lo), HandAnatomy.FlexMax[0] - 3f - hi) : 0f;
+            if (WrapDebugOn) PalmWrapDebug[h] = $" knuckles {lo:F0}..{hi:F0} deg ({sum / Mathf.Max(1, n):F0} on average), hand turned back {Mathf.Clamp(need, 0f, 45f) * g.wrapW:F0}";
+            if (need > 0.5f)
+            {
+                need = Mathf.Min(need, 45f) * g.wrapW;
+                var Rq = Quaternion.AngleAxis(-need, an.Hinge(1, 0)); var M0 = midH[h].position;
+                var fs = fing[h];
+                for (int i = 0; i < 5; i++) if (fs[i][0]) knuckleKeep[i] = fs[i][0].rotation;      // (the roots only: the bones beyond them go with them)
+                var th = fs[4]; bool th3 = th[0] && th[1] && th[2];
+                Vector3 thJ = th3 ? th[1].position : Vector3.zero, thE = th3 ? th[2].position : Vector3.zero, thT = th3 ? Tip(th) : Vector3.zero;
+                var hr = Rq * hand.rotation;
+                TwoBone(a[0], a[1], a[2], M0 + Rq * (hand.position - M0), lastPole);
+                hand.rotation = hr;
+                ForearmTurn();
+                for (int i = 0; i < 5; i++) if (fs[i][0]) fs[i][0].rotation = knuckleKeep[i];
+                // (the thumb's root is far from the knuckle row and went 31 mm with the turn: it is laid back where it was, and
+                //  the trigger finger put on its trigger again)
+                if (th3)
+                {
+                    TwoBone(th[0], th[1], th[2], thE, thJ - (th[0].position + thE) * 0.5f);      // (the pole is a direction: toward where the middle joint was)
+                    var tn = Tip(th) - th[2].position; if (tn.sqrMagnitude > 1e-9f) th[2].rotation = Quaternion.FromToRotation(tn, thT - th[2].position) * th[2].rotation;
+                    // (its lean left as the hold lays it: taken out, with the thumb kept off the index finger, the thumb's tip left
+                    //  the magazine and the wood - 11 reloads and 31 holds off it)
+                }
+                if (g.padW > 0.01f) IndexPad(h, g.pad, g.padW);
+            }
+        }
         PA("place: index pad", tI); double tS = PT();
         // the support hand learns its seat on the handguard - not while it is off it looking the rifle over
         bool looking = g.support && settleW == AK && (Playing(inspectAnim) || inspFade > 0);
@@ -5035,8 +5294,16 @@ public class ViewModel : MonoBehaviour
         // last phalanx: laid along the line to the pad, with the slight natural curl
         var want = (target - f[2].position); var cur = f[2].position - f[1].position;
         if (want.sqrMagnitude > 1e-8f) f[2].rotation = Quaternion.Slerp(Quaternion.identity, Quaternion.FromToRotation(cur, want), 0.6f * weight) * f[2].rotation;
+        // (its last joint was swung onto the pad by the shortest turn: leaning 22-34 deg and turned 28-38 about itself - the bend
+        //  is kept, the lean and the turn taken out)
+        if (anat[h] != null && HG(349, 1f) > 0.5f) anat[h].ClampFinger(0, false);
         padMiss[h] = Vector3.Distance(f[2].position + (f[2].position - f[1].position).normalized * (l3 * 0.5f), target);
     }
+
+    public static readonly string[] PalmWrapDebug = { "", "" };
+    readonly Vector3[] thumbSide = new Vector3[2]; readonly bool[] thumbSideSet = new bool[2];
+    bool wrapLimit = true;
+    readonly Quaternion[] knuckleKeep = new Quaternion[15];
 
     // curl the fingers of a hand towards its palm (0 open .. 1 a closed fist); the thumb folds across them
     static readonly float[] Bend = { 62f, 78f, 55f };
@@ -5142,6 +5409,9 @@ public class ViewModel : MonoBehaviour
                 var tipNow = f[2].childCount > 0 ? f[2].GetChild(0).position - f[2].position : f[2].position - f[1].position;
                 Aim(f[2], tipNow, P(th3) - f[2].position);
             }
+            // (15 Dec 2026: driven round past the handle the middle joints read 107-109 deg and the last 101-105 - more than a
+            //  hand bends; each finger is held to a hand's range before the thumb is laid over them. -hg 349 0: off)
+            if (anat[h] != null && HG(349, 1f) > 0.5f) anat[h].ClampFinger(i);
             { float tm = th1 + (th2 - th1) * 0.75f; outOf[i] = e1 * Mathf.Cos(tm) + e2 * Mathf.Sin(tm); onFinger[i] = Cp + outOf[i] * (R + FingerHalf + 0.009f); }          // the outside of its middle bone, towards the far knuckle          // the outside of its last bone
             dbg.Append($"f{i} wraps {(th3 - th0) * Mathf.Rad2Deg:F0} deg (knuckle {d * 1000:F0} mm out, bones {L1 * 1000:F0}/{L2 * 1000:F0}); ");
         }
@@ -5189,7 +5459,7 @@ public class ViewModel : MonoBehaviour
     void Curl(int h, float ci, float cm, float cr, float cl, float thumb)
     {
         var an = anat[h];
-        if (an != null && HG(343, 1f) > 0.5f)
+        if (an != null && HG(344, 1f) > 0.5f)
         {
             // each joint about its own hinge (the old way turned all of them about the knuckle row and the thumb about the
             // fingers' line: the index leant out 24-37 deg and the thumb went through it)

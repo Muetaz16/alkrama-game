@@ -81,6 +81,7 @@ public static partial class GunFactory
         var o = Node(rifle, "rifle optics", new Vector3(0, top - 0.036f, zc + 0.16f));
         MgOptics(o, false); AcogOn(o);
         FitOptics(rifle, o, "rifle" + rk, false);
+        PaintOpticsLikeRail(RifleKey(rk), o, mount);          // (15 Dec 2026: the optics in the rail's paint)
         RifleSetOptic(rifle, 0);
     }
 
@@ -93,7 +94,8 @@ public static partial class GunFactory
         for (int i = 1; i < RifleOpticCount; i++) { var oi = Find(o, "Optic" + i); if (oi) oi.gameObject.SetActive(i == k); }
         var m = Find(rifle, "rifle mount"); if (m) m.gameObject.SetActive(k > 0);
         // what the rail replaces: the FAL's carrying handle, the G36's sights on its handle
-        foreach (var nm in new[] { "carry grip", "carry mount", "g36 sights", "cad rear sight" }) { var t = Find(rifle, nm); if (t) t.gameObject.SetActive(k == 0); }
+        foreach (var nm in new[] { "carry grip", "carry mount", "g36 sights" }) { var t = Find(rifle, nm); if (t) t.gameObject.SetActive(k == 0); }
+        FoldCadRear(rifle, k > 0);          // (15 Dec 2026, owner: the NATO rear sight folds flat under any optic)
         return k == 0 ? Find(rifle, "Sight") : Find(o, "Sight" + k);
     }
 

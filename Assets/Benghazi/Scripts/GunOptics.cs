@@ -197,4 +197,87 @@ public static partial class GunFactory
         var (hi, _) = SurfaceUnder(rifle, rifle, OpticSkipRifle, 0.006f, zc - 0.031f, zc + 0.031f, top - 0.006f, top + 0.006f);
         t = float.IsNaN(hi) ? top : hi; railTopAt[rk] = t; return t;
     }
+    // ---- (15 Dec 2026, owner: "the optic in the same paint as the gun's top rail") ----
+    // The optics' sheets are black anodising; a gun whose rail is painted (the HK416/417's, SCAR-H's, MG5's tan) carries
+    // them in its rail's colour: the rail's top as baked (bake_weapon_pbr.py -> Weapons/rail_paint.json), on the optic's own
+    // light and shade (Tools/optic_paint_tex.py: a neutral sheet, its median 0.5 - the colour set to twice the rail's), in a
+    // flat non-metal finish as a Cerakote is; the mount, the risers and the clamps under it the same. One material per optic
+    // and finish, made once. (Superseded the same day, below: no rail is left out, and a tan one gives the sights' black.)
+    // (15 Dec 2026, owner: "on every kind of weapon each optic repainted in the metal of the gun's rail; only the desert
+    //  guns' optics in the black of their front and rear sights, that looks like black plastic") every gun's optics now: its
+    //  rail's colour with the rail's own metal and smoothness as baked (a side-mounted gun - the AKs, the PKM - its
+    //  receiver's wall where the mount clamps), however close to the optics' own black it is; a tan rail (the HK416 / 417,
+    //  SCAR-H, MG5) gives its optics, risers and mount the sights' finish - mScope's black anodising, 30/31/33, metal 0.22,
+    //  smoothness 0.42 (GunFactory.InitPbr), the very material the machined sights are cut in
+    [Serializable] class RailPaint { public string key; public float[] rgb; public float[] ms; }
+    [Serializable] class RailPaintList { public RailPaint[] items; }
+    static Dictionary<string, RailPaint> railPaint;
+    static readonly Dictionary<string, Material> paintedMats = new Dictionary<string, Material>();
+    static readonly Color SightBlack = new Color32(30, 31, 33, 255);
+    const float SightMetal = 0.22f, SightSmooth = 0.42f;
+    static RailPaint RailEntry(string key)
+    {
+        if (railPaint == null)
+        {
+            railPaint = new Dictionary<string, RailPaint>();
+            var ta = Resources.Load<TextAsset>("Weapons/rail_paint");
+            if (ta) { try { var l = JsonUtility.FromJson<RailPaintList>(ta.text); if (l?.items != null) foreach (var it in l.items) if (it.rgb != null && it.rgb.Length >= 3) railPaint[it.key] = it; } catch (Exception e) { Debug.LogWarning("rail_paint: " + e.Message); } }
+        }
+        return key != null && railPaint.TryGetValue(key, out var r) ? r : null;
+    }
+    /// <summary>The colour of a gun's top rail as baked (false if it has none on record).</summary>
+    public static bool RailPaintOf(string key, out Color c)
+    {
+        var r = RailEntry(key); c = r != null ? new Color(r.rgb[0], r.rgb[1], r.rgb[2], 1f) : Color.black; return r != null;
+    }
+    /// <summary>A tan rail: its optics take the sights' black.</summary>
+    public static bool DesertRail(string key) => RailPaintOf(key, out var c) && Mathf.Max(c.r, c.g, c.b) - Mathf.Min(c.r, c.g, c.b) > 0.10f;
+    /// <summary>The finish a gun's optics are painted in: colour, metal, smoothness (false if the gun has none on record).</summary>
+    public static bool OpticFinishOf(string key, out Color c, out float metal, out float smooth)
+    {
+        metal = 0.02f; smooth = 0.26f;
+        if (!RailPaintOf(key, out c)) return false;
+        if (DesertRail(key)) { c = SightBlack; metal = SightMetal; smooth = SightSmooth; return true; }
+        var r = RailEntry(key); if (r.ms != null && r.ms.Length >= 2) { metal = r.ms[0]; smooth = r.ms[1]; }
+        return true;
+    }
+    /// <summary>Paints the optics, risers and mounts under roots in the gun's rail finish (see above); true if it did.</summary>
+    public static bool PaintOpticsLikeRail(string key, params Transform[] roots)
+    {
+        if (!OpticFinishOf(key, out var rail, out float metal, out float smooth)) return false;
+        bool desert = DesertRail(key);
+        string hex = ColorUtility.ToHtmlStringRGB(rail) + "_" + Mathf.RoundToInt(metal * 100) + "_" + Mathf.RoundToInt(smooth * 100);
+        foreach (var root in roots)
+        {
+            if (!root) continue;
+            foreach (var mr in root.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                var ms = mr.sharedMaterials; bool changed = false;
+                for (int i = 0; i < ms.Length; i++)
+                {
+                    var m = ms[i]; if (!m) continue;
+                    Material p = null;
+                    if (m.name.StartsWith("OpticMat_")) p = PaintedMat(m, m.name.Substring(9), hex, rail, metal, smooth);
+                    else if (m == mScope && !desert) p = PaintedMat(m, null, hex, rail, metal, smooth);        // (a tan gun's mount: mScope is the sights' black already)
+                    if (p) { ms[i] = p; changed = true; }
+                }
+                if (changed) mr.sharedMaterials = ms;
+            }
+        }
+        return true;
+    }
+    static Material PaintedMat(Material src, string opticKey, string hex, Color rail, float metal, float smooth)
+    {
+        string id = (opticKey ?? "mount") + "_" + hex;
+        if (paintedMats.TryGetValue(id, out var p) && p) return p;
+        Texture tex = opticKey != null ? Resources.Load<Texture2D>("Weapons/Optics/" + opticKey + "_paint") : Texture2D.whiteTexture;
+        if (!tex) return null;
+        p = new Material(src) { name = "OpticPaint_" + id };
+        var c = opticKey != null ? new Color(rail.r * 2f, rail.g * 2f, rail.b * 2f, 1f) : rail;
+        p.SetTexture("_BaseMap", tex); p.mainTexture = tex; p.SetColor("_BaseColor", c); if (p.HasProperty("_Color")) p.SetColor("_Color", c);
+        p.DisableKeyword("_METALLICSPECGLOSSMAP"); p.SetTexture("_MetallicGlossMap", null);
+        if (p.HasProperty("_Metallic")) p.SetFloat("_Metallic", metal);
+        if (p.HasProperty("_Smoothness")) p.SetFloat("_Smoothness", smooth);
+        paintedMats[id] = p; return p;
+    }
 }

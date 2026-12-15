@@ -38,7 +38,8 @@ public static class CombatAudio
         AkP, SnP, DryFire, MagOut, MagIn, BoltBack, BoltFwd, StepConcrete, StepAsphalt, StepSand, StepWater, Gear,
         ImpConcrete, ImpMetal, ImpSand, ImpWater, ImpFlesh, ImpWood, AkE, AkFar, Whiz, Rico, Shell, Swish, KnifeHard,
         Jump, Land, BodyFall, NadeBounce, Explosion, Ring, Wind, Surf, FarBurst, FarBoom,
-        PkmP, SawP, PkmE, SawE, HmgE, HmgFar, Ak74P, FalP, G36P, BlkQ, BoltCatch, CoverOpen, CoverSlam, BeltLay, Count
+        PkmP, SawP, PkmE, SawE, HmgE, HmgFar, Ak74P, FalP, G36P, BlkQ, BoltCatch, CoverOpen, CoverSlam, BeltLay,
+        ShellSteel, ShellSand, ShellMetal, ShellWood, LinkTick, Count
     }
 
     sealed class Job { public Id id; public int v, rate; public System.Func<float[]> gen; public float[] data; }
@@ -264,6 +265,20 @@ public static class CombatAudio
         float fall = Mathf.Sqrt(Mathf.Max(0.1f, 2f * (ejectedAt.y - groundY + 0.35f) / 9.81f)) + 0.12f;
         ejectedAt.y = groundY + 0.05f;
         Later(0, Time.time + fall + Random.Range(0f, 0.12f), ejectedAt, big ? 0.78f : 1f);
+    }
+
+    /// <summary>(15 Dec 2026) a spent case or a belt link meeting the ground where it really did (SpentCase): the sound by
+    /// what it hit and what it is made of; a short case rings higher (its pitch with 1/sqrt(length), the 5.56's 44.7 mm
+    /// at 1); the first bounce loudest, the next two after it quieter, louder the faster it fell.</summary>
+    public static void CaseBounce(Vector3 pos, Surface s, int cal, bool link, float speed, int bounce)
+    {
+        if (!Ready() || s == Surface.Water) return;
+        float d = Vector3.Distance(lpos, pos); if (d > 18f) return;
+        var c = GunFactory.Calibres[Mathf.Clamp(cal, 0, GunFactory.Calibres.Length - 1)];
+        Id id = s == Surface.Sand || s == Surface.Flesh ? Id.ShellSand : link ? Id.LinkTick : s == Surface.Metal ? Id.ShellMetal : s == Surface.Wood ? Id.ShellWood : c.steel ? Id.ShellSteel : Id.Shell;
+        float pitch = (link ? 1f : Mathf.Sqrt(0.0447f / c.len)) * Random.Range(0.94f, 1.07f) * (c.steel && s == Surface.Metal ? 0.85f : 1f);
+        float vol = FoleyLevel * Atten(d, 2.5f, 18f) * Mathf.Clamp(speed / 3f, 0.25f, 1f) * (bounce == 0 ? 0.85f : bounce == 1 ? 0.5f : 0.3f) * (link ? 0.6f : 1f);
+        PlayWorld(Pick(id), pos, vol, pitch, 0, 170);
     }
 
     /// <summary>A man going down: kit and body on the ground half a second later.</summary>
@@ -510,7 +525,12 @@ public static class CombatAudio
         Def(list, Id.MagIn, 2, 44100, v => GenMagIn(54 + v));
         Def(list, Id.BoltBack, 2, 44100, v => GenBoltBack(58 + v));
         Def(list, Id.BoltFwd, 2, 44100, v => GenBoltFwd(62 + v));
-        Def(list, Id.Shell, 4, 44100, v => GenShell(70 + v));
+        Def(list, Id.Shell, 4, 44100, v => GenCaseHit(70 + v, 0));          // (15 Dec 2026) one bounce each now: a case rings where it really lands
+        Def(list, Id.ShellSteel, 4, 44100, v => GenCaseHit(1700 + v, 1));
+        Def(list, Id.ShellSand, 3, 44100, v => GenCaseHit(1710 + v, 2));
+        Def(list, Id.ShellMetal, 3, 44100, v => GenCaseHit(1720 + v, 3));
+        Def(list, Id.ShellWood, 3, 44100, v => GenCaseHit(1730 + v, 4));
+        Def(list, Id.LinkTick, 4, 44100, v => GenCaseHit(1740 + v, 5));
         Def(list, Id.ImpMetal, 4, 44100, v => GenImpMetal(420 + v));
         Def(list, Id.ImpFlesh, 3, 44100, v => GenImpFlesh(440 + v));
         Def(list, Id.AkE, 4, 44100, v => GenAk(171 + v * 3, true));
@@ -1025,18 +1045,22 @@ public static class CombatAudio
         Norm(d, 0.85f); FadeOut(d, 0.03f); return d;
     }
 
-    // a brass / steel case: two or three bounces, each a little bell
-    static float[] GenShell(int seed)
+    // one bounce of a spent case or a link (15 Dec 2026, the casing brief): kind 0 brass on stone or asphalt, a bright bell;
+    // 1 lacquered steel, duller and shorter; 2 sand (or a body), a soft thud with no ring; 3 on metal, higher and longer;
+    // 4 on wood, a hollow knock; 5 a belt link, a small steel tick
+    static float[] GenCaseHit(int seed, int kind)
     {
-        var r = new Rng(seed); var d = new float[N(0.55f)];
-        float f = r.R(3600f, 5200f), t = 0, g = 1f;
-        int bounces = 2 + (r.U() > 0.4f ? 1 : 0) + (r.U() > 0.7f ? 1 : 0);
-        for (int k = 0; k < bounces; k++)
+        var r = new Rng(seed); var d = new float[N(kind == 3 ? 0.45f : 0.26f)];
+        switch (kind)
         {
-            Add(d, Ping(ref r, 0.12f, f * r.R(0.93f, 1.08f), r.R(45f, 80f), 4, 0.5f), t, g);
-            t += r.R(0.07f, 0.15f) * (1f - k * 0.2f); g *= r.R(0.45f, 0.65f);
+            case 0: Add(d, Ping(ref r, 0.22f, r.R(3800f, 5200f), r.R(40f, 70f), 4, 0.5f), 0f, 1f); break;
+            case 1: Add(d, Ping(ref r, 0.16f, r.R(2400f, 3200f), r.R(70f, 110f), 3, 0.7f), 0f, 1f); break;
+            case 2: Add(d, Burst(ref r, 0.07f, 55f, 900f, 120f), 0f, 1f); break;
+            case 3: Add(d, Ping(ref r, 0.40f, r.R(4400f, 6000f), r.R(22f, 35f), 5, 0.4f), 0f, 1f); Add(d, Ping(ref r, 0.3f, r.R(2600f, 3200f), r.R(35f, 50f), 3, 0.2f), 0.004f, 0.4f); break;
+            case 4: Add(d, Ping(ref r, 0.16f, r.R(1300f, 1900f), r.R(90f, 140f), 2, 0.8f), 0f, 1f); break;
+            default: Add(d, Ping(ref r, 0.14f, r.R(5200f, 6800f), r.R(90f, 130f), 3, 0.6f), 0f, 1f); break;
         }
-        Norm(d, 0.6f); FadeOut(d, 0.04f); return d;
+        Norm(d, 0.6f); FadeOut(d, 0.03f); return d;
     }
 
     static float[] GenSwish(int seed)

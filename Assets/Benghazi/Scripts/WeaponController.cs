@@ -67,7 +67,6 @@ public class WeaponController : MonoBehaviour
     float reticleTargetDist, nextReticleScan;
     // sound is CombatAudio, flash / tracers / impacts / smoke are CombatFx
     readonly Queue<GameObject> holes = new();
-    readonly Queue<KinematicDropProp> shells = new();
     Material holeMat; Texture2D scopeTex, dotTex, holoTex; [HideInInspector] public bool cycleOptic;
     float aimT, breath;
 
@@ -1217,38 +1216,38 @@ public class WeaponController : MonoBehaviour
 
     void OnVmSound(string s) => CombatAudio.Reload(s);     // "magout", "magin", "boltback", "boltfwd", "swish"
 
-    // a spent case flies out of the ejection port to the right — collider-free kinematic arc so it NEVER collides with CharacterController
+    // a spent case flies out of the ejection port — a collider-free kinematic arc (SpentCase) so it NEVER collides with the
+    // CharacterController. (15 Dec 2026, owner's casing brief, corrected) each gun its own calibre's case, rifles and machine
+    // guns alike (all threw the same 39 mm case); the MG5's cases go DOWN (they went right) and the M249's down and to the
+    // right, as the guns throw them; the M249, MG5 and M240B throw a belt link to the right with every round
     void Shell(int w)
     {
-        KinematicDropProp sh;
-        if (shells.Count >= 24) sh = shells.Dequeue();
-        else
-        {
-            var g = GunFactory.Shell(w == 1);
-            g.layer = 2;
-            foreach (Transform c in g.transform) c.gameObject.layer = 2;
-            foreach (var c in g.GetComponentsInChildren<Collider>(true)) DestroyImmediate(c);
-            sh = g.AddComponent<KinematicDropProp>();
-        }
-        shells.Enqueue(sh);
+        bool mg = w == ViewModel.PKM;
+        int cal = mg ? GunFactory.MgCalibre(builtMg) : w == ViewModel.Sniper ? GunFactory.Cal762x54R : GunFactory.RifleCalibre(GunFactory.Rifle);
         var ct = cam.transform;
-        var at = camRig.firstPerson ? vm.EjectPos(w) : (handGun[w] ? (GunFactory.Find(handGun[w], "Eject")?.position ?? Muzzle()) : Muzzle());
+        var port = camRig.firstPerson ? vm.EjectPos(w) : (handGun[w] ? (GunFactory.Find(handGun[w], "Eject")?.position ?? Muzzle()) : Muzzle());
+        var at = port;
         // (8 Dec 2026) in first person the port is a hand's breadth from the eye: a case seen there fills a quarter of the
         // screen. It is let out where it has already flown clear of the port - out to the side and a little ahead (at 2-3 m/s
         // that is the first 60 ms of its flight, which a real eye does not catch either)
-        // Authentic manufacturer ejection direction: PKM/PKP -> LEFT (-1), M249/HK MG5 -> RIGHT (+1), M240B -> BOTTOM (0)
-        int ejSide = w == ViewModel.PKM ? GunFactory.GpmgInfo(builtMg).ejectSide : 1;
-        Vector3 ejOut = ejSide == 0 ? (-ct.up * 0.85f + ct.right * 0.25f) : (ct.right * ejSide);
+        // the ejection: PKM / PKP to the LEFT; M249 down and right; MG5 and M240B DOWN; the rifles to the right
+        int ejSide = mg ? (builtMg == 2 ? 0 : GunFactory.GpmgInfo(builtMg).ejectSide) : 1;
+        float down = mg && builtMg == 1 ? 0.75f : 0f;
+        Vector3 ejOut = ejSide == 0 ? (-ct.up * 0.85f + ct.right * 0.25f) : (ct.right * ejSide - ct.up * down).normalized;
         if (camRig.firstPerson) at = vm.AsWorldSees(at) + ejOut * 0.13f + ct.forward * 0.12f - ct.up * 0.02f;
-        sh.gameObject.SetActive(true);
-        sh.transform.SetPositionAndRotation(at, ct.rotation * Quaternion.Euler(0, 90 + Random.Range(-20, 20), 0));
         Vector3 ejVel = ejSide == 0
             ? (cc.velocity - ct.up * Random.Range(1.4f, 2.2f) + ct.right * Random.Range(-0.35f, 0.55f) + ct.forward * Random.Range(0.2f, 0.5f))
-            : (cc.velocity + ct.right * Random.Range(1.6f, 2.6f) * ejSide + ct.up * Random.Range(0.7f, 1.2f) + ct.forward * Random.Range(0.25f, 0.6f));
-        sh.Init(ejVel,
-                Random.insideUnitSphere * 720f, 0f, transform); // 0f lifetime = pooled, never destroyed
+            : (cc.velocity + ct.right * Random.Range(1.6f, 2.6f) * ejSide * (1f - down * 0.4f) + ct.up * (Random.Range(0.7f, 1.2f) - down * 2.2f) + ct.forward * Random.Range(0.25f, 0.6f));
+        var sh = SpentCase.Throw(cal, false, at, ct.rotation * Quaternion.Euler(0, 90 + Random.Range(-20, 20), 0), ejVel, Random.insideUnitSphere * 720f, transform);
         CombatFx.ShellSmoke(sh.transform);
-        CombatAudio.ShellDrop(at, transform.position.y, w == 1);
+        if (mg && GunFactory.MgThrowsLinks(builtMg))
+        {
+            // the link: out of the chute on the right of the feed tray, a little ahead of and over the case port
+            var la = port + ct.right * 0.045f + ct.up * 0.035f;
+            if (camRig.firstPerson) la = vm.AsWorldSees(la) + ct.right * 0.12f + ct.forward * 0.12f;
+            var lv = cc.velocity + ct.right * Random.Range(1.0f, 1.7f) + ct.up * Random.Range(0.15f, 0.45f) + ct.forward * Random.Range(0.1f, 0.3f);
+            SpentCase.Throw(cal, true, la, ct.rotation * Quaternion.Euler(Random.Range(-15, 15), 90, 0), lv, Random.insideUnitSphere * 540f, transform);
+        }
     }
 
     // sniper round: step through the flight with gravity
@@ -1325,6 +1324,7 @@ public class WeaponController : MonoBehaviour
     void LateUpdate()
     {
         if (player.Swimming != slung) Sling(player.Swimming);
+        if (vm) vm.SetMagRounds(weapons[0].mag);              // (15 Dec 2026) the rounds left, seen in the rifle's magazine
         LateRocketPack();
         if (chest && !camRig.firstPerson)
         {

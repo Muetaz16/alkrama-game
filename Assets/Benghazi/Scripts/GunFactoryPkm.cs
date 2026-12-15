@@ -152,6 +152,7 @@ public static partial class GunFactory
         if (!pkm) return null;
         k = Mathf.Clamp(k, 0, 3); if (k == 3 && !Find(pkm, "Optic3")) k = 0;
         for (int i = 1; i < 4; i++) { var o = Find(pkm, "Optic" + i); if (o) o.gameObject.SetActive(i == k); }
+        FoldCadRear(pkm, k > 0);            // (the M249's and MG5's machined rear sights fold flat under an optic)
         return Find(pkm, "Sight" + k);
     }
 }

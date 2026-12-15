@@ -164,6 +164,24 @@ public class WeaponMatProbe : MonoBehaviour
             if (!t) { Destroy(holder.gameObject); continue; }
             yield return null; yield return null;
             Audit(name, holder);
+            // (15 Dec 2026, owner: "every optic repainted in the metal of the gun's rail; the desert guns' in the black of
+            //  their sights") an optic still in its own sheet is a fault; the finish the painted ones took, once per gun
+            {
+                int own = 0, painted = 0; string fin = "";
+                foreach (var r in holder.GetComponentsInChildren<MeshRenderer>(true))
+                    foreach (var m in r.sharedMaterials)
+                    {
+                        if (!m) continue;
+                        if (m.name.StartsWith("OpticMat_suppressor")) continue;         // (a suppressor keeps its own steel: not an optic)
+                        if (m.name.StartsWith("OpticMat_")) own++;
+                        else if (m.name.StartsWith("OpticPaint_")) { painted++; if (fin == "") fin = m.name.Substring(m.name.IndexOf('_', 12) + 1); }
+                    }
+                if (own + painted > 0)
+                {
+                    L($"  optics {name}: {painted} painted ({fin}: rgb_metal_smooth), {own} left in their own sheet - {(own == 0 ? "PASS" : "FAIL")}");
+                    if (own > 0) faults++;
+                }
+            }
             if (pics)
             {
                 var b = new Bounds(); bool any = false;

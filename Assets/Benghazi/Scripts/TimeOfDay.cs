@@ -118,6 +118,8 @@ public class TimeOfDay : MonoBehaviour
         var a = System.Environment.GetCommandLineArgs();
         for (int i = 0; i < a.Length - 1; i++) if (a[i] == "-time") { int k = Find(a[i + 1]); if (k >= 0) start = k; }
         Current = start; now = to = from = Presets[start]; dirFrom = dirTo = Dir(start); ShowSky(start); Apply(now); Environment();
+        NvgSetup(); MistSetup(); MistJump();
+        if (NvgArg) SetNvg(true);
     }
 
     static int Find(string s)
@@ -139,7 +141,8 @@ public class TimeOfDay : MonoBehaviour
         }
         inst.dirFrom = inst.CurrentDir(); inst.dirTo = inst.Dir(index);
         inst.fromIndex = Current; Current = index; inst.from = inst.now; inst.to = Presets[index]; inst.blend = instant ? 1 : 0; inst.labelUntil = Time.time + 3f;
-        if (instant) { inst.now = inst.to; inst.ShowSky(index); inst.Apply(inst.now); inst.Environment(); }
+        if (instant) { inst.now = inst.to; inst.ShowSky(index); inst.Apply(inst.now); inst.Environment(); inst.MistJump(); }
+        if (index != Night) SetNvg(false);
     }
 
     void Update()
@@ -152,6 +155,8 @@ public class TimeOfDay : MonoBehaviour
         }
         var wc = FindPlayerWeapon();
         if (k != null && k.tKey.wasPressedThisFrame && !GameStart.MenuOpen && !(wc && wc.externalInput)) Set(Current + 1);
+        if (k != null && k.nKey.wasPressedThisFrame && !GameStart.MenuOpen && !(wc && wc.externalInput)) SetNvg(!Nvg);
+        MistUpdate();
         if (blend < 1)
         {
             blend = Mathf.Min(1, blend + Time.deltaTime / 2.5f);
@@ -263,6 +268,7 @@ public class TimeOfDay : MonoBehaviour
         float rate = eyeWant < eye ? 2.6f : 0.75f;                 // stops per second: fast to the light, slow to the dark
         eye = Mathf.MoveTowards(eye, eyeWant, rate * Time.deltaTime);
         if (grade) grade.postExposure.value = baseExposure + eye;
+        if (nvgGrade) nvgGrade.postExposure.value = baseExposure + eye + NvgGain;
     }
     public static float EyeStops => inst ? inst.eye : 0;
 
@@ -286,6 +292,125 @@ public class TimeOfDay : MonoBehaviour
         bounce.enabled = bounce.intensity > 0.01f;
     }
 
+    // ---------- night vision ----------
+    // N at midnight (or "-nvg" on the command line): the picture through a Gen-3 tube. The light is gathered up (a gain
+    // of stops on top of the night's own exposure and the eye), the colour goes to the tube's green phosphor (a channel
+    // mix from the brightness, so nothing of the scene's own colour is left), the grain of the tube, its round field and
+    // its bloom on every lamp and fire. Its own volume over the time-of-day one (priority 41, which the quality menu's lens
+    // scaling - priority 40 - leaves alone). Only at night: going to another time of day takes it off.
+    public const int Night = 4;
+    const float NvgGain = 1.6f;
+    public static bool Nvg { get; private set; }
+    static readonly bool NvgArg = System.Environment.CommandLine.Contains("-nvg");
+    Volume nvgVol; ColorAdjustments nvgGrade;
+    void NvgSetup()
+    {
+        var vg = new GameObject("Night vision volume"); vg.transform.SetParent(transform, false);
+        nvgVol = vg.AddComponent<Volume>(); nvgVol.isGlobal = true; nvgVol.priority = 41; nvgVol.weight = 0f; nvgVol.enabled = false;
+        var prof = ScriptableObject.CreateInstance<VolumeProfile>();
+        nvgGrade = prof.Add<ColorAdjustments>(true);
+        nvgGrade.postExposure.Override(0f); nvgGrade.contrast.Override(16f); nvgGrade.saturation.Override(0f); nvgGrade.colorFilter.Override(Color.white);
+        var mix = prof.Add<ChannelMixer>(true);         // every channel from the brightness (0.30 R + 0.59 G + 0.11 B), weighted to the phosphor
+        mix.redOutRedIn.Override(9f); mix.redOutGreenIn.Override(18f); mix.redOutBlueIn.Override(3f);
+        mix.greenOutRedIn.Override(30f); mix.greenOutGreenIn.Override(59f); mix.greenOutBlueIn.Override(11f);
+        mix.blueOutRedIn.Override(12f); mix.blueOutGreenIn.Override(24f); mix.blueOutBlueIn.Override(4f);
+        var sp = prof.Add<SplitToning>(true); sp.shadows.Override(Color.grey); sp.highlights.Override(Color.grey);
+        var lg = prof.Add<LiftGammaGain>(true); lg.lift.Override(new Vector4(1f, 1f, 1f, 0.02f));
+        var vi = prof.Add<Vignette>(true); vi.intensity.Override(0.42f); vi.smoothness.Override(0.6f); vi.rounded.Override(true); vi.color.Override(Color.black);
+        var gr = prof.Add<FilmGrain>(true); gr.type.Override(FilmGrainLookup.Medium3); gr.intensity.Override(0.45f); gr.response.Override(0.35f);
+        var bl = prof.Add<Bloom>(true); bl.threshold.Override(0.85f); bl.intensity.Override(0.55f); bl.scatter.Override(0.55f);
+        nvgVol.profile = prof;
+    }
+    public static void SetNvg(bool on)
+    {
+        if (on && Current != Night) on = false;
+        Nvg = on;
+        if (!inst || !inst.nvgVol) return;
+        inst.nvgVol.weight = on ? 1f : 0f; inst.nvgVol.enabled = on; inst.labelUntil = Time.time + 2f;
+    }
+
+    // ---------- ground mist ----------
+    // The air at the sea's edge at dawn: a low, slow mist lying along the corniche and between the buildings, gone by
+    // the time the sun is up, a little of it back at dusk and at night. The haze of RenderSettings is one density from
+    // the eye to the horizon; this lies on the ground. A ring of large soft puffs (the lit smoke of VolumetricFx, so the
+    // low sun gilds them and the moon greys them; soft where they meet the ground and walls) from 10 to 50 m round the
+    // camera, never on the lens. At most 40 of them; none at noon and in the afternoon. "-nomist" leaves it out.
+    static readonly float[] MistAt = { 1f, 0f, 0f, 0.3f, 0.15f };     // (night 0.4 first: through the tube's gain it burnt out to a white-green cloud over the sea)
+    public static readonly bool NoMist = System.Environment.CommandLine.Contains("-nomist");
+    const int MistMax = 40; const float MistLife = 20f;
+    ParticleSystem mist; float mistLevel, mistGroundAt; Vector3 mistGround;
+    void MistSetup()
+    {
+        if (NoMist) return;
+        var go = new GameObject("Ground mist"); go.transform.SetParent(transform, false);
+        mist = go.AddComponent<ParticleSystem>(); mist.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+        var m = mist.main; m.loop = true; m.playOnAwake = false; m.maxParticles = MistMax; m.simulationSpace = ParticleSystemSimulationSpace.World;
+        m.startLifetime = new ParticleSystem.MinMaxCurve(MistLife * 0.8f, MistLife * 1.2f); m.startSpeed = 0f;
+        m.startColor = new Color(1f, 1f, 1f, 0.5f);
+        var sh = mist.shape; sh.enabled = true; sh.shapeType = ParticleSystemShapeType.Circle; sh.radius = 50f; sh.radiusThickness = 0.8f; sh.rotation = new Vector3(90f, 0f, 0f);
+        var vel = mist.velocityOverLifetime; vel.enabled = true; vel.space = ParticleSystemSimulationSpace.World; vel.x = 0.3f; vel.y = 0f; vel.z = 0.1f;
+        var g = new Gradient();
+        g.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                  new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, 0.25f), new GradientAlphaKey(1f, 0.7f), new GradientAlphaKey(0f, 1f) });
+        var col = mist.colorOverLifetime; col.enabled = true; col.color = g;
+        // (without the lit smoke - "-oldsmoke" or its shader missing - there is no mist: hard-edged sprites cut lines into the ground)
+        if (VolumetricFx.Ready)
+        {
+            // pale and even, not the oily smoke the material is made for: no dark core, the sky's light strong in it, the sun soft on it
+            // (the smoke's own values first: dark brown banks on the sea at dawn, read as burning)
+            var mm = VolumetricFx.Smoke(new Color(0.92f, 0.92f, 0.94f), 0f, 0.2f, 4f);
+            mm.SetFloat("_CoreDark", 0f); mm.SetFloat("_AmbientStrength", 2.2f); mm.SetFloat("_SunStrength", 1.1f); mm.SetFloat("_RimStrength", 1.5f);
+            VolumetricFx.Setup(mist, mm, null, -0.7f, -0.3f, 0.8f, 1f, 0.55f);
+            // banks, not puffs: wide and low, lying level (Setup turns them at random)
+            m.startSize3D = true; m.startSizeX = new ParticleSystem.MinMaxCurve(10f, 18f); m.startSizeY = new ParticleSystem.MinMaxCurve(2.5f, 4.5f); m.startSizeZ = 1f;
+            m.startRotation = new ParticleSystem.MinMaxCurve(-0.06f, 0.06f);
+        }
+        else { Destroy(go); mist = null; }
+    }
+    void MistGround()
+    {
+        var c = Camera.main; if (!c) return;
+        var p = c.transform.position;
+        mistGround = Physics.Raycast(p + Vector3.up * 0.5f, Vector3.down, out var h, 60f, ~(1 << 2), QueryTriggerInteraction.Ignore) ? h.point : p - Vector3.up * 1.7f;
+        mist.transform.position = mistGround + Vector3.up * 1.2f;
+    }
+    void MistRate()
+    {
+        mistLevel = DepthMix(MistAt);
+        var em = mist.emission; em.rateOverTime = mistLevel * MistMax / MistLife;
+    }
+    void MistJump()
+    {
+        if (!mist) return;
+        MistGround(); MistRate(); mist.Clear(true);
+        if (mistLevel > 0.01f) { mist.Simulate(MistLife, true, true, true); mist.Play(); } else mist.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+    }
+    void MistUpdate()
+    {
+        if (!mist) return;
+        if (Time.time - mistGroundAt > 0.5f) { mistGroundAt = Time.time; MistGround(); }
+        if (blend < 1) MistRate();
+        if (mistLevel > 0.01f && !mist.isPlaying) mist.Play();
+    }
+
+    // ---------- the lighting matrix ----------
+    // What the picture is set to now, in one line for the probes' logs: the exposure (stops over the scene's own; the
+    // project is in gamma colour space, so these are the game's light units, not lux), the sun's strength, height,
+    // colour temperature and shadow, the sky light, the haze (exp2: the distance at which half a wall's colour is gone)
+    // and the mist.
+    public static string Matrix()
+    {
+        if (!inst || !inst.sun || !inst.grade) return "matrix: no time of day";
+        var s = inst.sun; var up = -s.transform.forward;
+        float elev = Mathf.Asin(Mathf.Clamp(up.y, -1f, 1f)) * Mathf.Rad2Deg;
+        var rp = (QualitySettings.renderPipeline ? QualitySettings.renderPipeline : GraphicsSettings.currentRenderPipeline) as UniversalRenderPipelineAsset;
+        float half = RenderSettings.fogDensity > 0 ? 0.8326f / RenderSettings.fogDensity : 0f;
+        return $"matrix {Name} {Presets[Current].clock}: EV {inst.grade.postExposure.value:+0.00;-0.00} (eye {inst.eye:F2}), sun {s.intensity:F2} at {elev:F1} deg, " +
+               $"{(NewLook ? LookStandard.SunKelvin[Current] : 0f):F0} K, shadow {s.shadows} {s.shadowStrength:F2} to {(rp ? rp.shadowDistance : QualitySettings.shadowDistance):F0} m, " +
+               $"sky light {RenderSettings.ambientIntensity:F2}, bounce {(inst.bounce && inst.bounce.enabled ? inst.bounce.intensity : 0f):F2}, " +
+               $"haze {RenderSettings.fogMode} {RenderSettings.fogDensity:F4} (half at {half:F0} m), mist {inst.mistLevel:F2} ({(inst.mist ? inst.mist.particleCount : 0)} puffs), nvg {(Nvg ? "on" : "off")}";
+    }
+
     // the sky's own light and the reflections are worked out from the sky: do it again when the sky has changed
     void Environment()
     {
@@ -299,7 +424,7 @@ public class TimeOfDay : MonoBehaviour
         if (GameStart.MenuOpen || Time.time > labelUntil || Event.current.type != EventType.Repaint) return;
         UiKit.Ensure(Screen.height);
         float a = Mathf.Clamp01((labelUntil - Time.time) * 1.6f);
-        string lbl = UiKit.ShapeIfArabic(Loc.TimeName(Current));
+        string lbl = UiKit.ShapeIfArabic(Loc.TimeName(Current)) + (Nvg ? "  NVG" : "");
         float bw = Mathf.Clamp(Screen.width * 0.20f, 190f, 290f), bh = Screen.height * 0.046f;
         var r = new Rect((Screen.width - bw) * 0.5f, Screen.height * 0.105f, bw, bh);
         var keep = GUI.color;
