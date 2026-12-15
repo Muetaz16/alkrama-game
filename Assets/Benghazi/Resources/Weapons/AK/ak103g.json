@@ -422,5 +422,24 @@
  "handguardAt": [
   0.0328,
   0.0197
- ]
+ ],
+ "selector": {
+  "state": "auto",
+  "deg": 20.0,
+  "pivot": [
+   0.0,
+   0.0533,
+   0.0374
+  ],
+  "patchFrom": {
+   "island": 329,
+   "shrink": 0.35,
+   "shear": 0.0,
+   "offset": [
+    0.006,
+    -0.018
+   ]
+  },
+  "note": "the lever turned to AUTO in the mesh (Tools/blender/selector_auto.py); the bolt part's lever tab joined to the body"
+ }
 }

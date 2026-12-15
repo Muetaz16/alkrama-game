@@ -709,6 +709,9 @@ elif os.environ.get("PICTURES_ONLY", "0") != "1":
 # area wound inside out (thin open islands), and drawn from both sides those show the sky like a mirror (fix_bin_winding.py)
 import sys as _sys, glob as _glob
 _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# the fire selector turned from SAFE to AUTO in the mesh, its tab taken back from the bolt part (selector_auto.py, 15 Dec 2026)
+import selector_auto
+selector_auto.run([k for k in selector_auto.SELECTORS if not ONLY or k in ONLY])
 import fix_bin_winding
 fix_bin_winding.run(sorted(_glob.glob(os.path.join(OUT_DIR, "*.bin"))), True)
 # the coarse sources' sights cut off: GunCadSights.cs makes machined ones on the same anchors (cad_sight_cut.py, 14 Dec 2026)
