@@ -29,6 +29,10 @@ public static partial class GunFactory
                                   colY = 0.1480f, colW = 0.0095f, colLen = 0.0150f, fR = 0.0052f, fT = 0.0022f, fLen = 0.0060f, frontRing = true },
         ["famas"] = new CadSpec { ringZ = -0.0115f, baseY = 0.1705f, rOut = 0.0048f, rIn = 0.0021f, len = 0.0050f, tower = 0.0060f, earX = 0.0095f, earT = 0.0040f, earUp = 0.0070f, earLen = 0.0140f,
                                   colY = 0.1700f, colW = 0.0080f, colLen = 0.0100f, fR = 0.0060f, fT = 0.0018f, fLen = 0.0045f },
+        // (15 Dec 2026) the HK MG5: its rotary diopter on the top cover's rail and the hooded post on the gas block, both on the
+        // anchors (the generated ones stood 2.0 and 2.7 mm left of them - the post sat off the ring's middle)
+        ["hk_mg5"] = new CadSpec { ringZ = -0.0962f, baseY = 0.1125f, rOut = 0.0065f, rIn = 0.0022f, len = 0.0060f, tower = 0.0075f, earX = 0.0090f, earT = 0.0020f, earUp = 0.0030f, earLen = 0.0130f,
+                                  colY = 0.0900f, colW = 0.0110f, colLen = 0.0140f, fR = 0.0075f, fT = 0.0020f, fLen = 0.0060f },
         ["ak74"]  = new CadSpec { notch = true, ringZ = 0.2166f, baseY = 0.1040f, len = 0.0040f, tower = 0.0220f,
                                   colY = 0.0700f, colW = 0.0075f, colLen = 0.0110f, fR = 0.0062f, fT = 0.0018f, fLen = 0.0045f },
     };
@@ -74,12 +78,19 @@ public static partial class GunFactory
     static Vector2[] RoundRectZY(float z0, float z1, float y0, float y1, float r) => Fillet(new[] { new Vector2(z0, y0), new Vector2(z1, y0), new Vector2(z1, y1), new Vector2(z0, y1) }, r, 4);
 
     /// <summary>The machined rear and front sights of a rifle in CadSights, on its anchors.</summary>
-    static void MakeCadSights(Transform g, string key, AkMeta meta, bool nato)
+    static void MakeCadSights(Transform g, string key, AkMeta meta, bool nato) => MakeCadSights(g, g, Vector3.zero, Vector3.zero, key, meta.SightV, meta.FrontSightV, nato);
+
+    /// <summary>The machine guns': the rear sight on the top cover (rearParent, its hinge at rearAt in the gun), both on the
+    /// anchors' own x (the MG5's are 0.8 mm left of the middle)</summary>
+    static void MakeMgCadSights(Transform g, Transform cover, Vector3 coverHinge, string key, Vector3 sv, Vector3 fv)
+        => MakeCadSights(cover, g, new Vector3(sv.x, 0, 0) - coverHinge, new Vector3(fv.x, 0, 0), key, sv, fv, false);
+
+    static void MakeCadSights(Transform rearParent, Transform g, Vector3 rearAt, Vector3 frontAt, string key, Vector3 sv, Vector3 fv, bool nato)
     {
-        var c = CadSights[key]; var sv = meta.SightV; var fv = meta.FrontSightV;
+        var c = CadSights[key];
         float sy = sv.y, fy = fv.y, fz = fv.z, rz = c.ringZ;
 
-        var rear = Emit(g, key + " cad rear sight", pkOptic, s =>
+        var rear = Emit(rearParent, key + " cad rear sight", pkOptic, s =>
         {
             s.seg = 40;
             if (!c.notch)
@@ -105,7 +116,7 @@ public static partial class GunFactory
                 s.Box(V3(0, c.baseY + 0.0035f, rz + 0.012f), V3(0.018f, 0.0050f, 0.007f), 0.0006f);
                 s.Box(V3(0, c.baseY + 0.0020f, rz - 0.0065f), V3(c.tower, 0.0060f, 0.0090f), 0.0008f);
             }
-        });
+        }, rearAt);
         if (nato) rear.name = "cad rear sight";
         if (CadBases.TryGetValue(key, out var bases)) Emit(g, key + " cad sight bases", pkOptic, s => { s.seg = 32; bases(s); });
 
@@ -124,6 +135,6 @@ public static partial class GunFactory
                 s.SlabZ(fz, Band(path, c.fT), c.fLen, 0.0004f, 2);
             }
             s.Box(V3(0, (c.colY + fy) * 0.5f, fz), V3(0.0018f, fy - c.colY, 0.0022f), 0.0003f);      // the post: its flat top on the line
-        });
+        }, frontAt);
     }
 }

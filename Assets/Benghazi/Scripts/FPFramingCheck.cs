@@ -16,12 +16,17 @@ using UnityEngine;
 //   Aim       on the sights, where the post's tip / the optic's dot falls (0.5, 0.5 the middle)
 //   Palm      the support hand's palm to the gun (mm)
 //   AWS       the muzzle as the gun camera draws it and as AsWorldSees hands it to the world (px apart)
+// (14 Dec 2026, the owner: every rifle and machine gun the AK-47's size and height - the gate at the ready is now its distance,
+//  the AK-47 iron's, the cover end at 0.335 and the stock root under 0.32; area and ClearPx, the nearest of the gun to the
+//  crosshair in pixels of 1280x720, logged. What follows is the older gate, kept for the sights:)
 // Gate, each row: crosshair box empty at the ready; TopY <= 0.52 on irons, <= 0.60 with an optic, the optic at x >= 0.58
 // (right shoulder) / <= 0.42 (left); Area 13-20 % (rifles), 16-22 % (PKM, M249); on the sights the aim point within 0.005
 // of the middle; palm within 3 mm; AsWorldSees within 1 px. And 0 console errors over the run.
 public class FPFramingCheck : MonoBehaviour
 {
     static bool on;
+    // the AK-47 at the ready, iron sights, right shoulder (cod_gate52b, 14 Dec 2026): its share of the picture and its cover end's height
+    const float AkArea = 18.4f, AkCoverY = 0.335f;
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Boot()
     {
@@ -50,8 +55,9 @@ public class FPFramingCheck : MonoBehaviour
         dir = Path.GetFullPath(Path.Combine(Application.dataPath, "../../../unity_shots_urp/fpframing_" + tag));
         Directory.CreateDirectory(dir); foreach (var f in Directory.GetFiles(dir)) File.Delete(f);
         log = new StreamWriter(Path.Combine(dir, "framing.log")); csv = new StreamWriter(Path.Combine(dir, "framing.csv"));
-        csv.WriteLine("combo,shoulder,state,area,topY,crossPx,optX,optTop,backZcm,yaw,roll,gunFov,aimX,aimY,palmMm,awsPx,verdict,why,magPct,magTop,coverX,coverY,tuneKey"); csv.Flush();
+        csv.WriteLine("combo,shoulder,state,area,topY,crossPx,optX,optTop,backZcm,yaw,roll,gunFov,aimX,aimY,palmMm,awsPx,verdict,why,magPct,magTop,coverX,coverY,tuneKey,clearPx"); csv.Flush();
         Application.logMessageReceivedThreaded += OnLog;
+        Application.wantsToQuit += () => { try { string st = System.Environment.StackTrace.Replace("\n", " | "); Debug.Log($"[quit] asked at {Time.realtimeSinceStartup:F0} s by: {st.Substring(0, Mathf.Min(900, st.Length))}"); } catch { } return true; }; Application.focusChanged += f => Debug.Log($"[focus] {(f ? "back" : "lost")} at {Time.realtimeSinceStartup:F0} s");      // (runs end part-way and cleanly: a script's Quit shows its caller, a window closed from outside shows none)
         yield return new WaitForSecondsRealtime(1.5f);
         ViewModel.ProbeStill = !System.Environment.CommandLine.Contains("-fpsway");     // the pose the fit laid, held still (with -fpsway: as it breathes)
         GameStart.DeployForTest(HeroRoster.MissionMode.VerticalSlice, 6);
@@ -112,7 +118,7 @@ public class FPFramingCheck : MonoBehaviour
                 //  up to eight times; the table written out at the end, ready_tune.txt beside the pictures)
                 if (System.Environment.CommandLine.Contains("-fptune") && c.slot != 1 && c.slot != 4)
                 {
-                    int tmask = (1 << ViewModel.GunLayer) | (1 << ViewModel.ArmsLayer); float target = c.mg >= 0 ? 20f : 18f;
+                    int tmask = (1 << ViewModel.GunLayer) | (1 << ViewModel.ArmsLayer); float target = AkArea;
                     for (int it = 0; it < 8; it++)
                     {
                         yield return new WaitForEndOfFrame();
@@ -187,7 +193,7 @@ public class FPFramingCheck : MonoBehaviour
     IEnumerator Shot(string file) { yield return new WaitForEndOfFrame(); ScreenCapture.CaptureScreenshot(Path.Combine(dir, file)); yield return null; }
 
     // the gun camera's picture drawn again alone, magenta behind: everything else is gun, optic or arms
-    struct Pic { public float area, top, minX, maxX, bottom; public int cross; }
+    struct Pic { public float area, top, minX, maxX, bottom, clear; public int cross; }
     Pic Draw(Camera src, int mask, System.Func<Renderer, bool> keep)
     {
         const int W = 640, H = 360;
@@ -198,13 +204,14 @@ public class FPFramingCheck : MonoBehaviour
         var rt = new RenderTexture(W, H, 24, RenderTextureFormat.ARGB32); c.targetTexture = rt; c.Render();
         var was = RenderTexture.active; RenderTexture.active = rt; var tex = new Texture2D(W, H, TextureFormat.RGB24, false); tex.ReadPixels(new Rect(0, 0, W, H), 0, 0); tex.Apply(); RenderTexture.active = was;
         foreach (var r in off) r.forceRenderingOff = false;
-        var px = tex.GetPixels32(); var p = new Pic { minX = 2, maxX = -1, top = 0, bottom = 2 }; int nn = 0;
+        var px = tex.GetPixels32(); var p = new Pic { minX = 2, maxX = -1, top = 0, bottom = 2, clear = 9999f }; int nn = 0;
         for (int i = 0; i < px.Length; i++)
         {
             var q = px[i]; if (q.r > 200 && q.g < 60 && q.b > 200) continue;
             nn++; int y = i / W, x = i % W; float fx = (x + 0.5f) / W, fy = (y + 0.5f) / H;
             if (fy > p.top) p.top = fy; if (fy < p.bottom) p.bottom = fy; if (fx < p.minX) p.minX = fx; if (fx > p.maxX) p.maxX = fx;
             if (Mathf.Abs(fx - 0.5f) < 0.09f && Mathf.Abs(fy - 0.5f) < 0.09f) p.cross++;
+            float dcx = (fx - 0.5f) * 1280f, dcy = (fy - 0.5f) * 720f, dc = Mathf.Sqrt(dcx * dcx + dcy * dcy); if (dc < p.clear) p.clear = dc;      // (the nearest of the gun to the crosshair, in pixels of 1280x720)
         }
         p.area = nn * 100f / px.Length; c.targetTexture = null; Destroy(rt); Destroy(tex); Destroy(go);
         return p;
@@ -247,7 +254,6 @@ public class FPFramingCheck : MonoBehaviour
         var why = new List<string>();
         if (!ads)
         {
-            float aLo = c.mgClass ? 19f : 17f, aHi = c.mgClass ? 21f : 19f;
             if (c.slot != 4 && c.slot != 1)
             {
                 // THE READY'S INVARIANTS (owner, 14 Dec 2026, his second picture): the top of the gun - rail, sights, optic - at
@@ -255,14 +261,21 @@ public class FPFramingCheck : MonoBehaviour
                 // and 0.06-0.34 up; the root of the stock 0.84-0.99 across and 0-0.16 up; the magazine's bottom under the bottom
                 // edge (and none of it hanging in the picture: drawn alone, nothing in front of it); 17-19 % of the screen for
                 // a rifle, 19-21 for a machine gun
-                if (all.top > 0.52f + 0.005f) why.Add($"top {all.top:F3} > 0.52");
                 var ce = vm.CoverEndViewport(); float cex = left ? 1 - ce.x : ce.x;
+                // (and at its height: the cover end where the AK-47's stands, 0.335 up - lower only for a magazine that would hang)
+                if (ce.z > 0 && ce.y < AkCoverY - 0.01f && !(mag.area > 0.05f)) why.Add($"cover end {ce.y:F3} under the AK-47's {AkCoverY:F3}");
                 if (ce.z <= 0 || cex < 0.76f || cex > 0.94f || ce.y < 0.06f || ce.y > 0.34f) why.Add($"cover end ({ce.x:F2} {ce.y:F2})");
                 var sr = vm.StockRootViewport(); float srx = left ? 1 - sr.x : sr.x;
-                if (sr.z <= 0 || srx < 0.84f || srx > 0.99f || sr.y < 0f || sr.y > 0.16f) why.Add($"stock root ({sr.x:F2} {sr.y:F2})");
+                // (14 Dec 2026: the band's top from the reference itself - the AK-47 iron's stock root stands at 0.21 with its cover end at 0.335,
+                //  the owner's size and height for every gun; 0.32 leaves the optics' and the FAMAS's steeper butts in it, 0.16 failed the AK-47)
+                if (sr.z <= 0 || srx < 0.84f || srx > 0.99f || sr.y < 0f || sr.y > 0.32f) why.Add($"stock root ({sr.x:F2} {sr.y:F2})");
                 if (mag.area > 0.05f && mag.bottom > 0.004f) why.Add($"magazine hangs in the picture, its bottom at {mag.bottom:F2}");
                 if (mag.area > 0.05f) L($"  (magazine: {mag.area:F2} % of the screen shows, its top at {mag.top:F2}, its bottom under the edge)");
-                if (all.area < aLo || all.area > aHi) why.Add($"area {all.area:F1} % not {aLo}-{aHi}");
+                // (owner, 14 Dec 2026: every rifle and machine gun at the AK-47's size - the size is the distance, the AK-47 iron's for all;
+                //  the area of gun and arms is logged, not gated: a scope adds to it and the arms' crop takes from it)
+                float near = vm.TuneScaleNow, akNear = left ? 1.1745f : 1.1738f;
+                L($"  SIZE {c.name} {(left ? "L" : "R")}: distance {near:F4} (AK-47 {akNear:F4}), area {all.area:F1} % (AK-47 iron {AkArea} %)");
+                if (Mathf.Abs(near - akNear) > 0.001f) why.Add($"distance {near:F4} not the AK-47's {akNear:F4}");
             }
             if (c.slot == 1 && (all.area < 13f || all.area > 20f)) why.Add($"area {all.area:F1} % not 13-20");      // (the SVD held to the rifles' band; the RPG-7 is in neither of the brief's bands - its area is logged, not gated)
         }
@@ -280,6 +293,21 @@ public class FPFramingCheck : MonoBehaviour
                 if (worst > 0.5f) why.Add($"iron zero {worst:F2} px");
             }
         }
+        // (14 Dec 2026, the optics' zero: the middle of the window at its front glass and at its back each within half a pixel
+        //  of the screen's middle - the eye on the window's axis, where the reticle is drawn - on the holo, the red dot and the
+        //  scope, its picture over it or not)
+        if (ads && c.optic > 0 && c.slot != 1)
+        {
+            var (wf, wr) = vm.OpticWindowViewport(); float W = vc.pixelWidth, H = vc.pixelHeight;
+            if (wf.x < 0) why.Add("optic zero: no optic model");
+            else
+            {
+                float fdx = (wf.x - 0.5f) * W, fdy = (wf.y - 0.5f) * H, rdx = (wr.x - 0.5f) * W, rdy = (wr.y - 0.5f) * H;
+                float worst = Mathf.Max(Mathf.Max(Mathf.Abs(fdx), Mathf.Abs(fdy)), Mathf.Max(Mathf.Abs(rdx), Mathf.Abs(rdy)));
+                L($"  OPTIC ZERO {c.name} {(left ? "L" : "R")}: window front ({fdx:+0.00;-0.00}, {fdy:+0.00;-0.00}) px, back ({rdx:+0.00;-0.00}, {rdy:+0.00;-0.00}) px of the screen's middle at {W:F0}x{H:F0} - {(worst <= 0.5f ? "PASS" : "FAIL")}");
+                if (worst > 0.5f) why.Add($"optic zero {worst:F2} px");
+            }
+        }
         if (c.slot != 4 && !scopePic && !(palm > -3f && palm < 3f)) why.Add($"palm {palm:F1} mm");
         if (aws > 1f && !scopePic) why.Add($"AsWorldSees {aws:F1} px");      // (the scope's picture: no gun drawn, no muzzle seen)
         bool ok = why.Count == 0; rows++; if (!ok) fails++;
@@ -289,7 +317,7 @@ public class FPFramingCheck : MonoBehaviour
         if (!ads) L($"  {c.name} {sh} {vm.FitDebug}");
         L($"  {c.name} {sh} {state} {vm.PalmDebug()}");
         L($"{c.name,-12} {sh} {state,-5} area {all.area,5:F1}% top {all.top:F2} cross {all.cross,5} optX {optX,5:F2} optTop {(hasOptic ? opt.top : -1),5:F2} backZ {back,5:F1} cm turn {rot.y,5:F1}/{rot.z,4:F1} fov {vc.fieldOfView,4:F1} aim ({aim.x:F3},{aim.y:F3}) palm {palm,5:F1} mm aws {aws:F2} - {(ok ? "PASS" : "FAIL " + string.Join("; ", why))}");
-        csv.WriteLine($"{c.name},{sh},{state},{all.area:F2},{all.top:F3},{all.cross},{optX:F3},{(hasOptic ? opt.top : -1):F3},{back:F1},{rot.y:F1},{rot.z:F1},{vc.fieldOfView:F1},{aim.x:F4},{aim.y:F4},{palm:F1},{aws:F2},{(ok ? "PASS" : "FAIL")},{string.Join("; ", why)},{mag.area:F2},{mag.top:F3},{ce0.x:F3},{ce0.y:F3},{vm.TuneKeyNow}"); csv.Flush();
+        csv.WriteLine($"{c.name},{sh},{state},{all.area:F2},{all.top:F3},{all.cross},{optX:F3},{(hasOptic ? opt.top : -1):F3},{back:F1},{rot.y:F1},{rot.z:F1},{vc.fieldOfView:F1},{aim.x:F4},{aim.y:F4},{palm:F1},{aws:F2},{(ok ? "PASS" : "FAIL")},{string.Join("; ", why)},{mag.area:F2},{mag.top:F3},{ce0.x:F3},{ce0.y:F3},{vm.TuneKeyNow},{all.clear:F0}"); csv.Flush();
     }
 
     // (-fpstates, owner 14 Dec 2026: the ready with the finger off the trigger, a burst with it on, the sprint - each with the

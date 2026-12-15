@@ -9,9 +9,9 @@
   "reloadStyle": "pk_right",
   "hasForegrip": false,
   "tris": {
-    "body": 23439,
-    "cover": 8599,
-    "mag": 4103,
+    "body": 23488,
+    "cover": 8539,
+    "mag": 4114,
     "belt": 5858
   },
   "totalTris": 41999,

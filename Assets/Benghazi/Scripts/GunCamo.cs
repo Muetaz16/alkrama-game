@@ -88,6 +88,13 @@ public static partial class GunFactory
             {
                 var m = ms[i]; if (!m) continue;
                 if (skinBack.TryGetValue(m, out var under)) m = under;
+                // (the Meshy optics and cans: their anodised black painted with the full coat only, as the drawn ones were)
+                if (m.name.StartsWith("OpticMat_"))
+                {
+                    var want = pattern > 0 && full ? GpmgSkinMaterial(m, pattern, true) : m;
+                    if (want != ms[i]) { ms[i] = want; any = true; }
+                    continue;
+                }
                 if (m.name.StartsWith("GpmgMat_"))
                 {
                     bool isBelt = r.gameObject.name.Contains("belt");

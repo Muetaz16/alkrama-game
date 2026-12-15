@@ -51,7 +51,7 @@ SPECS = [
         gripL_f=0.640, rail_f=0.395, bolt_f=0.390, eject_f=0.465,
     ),
     dict(
-        key="m240b", src="m240b.glb", length=1.180, target_tris=42000,
+        key="m240b", src="m240b.glb", length=1.180, target_tris=42000, tiers=(23500, 17000, 7000),
         feed_side=-1, eject_side=0, reload_style="m240_cock_first", has_foregrip=False,
         grip_f=0.285, mag_f=(0.395, 0.525), mag_y_cut=-0.012,
         belt_f=(0.410, 0.520), belt_y=(-0.005, 0.068),
@@ -339,10 +339,11 @@ for sp in SPECS:
             bm_c.normal_update()
             creases = [0.0] * len(bm_c.edges)
             cos_crease = math.cos(math.radians(68.0))
+            zc = zone_classes(ob, key, sp) > 0      # (15 Dec 2026, DEFECTS 315: the top and the sights' machined corners at 0.9)
             for ei, e in enumerate(bm_c.edges):
                 if len(e.link_faces) == 2:
                     if e.link_faces[0].normal.dot(e.link_faces[1].normal) < cos_crease:
-                        creases[ei] = 0.35
+                        creases[ei] = 0.9 if zc[e.verts[0].index] and zc[e.verts[1].index] else 0.35
                 else:
                     creases[ei] = 0.55
             bm_c.free()
@@ -399,7 +400,7 @@ for sp in SPECS:
     # while keeping sharp >= 62° machined corners 100% locked!
     cos_curve = math.cos(math.radians(58.0))
     smooth_verts = []
-    keep = zone_classes(ob, key, sp) if sp.get("tiers") else None   # (the sight tiers stay as decimated)
+    keep = zone_classes(ob, key, sp)        # (the top and the sights never smoothed, tiers or not: 15 Dec 2026, DEFECTS 315)
     for v in bm.verts:
         if v.is_boundary or len(v.link_faces) < 3:
             continue
@@ -629,4 +630,7 @@ import sys as _sys, glob as _glob
 _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fix_bin_winding
 fix_bin_winding.run(sorted(b for b in _glob.glob(os.path.join(OUT_DIR, "*.bin")) if not ONLY or os.path.basename(b)[:-4] in ONLY), True)
+# the MG5's generated sights cut off its cover and gas block: GunCadSights.cs makes machined ones on its anchors (15 Dec 2026)
+import cad_sight_cut
+cad_sight_cut.run([k for k in ("hk_mg5",) if not ONLY or k in ONLY])
 print("[gpmg] ALL 5 GPMGs BUILT SUCCESSFULLY!", flush=True)

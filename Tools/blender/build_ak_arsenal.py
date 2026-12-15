@@ -49,7 +49,7 @@ RIFLES = [
     dict(key="ak74", src="AK 74.glb", name="AK-74", length=0.943, tris=38600, trig=1052, rb=198, crease=1.0, crease_deg=50.0,
          mag_r=(960, 198, 940, 300), mag_f=(842, 198, 740, 470), stock=1189, grip=1199, handle=(905, 985, -0.004, 0.030),
          rear=(735, 825), hg=(512, 772)),
-    dict(key="ak12", src="AK 12 Stock.glb", name="AK-12", length=0.880, tris=38400, trig=1022, rb=200,
+    dict(key="ak12", src="AK 12 Stock.glb", name="AK-12", length=0.880, tris=38400, tiers=(16000, 16000, 6400), trig=1022, rb=200,
          mag_r=(916, 200, 898, 300), mag_f=(811, 200, 722, 460), stock=1148, grip=1190, handle=(860, 950, -0.004, 0.030),
          rear=(990, 1105), hg=(435, 728)),
     dict(key="ak103b", src="Balcak AK103.glb", name="AK-103", length=0.943, tris=52000, tiers=(22000, 22000, 8000), trig=1050, rb=199,
@@ -158,12 +158,15 @@ class Frame:
     def z(self, py): return self.ctr.z - (py - self.H / 2.0) / 1600.0 * self.L
     def p(self, px, py): return Vector((self.x(px), 0.0, self.z(py)))
 
-def soft_subsurf(ob, key, crease=0.35, deg=68.0):
+def soft_subsurf(ob, key, crease=0.35, deg=68.0, zone=None):
     """Catmull-Clark for a coarse source: edges of `deg` degrees and more get the crease (0.35 = a soft bevel; 1 = kept)."""
     bm = bmesh.new(); bm.from_mesh(ob.data); bm.edges.ensure_lookup_table(); bm.normal_update()
     cos_c = math.cos(math.radians(deg)); creases = [0.0] * len(bm.edges)
+    zv = zone() if zone else None           # (15 Dec 2026) the top and the sights: their machined corners kept, 0.9 not 0.35
     for ei, e in enumerate(bm.edges):
-        if len(e.link_faces) == 2: creases[ei] = crease if e.link_faces[0].normal.dot(e.link_faces[1].normal) < cos_c else 0.0
+        if len(e.link_faces) == 2:
+            sharp = e.link_faces[0].normal.dot(e.link_faces[1].normal) < cos_c
+            creases[ei] = (max(crease, 0.9) if zv is not None and zv[e.verts[0].index] and zv[e.verts[1].index] else crease) if sharp else 0.0
         else: creases[ei] = max(0.55, crease)
     bm.free()
     attr = ob.data.attributes.get("crease_edge") or ob.data.attributes.new("crease_edge", 'FLOAT', 'EDGE')
@@ -399,26 +402,29 @@ def build_rifle(sp):
     export_textures(ob, key)
     fr = Frame(ob); raw_tris = tri_count(ob)
     print(f"  [{key}] source: {raw_tris} tris, {fr.size.x:.3f} x {fr.size.y:.3f} x {fr.size.z:.3f} units, picture 1600 x {fr.H}", flush=True)
-    if raw_tris < 18000: soft_subsurf(ob, key, sp.get("crease", 0.35), sp.get("crease_deg", 68.0))
+    # (15 Dec 2026, DEFECTS 315) The top of the gun and its sights are never Taubin-smoothed, whether the gun is built in tiers or
+    # not: on the guns without tiers the six passes had run over the rail teeth and the sight posts too. On a coarse source the
+    # Catmull-Clark creases the machined corners there (68 deg and more: rail teeth, the receiver's edges) at 0.9, not the soft
+    # 0.35 - a ring of 8-16 sides (22-45 deg between faces) is under 68 and still comes out round.
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import tier_decimate as TD
+    meta0 = json.load(open(os.path.join(OUT_DIR, key + ".json")))
+    rs0 = meta0.get("sight") or meta0.get("rearSight");   # (the eye's anchor: rearSight is re-measured each build)
+    fs0 = meta0["frontSight"]; kx0 = meta0.get("lateralScale", 1.0)
+    sc0 = sp["length"] / fr.size.x; xt0 = fr.x(sp["trig"])
+    def classes(o):
+        co = TD.coords(o)
+        m = (co[:, 0] >= fr.mn.x + fr.size.x * 0.005) & (co[:, 0] <= fr.mn.x + fr.size.x * 0.05)
+        b0 = (co[m, 2].min() + co[m, 2].max()) * 0.5
+        U = np.stack([(co[:, 1] - fr.ctr.y) * sc0 * kx0, (co[:, 2] - b0) * sc0 + BORE_Y, (xt0 - co[:, 0]) * sc0 + TRIGGER_Z], 1)
+        c = TD.unity_classes(U, rs0, fs0)
+        return c
+    if raw_tris < 18000: soft_subsurf(ob, key, sp.get("crease", 0.35), sp.get("crease_deg", 68.0), zone=lambda: classes(ob) > 0)
     # the first-person zone (rear sight, receiver top, 10 cm from the eye) gives up the fewest triangles
     if sp.get("tiers"):                     # (14 Dec 2026) budgets per zone, the sights and the top kept: tier_decimate.py
-        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import tier_decimate as TD
-        meta0 = json.load(open(os.path.join(OUT_DIR, key + ".json")))
-        rs0 = meta0.get("sight") or meta0.get("rearSight");   # (the eye's anchor: rearSight is re-measured each build)
-        fs0 = meta0["frontSight"]; kx0 = meta0.get("lateralScale", 1.0)
-        sc0 = sp["length"] / fr.size.x; xt0 = fr.x(sp["trig"])
-        def classes(o):
-            co = TD.coords(o)
-            m = (co[:, 0] >= fr.mn.x + fr.size.x * 0.005) & (co[:, 0] <= fr.mn.x + fr.size.x * 0.05)
-            b0 = (co[m, 2].min() + co[m, 2].max()) * 0.5
-            U = np.stack([(co[:, 1] - fr.ctr.y) * sc0 * kx0, (co[:, 2] - b0) * sc0 + BORE_Y, (xt0 - co[:, 0]) * sc0 + TRIGGER_Z], 1)
-            c = TD.unity_classes(U, rs0, fs0)
-            return c
         TD.run(ob, key, classes, sp["tiers"])
-        keep = (classes(ob) == 1) | (classes(ob) == 2)
     else:
-        keep = None
         decimate(ob, sp["tris"], lambda c: 0.40 <= (c.x - fr.mn.x) / fr.size.x <= 0.80 and c.z > fr.ctr.z)
+    cl = classes(ob); keep = (cl == 1) | (cl == 2)
 
     bm = bmesh.new(); bm.from_mesh(ob.data)
     bm.verts.ensure_lookup_table(); bm.faces.ensure_lookup_table()

@@ -25,6 +25,7 @@ public class AutoTest : MonoBehaviour
         if (!Application.isEditor) outDir = Path.GetFullPath(Path.Combine(Application.dataPath, "../../../unity_shots_hdrp"));
         Directory.CreateDirectory(outDir);
         log = new StreamWriter(Path.Combine(outDir, "autotest.log"));
+        Application.wantsToQuit += () => { try { string st = System.Environment.StackTrace.Replace("\n", " | "); Debug.Log($"[quit] asked at {Time.realtimeSinceStartup:F0} s by: {st.Substring(0, Mathf.Min(900, st.Length))}"); } catch { } return true; }; Application.focusChanged += f => Debug.Log($"[focus] {(f ? "back" : "lost")} at {Time.realtimeSinceStartup:F0} s");      // (runs end part-way and cleanly: a script's Quit shows its caller, a window closed from outside shows none)
         ViewModel.WrapDebugOn = true;      // (the fingers' words, written into this log at the framing shots)
         log.WriteLine($"loaded after {Time.realtimeSinceStartup:F1} s, {SystemInfo.graphicsDeviceName}, {Screen.width}x{Screen.height}{(PlayerController.LegacyGait ? ", LEGACY GAIT" : "")}{(PlayerController.GaitScale != 1f ? $", gait scale {PlayerController.GaitScale}" : "")}"); log.Flush();
         StartCoroutine(Run());
@@ -271,7 +272,8 @@ public class AutoTest : MonoBehaviour
     // magazine, the belt box, the rocket) on every frame - none inside it, none standing off it, none out straight
     IEnumerator ReloadHands(WeaponController gun)
     {
-        var list = new (int slot, int mg, string name)[] { (0, -1, "ak"), (0, -2, "ak74"), (0, -3, "ak12"), (0, -4, "ak103b"), (0, -5, "ak103g"), (0, -6, "m4a1"), (0, -7, "hk416"), (0, -8, "hk417"), (0, -9, "scarh"), (0, -10, "hk437"), (0, -11, "famas"), (0, -12, "g36k"), (3, 0, "pkm"), (3, 1, "m249"), (1, -1, "svd"), (4, -1, "rpg") };
+        int anatBadR = 0;
+        var list = new (int slot, int mg, string name)[] { (0, -1, "ak"), (0, -2, "ak74"), (0, -3, "ak12"), (0, -4, "ak103b"), (0, -5, "ak103g"), (0, -6, "m4a1"), (0, -7, "hk416"), (0, -8, "hk417"), (0, -9, "scarh"), (0, -10, "hk437"), (0, -11, "famas"), (0, -12, "g36k"), (3, 0, "pkm"), (3, 1, "m249"), (3, 2, "hk_mg5"), (3, 3, "m240b"), (3, 4, "pkp"), (1, -1, "svd"), (4, -1, "rpg") };
         int bad = 0;
         foreach (var (slot, mg, nm) in list)
         {
@@ -286,15 +288,17 @@ public class AutoTest : MonoBehaviour
                 ViewModel.ReloadFingers = mode != 0;
                 gun.W.mag = 0; gun.W.reserve = Mathf.Max(gun.W.reserve, 4); float w0 = Time.time; while (!gun.Reloading && Time.time - w0 < 2f) { gun.reloadPressed = true; yield return null; }
                 if (!gun.Reloading) { log.WriteLine($"reload hand on the {nm}: the reload did not start - skipped"); break; }
-                int frames = 0, heldF = 0, insideF = 0, looseF = 0, stiffF = 0, insideMax = 0, looseMax = 0, stiffMax = 0, shots = 0; float deep = 0, wrist = 0, heldAt = -1; string worst = "", wristAt = "";
+                int frames = 0, heldF = 0, insideF = 0, looseF = 0, stiffF = 0, insideMax = 0, looseMax = 0, stiffMax = 0, shots = 0; float deep = 0, wrist = 0, heldAt = -1; string worst = "", wristAt = ""; var badAt = new System.Text.StringBuilder(); int badN = 0; ViewModel.ReloadReach = 0; int anatF = 0; float anatWorst = 0f, anatThumb = 999f; string anatWorstAt = "";
                 float t0 = Time.time, len = gun.ReloadDuration;
                 while (gun.Reloading && Time.time - t0 < len + 2f)
                 {
+                    { gun.View.AnatomyCheck(out bool aok, out float aw, out float atm); if (!aok) { anatF++; if (aw > anatWorst || anatWorstAt.Length == 0) { anatWorst = aw; anatWorstAt = $"at {gun.View.CheckReload().u:F2}: " + gun.View.AnatomyCheck(out _, out _, out _); } } anatThumb = Mathf.Min(anatThumb, atm); }
                     var c = gun.View.CheckReload(); frames++; if (nm == "rpg" && rm[mi] == 7 && frames % 8 == 0) log.WriteLine("      " + gun.View.RocketDebug()); if (c.wrist > wrist) { wrist = c.wrist; wristAt = $"at {c.u:F2}, hold {c.kindA}>{c.kindB}"; }
                     if (c.held > 0.95f)
                     {
                         heldF++; if (heldAt < 0) heldAt = Time.time;
                         if (c.inside > 0) insideF++; if (c.loose > 0) looseF++; if (c.stiff > 0) stiffF++;
+                        if (c.inside + c.loose + c.stiff > 0) { badAt.Append($" {c.u:F2}{(c.inside > 0 ? "i" : "")}{(c.loose > 0 ? "o" : "")}{(c.stiff > 0 ? "s" : "")}"); if (++badN % 8 == 1) { int cut = c.detail.IndexOf('['); badAt.Append($" ({(cut > 0 ? c.detail.Substring(0, cut) : c.detail)})"); } }
                         if (c.inside * 100 + c.loose * 10 + c.stiff > insideMax * 100 + looseMax * 10 + stiffMax || worst.Length == 0 && c.detail.Length > 0) worst = $"at {c.u:F2}: {c.detail}";
                         insideMax = Mathf.Max(insideMax, c.inside); looseMax = Mathf.Max(looseMax, c.loose); stiffMax = Mathf.Max(stiffMax, c.stiff); deep = Mathf.Max(deep, c.deep);
                         if (shots == 0 && Time.time - heldAt > len * 0.12f)
@@ -314,7 +318,8 @@ public class AutoTest : MonoBehaviour
                     yield return null;
                 }
                 bool ok = insideMax == 0 && looseMax == 0 && stiffMax == 0; if (mode == 1 && !ok) bad++;
-                if (mode == 1) log.WriteLine($"   held on the {nm}: {gun.View.HeldDebug()}; the round brought to the hand by up to {ViewModel.RocketBrought * 100:F0} cm");
+                if (mode == 1) { if (anatF > 0) anatBadR++; log.WriteLine($"   reload hand anatomy on the {nm}: {anatF} frames out of a hand's range (worst {anatWorst:F1} deg{(anatWorstAt.Length > 0 ? ", " + anatWorstAt : "")}); thumb at least {anatThumb:F1} mm from the index - {(anatF == 0 ? "PASS" : "FAIL")}"); }
+                if (mode == 1) log.WriteLine($"   held on the {nm}: {gun.View.HeldDebug()}; the round brought to the hand by up to {ViewModel.RocketBrought * 100:F0} cm; the working shoulder reached in by up to {ViewModel.ReloadReach * 100:F0} cm; frames with a finger inside (i), off (o) or straight (s) at u{(badAt.Length > 0 ? badAt.ToString() : " -")}");
                 log.WriteLine($"reload hand on the {nm} ({(mode == 1 ? "new" : mode == 2 ? "rocket mode " + rm[mi] : "old")}): {frames} frames, holding {heldF}; frames with a joint inside {insideF} (most {insideMax}, deepest {deep * 1000:F0} mm), with a tip off {looseF} (most {looseMax}), with a finger straight {stiffF} (most {stiffMax}); working wrist up to {wrist:F0} deg ({wristAt}){(mode == 1 ? (ok ? " - PASS" : " - FAIL") : "")}; worst {worst}");
                 yield return new WaitForSeconds(0.6f);
             }
@@ -322,10 +327,12 @@ public class AutoTest : MonoBehaviour
         }
         if (HeroRoster.Rifle != 0) { HeroRoster.Rifle = 0; gun.ApplyLoadout(); }
         log.WriteLine($"reload hands on all weapons: {bad} with a finger inside, off or straight - {(bad == 0 ? "PASS" : "FAIL")}");
+        log.WriteLine($"reload hand anatomy on all weapons: {anatBadR} with a joint out of a hand's range or the thumb in the index finger - {(anatBadR == 0 ? "PASS" : "FAIL")}");
     }
 
     IEnumerator AllGrips(WeaponController gun)
     {
+        int anatBad = 0;
         var list = new (int slot, int mg, string name)[] { (0, -1, "ak"), (0, -2, "ak74"), (0, -3, "ak12"), (0, -4, "ak103b"), (0, -5, "ak103g"), (0, -6, "m4a1"), (0, -7, "hk416"), (0, -8, "hk417"), (0, -9, "scarh"), (0, -10, "hk437"), (0, -11, "famas"), (0, -12, "g36k"), (3, 0, "pkm"), (3, 1, "m249"), (1, -1, "svd"), (4, -1, "rpg") };      // mg -2 .. -12: the rifles 1-11 (when installed)
         int bad = 0;
         foreach (var (slot, mg, nm) in list)
@@ -341,6 +348,12 @@ public class AutoTest : MonoBehaviour
                 var c = gun.View.CheckHands();
                 bool ok = c.inside == 0 && c.loose == 0; if (!ok) bad++;
                 log.WriteLine($"hands on the {nm} ({pose}): {c.joints} joints, inside {c.inside} (deepest {c.worst * 1000:F0} mm), loose {c.loose} - {(ok ? "PASS" : "FAIL")}: {c.detail}");
+                {   // each joint of both hands in a hand's range and the thumb off the index finger, first person and his body
+                    string af = gun.View.AnatomyCheck(out bool aok, out float aw, out float atm); var lt = player.GetComponent<HandAnatomyLate>();
+                    bool r1 = true, l1 = true; string ab = lt && lt.left != null && lt.right != null ? $"right: {lt.right.Check(out r1, out _, out _)} | left: {lt.left.Check(out l1, out _, out _)}" : "-";
+                    if (!aok || !r1 || !l1) anatBad++;
+                    log.WriteLine($"   hand anatomy on the {nm} ({pose}) - {(aok && r1 && l1 ? "PASS" : "FAIL")}: first person {af}; his body {ab}");
+                }
                 log.WriteLine($"   {gun.View.SettleDebug()}"); log.WriteLine($"   {gun.View.ArmsDebug()}"); log.WriteLine($"   wrists on the {nm} ({pose}): {gun.View.WristDebug()}"); yield return Shot($"fpv_{nm}_{pose}.png");
                 var fr = gun.View.HandCam(false); var sp = gun.View.HandCam(true);
                 yield return Inspect($"hands_{nm}_{pose}_firing_out.png", fr + new Vector3(0.24f, 0.03f, 0.03f), fr);
@@ -352,6 +365,7 @@ public class AutoTest : MonoBehaviour
         }
         if (HeroRoster.Rifle != 0) { HeroRoster.Rifle = 0; gun.ApplyLoadout(); }
         log.WriteLine($"hands on all weapons: {bad} poses with a finger inside or off the gun - {(bad == 0 ? "PASS" : "FAIL")}");
+        log.WriteLine($"hand anatomy on all weapons, both views: {anatBad} poses with a joint out of a hand's range or the thumb in the index finger - {(anatBad == 0 ? "PASS" : "FAIL")}");
     }
 
     // the same, looking at the soldier's body from outside: from / at are in the player's own space (x right, y up, z ahead)
@@ -432,6 +446,7 @@ public class AutoTest : MonoBehaviour
         yield return null;
         yield return Shot("fp_knife.png");
         log.WriteLine("knife fist: " + ViewModel.KnifeFistDebug);
+        { string ka = gun.View.AnatomyCheck(out bool kok, out _, out _); log.WriteLine($"knife hand anatomy - {(kok ? "PASS" : "FAIL")}: {ka}"); }
         log.WriteLine($"first-person arms: {ViewModel.TorsoCutTris} triangles of chest and shoulders taken off the copy, {ViewModel.TorsoGearHidden} pieces of chest kit hidden");
         yield return Inspect("inspect_knife_grip.png", KnifeFrom, KnifeAt);
         before = gun.knifeHits; gun.forceKnife = ViewModel.CutAcross; gun.fireHeld = true;
@@ -802,6 +817,7 @@ public class AutoTest : MonoBehaviour
             log.WriteLine("contact: " + gun.View.GripContact());
             yield return AllGrips(gun);
             yield return ReloadHands(gun);
+            { var cf = new CabFist(); bool built = cf.Build(gun.View); log.WriteLine($"cab-roof fist (knocking hand): {(built ? CabFist.AnatomyLine : "not built")}; tips at {CabFist.FistClosed:F2} of the knuckles' distance from the wrist - {(built && CabFist.AnatomyOk ? "PASS" : "FAIL")}"); cf.Destroy(); }
             gun.aimHeld = false;
             if (GunFactory.RifleInstalled(1)) yield return RifleDrill(gun, 1, "ak74");
             if (GunFactory.RifleInstalled(2)) yield return RifleDrill(gun, 2, "ak12");
@@ -1729,13 +1745,13 @@ public class AutoTest : MonoBehaviour
             yield return Inspect($"{tag}_{nm[o]}_side.png", new Vector3(0.75f, 0.12f, 0.35f), new Vector3(0.0f, -0.1f, 0.4f));
             gun.aimHeld = true; yield return new WaitForSeconds(0.8f);
             yield return Shot($"{tag}_{nm[o]}_aim.png");
-            int m0 = w.mag; float p0 = cam.pitch; gun.fireHeld = true;
+            int m0 = w.mag; float p0 = cam.pitch; ViewModel.BeltSteps = 0; ViewModel.BeltMaxShift = 0; gun.fireHeld = true;
             yield return new WaitForSeconds(0.3f);
             yield return Shot($"{tag}_{nm[o]}_fire.png");
             yield return new WaitForSeconds(0.25f);
             gun.fireHeld = false; float climb = p0 - cam.pitch;
             yield return new WaitForSeconds(0.5f);
-            log.WriteLine($"{tag} {nm[o]}: aimed burst of {m0 - w.mag} rounds in 0.6 s, muzzle climbed {Mathf.Abs(climb):F2} deg, field of view {Camera.main.fieldOfView:F0} deg, sight shown {gun.View.PkmOptic}");
+            log.WriteLine($"{tag} {nm[o]}: aimed burst of {m0 - w.mag} rounds in 0.6 s, muzzle climbed {Mathf.Abs(climb):F2} deg, field of view {Camera.main.fieldOfView:F0} deg, sight shown {gun.View.PkmOptic}; the belt drawn in {ViewModel.BeltSteps} times, up to {ViewModel.BeltMaxShift * 1000:F1} mm - {(ViewModel.BeltSteps >= (m0 - w.mag) - 1 && ViewModel.BeltMaxShift > 0.008f ? "PASS" : "FAIL")}");
             gun.aimHeld = false; yield return new WaitForSeconds(0.4f);
         }
         // a long burst from the shoulder against the same from the bipod

@@ -11,9 +11,9 @@
       "reloadStyle": "pk_right",
       "hasForegrip": false,
       "tris": {
-        "body": 23439,
-        "cover": 8599,
-        "mag": 4103,
+        "body": 23488,
+        "cover": 8539,
+        "mag": 4114,
         "belt": 5858
       },
       "totalTris": 41999,
@@ -224,12 +224,12 @@
       "reloadStyle": "m240_cock_first",
       "hasForegrip": false,
       "tris": {
-        "body": 29393,
-        "cover": 3963,
-        "mag": 5197,
-        "belt": 3447
+        "body": 30131,
+        "cover": 3976,
+        "mag": 4667,
+        "belt": 2941
       },
-      "totalTris": 42000,
+      "totalTris": 41715,
       "muzzle": [
         0.0,
         0.045,
@@ -250,11 +250,11 @@
         0.0985,
         0.6698
       ],
-      "railTopY": 0.0916,
+      "railTopY": 0.0915,
       "railZ": 0.043,
       "gripR": [
         0.0,
-        -0.0802,
+        -0.0803,
         -0.075
       ],
       "gripL": [
@@ -269,13 +269,13 @@
       ],
       "coverGrip": [
         0.0,
-        0.0376,
+        0.0375,
         -0.2718
       ],
       "magPivot": [
-        -0.0031,
-        -0.0074,
-        0.1292
+        -0.0029,
+        -0.007,
+        0.1283
       ],
       "boltPos": [
         0.034,

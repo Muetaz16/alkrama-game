@@ -10,6 +10,7 @@ using UnityEngine;
 //   - PkmSetOptic(mg, k): supports ALL 4 optics (0 Iron, 1 Holo, 2 Red Dot, 3 4x Prismatic) on ALL 5 GPMGs!
 public static partial class GunFactory
 {
+    static Material scopeGlass;
     static Material mPkBarrel, holoGlass, dotGlass, mPkSteel, mPkCover, mPkOlive, mPkGrip, mPkWood, mPkBrass, mPkCopper;
     static Material mSawSteel, mSawPouch, mSawPoly;
     static MeshPlan pkSaw, pkPoly, pkPouch, pkStock, pkPad, pkGripWood;
@@ -56,40 +57,26 @@ public static partial class GunFactory
     public static Transform MG(Transform parent, int kind) { var t = GPMG(parent, kind); SetSkin(t, MgSkin, MgCamoFull); return t; }
 
     // ---- optical sights (Holo + Red Dot) mounted on any Picatinny rail ----
+    // (14 Dec 2026: the Meshy models of GunOptics in place of the boxes and the tubes drawn here; the glass laid in each
+    //  window, the eye point the window's middle at the eye's place behind the sight)
     public const float OpticDrop = 0.010f;
-    static void MgOptics(Transform cover, bool withRail)
+    static void MgOptics(Transform cover, bool withRail, float railY = OpticRailY)
     {
-        const float d = OpticDrop;
-        int[] S = { -1, 1 };
-        void Rail(Sculpt s) { if (withRail) RailOn(s); }
         var lift = withRail ? new Vector3(0, RailLift, 0) : Vector3.zero;
+        var seat = new Vector3(0, railY, OpticMidZ);
         var o1 = Node(cover, "Optic1", lift);
-        Emit(o1, withRail ? "pkm holo" : "mg holo", pkOptic, s =>
-        {
-            Rail(s);
-            s.Box(V3(0, 0.046f - d * 0.5f, -0.16f), V3(0.044f, 0.02f - d, 0.1f), 0.003f);
-            s.Cyl(V3(-0.0235f, 0.046f - d * 0.5f, -0.106f), V3(0.0235f, 0.046f - d * 0.5f, -0.106f), 0.0098f - d * 0.5f, 0.0012f, 16);
-            s.SlabZ(-0.183f, P(-0.0227f, 0.055f - d, -0.0227f, 0.090f - d, -0.0185f, 0.096f - d, 0.0185f, 0.096f - d, 0.0227f, 0.090f - d, 0.0227f, 0.055f - d,
-                0.0207f, 0.055f - d, 0.0207f, 0.089f - d, 0.0175f, 0.094f - d, -0.0175f, 0.094f - d, -0.0207f, 0.089f - d, -0.0207f, 0.055f - d), 0.038f, 0.0009f);
-            s.Cyl(V3(0.022f, 0.044f - d * 0.5f, -0.16f), V3(0.0295f, 0.044f - d * 0.5f, -0.16f), 0.007f - d * 0.3f, 0.001f, 12);
-        });
-        Part(o1, cube, holoGlass, new Vector3(0, 0.0745f - d, -0.172f), new Vector3(0.0414f, 0.039f, 0.0003f), default, "holo window");
-        foreach (int sx in S) Box(o1, rubber, new Vector3(sx * 0.009f, 0.047f - d * 0.5f, -0.2105f), new Vector3(0.009f, 0.007f - d * 0.3f, 0.003f), default, "holo button");
-        Node(o1, "Sight1", new Vector3(0, 0.0745f - d, -0.202f));
+        if (withRail) Emit(o1, "pkm optic rail", pkOptic, s => RailOn(s));
+        var mh = OpticInfo("optic_holo");
+        OpticModel(o1, "optic_holo", seat);
+        // the holographic window: a sheet of glass over the frame's opening, in the front glass's plane
+        Part(o1, cube, holoGlass, seat + new Vector3(0, mh.opticCenterY, mh.lensFrontZ), new Vector3(Mathf.Max(0.01f, mh.windowW - 0.004f), Mathf.Max(0.01f, mh.windowH - 0.004f), 0.0003f), default, "holo window");
+        Node(o1, "Sight1", seat + new Vector3(0, mh.opticCenterY, mh.eyeZ));
         var o2 = Node(cover, "Optic2", lift);
-        Emit(o2, withRail ? "pkm reddot" : "mg reddot", pkOptic, s =>
-        {
-            Rail(s);
-            s.Box(V3(0, 0.045f - d * 0.5f, -0.16f), V3(0.024f, 0.024f - d, 0.036f), 0.003f);
-            s.seg = 32;
-            s.Ring(0, 0.0745f - d, -0.218f, 0.0218f, -0.203f, 0.0218f, -0.203f, 0.0212f, -0.118f, 0.0212f, -0.118f, 0.0232f, -0.102f, 0.0232f, -0.102f, 0.0196f, -0.218f, 0.0196f);
-            s.Ring(0, 0.0745f - d, -0.174f, 0.0232f, -0.146f, 0.0232f, -0.146f, 0.0205f, -0.174f, 0.0205f);
-            s.Cyl(V3(0, 0.094f - d, -0.16f), V3(0, 0.102f - d, -0.16f), 0.0070f, 0.001f, 16);
-            s.Cyl(V3(0.020f, 0.0745f - d, -0.16f), V3(0.028f, 0.0745f - d, -0.16f), 0.0070f, 0.001f, 16);
-            s.Cyl(V3(0.012f, 0.052f - d * 0.7f, -0.128f), V3(0.026f, 0.060f - d * 0.7f, -0.128f), 0.0075f, 0.001f, 16);
-        });
-        Part(o2, cyl, dotGlass, new Vector3(0, 0.0745f - d, -0.107f), new Vector3(0.0392f, 0.0002f, 0.0392f), new Vector3(90, 0, 0), "dot lens");
-        Node(o2, "Sight2", new Vector3(0, 0.0745f - d, -0.215f));
+        if (withRail) Emit(o2, "pkm optic rail", pkOptic, s => RailOn(s));
+        var md = OpticInfo("optic_reddot");
+        OpticModel(o2, "optic_reddot", seat);
+        Part(o2, cube, dotGlass, seat + new Vector3(0, md.opticCenterY, md.lensFrontZ), new Vector3(Mathf.Max(0.01f, md.windowW - 0.004f), Mathf.Max(0.01f, md.windowH - 0.004f), 0.0003f), default, "dot lens");
+        Node(o2, "Sight2", seat + new Vector3(0, md.opticCenterY, md.eyeZ));
     }
 
     const float RailLift = 0.015f;
@@ -107,28 +94,22 @@ public static partial class GunFactory
         for (int i = 0; i < 14; i++) s.Box(V3(0, 0.0338f, -0.2276f + i * 0.0104f), V3(0.0212f, 0.0052f, 0.0054f), 0.0013f);
     }
 
-    // ---- 4x prismatic combat sight ----
-    static void AcogOn(Transform cover)
+    // ---- the magnified sight: the variable scope on its cantilever mount (GunOptics: optic_sniper) ----
+    // (in the sights its picture takes over - WeaponController's round view at 4x - so only its tube and lenses are seen at
+    //  the ready; the glass at the objective and at the eyepiece)
+    static void AcogOn(Transform cover, float railY = OpticRailY)
     {
-        const float ay = 0.0745f - OpticDrop;
-        int[] S = { -1, 1 };
+        var seat = new Vector3(0, railY, OpticMidZ);
         var o3 = Node(cover, "Optic3", Vector3.zero);
-        Emit(o3, "mg 4x sight", pkOptic, s =>
-        {
-            s.Box(V3(0, 0.0415f, -0.162f), V3(0.026f, 0.012f, 0.060f), 0.0018f);
-            s.Box(V3(0, (0.046f + ay - 0.012f) * 0.5f, -0.162f), V3(0.020f, Mathf.Max(0.004f, ay - 0.012f - 0.046f), 0.050f), 0.0015f);
-            foreach (float z in new[] { -0.180f, -0.146f }) s.Cyl(V3(-0.020f, 0.040f, z), V3(-0.030f, 0.040f, z), 0.0070f, 0.0010f, 14);
-            s.seg = 32;
-            s.Rev(0, ay, -0.236f, 0.0110f, -0.232f, 0.0160f, -0.212f, 0.0160f, -0.206f, 0.0132f, -0.130f, 0.0132f, -0.112f, 0.0192f, -0.094f, 0.0200f, -0.090f, 0.0186f, -0.090f, 0.0150f);
-            s.Box(V3(0, ay + 0.0140f, -0.168f), V3(0.020f, 0.008f, 0.066f), 0.0025f);
-            s.Box(V3(0, ay + 0.0190f, -0.170f), V3(0.010f, 0.0030f, 0.050f), 0.0010f);
-            s.Cyl(V3(0, ay + 0.0180f, -0.150f), V3(0, ay + 0.0260f, -0.150f), 0.0072f, 0.0010f, 16);
-            s.Cyl(V3(0.0130f, ay, -0.150f), V3(0.0210f, ay, -0.150f), 0.0072f, 0.0010f, 16);
-            foreach (int sx in S) s.Box(V3(sx * 0.0115f, ay - 0.010f, -0.168f), V3(0.004f, 0.020f, 0.060f), 0.0015f);
-        });
-        Part(o3, cyl, dotGlass, new Vector3(0, ay, -0.0915f), new Vector3(0.033f, 0.0002f, 0.033f), new Vector3(90, 0, 0), "4x lens");
-        Part(o3, cyl, dotGlass, new Vector3(0, ay, -0.2345f), new Vector3(0.020f, 0.0002f, 0.020f), new Vector3(90, 0, 0), "4x eyepiece");
-        Node(o3, "Sight3", new Vector3(0, ay, -0.262f));
+        var ms = OpticInfo("optic_sniper");
+        OpticModel(o3, "optic_sniper", seat);
+        // (owner, 14 Dec 2026: the opening is not closed - the caps are out of the model, the tube open through, and in each
+        //  end a clear glass 4 mm in with a faint blue coat: the world is seen through it, the lens is still there)
+        if (!scopeGlass) scopeGlass = new Material(Rp.Fx) { name = "ScopeGlass", color = new Color(0.45f, 0.60f, 0.75f, 0.10f) };
+        float df = 2f * (ms.lensFrontR > 0.005f ? ms.lensFrontR : 0.02f), dr = 2f * (ms.lensRearR > 0.005f ? ms.lensRearR : 0.016f);
+        Part(o3, cyl, scopeGlass, seat + new Vector3(0, ms.opticCenterY, ms.lensFrontZ), new Vector3(df, 0.0002f, df), new Vector3(90, 0, 0), "4x lens");
+        Part(o3, cyl, scopeGlass, seat + new Vector3(0, ms.opticCenterY, ms.lensRearZ), new Vector3(dr, 0.0002f, dr), new Vector3(90, 0, 0), "4x eyepiece");
+        Node(o3, "Sight3", seat + new Vector3(0, ms.opticCenterY, ms.eyeZ));
     }
 
     static void G36Sights(Transform rifle)

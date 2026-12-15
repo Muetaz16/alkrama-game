@@ -27,8 +27,9 @@ public static partial class GunFactory
     // (the arsenal: the AK-12 carries its own rail on its top cover - the optic stands on that, ahead of its rear sight,
     //  and no mount is made (len 0); the AK-74 and the AK-103 take the side mount, its bridge 4 mm over each one's own cover)
     // (the NATO rifles: each optic on the rifle's own top rail, as measured by the build - no mount made)
-    static (float top, float zc, float len) RailFor(int rk) => NatoRifle(rk) ? (AkInfo(rk).railTopY + 0.0008f, AkInfo(rk).railZ, 0f)
-        : ArsenalRifle(rk) ? (rk == RifleAk12 ? (AkInfo(rk).coverTopY + 0.0008f, 0.150f, 0f) : (AkInfo(rk).coverTopY + 0.018f, 0.075f, 0.11f))
+    // (14 Dec 2026: the optic's clamp on the rail's top itself - 0 mm, not the 0.8 mm the drawn sights stood off it by)
+    static (float top, float zc, float len) RailFor(int rk) => NatoRifle(rk) ? (AkInfo(rk).railTopY, AkInfo(rk).railZ, 0f)
+        : ArsenalRifle(rk) ? (rk == RifleAk12 ? (AkInfo(rk).coverTopY, 0.150f, 0f) : (AkInfo(rk).coverTopY + 0.018f, 0.075f, 0.11f))
         : rk == RifleFal ? (0.112f, 0.13f, 0.16f) : rk == RifleG36 ? (0.160f, 0.13f, 0.17f) : (0.112f, 0.075f, 0.11f);      // (Round 4, 10 Dec 2026: the AK's rail 120 -> 112 mm, its bridge 4 mm over the dust cover's top at 94, not 9: a low side mount)
 
     /// <summary>The mount and the three optics on a rifle (all off); RifleSetOptic puts one on.</summary>
@@ -74,8 +75,12 @@ public static partial class GunFactory
             }
         });
         // the machine guns' optics, made in their own space (the rail's top at y 0.036, the optic's middle at z -0.16)
+        // (14 Dec 2026: on a rifle with a rail of its own, the clamps on its lugs as the mesh has them; each optic slid along
+        //  the rail to where it clears the rifle's sights - FitOptics)
+        if (NatoRifle(rk) || rk == RifleAk12) top = RailTopMeasured(rifle, rk, top, zc);
         var o = Node(rifle, "rifle optics", new Vector3(0, top - 0.036f, zc + 0.16f));
         MgOptics(o, false); AcogOn(o);
+        FitOptics(rifle, o, "rifle" + rk, false);
         RifleSetOptic(rifle, 0);
     }
 

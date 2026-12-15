@@ -47,6 +47,40 @@ public static partial class GunFactory
         _ => (0.0190f, 0.135f, 1, "كاتم 5.56 الناتو سريع الفك", "5.56 NATO quick-detach can"),
     };
 
+    static readonly System.Collections.Generic.Dictionary<int, Vector2> canAxis = new System.Collections.Generic.Dictionary<int, Vector2>();
+    static Vector2 CanAxis(Transform rifle, int rk, float zFrom, float zTo, float zStub, float boreY, float r)
+    {
+        if (canAxis.TryGetValue(rk, out var a)) return a;
+        a = CanAxisIn(rifle, zFrom, zTo, boreY, r, out int sl);
+        if (sl < 3) a = CanAxisIn(rifle, zStub, zFrom, boreY, r, out sl);
+        if (a.magnitude > 0.003f) a = Vector2.zero;       // (no device there to speak of: the bore as built)
+        canAxis[rk] = a; return a;
+    }
+    static Vector2 CanAxisIn(Transform rifle, float zFrom, float zTo, float boreY, float r, out int slices)
+    {
+        Vector2 a;
+        var xs = new System.Collections.Generic.List<float>[41]; var ys = new System.Collections.Generic.List<float>[41];
+        float[] x0 = new float[41], x1 = new float[41], y0 = new float[41], y1 = new float[41]; int[] n = new int[41];
+        for (int i = 0; i < 41; i++) { x0[i] = y0[i] = 9f; x1[i] = y1[i] = -9f; }
+        foreach (var mf in rifle.GetComponentsInChildren<MeshFilter>(false))
+        {
+            bool sk = false; for (var t = mf.transform; t && t != rifle; t = t.parent) if (t.name == "rifle kit" || t.name == "rifle optics" || t.name == "Magazine") { sk = true; break; }
+            if (sk || !mf.sharedMesh || !mf.sharedMesh.isReadable) continue;
+            var m = rifle.worldToLocalMatrix * mf.transform.localToWorldMatrix;
+            foreach (var v0 in mf.sharedMesh.vertices)
+            {
+                var v = m.MultiplyPoint3x4(v0); float dz = v.z - zFrom; if (dz < 0f || dz >= Mathf.Min(0.0409f, zTo - zFrom)) continue;
+                float dx = v.x, dy = v.y - boreY; if (dx * dx + dy * dy >= r * r) continue;
+                int i = Mathf.Min(40, (int)(dz / 0.001f)); n[i]++; x0[i] = Mathf.Min(x0[i], dx); x1[i] = Mathf.Max(x1[i], dx); y0[i] = Mathf.Min(y0[i], dy); y1[i] = Mathf.Max(y1[i], dy);
+            }
+        }
+        var mx = new System.Collections.Generic.List<float>(); var my = new System.Collections.Generic.List<float>();
+        for (int i = 0; i < 41; i++) if (n[i] >= 3) { mx.Add((x0[i] + x1[i]) * 0.5f); my.Add((y0[i] + y1[i]) * 0.5f); }
+        mx.Sort(); my.Sort();
+        a = mx.Count > 0 ? new Vector2(mx[mx.Count / 2], my[my.Count / 2]) : Vector2.zero; slices = mx.Count;
+        return a;
+    }
+
     /// <summary>The suppressor and the barrel clamp with the laser and the light on a rifle (all off).</summary>
     static void RifleKit(Transform rifle, int rk)
     {
@@ -55,33 +89,26 @@ public static partial class GunFactory
         if (!mLensLight) mLensLight = Rp.Lit("WeaponLightLens", new Color(0.86f, 0.88f, 0.84f), 0f, 0.95f);
         var muzzle = Find(rifle, "Muzzle"); float mz = muzzle ? muzzle.localPosition.z : 0.68f;
         var kit = Node(rifle, "rifle kit", Vector3.zero);
-        Node(kit, "Muzzle home", new Vector3(0, KitBoreY, mz));
+        Node(kit, "Muzzle home", new Vector3(0, muzzle ? muzzle.localPosition.y : ArsenalRifle(rk) ? AkInfo(rk).boreY : KitBoreY, mz));
         var (sightEnd, clampZ) = KitFor(rk);
 
-        // ---- the suppressor (CanFor: its round's own can): its rear over the muzzle device, a flat front cap
-        var cf = CanFor(rk); float cr = cf.r;
-        float z0 = Mathf.Max(sightEnd + 0.004f, mz - 0.05f), z1 = mz + cf.reach, len = z1 - z0;
-        var can = Node(kit, "rifle suppressor", new Vector3(0, KitBoreY, z0));
-        Emit(can, "rifle suppressor " + rifleName[rk], pkOptic, s =>
-        {
-            s.seg = 24;
-            if (cf.kind == 0)
-            {
-                // the PBS: a thin threaded neck, a step out to the tube, a plain tube with a rounded front shoulder
-                s.Rev(0, 0, 0f, 0.0110f, 0.016f, 0.0110f, 0.020f, cr - 0.001f, 0.024f, cr, len - 0.008f, cr, len - 0.002f, cr - 0.0025f, len, cr - 0.0045f);
-                s.Ring(0, 0, 0.004f, 0.0118f, 0.012f, 0.0118f, 0.012f, 0.0112f, 0.004f, 0.0112f);              // the thread ring
-            }
-            else
-            {
-                s.Rev(0, 0, 0f, cr - 0.006f, 0.004f, cr - 0.005f, 0.012f, cr - 0.005f, 0.018f, cr, len - 0.005f, cr, len, cr - 0.0025f);
-                // the locking collar's ring and its grip flutes, the rings along the body (where its baffles are welded)
-                s.Ring(0, 0, 0.004f, cr - 0.0043f, 0.011f, cr - 0.0043f, 0.011f, cr - 0.0051f, 0.004f, cr - 0.0051f);
-                foreach (float z in cf.kind == 2 ? new[] { 0.32f, 0.56f, 0.80f } : new[] { 0.40f, 0.70f })
-                    s.Ring(0, 0, len * z, cr + 0.0004f, len * z + 0.004f, cr + 0.0004f, len * z + 0.004f, cr - 0.0001f, len * z, cr - 0.0001f);
-            }
-        });
-        Emit(can, "rifle suppressor bore", pkBlack, s => { s.seg = 16; s.Rev(0, 0, len - 0.0004f, 0.0052f, len + 0.0004f, 0.0052f); }, new Vector3(0, 0, 0));
-        Node(can, "can front", new Vector3(0, 0, len + 0.002f));
+        // ---- the suppressor (14 Dec 2026: the Meshy cans of GunOptics in place of the tube drawn here): the Russian threaded
+        // can on the five AKs, the quick-detach can on the seven NATO rifles; its seat on the bore line of THIS rifle (its own
+        // measured bore, not one height for all), where the old can's rear stood - over the muzzle device, clear of the front
+        // sight - and the "Muzzle" point (the flame, the tracer, the sound) at its real front
+        bool akCan = rk == RifleAk47 || rk == RifleAk74 || rk == RifleAk12 || rk == RifleAk103B || rk == RifleAk103G;
+        string canKey = akCan ? "suppressor_ak" : "suppressor_nato"; var cm = OpticInfo(canKey);
+        // (the bore's height: the rifle's own "Muzzle" point, where the build put it; the Russian can's threaded stub - 18 mm
+        //  behind its seat - starts where the old can did, 4 mm past the front sight, so it never goes into the sight's block)
+        float boreY = muzzle ? muzzle.localPosition.y : ArsenalRifle(rk) ? AkInfo(rk).boreY : KitBoreY;
+        float z0 = Mathf.Max(sightEnd + 0.004f, mz - 0.05f), len = cm.canFrontZ > 0.05f ? cm.canFrontZ : 0.18f, back = Mathf.Max(0f, -cm.rearZ);
+        // (and across: on the muzzle device's own axis, as a can threaded or clamped onto it is - the middle of its outline in
+        //  1 mm slices under the can's seat - or, where the barrel ends short of it (the AK-47), under its stub - their median;
+        //  measured once per rifle)
+        var ax = CanAxis(rifle, rk, z0 + back + 0.004f, z0 + back + 0.045f, z0 + 0.002f, boreY, cm.canRadius > 0.01f ? cm.canRadius : 0.02f);
+        var can = Node(kit, "rifle suppressor", new Vector3(ax.x, boreY + ax.y, z0));
+        OpticModel(can, canKey, new Vector3(0, 0, back));
+        Node(can, "can front", new Vector3(0, 0, back + len + 0.002f));
         can.gameObject.SetActive(false);
 
         // ---- the clamp round the barrel with its short rail out to the right

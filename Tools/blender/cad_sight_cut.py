@@ -18,6 +18,11 @@ CUTS = {
     "scarh": ("NATO", [(0.0220, 0.1278, -0.033, 0.013), (0.0120, 0.1265, 0.436, 0.462)]),
     "famas": ("NATO", [(0.0185, 0.1610, -0.024, 0.013), (0.0180, 0.1610, 0.237, 0.271)]),
     "ak74":  ("AK",   [(0.0200, 0.1050, 0.200, 0.262), (0.0120, 0.0720, 0.565, 0.602)]),   # (the leaf too: it rose to the notch)
+    # (15 Dec 2026, owner: the MG5's ring and post were not on the line) its diopter ring and tower stood 2.0 mm left of the
+    # sight line and 2.3 mm over it, the front ears and post 2.7 mm left, and the ring was a lump: both cut, the ring off the
+    # top cover (it lifts with it) above its base block, the front sight above its column; GunCadSights.cs makes them again
+    # on the anchors. A fifth value names the part when it is not the body
+    "hk_mg5": ("MG",  [(0.0125, 0.1125, -0.1050, -0.0870, "cover"), (0.0160, 0.0900, 0.4720, 0.4925)]),
 }
 
 def read_bin(path):
@@ -47,15 +52,16 @@ def run(keys):
         fam, boxes = CUTS[key]; path = os.path.join(W, fam, key + ".bin")
         magic, parts = read_bin(path); total = 0
         for p in parts:
-            if p[0] != "body": continue
+            mine = [bx[:4] for bx in boxes if (bx[4] if len(bx) > 4 else "body") == p[0]]
+            if not mine: continue
             nm, piv, P, N, U, T = p; C = (P[T] + piv).mean(1); gone = np.zeros(len(T), bool)
             V = P[T] + piv; top = V[:, :, 1].max(1)
-            for hx, y0, z0, z1 in boxes:
+            for hx, y0, z0, z1 in mine:
                 inside = lambda Q: (np.abs(Q[..., 0]) < hx) & (Q[..., 1] > y0) & (Q[..., 2] > z0) & (Q[..., 2] < z1)
                 # its middle in the box, or a corner in it and the triangle standing 2 mm over the cut (the slivers that rose into the old sight)
                 gone |= inside(C) | (inside(V).any(1) & (top > y0 + 0.002))
             T = T[~gone]; used = np.unique(T); remap = -np.ones(len(P), np.int64); remap[used] = np.arange(len(used))
-            p[2], p[3], p[4], p[5] = P[used], N[used], U[used], remap[T].astype(np.int32); total = int(gone.sum())
+            p[2], p[3], p[4], p[5] = P[used], N[used], U[used], remap[T].astype(np.int32); total += int(gone.sum())
         write_bin(path, magic, parts)
         print(f"[cad] {key}: {total} triangles of the generated sights cut", flush=True)
 

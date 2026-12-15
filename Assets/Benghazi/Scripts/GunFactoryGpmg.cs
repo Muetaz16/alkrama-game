@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using UnityEngine;
 
@@ -79,6 +80,16 @@ public static partial class GunFactory
     /// <summary>Builds one of the 5 real Meshy GPMGs (0 PKM, 1 M249 SAW, 2 HK MG5, 3 M240B, 4 PKP Pecheneg)
     /// with animated cover/mag/belt/bolt, Picatinny rail optics (Iron/Holo/RedDot/4x), and full GunCamo support.</summary>
     public static Transform GPMG(Transform parent, int kind) => Finish(GpmgMake(parent, kind));
+    // the rail's top in the optic mount's space (OpticRailMount stands 35 mm under it), and the gun's surface under the
+    // optics' clamps there (x +-6 mm, the 78 mm of the longest clamp): its highest and its lowest point, per gun
+    const float MgRailY = 0.035f;
+    static readonly Dictionary<string, (float top, float low)> mgUnder = new Dictionary<string, (float, float)>();
+    static (float top, float low) MgUnder(Transform g, Transform railMount, string key)
+    {
+        if (mgUnder.TryGetValue(key, out var r)) return r;
+        r = SurfaceUnder(g, railMount, x => x == railMount, 0.006f, OpticMidZ - 0.039f, OpticMidZ + 0.039f, MgRailY - 0.040f, MgRailY + 0.002f);
+        mgUnder[key] = r; return r;
+    }
     static Transform GpmgMake(Transform parent, int kind)
     {
         InitPkm();
@@ -114,17 +125,23 @@ public static partial class GunFactory
             (meta.railZ - meta.CoverHingeV.z) + 0.160f
         );
         var railMount = Node(cover, "OpticRailMount", mountPos);
-        MgOptics(railMount, false);
-        AcogOn(railMount);
-        if (opticRiser > 0.001f)
+        MgOptics(railMount, false, MgRailY);
+        AcogOn(railMount, MgRailY);
+        // (14 Dec 2026) The optics' clamps lie on the rail's top (MgRailY in the mount's space), and where this gun has no
+        // flat rail there - the HK MG5's 18 mm riser over its rear diopter, the PKM's ribbed top cover - a rail block stands
+        // under them, from the lowest of the gun's surface under the clamps (so it touches all along) up to the rail's top:
+        // measured once per gun off its own meshes, not guessed
+        var (under, low) = MgUnder(g, railMount, key);
+        if (!float.IsNaN(under) && MgRailY - under > 0.0005f)
         {
-            // Low-profile Picatinny riser block mounted under each optical sight (hidden on iron sights Optic0)
+            float bot = low - 0.001f, h = MgRailY - bot;
             for (int oi = 1; oi <= 3; oi++)
             {
                 var opt = Find(railMount, "Optic" + oi);
-                if (opt) Emit(opt, $"{key} riser {oi}", pkOptic, s => s.Box(V3(0f, 0.035f - opticRiser * 0.5f, -0.160f), V3(0.022f, opticRiser + 0.004f, 0.078f), 0.0015f));
+                if (opt) Emit(opt, $"{key} riser {oi}", pkOptic, s => s.Box(V3(0f, MgRailY - h * 0.5f, OpticMidZ), V3(0.022f, h, 0.078f), 0.0015f));
             }
         }
+        FitOptics(g, railMount, key, true);
 
         // 3. Ammo box / soft pouch under receiver (swapped during reload)
         var mag = Node(g, "Magazine", meta.MagPivotV);
@@ -149,6 +166,7 @@ public static partial class GunFactory
             var fp = meta.FrontSightV;
             Emit(g, "m240b front post", pkOptic, s => s.Box(V3(fp.x, fp.y - 0.0052f, fp.z), V3(0.0016f, 0.0104f, 0.0022f), 0.0003f));
         }
+        if (HasCadSights(key)) MakeMgCadSights(g, cover, meta.CoverHingeV, key, meta.SightIronV, meta.FrontSightV);     // (the MG5: machined sights on its anchors, GunCadSights.cs)
         var o0 = Node(g, "Optic0", Vector3.zero);
         Node(o0, "Sight0", meta.SightIronV);
         Node(g, "Sight", meta.SightIronV);

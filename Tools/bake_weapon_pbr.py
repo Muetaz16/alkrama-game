@@ -46,7 +46,7 @@ AK_KEYS = ["ak74", "ak12", "ak103b", "ak103g", "stock_ak12_evo", "stock_tactical
 NATO_KEYS = ["m4a1", "hk416", "hk417", "scarh", "hk437", "famas", "g36k"]
 # what each set's furniture is made of, and its steel's own cast
 KIND = {
-    "pkm": dict(wood=True, olive=True), "m249": dict(olive=True, tan=True), "hk_mg5": dict(olive=True, tan=True), "m240b": dict(), "pkp": dict(),
+    "pkm": dict(wood=True, olive=True), "m249": dict(olive=True, tan=True), "hk_mg5": dict(olive=True, tan=True, ral8000=True), "m240b": dict(), "pkp": dict(),
     "ak74": dict(wood=True), "ak12": dict(rail=True), "ak103b": dict(), "ak103g": dict(paint=True),
     "stock_ak12_evo": dict(pad=True), "stock_tactical": dict(alloy=True, pad=True), "stock_wire_fold": dict(), "stock_triangle_fold": dict(),
     # the NATO rifles: an anodised aluminium receiver and rail (ar), or a polymer body (the G36K's, the FAMAS's); tan
@@ -157,12 +157,20 @@ def bake(key, idx):
 
     # ---------------- the classes
     zero = np.zeros_like(lum)
-    brass = wood = paint = rubber = alu = zero; blank = zero
+    brass = wood = paint = rubber = alu = zero; blank = zero; tip = zero
     if mg:
         brass = (smoothstep(0.32, 0.52, r) * smoothstep(0.24, 0.42, g) * smoothstep(0.10, 0.24, r - b) * smoothstep(0.06, 0.18, g - b) * (1.0 - smoothstep(0.12, 0.28, r - g)))
         # (brass is cartridges: on the belt, and in the box where rounds show - not the MG5's and the M249's sand furniture,
         #  whose colour is the same: that came out as 23 % of the MG5's sheet in metal 0.66)
         brass = brass * spread((on("belt") | (on("mag") & (not kind.get("tan")))).astype(np.float32), valid)
+        # (15 Dec 2026) on the belt every lit round is a cartridge, whatever colour the source gave it: the PKP's are copper-pink
+        # (r - g over 0.28, which the test above turns away as not brass) and came out dark steel; the M240B's and some of the
+        # M249's an unlit grey-white. Warm or bright on the belt part is a case or a bullet; the links stay dark steel
+        belt_k = spread(on("belt").astype(np.float32), valid)
+        warm = smoothstep(0.22, 0.34, r) * smoothstep(0.03, 0.10, r - b) * smoothstep(0.17, 0.26, lum)
+        bright = smoothstep(0.44, 0.56, lum)
+        brass = np.maximum(brass, np.clip(warm + bright, 0.0, 1.0) * belt_k)
+        tip = smoothstep(0.16, 0.26, r - g) * brass                                     # the bullets' gilding metal (tombac), not the case
         if kind.get("wood"): wood = smoothstep(0.24, 0.42, r) * smoothstep(0.12, 0.26, r - b) * smoothstep(0.05, 0.16, r - g) * (1.0 - brass)
         olive = smoothstep(0.16, 0.30, g) * smoothstep(0.03, 0.12, g - b) * smoothstep(0.00, 0.08, g - r * 0.92) * (1.0 - brass) * (1.0 - wood)
         tan = smoothstep(0.34, 0.50, r) * smoothstep(0.28, 0.44, g) * smoothstep(0.16, 0.30, b) * smoothstep(0.12, 0.22, r - b) * (1.0 - brass) * (1.0 - wood) * (1.0 - olive)
@@ -180,6 +188,25 @@ def bake(key, idx):
         rubber = zero if kind.get("wood") else spread((body & (Z < zmin + 0.012)).astype(np.float32), valid)
         rail_y = float(meta.get("railTopY", 9)); alu = spread((on("cover") & (Y > rail_y - 0.004) & (np.abs(X) < 0.013)).astype(np.float32), valid) * (1.0 - paint) if not kind.get("wood") else zero
         poly = np.clip(poly - rubber, 0, 1)
+        if kind.get("ral8000"):
+            # (15 Dec 2026, owner: "it has lost its desert paint - not mottled yellow"; the reference photograph's furniture is
+            #  one even tan, 140/115/78) The Meshy source is a patchwork of tan and dark grey, and the colour test above followed
+            #  the patches: 51 % of the sheet came out as dark steel in blotches over the receiver, the cover and the stock.
+            #  Here the colours go by their place, as on the gun: black steel for the barrel ahead of the handguard, the muzzle
+            #  and the front sight, the bipod, the rear sight, the carrying handle and the butt pad; the rest of the body, the
+            #  cover and the pouch one tan; only what is near-black in the source (screws, holes, slots) stays dark
+            sI = np.array(meta.get("sightIron", [0, 0.13, -0.09])); railY = float(meta.get("railTopY", 0.0985)); zmn = float(meta.get("zMin", zmin))
+            black = (Z > 0.425) | (on("body") & (Y < -0.035) & (Z > 0.20)) | ((np.abs(X - sI[0]) < 0.03) & (np.abs(Y - sI[1]) < 0.035) & (np.abs(Z - sI[2]) < 0.03))
+            black |= on("body") & (Y > railY + 0.012) & (Z > 0.17) & (Z < 0.33)
+            pad = (on("body") | on("cover")) & (Z < zmn + 0.035)
+            dark_src = lum < 0.085
+            # (the source's black blotches are big; its screws, holes and slots small: only what an opening of 7 texels takes
+            #  away - under ~2 mm on the gun - stays dark, the blotches go to tan)
+            from scipy.ndimage import binary_opening
+            dark_src = dark_src & ~binary_opening(dark_src, structure=np.ones((7, 7), bool))
+            tanzone = (on("body") | on("cover") | on("mag")) & ~black & ~pad & ~dark_src
+            paint = spread((tanzone & valid).astype(np.float32), valid) * (1.0 - brass)
+            rubber = spread((pad & valid).astype(np.float32), valid); poly = zero; alu = zero
     else:
         furn, blank = akw.zone_masks(key, w, NATO_ZONES if nato else None)
         if furn is None: furn = zero; blank = zero
@@ -257,6 +284,21 @@ def bake(key, idx):
     wood_rgb = np.clip(base * np.array((0.86, 0.80, 0.74), dtype=np.float32), 0, 1)          # chestnut, not orange
     bsel = (brass > 0.9) & valid; bk = min(1.0, 0.40 / max(float(np.median(lum[bsel])) if bsel.sum() > 200 else 0.40, 0.05))
     brass_rgb = np.clip((base * 0.86 + lum[:, :, None] * 0.10) * bk * np.array((0.98, 0.95, 0.90), dtype=np.float32), 0, 0.62)   # field brass: dulled, never a white glint
+    if mg:
+        # (15 Dec 2026) the machine guns' rounds in true cartridge brass, not the source's hue (copper-pink, grey or near-black):
+        # the shade from the source's own light and shadow, between a dark warm brass #8B732A and a lit one #B5A642, and the
+        # bullets in a dull gilding-metal (tombac) red-brown
+        if bsel.sum() > 200: l0, l1 = float(np.percentile(lum[bsel], 10)), float(np.percentile(lum[bsel], 90))
+        else: l0, l1 = 0.2, 0.6
+        tb = np.clip((lum - l0) / max(l1 - l0, 0.05), 0.0, 1.0)[:, :, None]
+        # (15 Dec 2026, owner: "not yellow brass nor gold - the dark, oily, brown copper of real rounds") #4A3418 -> #7A5A30
+        dark = np.array((0.290, 0.204, 0.094), dtype=np.float32); lit = np.array((0.478, 0.353, 0.188), dtype=np.float32)
+        case_rgb = dark + (lit - dark) * tb
+        tomb = np.array((0.44, 0.25, 0.15), dtype=np.float32) * (0.85 + 0.25 * tb)
+        # (the bullet: redder than this belt's own rounds, not than brass in general - the PKP's cases are pink all over)
+        rg = r - g; m_rg = float(np.median(rg[bsel])) if bsel.sum() > 200 else 0.08
+        tip = smoothstep(max(0.16, m_rg + 0.06), max(0.26, m_rg + 0.14), rg) * brass
+        brass_rgb = case_rgb * (1.0 - tip[:, :, None]) + tomb * tip[:, :, None]
     paint_rgb = base * np.array((0.96, 0.95, 0.93), dtype=np.float32)
     paint_rgb = paint_rgb * np.minimum(1.0, 0.60 / np.maximum(lum, 0.05))[:, :, None]                # (sand cloth and paint in the sun: never a white)
     if nato and kind.get("tan"):
@@ -265,6 +307,14 @@ def bake(key, idx):
         pl = (0.299 * paint_rgb[:, :, 0] + 0.587 * paint_rgb[:, :, 1] + 0.114 * paint_rgb[:, :, 2])[:, :, None]
         paint_rgb = (paint_rgb * 0.75 + pl * 0.25) * np.array((0.86, 0.85, 0.82), dtype=np.float32)
         paint_rgb = np.maximum(paint_rgb, 0.075)
+    if kind.get("ral8000"):
+        # (15 Dec 2026, owner's reference photograph) one even tan, 140/115/78, the pouch's cloth a step darker (111/90/59):
+        # the source's own light and shade kept at a quarter of its swing, so the patchwork does not come back as blotches
+        psel = (paint > 0.9) & valid; pm = float(np.median(lum[psel])) if psel.sum() > 400 else 0.4
+        k = np.clip(1.0 + 0.25 * (lum / max(pm, 0.05) - 1.0), 0.80, 1.15)[:, :, None]
+        tan_t = np.array((140, 115, 78), dtype=np.float32) / 255.0; pouch_t = np.array((111, 90, 59), dtype=np.float32) / 255.0
+        pouch = spread(on("mag").astype(np.float32), valid)[:, :, None]
+        paint_rgb = (tan_t * (1.0 - pouch) + pouch_t * pouch) * k
     rubber_rgb = np.clip(0.055 + lum * 0.10, 0.05, 0.11)[:, :, None] * np.ones(3, dtype=np.float32)
     out = (steel_rgb * steel[:, :, None] + alu_rgb * alu[:, :, None] + poly_rgb * poly[:, :, None] + wood_rgb * wood[:, :, None]
            + brass_rgb * brass[:, :, None] + paint_rgb * paint[:, :, None] + rubber_rgb * rubber[:, :, None])
@@ -290,10 +340,10 @@ def bake(key, idx):
     # ---------------- metal and smoothness (what the light sees)
     hand = (fbm_slow - 0.5) * 0.10                                                           # +-0.05: oil and hands
     m_out = (steel * np.clip(0.465 + (fbm_macro - 0.5) * 0.06 + (np.clip(orig_metal, 0, 1) - 0.5) * 0.03, 0.44, 0.58)
-             + alu * (np.clip(0.44 + (fbm_macro - 0.5) * 0.08, 0.38, 0.50) if nato else np.clip(0.42 + (fbm_macro - 0.5) * 0.08, 0.36, 0.48)) + brass * np.clip(0.67 + (fbm_micro - 0.5) * 0.08, 0.62, 0.72)
+             + alu * (np.clip(0.44 + (fbm_macro - 0.5) * 0.08, 0.38, 0.50) if nato else np.clip(0.42 + (fbm_macro - 0.5) * 0.08, 0.36, 0.48)) + brass * np.clip(0.685 + (fbm_micro - 0.5) * 0.06, 0.65, 0.72)
              + poly * 0.02 + paint * 0.03)
     s_out = (steel * np.clip(0.255 + hand * 0.6 - (fbm_micro - 0.5) * 0.03, 0.24, 0.36) + alu * np.clip(0.27 + hand * 0.8, 0.22, 0.33 if nato else 0.32)
-             + brass * np.clip(0.41 + hand * 0.8, 0.36, 0.46) + poly * np.clip(0.19 + hand * 0.8, 0.14, 0.24) + paint * np.clip(0.19 + hand * 0.8, 0.14, 0.24)
+             + brass * np.clip(0.43 + hand * 0.6, 0.40, 0.46) + poly * np.clip(0.19 + hand * 0.8, 0.14, 0.24) + paint * np.clip(0.19 + hand * 0.8, 0.14, 0.24)
              + wood * np.clip(0.28 + hand, 0.22, 0.34) + rubber * np.clip(0.115 + hand * 0.5, 0.08, 0.15))
     # (13 Dec 2026, defect 244: the brief's worn edge, metal 0.65 / smooth 0.42, is the brightest thing URP can show at a grazing
     #  angle - a run of white sparks along every rail tooth. The edge keeps its paler colour; its finish is held to the top of the
@@ -343,6 +393,11 @@ def bake(key, idx):
 
     def rng2(a, m): return "%.2f-%.2f" % (float(np.percentile(a[m], 2)), float(np.percentile(a[m], 98))) if m.any() else "-"
     olum = out.mean(axis=2); rep = []
+    if paint.max() > 0:
+        psel = (paint > 0.97) & valid & (edge_k < 0.05) & (soot < 0.05) & (dust_k < 0.01)
+        if psel.sum() > 400: rep.append("paint colour median rgb " + " ".join(f"{int(v * 255)}" for v in np.median(out[psel], axis=0)))
+    bs2 = (brass > 0.97) & valid
+    if bs2.sum() > 400: rep.append(f"brass on the belt and box {100.0 * bs2.sum() / max(valid.sum(), 1):.1f}% of the sheet, median rgb " + " ".join(f"{int(v * 255)}" for v in np.median(out[bs2], axis=0)))
     for nm, mk in (("steel", steel), ("aluminium", alu), ("polymer", poly), ("paint", paint), ("wood", wood), ("brass", brass), ("rubber", rubber)):
         sel = (mk > 0.97) & valid & (edge_k < 0.05) & (soot < 0.05) & (dust_k < 0.01)
         if sel.sum() < 400: continue

@@ -29,6 +29,29 @@ public static class AudioAudit
             W("support_" + m.Substring(3).ToLower(), (float[])sa.GetMethod(m, bf).Invoke(null, new object[] { secs, seed }), 44100);
     }
 
+    // (15 Dec 2026) the rifles' synthesized reports, one per round, and the two new sounds - for measure_sfx.py:
+    // -executeMethod AudioAudit.DumpRifles (env AUDIO_AUDIT_DIR + "/rifles")
+    public static void DumpRifles()
+    {
+        string dir = Path.Combine(System.Environment.GetEnvironmentVariable("AUDIO_AUDIT_DIR") ?? "D:/Alkarama/audio_audit", "rifles");
+        Directory.CreateDirectory(dir);
+        var ca = typeof(CombatAudio); var bf = BindingFlags.NonPublic | BindingFlags.Static;
+        ca.GetField("sr", bf).SetValue(null, 44100);
+        void W(string name, float[] d) { WriteWav(Path.Combine(dir, name + ".wav"), d, 44100); Debug.Log($"[audio audit] {name}: {d.Length / 44100f:F2} s"); }
+        float[] G(string m, params object[] a) => (float[])ca.GetMethod(m, bf).Invoke(null, a);
+        for (int v = 0; v < 2; v++)
+        {
+            W($"r762x39_{v}", G("GenAk", 101 + v * 7, false, 0));
+            W($"r545x39_{v}", G("GenAk", 1101 + v * 7, false, 1));
+            W($"r556x45_{v}", G("GenAk", 1301 + v * 7, false, 3));
+            W($"r762x51_{v}", G("GenAk", 1201 + v * 7, false, 2));
+            W($"r300blk_subsonic_suppressed_{v}", G("GenBlkQ", 1401 + v * 7));
+            W($"boltcatch_{v}", G("GenBoltCatch", 1501 + v * 5));
+            W($"mg_coveropen_{v}", G("GenCoverOpen", 1601 + v * 5));
+            W($"mg_coverslam_{v}", G("GenCoverSlam", 1701 + v * 5));
+            W($"mg_beltlay_{v}", G("GenBeltLay", 1801 + v * 5));
+        }
+    }
     public static void WriteWav(string path, float[] d, int rate)
     {
         using var w = new BinaryWriter(File.Create(path));

@@ -38,7 +38,7 @@ public static class CombatAudio
         AkP, SnP, DryFire, MagOut, MagIn, BoltBack, BoltFwd, StepConcrete, StepAsphalt, StepSand, StepWater, Gear,
         ImpConcrete, ImpMetal, ImpSand, ImpWater, ImpFlesh, ImpWood, AkE, AkFar, Whiz, Rico, Shell, Swish, KnifeHard,
         Jump, Land, BodyFall, NadeBounce, Explosion, Ring, Wind, Surf, FarBurst, FarBoom,
-        PkmP, SawP, PkmE, SawE, HmgE, HmgFar, Ak74P, FalP, G36P, Count
+        PkmP, SawP, PkmE, SawE, HmgE, HmgFar, Ak74P, FalP, G36P, BlkQ, BoltCatch, CoverOpen, CoverSlam, BeltLay, Count
     }
 
     sealed class Job { public Id id; public int v, rate; public System.Func<float[]> gen; public float[] data; }
@@ -146,6 +146,13 @@ public static class CombatAudio
             }
             // the rifle with its suppressor: the same way as the SVD's - the duller take of a rifle shot heard from the
             // side, much quieter and a little higher (the gas let out slowly; the bullet's crack is left)
+            // (15 Dec 2026: the HK437's .300 Blackout behind its can is the subsonic load it is built for - no crack at
+            //  all, a dull thump, and its own bolt carrier the loudest thing heard)
+            if (weapon == RifleQuiet && GunFactory.Rifle == GunFactory.RifleHk437)
+            {
+                PlayLocal(Pick(Id.BlkQ), WeaponLevel * 0.18f, Random.Range(0.975f, 1.025f), 0, 0);      // (-18.4 LUFS in the clip: at 0.18 it sits ~6 LU under the recorded AK-47 and ~11 under the open 5.56)
+                return;
+            }
             if (weapon == RifleQuiet)
             {
                 PlayLocal(Pick(Id.AkE) ?? Pick(Id.AkP), WeaponLevel * 0.40f, Random.Range(0.965f, 1.035f) * 1.15f, 0, 0);
@@ -153,7 +160,7 @@ public static class CombatAudio
             }
             // the AK-74 has a voice of its own (5.45x39: sharper and thinner than the AK-47's 7.62x39); a recording
             // dropped in as Resources/Audio/SFX/Ak74P(_2..) takes its place, and nothing else is borrowed for it
-            Id pid = weapon == Heavy ? Id.SnP : weapon == Pkm ? Id.PkmP : weapon == Saw ? Id.SawP : weapon == Hmg ? Id.HmgE : GunFactory.Rifle545 ? Id.Ak74P : Id.AkP;      // (the AK-74 and the AK-12: the 5.45's sharper crack; the AK-103 fires the AK-47's round)
+            Id pid = weapon == Heavy ? Id.SnP : weapon == Pkm ? Id.PkmP : weapon == Saw ? Id.SawP : weapon == Hmg ? Id.HmgE : RifleShot();      // (each rifle its own round: RifleShot)
             float lv = weapon == Heavy ? 1.15f : weapon == Pkm ? 1.1f : weapon == Saw ? 0.95f : pid == Id.FalP ? 1.1f : 1f;
             PlayLocal(Pick(pid) ?? Pick(Id.AkP), WeaponLevel * lv, Random.Range(0.965f, 1.035f), 0, 0);
             return;
@@ -233,6 +240,10 @@ public static class CombatAudio
             case "magin": PlayLocal(Pick(Id.MagIn), FoleyLevel * 1.3f, p, 0, 50); break;
             case "boltback": PlayLocal(Pick(Id.BoltBack), FoleyLevel * 1.15f, p, 0, 50); break;
             case "boltfwd": PlayLocal(Pick(Id.BoltFwd), FoleyLevel * 1.4f, p, 0, 50); break;
+            case "boltcatch": PlayLocal(Pick(Id.BoltCatch), FoleyLevel * 1.4f, p, 0, 50); break;      // (the AR's catch slapped, the carrier home)
+            case "coveropen": PlayLocal(Pick(Id.CoverOpen), FoleyLevel * 1.2f, p, 0, 50); break;      // (the machine guns: the latch pops, the cover swings up)
+            case "coverslam": PlayLocal(Pick(Id.CoverSlam), FoleyLevel * 1.5f, p, 0, 50); break;      // (the cover slapped down on the belt, the latch catching)
+            case "beltlay": PlayLocal(Pick(Id.BeltLay), FoleyLevel * 1.1f, p, 0, 50); break;          // (the links drawn across the tray)
             case "swish": PlayLocal(Pick(Id.Swish), FoleyLevel * 1.1f, Random.Range(0.9f, 1.15f), 0, 50); break;
         }
     }
@@ -484,6 +495,11 @@ public static class CombatAudio
         Def(list, Id.Ak74P, 5, 44100, v => GenAk(1101 + v * 7, false, 1));
         Def(list, Id.G36P, 5, 44100, v => GenAk(1301 + v * 7, false, 3));
         Def(list, Id.FalP, 5, 44100, v => GenAk(1201 + v * 7, false, 2));
+        Def(list, Id.BlkQ, 4, 44100, v => GenBlkQ(1401 + v * 7));
+        Def(list, Id.BoltCatch, 2, 44100, v => GenBoltCatch(1501 + v * 5));
+        Def(list, Id.CoverOpen, 2, 44100, v => GenCoverOpen(1601 + v * 5));
+        Def(list, Id.CoverSlam, 2, 44100, v => GenCoverSlam(1701 + v * 5));
+        Def(list, Id.BeltLay, 2, 44100, v => GenBeltLay(1801 + v * 5));
         Def(list, Id.DryFire, 1, 44100, v => GenDryFire(40));
         Def(list, Id.StepConcrete, 4, 44100, v => GenStep(200 + v, 0));
         Def(list, Id.StepAsphalt, 4, 44100, v => GenStep(220 + v, 1));
@@ -574,6 +590,25 @@ public static class CombatAudio
         float g = peak / m; for (int i = 0; i < d.Length; i++) d[i] *= g;
     }
 
+    // (15 Dec 2026) normalise to the TRUE peak: the waveform between the samples, 4x over (Catmull-Rom at 1/4, 1/2, 3/4) -
+    // a sharp crack's peak falls between two samples and a sample-peak normalise lets it over full scale in the DAC
+    static void NormTp(float[] d, float peak)
+    {
+        float m = 0f; int n = d.Length;
+        for (int i = 0; i < n; i++)
+        {
+            float a = Mathf.Abs(d[i]); if (a > m) m = a;
+            if (i < 1 || i + 2 >= n) continue;
+            float p0 = d[i - 1], p1 = d[i], p2 = d[i + 1], p3 = d[i + 2];
+            for (int k = 1; k < 4; k++)
+            {
+                float t = k * 0.25f, t2 = t * t, t3 = t2 * t;
+                float v = 0.5f * (2f * p1 + (-p0 + p2) * t + (2f * p0 - 5f * p1 + 4f * p2 - p3) * t2 + (-p0 + 3f * p1 - 3f * p2 + p3) * t3);
+                if (Mathf.Abs(v) > m) m = Mathf.Abs(v);
+            }
+        }
+        if (m > 1e-6f) { float g = peak / m; for (int i = 0; i < n; i++) d[i] *= g; }
+    }
     static void FadeOut(float[] d, float seconds)
     {
         int f = Mathf.Min(d.Length, N(seconds));
@@ -700,6 +735,19 @@ public static class CombatAudio
     // less chest, a little more blast thrown sideways by the brake, the same AK action.
     // kind 2, the FAL: the 7.62x51 - a full-power round: a harder crack, a deep heavy body and a longer, louder roll
     // off the walls; its own action (a tilting bolt), heavier and slower than the AK's
+    // (15 Dec 2026) the rifle's round to the ear: 5.45x39 the AK-74 and AK-12; 5.56x45 the M4A1, HK416, G36K and FAMAS (the
+    // G36 voice, built and never played before); 7.62x51 the HK417 and SCAR-H (the FAL voice, likewise); 7.62x39 the AK-47
+    // and AK-103 - and the HK437's supersonic .300 Blackout, the same bullet weight and speed class as the 7.62x39's
+    static Id RifleShot()
+    {
+        switch (GunFactory.Rifle)
+        {
+            case GunFactory.RifleAk74: case GunFactory.RifleAk12: return Id.Ak74P;
+            case GunFactory.RifleM4a1: case GunFactory.RifleHk416: case GunFactory.RifleG36k: case GunFactory.RifleFamas: return Id.G36P;
+            case GunFactory.RifleHk417: case GunFactory.RifleScarH: return Id.FalP;
+            default: return Id.AkP;
+        }
+    }
     static float[] GenAk(int seed, bool enemy, int kind = 0)
     {
         // kind 3, the G36 (5.56x45): the small fast round as on the AK-74 - a sharp high crack, a thin body - and a
@@ -724,7 +772,80 @@ public static class CombatAudio
             t += r.R(0.05f, 0.11f) + k * 0.03f; g *= 0.68f;
         }
         Add(d, Burst(ref r, len - 0.05f, enemy ? 6.5f : 4.6f, 1500f, 160f, 0.025f), 0.03f, 0.15f);
-        Norm(d, 0.95f); FadeOut(d, 0.1f);
+        NormTp(d, 0.70f); FadeOut(d, 0.1f);      // (15 Dec 2026: to the true peak - the sample peak at 0.95 left inter-sample overs to +2.2 dBTP; the 4x estimate falls ~2 dB short on the sharpest cracks, hence 0.70 for -1 dBTP measured; 2 dB nearer the recorded AK, which sat 5-7 LU under these)
+        return d;
+    }
+
+    // the .300 Blackout subsonic through its can (15 Dec 2026): no bullet crack (under 1,050 ft/s), the gas let out
+    // slowly - a short low thump round 140-180 Hz, everything above 1.6 kHz cut - and over it the action: the carrier
+    // slamming back on the buffer at ~14 ms and home at ~52 ms, bright steel clacks louder than the report; a short dry
+    // tail, the brass ringing on the ground at the end
+    static float[] GenBlkQ(int seed)
+    {
+        var r = new Rng(seed);
+        var d = new float[N(0.55f)];
+        Add(d, Burst(ref r, 0.09f, r.R(60f, 75f), 1600f, 60f), 0f, 0.55f);
+        Add(d, Sweep(0.16f, r.R(165f, 185f), r.R(70f, 80f), 30f, 30f), 0f, 0.6f);
+        Add(d, Ping(ref r, 0.05f, r.R(2300f, 2700f), 160f, 3, 0.7f), r.R(0.012f, 0.016f), 0.9f);      // carrier back on the buffer
+        Add(d, Burst(ref r, 0.02f, 220f, 6000f, 900f), r.R(0.013f, 0.015f), 0.35f);
+        Add(d, Ping(ref r, 0.06f, r.R(3000f, 3500f), 140f, 3, 0.8f), r.R(0.048f, 0.056f), 1f);       // bolt home, locked
+        Add(d, Burst(ref r, 0.03f, 160f, 7000f, 1200f), r.R(0.049f, 0.054f), 0.45f);
+        Add(d, Ping(ref r, 0.12f, r.R(4200f, 5200f), 40f, 2, 0.2f), r.R(0.30f, 0.38f), 0.12f);        // the brass on the ground
+        Drive(d, 1.6f); NormTp(d, 0.80f); FadeOut(d, 0.08f);
+        return d;
+    }
+    // the AR's bolt catch (15 Dec 2026): the palm on the paddle, a dull tap, and the carrier slamming home 6-9 ms later -
+    // a bright, short steel snap with the buffer spring's ring under it (no handle drawn back, no "bolt back" before it)
+    static float[] GenBoltCatch(int seed)
+    {
+        var r = new Rng(seed);
+        var d = new float[N(0.32f)];
+        Add(d, Burst(ref r, 0.025f, 180f, 1800f, 120f), 0f, 0.35f);                                   // the palm
+        Add(d, Ping(ref r, 0.05f, r.R(2600f, 3100f), 150f, 3, 0.9f), r.R(0.006f, 0.009f), 1f);        // the carrier home
+        Add(d, Burst(ref r, 0.02f, 200f, 8000f, 1500f), r.R(0.007f, 0.009f), 0.5f);
+        Add(d, Ping(ref r, 0.25f, r.R(1150f, 1350f), 18f, 2, 0f), 0.01f, 0.18f);                     // the buffer spring's ring
+        NormTp(d, 0.85f); FadeOut(d, 0.05f);
+        return d;
+    }
+
+    // (15 Dec 2026) the machine guns' feed cover and belt, which borrowed the bolt's and the magazine's sounds:
+    // the latch pops (a short high click), the cover swings on its hinge (a ring that dies away)
+    static float[] GenCoverOpen(int seed)
+    {
+        var r = new Rng(seed);
+        var d = new float[N(0.36f)];
+        Add(d, Ping(ref r, 0.03f, r.R(3300f, 3900f), 260f, 2, 1f), 0f, 1f);                            // the latch
+        Add(d, Burst(ref r, 0.015f, 260f, 9000f, 1800f), 0f, 0.45f);
+        Add(d, Ping(ref r, 0.3f, r.R(760f, 900f), 14f, 3, 0f), r.R(0.03f, 0.045f), 0.32f);             // the cover's sheet steel on its hinge
+        Add(d, Burst(ref r, 0.05f, 60f, 1400f, 200f), r.R(0.03f, 0.045f), 0.2f);
+        NormTp(d, 0.8f); FadeOut(d, 0.05f);
+        return d;
+    }
+    // SLAM-CLICK: a heavy low thud of the cover on the receiver, its steel ringing, then the latch catching 18-26 ms later
+    static float[] GenCoverSlam(int seed)
+    {
+        var r = new Rng(seed);
+        var d = new float[N(0.45f)];
+        Add(d, Burst(ref r, 0.09f, 42f, 900f, 70f), 0f, 1f);                                          // the slam
+        Add(d, Ping(ref r, 0.25f, r.R(1550f, 1900f), 22f, 3, 0.6f), 0.002f, 0.55f);                   // the cover's ring
+        Add(d, Ping(ref r, 0.03f, r.R(3800f, 4400f), 300f, 2, 1f), r.R(0.018f, 0.026f), 0.7f);         // the latch
+        Add(d, Burst(ref r, 0.012f, 300f, 10000f, 2500f), r.R(0.018f, 0.026f), 0.35f);
+        NormTp(d, 0.85f); FadeOut(d, 0.06f);
+        return d;
+    }
+    // the links laid across the tray: 6-9 small steel ticks 25-45 ms apart over a dry scrape
+    static float[] GenBeltLay(int seed)
+    {
+        var r = new Rng(seed);
+        var d = new float[N(0.5f)];
+        Add(d, Burst(ref r, 0.3f, 9f, 6000f, 1800f, 0.04f), 0.02f, 0.16f);                           // the scrape
+        float t = 0.01f; int n = 6 + (int)(r.U() * 3.99f);
+        for (int i = 0; i < n && t < 0.4f; i++)
+        {
+            Add(d, Ping(ref r, 0.025f, r.R(2500f, 4600f), 280f, 2, 0.8f), t, r.R(0.45f, 1f));
+            t += r.R(0.025f, 0.045f);
+        }
+        NormTp(d, 0.75f); FadeOut(d, 0.05f);
         return d;
     }
 

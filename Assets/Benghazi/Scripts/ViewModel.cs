@@ -370,7 +370,7 @@ public class ViewModel : MonoBehaviour
     readonly System.Collections.Generic.List<(Vector3 a, Vector3 b, Vector3 c, int mesh)>[] heldTris = new System.Collections.Generic.List<(Vector3 a, Vector3 b, Vector3 c, int mesh)>[Slots];
     public static bool ReloadFingers = true;
     const float RocketNeckZ = 0.042f;          // the PG-7's neck between the nozzle block and the warhead: 42 mm through, the one place a hand closes round it
-    readonly Vector3[] heldLo = new Vector3[Slots], heldHi = new Vector3[Slots]; readonly Vector3[,] secC = new Vector3[Slots, 2], secH = new Vector3[Slots, 2];
+    readonly Vector3[] heldLo = new Vector3[Slots], heldHi = new Vector3[Slots]; readonly Vector2[] heldEnds = new Vector2[Slots]; readonly Vector3[,] secC = new Vector3[Slots, 2], secH = new Vector3[Slots, 2];
     public string HeldDebug() { int w = Shown; return heldTris[w] == null ? "nothing measured" : $"{(heldHi[w] - heldLo[w]) * 1000:F0} mm, taken at {secC[w, 0] * 1000:F0}, half {secH[w, 0] * 1000:F0} mm (tactical at {secC[w, 1] * 1000:F0}, half {secH[w, 1] * 1000:F0}), scale {(w == Launcher ? (rocket ? rocket.lossyScale.x : 0) : mag[w] ? mag[w].lossyScale.x : 0):F2}"; }
     void BuildHeldColliders(int i)
     {
@@ -399,6 +399,23 @@ public class ViewModel : MonoBehaviour
         // a rocket: its section round the back of the warhead
         Vector3 lo = Vector3.one * 9f, hi = -lo; foreach (var tr in tris) { lo = Vector3.Min(lo, Vector3.Min(tr.a, Vector3.Min(tr.b, tr.c))); hi = Vector3.Max(hi, Vector3.Max(tr.a, Vector3.Max(tr.b, tr.c))); }
         heldLo[i] = lo; heldHi[i] = hi; float sc = Mathf.Max(1e-4f, src.lossyScale.x), H = hi.y - lo.y;
+        // (15 Dec 2026) its ends where a thumb lies on one: the section 0.3 of the way up, through the middle half of its depth -
+        // the PKP's box is 316 mm over all, its end where the thumb goes 14 mm in from that, and the thumb laid at the outline
+        // stood 22 mm off it
+        {
+            float yt = lo.y + H * 0.3f, zc = (lo.z + hi.z) * 0.5f, zr = (hi.z - lo.z) * 0.25f, xa = float.PositiveInfinity, xb = float.NegativeInfinity;
+            foreach (var tr in tris)
+            {
+                void Edge(Vector3 p, Vector3 q)
+                {
+                    if ((p.y - yt) * (q.y - yt) >= 0) return;
+                    var x = p + (q - p) * ((yt - p.y) / (q.y - p.y)); if (Mathf.Abs(x.z - zc) > zr) return;
+                    xa = Mathf.Min(xa, x.x); xb = Mathf.Max(xb, x.x);
+                }
+                Edge(tr.a, tr.b); Edge(tr.b, tr.c); Edge(tr.c, tr.a);
+            }
+            heldEnds[i] = xa <= xb ? new Vector2(xa, xb) : new Vector2(lo.x, hi.x);
+        }
         for (int t = 0; t < 2; t++)
         {
             float y = Mathf.Min(lo.y + H * 0.6f, Mathf.Max(lo.y + H * (t == 0 ? 0.35f : 0.22f), lo.y + 0.045f / sc)), band = Mathf.Max(H * 0.1f, 0.008f / sc);
@@ -502,16 +519,17 @@ public class ViewModel : MonoBehaviour
     {
         return SunkInTris(gunTris[w], q, out surface);
     }
-    sealed class TriBounds { public Vector3[] c; public float[] r; public int n; }
+    sealed class TriBounds { public Vector3[] c; public float[] r; public int n; public Vector3 lo, hi; }
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<System.Collections.Generic.List<(Vector3 a, Vector3 b, Vector3 c, int mesh)>, TriBounds> triBounds = new System.Runtime.CompilerServices.ConditionalWeakTable<System.Collections.Generic.List<(Vector3 a, Vector3 b, Vector3 c, int mesh)>, TriBounds>();
     static TriBounds TriBoundsOf(System.Collections.Generic.List<(Vector3 a, Vector3 b, Vector3 c, int mesh)> tris)
     {
         if (triBounds.TryGetValue(tris, out var bd) && bd.n == tris.Count) return bd;
         if (bd != null) triBounds.Remove(tris);
-        bd = new TriBounds { c = new Vector3[tris.Count], r = new float[tris.Count], n = tris.Count };
+        bd = new TriBounds { c = new Vector3[tris.Count], r = new float[tris.Count], n = tris.Count, lo = Vector3.one * 1e9f, hi = Vector3.one * -1e9f };
         for (int i = 0; i < tris.Count; i++)
         {
             var t = tris[i]; var m = (t.a + t.b + t.c) / 3f; bd.c[i] = m;
+            bd.lo = Vector3.Min(bd.lo, Vector3.Min(t.a, Vector3.Min(t.b, t.c))); bd.hi = Vector3.Max(bd.hi, Vector3.Max(t.a, Vector3.Max(t.b, t.c)));
             bd.r[i] = Mathf.Sqrt(Mathf.Max((t.a - m).sqrMagnitude, Mathf.Max((t.b - m).sqrMagnitude, (t.c - m).sqrMagnitude))) + 1e-5f;
         }
         triBounds.Add(tris, bd); return bd;
@@ -530,6 +548,9 @@ public class ViewModel : MonoBehaviour
             var tr = tris[i]; var c = ClosestOnTri(q, tr.a, tr.b, tr.c); float d = (c - q).sqrMagnitude; if (d < best) { best = d; bestR = Mathf.Sqrt(d); surface = c; }
         }
         best = Mathf.Sqrt(best); if (best > 0.04f) return 0f;
+        // (15 Dec 2026: a point beyond the box round every triangle is outside the thing, whatever the rays say - an open mesh
+        //  (the M249's belt pouch, open at its mouth) gave an odd count from under its floor: a fingertip 5 mm below it "inside")
+        if (q.x < bd.lo.x || q.y < bd.lo.y || q.z < bd.lo.z || q.x > bd.hi.x || q.y > bd.hi.y || q.z > bd.hi.z) return 0f;
         var votes = new System.Collections.Generic.Dictionary<int, int>(); var cross = new System.Collections.Generic.Dictionary<int, int>();
         foreach (var dir in parityDirs)
         {
@@ -629,18 +650,22 @@ public class ViewModel : MonoBehaviour
                 {
                     for (int j = 0; j < 3; j++) if (f[j]) l0[j] = f[j].localRotation;
                     cutIn = held; cutAt = heldCol[settleW].position;
-                    for (int j = 0; j < 3; j++) { if (!f[j]) continue; for (int k = 0; k < 14 && SegCuts(f, j, r); k++) f[j].rotation = Quaternion.AngleAxis(-step * sgn, ax) * f[j].rotation; }
+                    for (int j = 0; j < 3; j++) { workOpen[i, j] = 0; workClose[i, j] = 0; if (!f[j]) continue; for (int k = 0; k < 14 && SegCuts(f, j, r); k++) { f[j].rotation = Quaternion.AngleAxis(-step * sgn, ax) * f[j].rotation; workOpen[i, j]++; } }
                     for (int pass = 0; pass < 2; pass++)
                         for (int j = 0; j < 3; j++)
                         {
                             if (!f[j]) continue;
                             var st = f[j].rotation; bool met = false;
+                            int kc = 0;
                             for (int k = 0; k < 9; k++)
                             {
-                                f[j].rotation = Quaternion.AngleAxis(step * sgn, ax) * f[j].rotation;
-                                if (FingerCuts(f, j, R) || BoneThrough(f, j)) { f[j].rotation = Quaternion.AngleAxis(-step * sgn, ax) * f[j].rotation; met = true; break; }
+                                f[j].rotation = Quaternion.AngleAxis(step * sgn, ax) * f[j].rotation; kc++;
+                                if (FingerCuts(f, j, R) || BoneThrough(f, j)) { f[j].rotation = Quaternion.AngleAxis(-step * sgn, ax) * f[j].rotation; kc--; met = true; break; }
                             }
-                            if (!met) f[j].rotation = st;          // nothing there to close on: as it was
+                            // nothing there to close on: as it was - but a finger is never left out straight in a hold: on the second
+                            // pass its middle and last joints keep 16 deg of the closing, a finger's own curl in a fist (15 Dec 2026)
+                            if (!met) { f[j].rotation = pass == 1 && j >= 1 && i < 4 && HG(341, 1f) > 0.5f ? Quaternion.AngleAxis(step * sgn * 4, ax) * st : st; kc = -1; }
+                            workClose[i, j] = pass == 0 ? kc : workClose[i, j] * 100 + kc;
                         }
                     cutIn = null;
                     for (int j = 0; j < 3; j++) if (f[j]) { var la = f[j].localRotation; f[j].localRotation = Quaternion.Slerp(l0[j], la, wHeld); }
@@ -733,6 +758,7 @@ public class ViewModel : MonoBehaviour
             openTries[settleW, support ? 1 : 0] += learning ? 1 : 3;      // (ten clean frames in a row, or thirty in all, and it is settled)
     }
     readonly float[,,,] openAdd = new float[Slots, 2, 5, 3]; readonly int[,] openTries = new int[Slots, 2];
+    readonly int[,] workOpen = new int[5, 3], workClose = new int[5, 3];      // (the test's: what the last reload settle did to each finger on what it holds)
     readonly int[,,] setOpenN = new int[2, 5, 3], setHighN = new int[2, 5, 3]; readonly int[,,,] setCloseN = new int[2, 2, 5, 3]; readonly int[] setKey = { -1, -1 };
     public static int FingersOpened;
 
@@ -769,6 +795,24 @@ public class ViewModel : MonoBehaviour
 
     // ---------- the PKM: which sight is on it, its top cover, its belt and its bipod ----------
     Transform cover, coverGrip, belt, bipod, legL, legR; int pkmOptic, pkmEv; float bipodT; Renderer[] pkmStock;
+    // (15 Dec 2026, owner: "the belt is only a picture - it must move when firing") each round draws the belt one link into the
+    // gun from its feed side (the PKM's and PKP's from the right, the others' from the left) in 55 ms, then it is back where it
+    // was a link further on - the links alike, the jump back does not show; the hanging run swings a little after each pull.
+    // The links' pitch: 7.62x54R 13.5 mm, 5.56 (M27) 9.8, 7.62x51 (M13 / DM6) 12.7
+    float beltShotT = -9f; int beltShots, beltCounted; public static int BeltSteps; public static float BeltMaxShift;
+    static readonly float[] BeltPitch = { 0.0135f, 0.0098f, 0.0127f, 0.0127f, 0.0135f };
+    void BeltFeed()
+    {
+        if (!belt) return;
+        float t = Time.time - beltShotT;
+        if (Shown != PKM || !belt.gameObject.activeInHierarchy || t > 0.6f || Playing(reloadAnim)) { belt.localPosition = Vector3.zero; belt.localRotation = Quaternion.identity; return; }
+        var gm = GunFactory.GpmgInfo(mgKind); float pitch = BeltPitch[Mathf.Clamp(mgKind, 0, BeltPitch.Length - 1)];
+        float step = t < 0.055f ? Sm(t, 0f, 0.055f) : 0f;                        // the pull; at 0.055 s the next link is where this one was
+        float sway = Mathf.Sin(t * 38f) * Mathf.Exp(-t * 9f);                       // the hanging run swinging after the pull
+        belt.localPosition = new Vector3(-gm.feedSide * pitch * step, -0.0012f * Mathf.Abs(sway), 0f);
+        belt.localRotation = Quaternion.Euler(0f, 0f, gm.feedSide * 1.1f * sway);
+        if (step > 0f) { if (beltCounted != beltShots) { beltCounted = beltShots; BeltSteps++; } BeltMaxShift = Mathf.Max(BeltMaxShift, Mathf.Abs(belt.localPosition.x)); }
+    }
     public int PkmOptic => pkmOptic;
     public void SetPkmOptic(int k)
     {
@@ -785,7 +829,10 @@ public class ViewModel : MonoBehaviour
     //  - M240B / FN MAG (m240_cock_first, per TM 9-1005-313-10):
     //      COCK RIGHT CHARGING HANDLE FIRST to lock bolt to rear -> lift cover -> swap box -> lay belt from LEFT -> slap cover (ready!)
     const float PkA = 0.13f, PkB = 0.62f, PkC = 0.74f, PkU = RSeated + 0.02f;
-    bool IsM240CockFirst => GunFactory.GpmgInfo(mgKind).reloadStyle == "m240_cock_first";
+    // (15 Dec 2026: the NATO open-bolt guns' drill - the M249's, the MG5's and the M240B's: the handle drawn back and the bolt
+    //  locked to the rear FIRST, then the cover; the PKM and PKP keep theirs - cover, belt, cover shut, then the handle)
+    bool IsM240CockFirst { get { var st = GunFactory.GpmgInfo(mgKind).reloadStyle; return st == "m240_cock_first" || !OldMgDrill && (st == "m249_left" || st == "mg5_left"); } }
+    static readonly bool OldMgDrill = System.Environment.CommandLine.Contains("-mgolddrill");      // (the test's before: the M249 and MG5 on the cover-first drill)
     float PkmWarp(float T)
     {
         if (IsM240CockFirst)
@@ -858,7 +905,7 @@ public class ViewModel : MonoBehaviour
         // the launcher is recoilless: what the firer feels is the blast, a shove and a jump of the muzzle
         if (w == Launcher) { recPV += new Vector3(0, 0.3f, -1.1f); recRV += new Vector3(-150f, Random.Range(-30f, 30f), Random.Range(-40f, 40f)); }
         // the machine gun weighs three rifles: each round moves it less, but it never stops hammering
-        else if (w == PKM) { recPV += new Vector3(Random.Range(-0.06f, 0.06f), 0.07f, -0.95f) * s; recRV += new Vector3(-62f, Random.Range(-26f, 26f), Random.Range(-34f, 34f)) * rs; }
+        else if (w == PKM) { recPV += new Vector3(Random.Range(-0.06f, 0.06f), 0.07f, -0.95f) * s; recRV += new Vector3(-62f, Random.Range(-26f, 26f), Random.Range(-34f, 34f)) * rs; beltShotT = Time.time; beltShots++; }
         else if (w == AK) { recPV += new Vector3(Random.Range(-0.08f, 0.08f), 0.12f, -1.25f) * s; recRV += new Vector3(-95f, Random.Range(-35f, 35f), Random.Range(-45f, 45f)) * rs; }
         else { recPV += new Vector3(0, 0.35f, -3.2f) * s; recRV += new Vector3(-320f, Random.Range(-40f, 40f), Random.Range(-60f, 90f)) * rs; }
         if (flash[w] && !(w == Sniper && HeroRoster.SvdSuppressed) && !(w == PKM && GunFactory.MgQuiet))          // the suppressor swallows the flame
@@ -1062,6 +1109,18 @@ public class ViewModel : MonoBehaviour
             gap *= sc;
             if (gap > 0.022f) { r.loose++; sb.Append($"{nm[i]} tip {gap * 1000:F0} mm off; "); }
             if (i < 4 && gap > 0.012f && f[1] && f[2] && Vector3.Angle(f[1].position - f[0].position, tip - f[2].position) < 20f) { r.stiff++; sb.Append($"{nm[i]} straight; "); }
+        }
+        if (r.loose > 0 || r.stiff > 0 || r.inside > 0)
+        {
+            Vector3 L(Vector3 p) => held.InverseTransformPoint(p) * 1000f;
+            sb.Append($"[hold {lhA}>{lhB} k {lhK:F2}, knuckle {knuckleMiss[h] * 1000:F0} mm off its place, wrist {wristMiss[h] * 1000:F0} mm; held lo {heldLo[w] * 1000:F0} hi {heldHi[w] * 1000:F0}; mid knuckle {L(midH[h].position):F0} asked {(wrapAt[h] != Vector3.zero ? L(wrapAt[h]) : Vector3.zero):F0}; wrist {L(arm[h][2].position):F0}; tips");
+            for (int i = 0; i < 5; i++) if (fing[h][i][0]) sb.Append($" {nm[i][0]}{L(Tip(fing[h][i])):F0}");
+            var ct = cam.transform; Vector3 C(Vector3 p) => ct.InverseTransformPoint(p) * 100f;
+            float reach = Vector3.Distance(arm[h][0].position, arm[h][1].position) + Vector3.Distance(arm[h][1].position, arm[h][2].position) + Vector3.Distance(arm[h][2].position, midH[h].position);
+            sb.Append("; settle on it (opened/closed a joint, -1 met nothing):"); for (int i = 0; i < 5; i++) sb.Append($" {nm[i][0]} {workOpen[i, 0]}/{workOpen[i, 1]}/{workOpen[i, 2]} {workClose[i, 0]}/{workClose[i, 1]}/{workClose[i, 2]}");
+            sb.Append($"; cm from the eye: shoulder {C(arm[h][0].position):F0} elbow {C(arm[h][1].position):F0} knuckle {C(midH[h].position):F0} asked {(wrapAt[h] != Vector3.zero ? C(wrapAt[h]) : Vector3.zero):F0} held {C(held.position):F0}; reach {reach * 100:F0} cm, to the asked {(wrapAt[h] != Vector3.zero ? Vector3.Distance(arm[h][0].position, wrapAt[h]) * 100 : 0):F0}; joint bends");
+            for (int i = 0; i < 4; i++) { var f = fing[h][i]; if (!f[0] || !f[1] || !f[2]) continue; var tp = Tip(f); sb.Append($" {nm[i][0]} {Vector3.Angle(f[0].position - arm[h][2].position, f[1].position - f[0].position):F0}/{Vector3.Angle(f[1].position - f[0].position, f[2].position - f[1].position):F0}/{Vector3.Angle(f[2].position - f[1].position, tp - f[2].position):F0}"); }
+            sb.Append("] ");
         }
         r.detail = sb.ToString(); return r;
     }
@@ -1312,7 +1371,7 @@ public class ViewModel : MonoBehaviour
             else { if (!dropped) { dropped = true; DropMag(w); } mag[w].gameObject.SetActive(false); }
         }
         else if (u < RBehind) { oldOff = Vector3.zero; oldAng = 0; }
-        else if (u < RStrip) { float t = Sm(u, RBehind, RStrip); oldOff = (tac ? new Vector3(0, -0.03f, 0.01f) : new Vector3(0, -0.05f, 0.04f)) * t; oldAng = (tac ? 24f : 40f) * t; }
+        else if (u < RStrip) { float t = Sm(u, RBehind, RStrip); oldOff = (tac ? (straight ? new Vector3(0, -0.045f, 0) : new Vector3(0, -0.03f, 0.01f)) : new Vector3(0, -0.05f, 0.04f)) * t; oldAng = (tac ? (straight ? 0f : 24f) : 40f) * t; }      // (15 Dec 2026: a straight magazine comes straight down out of the well, never rocked)
         else if (!tac)
         {
             if (!dropped) { dropped = true; DropMag(w); }
@@ -1320,7 +1379,7 @@ public class ViewModel : MonoBehaviour
         }
         // tactical: the two magazines side by side in the one hand while the full one is rocked in, then the
         // fingers slide the part-used one away and it goes back into the pouch
-        else if (u < RLug) { float t = Sm(u, RStrip, RLug); oldOff = Vector3.Lerp(new Vector3(0, -0.03f, 0.01f), spOff + rel, t); oldAng = Mathf.Lerp(24f, spAng, t); }
+        else if (u < RLug) { float t = Sm(u, RStrip, RLug); oldOff = Vector3.Lerp(straight ? new Vector3(0, -0.045f, 0) : new Vector3(0, -0.03f, 0.01f), spOff + rel, t); oldAng = Mathf.Lerp(straight ? 0f : 24f, spAng, t); }
         else if (u < RSeated) { oldOff = spOff + rel; oldAng = spAng; }
         else if (u < 0.72f) { float t = Sm(u, RSeated, 0.72f); oldOff = Arc(rel, round, pouchOff, t); oldAng = -22f * t; }
         else mag[w].gameObject.SetActive(false);
@@ -1712,7 +1771,7 @@ public class ViewModel : MonoBehaviour
             for (int k = 0; k < palmTries.GetLength(0); k++) { palmTries[k, 0] = palmTries[k, 1] = 0; palmTriesAds[k, 0] = palmTriesAds[k, 1] = 0; palmSeat[k, 0] = palmSeat[k, 1] = palmSeatAds[k, 0] = palmSeatAds[k, 1] = Vector3.zero; }
             float topMax = HG(332, CodTopMax), lo = HG(333, CodCoverYMin), hi = HG(334, CodCoverYMax);
             bool TopOk(float vy) => Look(w, At(vy), rot, ce, tv, th, side).top <= topMax;
-            bool Ok(float vy) { var f = Look(w, At(vy), rot, ce, tv, th, side); return f.top <= topMax && lookMagTop <= 0f; }
+            bool Ok(float vy) { var f = Look(w, At(vy), rot, ce, tv, th, side); return f.top <= topMax && (HG(339, 1f) > 0.5f ? lookMagBot <= -0.02f : lookMagTop <= 0f); }      // (owner, 14 Dec 2026: the AK-47's height for all - its magazine's bottom under the edge, as the AK-47's is; -hg 339=0 the whole magazine under it)
             // (the top line is the hard one: where even the lowest cover end leaves the sights over it - a tall front sight near the
             //  eye stands over the horizon - the gun goes further out along the same line of sight, 6 % at a time, until it is not)
             // (owner, 14 Dec 2026: the ready's pitch allowed up to 6 deg. First the muzzle goes down - the least of it that brings the top
@@ -1758,9 +1817,15 @@ public class ViewModel : MonoBehaviour
     public static bool ProbePoint; float pointT;
     readonly float[] codZ = new float[Slots], codZe = new float[Slots], codPx = new float[Slots], codVy = new float[Slots], codPoint = new float[Slots]; readonly bool[] codMet = new bool[Slots];
     public float PointLiftNow => Shown >= 0 && Shown < Slots ? codPoint[Shown] : 0f;
+    // (owner, 14 Dec 2026, later: "every gun - rifles, machine guns - shown at the AK-47's size and height". The top line is
+    //  gone (CodTopMax 9; -hg 332=0.515 brings it back): it put a gun whose sights or optic stand tall - the NATO rifles' irons,
+    //  every optic - lower and further out than the AK-47 (its cover end at 0.07 of the height, not 0.335; 13-15 % of the
+    //  picture, not 18.4). Now every gun's cover end stands where the AK-47's does, lower only where its magazine would hang
+    //  in the picture, and its share of the picture is the AK-47's (ready_tune, the framing check's -fptune: 18.4 %); what
+    //  stands over the receiver - the sights, the optic - stands over it as it does on the gun)
     // the ready's fixed angles and places (owner, 14 Dec 2026: yaw 5-8, pitch 2-6 (was 0-2), roll 0-3; the cover end 0.76-0.94 across and
     // 0.06-0.34 up; the top of the gun under 0.48; the point-shooting top at 0.42-0.47, canted 6-9 deg)
-    public static float CodYaw = 6.5f, CodPitch = 2.0f, CodPitchMax = 2.0f, CodRoll = 1.5f, CodCoverX = 0.85f, CodZ = 0.17f, CodTopMax = 0.515f, CodCoverYMin = 0.065f, CodCoverYMax = 0.335f, CodPointTop = 0.455f, CodPointCant = 7.5f;
+    public static float CodYaw = 6.5f, CodPitch = 2.0f, CodPitchMax = 2.0f, CodRoll = 1.5f, CodCoverX = 0.85f, CodZ = 0.17f, CodTopMax = 9f, CodCoverYMin = 0.065f, CodCoverYMax = 0.335f, CodPointTop = 0.455f, CodPointCant = 7.5f;
     public static bool CodMagHide = true; readonly Transform[] magFor = new Transform[Slots]; readonly int[] magKey = new int[Slots]; readonly string[] codDbg = new string[Slots]; readonly float[] codFy = new float[Slots], codDrop = new float[Slots], codMagTop = new float[Slots], codTurn = new float[Slots];
     // the end of the receiver cover at the ready, in half-screens from the middle (right, up), and the machine guns' offset from it
     public static Vector2 CodCoverAt = new Vector2(0.80f, -0.25f); public static float CodNear = 1f, CodNearMin = 0.45f; public static float CodMgCoverDX = 0f, CodMgCoverDY = 0f, CodMuzzleTop = 0f, CodMuzzleLow = -1.3f, CodCoverDropMax = 0.70f, CodTurnMax = 10f;
@@ -2277,6 +2342,20 @@ public class ViewModel : MonoBehaviour
         Vector3 p = irons ? m.TransformPoint(FrontTip(w)) : m.TransformPoint(sight[w]) + m.forward * 0.4f;
         return vc.WorldToViewportPoint(p);
     }
+    /// <summary>On an optic: the middle of its window at the front glass and at the back of it (optics_meta.json), in the view
+    /// (0..1); x -1 with none on. The optic's zero: both on the screen's middle - the eye on the window's axis.</summary>
+    public (Vector3 front, Vector3 rear) OpticWindowViewport()
+    {
+        var none = (new Vector3(-1, -1, 0), new Vector3(-1, -1, 0));
+        var m = ShownModel; var vc = ViewCamera; if (!m || !vc) return none;
+        foreach (var t in m.GetComponentsInChildren<Transform>(false))
+        {
+            if (!t.name.StartsWith("optic_")) continue;
+            var mt = GunFactory.OpticInfo(t.name);
+            return (vc.WorldToViewportPoint(t.TransformPoint(new Vector3(0, mt.opticCenterY, mt.lensFrontZ))), vc.WorldToViewportPoint(t.TransformPoint(new Vector3(0, mt.opticCenterY, mt.lensRearZ))));
+        }
+        return none;
+    }
     /// <summary>On the irons: the rear sight's point the eye looks through - the line SightLine found off the sights' own shape
     /// (the middle of an aperture, the shoulders of a notch) - in the view (0..1); -1 off them. (Not the "Sight" node: on a
     /// notch that stands at its bottom, 1-21 px under the line.)</summary>
@@ -2660,6 +2739,7 @@ public class ViewModel : MonoBehaviour
     void Update()
     {
         if (!root) return;
+        BeltFeed();
         // events in the animations (sounds, the knife hit, a case thrown out by a hand on the bolt)
         if (Playing(reloadAnim) && reloadAnim.weapon == Launcher)
         {
@@ -2676,18 +2756,24 @@ public class ViewModel : MonoBehaviour
                 {
                     if (pkmEv == 0 && u > 0.09f) { pkmEv = 1; onSound?.Invoke("boltback"); }       // M240B: cock bolt back FIRST
                     if (pkmEv == 1 && u > 0.16f) { pkmEv = 2; onSound?.Invoke("boltfwd"); }        // charging handle forward
-                    if (pkmEv == 2 && u > 0.22f) { pkmEv = 3; onSound?.Invoke("boltback"); }       // lift feed cover
-                    if (pkmEv == 3 && u > 0.84f) { pkmEv = 4; onSound?.Invoke("magin"); }          // slap cover shut (ready!)
+                    if (pkmEv == 2 && u > 0.20f) { pkmEv = 3; onSound?.Invoke("coveropen"); }      // lift feed cover (opens 0.20-0.28)
+                    if (pkmEv == 3 && u > 0.72f) { pkmEv = 4; onSound?.Invoke("beltlay"); }        // the belt laid (shown again at 0.72)
+                    if (pkmEv == 4 && u > 0.86f) { pkmEv = 5; onSound?.Invoke("coverslam"); }      // slap cover shut (closes 0.80-0.87)
                 }
                 else
                 {
-                    if (pkmEv == 0 && u > 0.09f) { pkmEv = 1; onSound?.Invoke("boltback"); }       // cover latch & lift
-                    if (pkmEv == 1 && u > 0.705f) { pkmEv = 2; onSound?.Invoke("magin"); }         // cover slapped shut
+                    if (pkmEv == 0 && u > 0.09f) { pkmEv = 1; onSound?.Invoke("coveropen"); }      // cover latch & lift (opens 0.07-0.15)
+                    if (pkmEv == 1 && u > 0.64f) { pkmEv = 2; onSound?.Invoke("beltlay"); }        // the belt laid (shown again at 0.64)
+                    if (pkmEv == 2 && u > 0.715f) { pkmEv = 3; onSound?.Invoke("coverslam"); }     // cover slapped shut (closes 0.665-0.72)
+                    float w = PkmWarp(u);                                                            // then the right-side handle racked, on the hand's own times
+                    if (pkmEv == 3 && w > RPull + 0.03f) { pkmEv = 4; onSound?.Invoke("boltback"); }
+                    if (pkmEv == 4 && w > RHome) { pkmEv = 5; onSound?.Invoke("boltfwd"); }
                 }
                 u = PkmWarp(u);
             }
-            var ev = tacReload ? EvTac : EvEmpty;
-            var nm = tacReload ? NmTac : NmEmpty;
+            bool catchR = !tacReload && reloadAnim.weapon == AK && BoltCatch(AK);
+            var ev = tacReload ? EvTac : catchR ? EvCatch : EvEmpty;
+            var nm = tacReload ? NmTac : catchR ? NmCatch : NmEmpty;
             while (reloadAnim.fired < ev.Length && u >= ev[reloadAnim.fired]) onSound?.Invoke(nm[reloadAnim.fired++]);
         }
         if (Playing(boltAnim))
@@ -2717,9 +2803,11 @@ public class ViewModel : MonoBehaviour
         if (flash[Shown] && Time.time > flashOff) flash[Shown].gameObject.SetActive(false);
     }
 
-    static readonly float[] EvTac = { RBehind + 0.02f, RSeated - 0.01f, 0.7f }, EvEmpty = { RBehind + 0.02f, RSeated - 0.01f, RPull + 0.01f, RHome };
+    // (15 Dec 2026: each sound where its motion is - a tactical reload has a round in the chamber and nothing is charged, so no
+    //  bolt sound; the AR's empty reload slaps the catch at RPull + 0.03, where the bolt runs home - no "bolt back" before it)
+    static readonly float[] EvTac = { RBehind + 0.02f, RSeated - 0.01f }, EvEmpty = { RBehind + 0.02f, RSeated - 0.01f, RPull + 0.01f, RHome }, EvCatch = { RBehind + 0.02f, RSeated - 0.01f, RPull + 0.03f };
     public const float ReloadRackAt = RBack - 0.01f, ReloadUnderAt = RUnder, ReloadStripAt = RStrip - 0.01f;      // for the test's screenshots
-    static readonly string[] NmTac = { "magout", "magin", "boltfwd" }, NmEmpty = { "magout", "magin", "boltback", "boltfwd" };
+    static readonly string[] NmTac = { "magout", "magin" }, NmEmpty = { "magout", "magin", "boltback", "boltfwd" }, NmCatch = { "magout", "magin", "boltcatch" };
 
     // (V5: what the arms and the gun cost a frame - the solver now fits the support shoulder inside each pass)
     public static float CostMs; static readonly System.Diagnostics.Stopwatch costWatch = new System.Diagnostics.Stopwatch();
@@ -2733,9 +2821,33 @@ public class ViewModel : MonoBehaviour
     static void PA(string k, double t0) { if (!Profiling) return; Prof[k] = (Prof.TryGetValue(k, out var v) ? v : 0) + profW.Elapsed.TotalMilliseconds - t0; }
     void LateUpdate()
     {
-        costWatch.Restart(); LateUpdateInner(); costWatch.Stop();
+        costWatch.Restart(); LateUpdateInner(); ClampHands(); costWatch.Stop();
         CostMs = Mathf.Lerp(CostMs, (float)costWatch.Elapsed.TotalMilliseconds, 0.05f);
         if (CostCount && CostN < CostSamples.Length) CostSamples[CostN++] = (float)costWatch.Elapsed.TotalMilliseconds;
+    }
+    // every joint of both hands held to a hand's range after all that posed them this frame (curl, wrap, settle, pad, seat)
+    void ClampHands()
+    {
+        AnatomyClamped = 0; AnatomyWorst = 0f;
+        if (!visible || HG(343, 1f) < 0.5f) return;
+        for (int h = 0; h < 2; h++)
+        {
+            var an = anat[h]; if (an == null) continue;
+            an.Clamp(); AnatomyClamped += an.clamped; AnatomyWorst = Mathf.Max(AnatomyWorst, an.worstOver);
+        }
+    }
+    /// <summary>For the tests: both hands' joints against a hand's range, and the thumb against the index finger.</summary>
+    public string AnatomyCheck(out bool ok, out float worst, out float thumbMm)
+    {
+        ok = true; worst = 0f; thumbMm = 999f; var sb = new System.Text.StringBuilder();
+        for (int h = 0; h < 2; h++)
+        {
+            sb.Append(h == 0 ? "right: " : " | left: ");
+            var an = anat[h]; if (an == null) { sb.Append("-"); continue; }
+            sb.Append(an.Check(out bool o, out float wv, out float tm)); ok &= o; worst = Mathf.Max(worst, wv); thumbMm = Mathf.Min(thumbMm, tm);
+            if (an.clamped > 0) sb.Append($" (held to range: {an.clamped} joints, most {an.worstOver:F0} deg: {an.worstAt}; thumb {an.thumbIndexBefore * 1000:F0} -> {an.thumbIndexAfter * 1000:F0} mm)");
+        }
+        return sb.ToString();
     }
     void LateUpdateInner()
     {
@@ -3194,6 +3306,10 @@ public class ViewModel : MonoBehaviour
     readonly Transform[] midH = new Transform[2], idxH = new Transform[2], litH = new Transform[2];
     readonly Transform[][][] fing = new Transform[2][][];                          // [hand][index, middle, ring, little, thumb][3 joints]
     readonly Quaternion[][][] fingRest = new Quaternion[2][][];
+    // each hand's fingers as a man's are: their own hinges and a hand's range (HandAnatomy; owner, 15 Dec 2026: the thumb
+    // through the index finger, joints bent past what a hand can). Held to it last each frame (LateUpdate); -hg 343 0: off
+    readonly HandAnatomy[] anat = new HandAnatomy[2];
+    public static int AnatomyClamped; public static float AnatomyWorst;
     readonly Vector3[] gripR = new Vector3[Slots], gripL = new Vector3[Slots];
     const float ArmScale = 1.0f, HandScale = 1.0f, ArmSmooth = 0.1f;      // (9 Dec 2026, the owner: the arms and hands life size, in proportion - the 1.26 arm was a thick stick of sleeve at the bottom edge; what reach is short is found by the support shoulder's place)       // (8 Dec 2026: 0.93 made up for the glove's padding; with the hand drawn in to a hand's size (SoldierUniform.SlimHands) and seen a span from the eye it read 17 % too big)       // viewmodel arms a little long, as in every shooter; the bare hands kept to the forearm (Dec 2026, the defects log: 1.34 and 0.88 gave heavy forearms and small fists)
     [HideInInspector] public bool leftShoulder;            // rifle on the support-side shoulder (set by the weapon: left lean / X)
@@ -3470,6 +3586,7 @@ public class ViewModel : MonoBehaviour
                 for (int j = 0; j < 3; j++) if (fing[h][i][j]) fingRest[h][i][j] = fing[h][i][j].localRotation;
             }
         }
+        for (int h = 0; h < 2; h++) anat[h] = arm[h][2] ? HandAnatomy.Of(arm[h][2], fing[h], h == 1, a.avatar) : null;
         a.enabled = false;
         for (int h = 0; h < 2; h++) for (int i = 0; i < 3; i++) { armRest[h][i] = arm[h][i].localRotation; armRestPos[h][i] = arm[h][i].localPosition; }
         var ml = new System.Collections.Generic.List<Material>(); var bl = new System.Collections.Generic.List<Color>(); int nr = 0;
@@ -3904,8 +4021,12 @@ public class ViewModel : MonoBehaviour
                     // fingers across under it and lying on it, the thumb up the near side. (Hooked under its near edge
                     // with the palm on its wall the wrist was wrung 175 deg: tried and taken out.)
                     Vector3 bc = held.TransformPoint((heldLo[w] + heldHi[w]) * 0.5f), bh = (heldHi[w] - heldLo[w]) * (0.5f * sc);
-                    var wr = new Wrap { c = bc, axis = hf, ex = rs, ax = bh.x * 1.2f + 0.0072f, ey = bh.y * 1.2f + 0.0072f, knuckle = bc - rs * (bh.x * 0.75f) - hu * (bh.y + 0.0085f), first = 0, stop = 2.6f,
+                    // (15 Dec 2026: on a long box - the PKP's, 316 mm - a quarter of its length in from the end left the thumb 47 mm from
+                    //  its place up the end, past its reach, the tip 22-25 mm off: the knuckles there are never more than 35 mm in from the end)
+                    var wr = new Wrap { c = bc, axis = hf, ex = rs, ax = bh.x * 1.2f + 0.0072f, ey = bh.y * 1.2f + 0.0072f, knuckle = bc - rs * Mathf.Max(bh.x * 0.75f, bh.x - 0.035f) - hu * (bh.y + 0.0085f), first = 0, stop = 2.6f,
                         thumbJoint = bc - rs * (bh.x + 0.0075f) - hu * (bh.y * 0.45f) + hf * 0.025f };
+                    { var en = heldEnds[w]; float cxl = (heldLo[w].x + heldHi[w].x) * 0.5f, endHalf = (Vector3.Dot(rs, held.right) > 0 ? cxl - en.x : en.y - cxl) * sc;
+                      if (endHalf > 0.01f && endHalf < bh.x) wr.thumbJoint += rs * (bh.x - endHalf); }      // (on its real end, not the outline's)
                     wr.thumbTip = wr.thumbJoint + hu * 0.022f + hf * 0.008f;
                     Vector3 mc = rs * 0.95f + hu * 0.15f;
                     g.wrist = wr.knuckle - mc.normalized * 0.08f; g.rot = Basis(mc, hf); g.wrap = wr; g.wrapW = 1;
@@ -3937,8 +4058,13 @@ public class ViewModel : MonoBehaviour
             // the rifle, the first two fingers hooked over the charging handle from in front
             // (the FAL's handle is on the LEFT of its receiver: the hand comes up on that side)
             Vector3 side = gm.right * (w == AK && GunFactory.Fal ? -1f : 1f);
-            var hd = (handle[w] ? handle[w].position : bolt[w] ? bolt[w].TransformPoint(handleAt[w]) : gm.position) + side * 0.012f - f * 0.085f * rackLag - u * 0.03f * rackLag;
-            Vector3 fingers = u * 0.9f - side * 0.25f + f * 0.1f;
+            // (15 Dec 2026) the FAMAS's handle sits under its carrying handle, on top: the hand comes over the top from the
+            // left, palm down, and reaches in under the carrying handle - the beside-the-receiver approach turned 90 deg about
+            // the bore (its "side" is up, its "up" is the gun's right), not up the right side the AK way
+            bool famTop = w == AK && GunFactory.Rifle == GunFactory.RifleFamas && !System.Environment.CommandLine.Contains("-famasold");
+            Vector3 uK = famTop ? gm.right : u; if (famTop) side = gm.up;
+            var hd = (handle[w] ? handle[w].position : bolt[w] ? bolt[w].TransformPoint(handleAt[w]) : gm.position) + side * 0.012f - f * 0.085f * rackLag - uK * 0.03f * rackLag;
+            Vector3 fingers = uK * 0.9f - side * 0.25f + f * 0.1f;
             g.wrist = hd - fingers.normalized * 0.08f + side * 0.03f + f * 0.012f; g.rot = Basis(fingers, f * s);
             g.i = 0.75f; g.m = 0.75f; g.r = 0.6f; g.l = 0.55f; g.t = 0.25f;
             if (w == AK && !GunFactory.G36 && !GunFactory.Fal)
@@ -3952,10 +4078,10 @@ public class ViewModel : MonoBehaviour
                     c = hd - side * 0.012f + side * 0.014f, axis = -side, ex = f, ax = kr + 0.0072f, ey = kr + 0.0072f,
                     first = 0, stop = 3.4f, press = -1f,
                 };
-                wr.knuckle = wr.c - u * (kr + 0.0085f) + f * 0.004f + side * 0.006f;
-                wr.thumbJoint = wr.c - u * 0.022f - f * 0.012f;
-                wr.thumbTip = wr.thumbJoint - side * 0.016f + u * 0.004f;
-                var F = (u * 0.92f + f * 0.25f).normalized; var P = -f;
+                wr.knuckle = wr.c - uK * (kr + 0.0085f) + f * 0.004f + side * 0.006f;
+                wr.thumbJoint = wr.c - uK * 0.022f - f * 0.012f;
+                wr.thumbTip = wr.thumbJoint - side * 0.016f + uK * 0.004f;
+                var F = (uK * 0.92f + f * 0.25f).normalized; var P = -f;
                 g.rot = Basis(F, Vector3.Cross(F, P) * s);
                 g.wrist = wr.knuckle - F * 0.085f + f * 0.012f;
                 g.wrap = wr; g.wrapW = 1; g.i = g.m = g.r = g.l = 1f; g.t = 0.5f;
@@ -4247,6 +4373,9 @@ public class ViewModel : MonoBehaviour
             var pocket = arm[fa][0].position - ct.right * (0.05f * fs) + ct.up * 0.03f + ct.forward * 0.055f;
             var plate = holder[w].TransformPoint(butt[w]);
             float seat = (1 - 0.45f * Mathf.SmoothStep(0, 1, sprintT)) * (1 - Mathf.Abs(Mathf.Sin(k * Mathf.PI)) * 0.6f) * (deadT > 1.05f ? 1 - Sm(deadT, 1.05f, 1.4f) : 1);
+            // (15 Dec 2026: the launcher off the shoulder to be loaded, stood muzzle-up in front of him - the shoulder does not go
+            //  down with its butt: the body followed it 13 cm down and the working hand could not reach the round at the muzzle)
+            if (w == Launcher && Playing(reloadAnim) && reloadAnim.weapon == Launcher) { float ru = U(reloadAnim); seat *= 1 - Sm(ru, 0f, 0.16f) * (1 - Sm(ru, 0.84f, 0.95f)); }
             // ... but never so far up that his own chest rig fills the bottom of the picture: the shoulder comes
             // back and across to the stock in full, and up only a little (the rest of the rise is the shrug of
             // the shoulder into the stock, which the eye behind the sights never sees)
@@ -4542,7 +4671,7 @@ public class ViewModel : MonoBehaviour
     }
     public static readonly float[] WristBend = new float[2], ElbowBend = new float[2], WristSide = new float[2];
     public string ArmsDebug() => $"wrist miss right {wristMiss[0] * 100:F1} cm, left {wristMiss[1] * 100:F1} cm, middle knuckle off its place right {knuckleMiss[0] * 1000:F0} mm, left {knuckleMiss[1] * 1000:F0} mm; {WrapDebug}";
-    readonly float[] wristMiss = new float[2], knuckleMiss = new float[2]; readonly Vector3[] wristMissV = new Vector3[2];
+    readonly float[] wristMiss = new float[2], knuckleMiss = new float[2]; readonly Vector3[] wristMissV = new Vector3[2], wrapAt = new Vector3[2]; readonly int[] reachFrame = new int[2]; readonly float[] reachUsed = new float[2]; public static float ReloadReach;
 
     // put a hand on its grip: arm bent onto the wrist point, hand turned, fingers curled
     readonly Vector3[] poleSoft = new Vector3[2]; readonly bool[] poleLive = new bool[2];
@@ -4606,6 +4735,11 @@ public class ViewModel : MonoBehaviour
             var breathe = Quaternion.AngleAxis(2.2f * Mathf.Sin(t * 1.7f) + 1.2f * Mathf.Sin(t * 2.9f + 1f), across)
                         * Quaternion.AngleAxis(1.6f * Mathf.Sin(t * 1.3f + 2f), F);
             var dq = breathe * dragQ * lag;
+            // (15 Dec 2026: ... but what the hand CARRIES - a magazine, a belt box, a round - moves with it: a fist does not trail
+            //  behind what is in it. Turned up to 32 deg about its knuckles off the hold, the knuckle row slid along the round
+            //  onto the warhead and along the magazine past its front - the index finger 18 mm into the warhead, the little
+            //  finger opened straight off the magazine. In a hold only the breathing is left)
+            if (Playing(reloadAnim) && settleW >= 0 && heldCol[settleW]) { HeldNow(settleW, out float carry); if (carry > 0.01f) dq = Quaternion.Slerp(dq, breathe, carry); }
             g.rot = dq * g.rot; g.wrist = piv + dq * (g.wrist - piv); wrist = g.wrist;
             if (!poleLive[h]) { poleSoft[h] = pole; poleLive[h] = true; }
             poleSoft[h] = Vector3.Slerp(poleSoft[h], pole, 1 - Mathf.Exp(-Time.deltaTime * 5f));
@@ -4614,6 +4748,24 @@ public class ViewModel : MonoBehaviour
             pole = (pole.normalized - Vector3.up * 0.35f).normalized;
         }
         else if (g.support) { poleLive[h] = false; wristLive[h] = false; }
+        // THE WORKING SHOULDER REACHES IN A RELOAD (15 Dec 2026): out of a reload the support shoulder goes forward to a machine
+        // gun's handguard (a gunner leans into a heavy gun, up to 22 cm, above); in one it stayed where the ready left it, and
+        // the belt box at a machine gun's feed, the AK-47's magazine rocked into its well and the round at the launcher's
+        // mouth were 4-15 cm past the arm's length - the hand stopped short and its fingers closed on air in front of it. The
+        // shoulder goes towards the hand (never up into the picture) until the arm reaches, by 16 cm at most.
+        if (g.support && Playing(reloadAnim) && reloadAnim.weapon == settleW)
+        {
+            if (reachFrame[h] != Time.frameCount) { reachFrame[h] = Time.frameCount; reachUsed[h] = 0; }
+            float la = Vector3.Distance(a[0].position, a[1].position) + Vector3.Distance(a[1].position, a[2].position);
+            float meta = wrap ? Vector3.Distance(midH[h].position, hand.position) : 0f;
+            var want = wrap ? g.wrap.knuckle - (g.rot * Vector3.forward) * meta : wrist;
+            var dv = want - a[0].position; float over = dv.magnitude - la * 0.96f, mv = Mathf.Min(over, 0.16f - reachUsed[h]);
+            if (mv > 0.001f)
+            {
+                var ctr = cam.transform; var lc = ctr.InverseTransformPoint(a[0].position + dv.normalized * mv);
+                lc.y = Mathf.Min(lc.y, -0.2f); a[0].position = ctr.TransformPoint(lc); reachUsed[h] += mv; ReloadReach = Mathf.Max(ReloadReach, reachUsed[h]);
+            }
+        }
         double tP = PT();
         for (int pass = 0; pass < (wrap ? 3 : 1); pass++)
         {
@@ -4664,6 +4816,7 @@ public class ViewModel : MonoBehaviour
         }
         wristMiss[h] = Vector3.Distance(a[2].position, wrist); wristMissV[h] = a[2].position - wrist;
         if (wrap) knuckleMiss[h] = Vector3.Distance(midH[h].position, g.wrap.knuckle);
+        wrapAt[h] = wrap ? g.wrap.knuckle : Vector3.zero;
         // (how far the hand is from where it was asked to be: by its knuckle when it is laid round something - 'wrist' has
         // then been moved on three times by what the arm could not reach, and read 2 m for a hand 40 cm short)
         if (wrap) wristMissV[h] = (midH[h].position - g.wrap.knuckle) * g.wrapW;
@@ -5035,6 +5188,19 @@ public class ViewModel : MonoBehaviour
 
     void Curl(int h, float ci, float cm, float cr, float cl, float thumb)
     {
+        var an = anat[h];
+        if (an != null && HG(343, 1f) > 0.5f)
+        {
+            // each joint about its own hinge (the old way turned all of them about the knuckle row and the thumb about the
+            // fingers' line: the index leant out 24-37 deg and the thumb went through it)
+            for (int i = 0; i < 4; i++)
+            {
+                float c = i == 0 ? ci : i == 1 ? cm : i == 2 ? cr : cl; if (c < 0.01f) continue;
+                for (int j = 0; j < 3; j++) an.Flex(i, j, Bend[j] * c);
+            }
+            if (thumb > 0.01f) { an.Flex(4, 1, 35f * thumb); an.Flex(4, 2, 30f * thumb); }
+            return;
+        }
         var hand = arm[h][2]; var fs = fing[h];
         Vector3 aF = (midH[h].position - hand.position).normalized, axis = (idxH[h].position - litH[h].position).normalized;
         var palm = Vector3.Cross(aF, axis).normalized * (h == 0 ? 1 : -1);          // from the back of the hand to the palm

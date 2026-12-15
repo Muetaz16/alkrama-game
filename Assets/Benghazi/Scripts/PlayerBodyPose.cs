@@ -14,6 +14,7 @@ using UnityEngine;
 public class PlayerBodyPose : MonoBehaviour
 {
     PlayerController player; ThirdPersonCamera rig; Animator anim;
+    public Animator BodyAnimator => anim;
     Transform armL, foreL, handL, neck, head, shoulderL, shoulderR;
     Transform[] spine; float twist, leanF, leanS, breathClock, exertion, clipChestSm = 16f, keepAim, keepAimU, clipChestRaw = 16f;
     public static TacticalBreath.Sample BreathSampleNow { get; private set; }
@@ -37,6 +38,7 @@ public class PlayerBodyPose : MonoBehaviour
     {
         var p = FindFirstObjectByType<PlayerController>();
         if (p && !p.GetComponent<PlayerBodyPose>()) p.gameObject.AddComponent<PlayerBodyPose>();
+        if (p && !p.GetComponent<HandAnatomyLate>()) p.gameObject.AddComponent<HandAnatomyLate>();      // (his hands held to a hand's range after everything has posed them)
     }
 
     void Start()
@@ -616,7 +618,7 @@ public class PlayerBodyPose : MonoBehaviour
     static Vector3 Arc(Vector3 a, Vector3 c, Vector3 b, float t) => (1 - t) * (1 - t) * a + 2 * t * (1 - t) * c + t * t * b;
     public static float RpgDrawLen = 0.60f, RpgClavDeg = 22f, RpgTwistDeg = 15f, RpgNeckR = 0.045f;
     public static string RpgHandOff = "";
-    Transform[][] fistL; Transform thumbL0, thumbL1;
+    Transform[][] fistL; Transform thumbL0, thumbL1; HandAnatomy anatL;
     // the left hand closed round something: each finger bent toward it a knuckle at a time (55, 70, 45 deg), the thumb across
     void FistL(Vector3 at, float w)
     {
@@ -632,6 +634,16 @@ public class PlayerBodyPose : MonoBehaviour
             thumbL0 = anim.GetBoneTransform(HumanBodyBones.LeftThumbProximal); thumbL1 = anim.GetBoneTransform(HumanBodyBones.LeftThumbIntermediate);
         }
         var idx = fistL[0][0]; var lit = fistL[3][0]; var mid = fistL[1][0]; if (!idx || !lit || !mid) return;
+        // (15 Dec 2026: each joint about its own hinge to a fist's bends, the thumb bent toward the palm and kept off the index
+        //  finger by HandAnatomyLate - before, every bone turned about the knuckle row by the shortest way: twisted 16-25 deg
+        //  about its length, leaning 13-25, the thumb 11 mm into the index finger)
+        if (anatL == null) anatL = HandAnatomy.Of(anim, true);
+        if (anatL != null)
+        {
+            for (int i = 0; i < 4; i++) anatL.Finger(i, 55f, 70f, 45f, w);
+            anatL.Set(4, 0, 20f, w); anatL.Set(4, 1, 30f, w); anatL.Set(4, 2, 25f, w);
+            return;
+        }
         Vector3 ax = (idx.position - lit.position).normalized, f0 = (mid.position - handL.position).normalized;
         var n = Vector3.ProjectOnPlane(at - mid.position, ax).normalized;
         float sgn = Vector3.Dot(Quaternion.AngleAxis(30f, ax) * f0, n) > Vector3.Dot(Quaternion.AngleAxis(-30f, ax) * f0, n) ? 1f : -1f;

@@ -14,6 +14,7 @@ public class CabFist
     float t0 = -1f; int blows, landed; bool hard;
     System.Action<int, Vector3> onImpact;
     public bool Busy => t0 >= 0f;
+    public static string AnatomyLine = ""; public static bool AnatomyOk;      // the fist against a hand's range (HandAnatomy.Check), for the tests
     public static int Blows, Sequences, PosedFrames, SeenFrames, NearCuts; public static float FistClosed = -1f, ShortMax;        // for the probes: blows landed, runs, frames posed and frames the fist was in the picture
 
     const float Rise = 0.16f, Down = 0.085f, Back = 0.17f, Away = 0.22f;
@@ -36,7 +37,24 @@ public class CabFist
             fist[i] = new Quaternion[3];
             for (int j = 0; j < 3; j++) if (fing[i][j]) fist[i][j] = fing[i][j].localRotation;
         }
-        if (fing[0][0] && fing[3][0] && fing[1][0])
+        // (15 Dec 2026: the fist each joint about its own hinge - knuckles 78, middle joints 88, last 72 deg, no splay - and
+        //  the thumb tucked along the outside of the index finger, never across it; from the rig's rest, not from whatever pose
+        //  the arms were copied in. Before: every joint turned about the knuckle row and the thumb about the fingers' line,
+        //  through the index finger)
+        var anAv = go.GetComponentInChildren<Animator>(true);
+        var an = HandAnatomy.Of(hand, fing, true, anAv ? anAv.avatar : null);
+        if (an != null)
+        {
+            for (int i = 0; i < 4; i++) an.Finger(i, 78f, 88f, 72f);
+            an.Set(4, 0, 10f); an.Set(4, 1, 30f); an.Set(4, 2, 25f);
+            an.Clamp();
+            AnatomyLine = an.Check(out AnatomyOk, out _, out _);
+            for (int i = 0; i < 5; i++) for (int j = 0; j < 3; j++) if (fing[i][j]) fist[i][j] = fing[i][j].localRotation;
+            FistClosed = 0f; int nf2 = 0;
+            for (int i = 0; i < 4; i++) if (fing[i][0]) { FistClosed += Vector3.Distance(TipOf(i), hand.position) / Mathf.Max(1e-3f, Vector3.Distance(fing[i][0].position, hand.position)); nf2++; }
+            if (nf2 > 0) FistClosed /= nf2;
+        }
+        else if (fing[0][0] && fing[3][0] && fing[1][0])
         {
             // as the first-person arms close a hand (ViewModel.Curl): the palm from the fingers' line and the knuckle line,
             // its side fixed for the left hand; each finger's turn towards the palm tried on its root joint, then all
