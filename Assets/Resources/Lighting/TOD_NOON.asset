@@ -1,0 +1,67 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5092745ed18e8a140994bdfd8b53adeb, type: 3}
+  m_Name: TOD_NOON
+  m_EditorClassIdentifier: Assembly-CSharp::TimeOfDayProfile
+  stateName: NOON
+  windowStart: 12
+  windowEnd: 13.5
+  sunPitchStart: 82
+  sunPitchEnd: 82
+  sunYaw: 180
+  sunLux: 105000
+  sunKelvin: 5600
+  sunTint: {r: 0.81880945, g: 0.9341451, b: 1, a: 1}
+  shadowStrength: 0.93
+  skyResource: Sky/Sky_NOON
+  skyExposure: 0.85
+  skyGrade: 0.1
+  skyLux: 18000
+  zenith: {r: 0.2901961, g: 0.47058824, b: 0.72156864, a: 1}
+  horizon: {r: 0.7882353, g: 0.827451, b: 0.8627451, a: 1}
+  ground: {r: 0.5411765, g: 0.50980395, b: 0.45490196, a: 1}
+  groundAlbedo: 0.32
+  fogBaseDensity: 0.0009
+  fogHeightFalloff: 0.045
+  fogAnisotropy: 0.55
+  fogAlbedo: {r: 0.7764706, g: 0.8039216, b: 0.8392157, a: 1}
+  fogAbsorption: 0.12
+  fogMaxDistance: 1000
+  lightShafts: 0
+  groundMist: 0
+  rayleigh: 0.0116
+  mie: 0.021
+  extinction: 1
+  briefEV100: 14.5
+  exposureCompensation: 0
+  evMin: 10
+  evMax: 16
+  postExposure: 0.02
+  contrast: 11
+  lift: {r: 0.08627451, g: 0.10980392, b: 0.14901961, a: 1}
+  liftOffset: 0.02
+  gamma: {r: 0.47843137, g: 0.4745098, b: 0.46666667, a: 1}
+  gammaOffset: 0
+  gain: {r: 0.9490196, g: 0.9411765, b: 0.9254902, a: 1}
+  gainOffset: 0
+  gradeStrength: 0.2
+  saturation: -9
+  splitShadows: {r: 0.48, g: 0.5, b: 0.55, a: 1}
+  splitHighlights: {r: 0.51, g: 0.5, b: 0.49, a: 1}
+  whiteBalance: -2
+  whiteBalanceTint: 0
+  bloomTint: {r: 1, g: 1, b: 1, a: 1}
+  ssaoRadius: 0.85
+  ssaoIntensity: 1.45
+  ssaoDirect: 0.45
+  rim: 0.45
+  keyFloor: 0.4

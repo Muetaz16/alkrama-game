@@ -392,6 +392,7 @@ public static partial class SoldierSetup
     public static void BuildWindows()
     {
         var outPath = Path.GetFullPath("../builds/win/Benghazi.exe");
+        TimeOfDayProfileAssets.EnsureAll();      // the five time-of-day profiles as assets (Resources/Lighting), never from code in a player
         PlayerSettings.runInBackground = true;      // keep playing (and testing) when the window loses focus
         var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
         {

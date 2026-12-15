@@ -164,15 +164,17 @@ public class ViewModel : MonoBehaviour
             //  sights it comes from above and a little behind the eye, onto those faces)
             dir = Vector3.Slerp(dir, (ct.up * 0.9f - ct.forward * 0.4f + ct.right * 0.25f * WorkSide).normalized, aimT);
             gunKey.transform.position = gm + dir * GunKeyDist;
-            gunKey.intensity = power * armShade * GunKeyGain * (1f - 0.15f * aimT);      // (on the sights the rear sight is a hand from the eye: full, it threw bright pin-points beside the aim)
+            gunKey.intensity = power * armShade * GunKeyGain * (1f - 0.15f * aimT) * ViewModelLightingRig.KeyBoost(ct);      // (x the low sun ahead: ViewModelLightingRig)      // (on the sights the rear sight is a hand from the eye: full, it threw bright pin-points beside the aim)
             gunKey.enabled = !GameStart.MenuOpen && !GunKeyOff;
             gunKey.color = sun ? Color.Lerp(sun.color, new Color(1f, 0.95f, 0.88f), 0.6f) : Color.white;
             if (gunRim)
             {
                 // a cool rim from behind and over the firing side: the edges, the rivets and the hollows of the receiver picked out against the key
-                var rdir = (ct.up * 0.7f - ct.forward * 0.6f - ct.right * 0.5f * WorkSide).normalized;
-                gunRim.transform.position = gm + rdir * GunKeyDist; gunRim.intensity = gunKey.intensity * 0.65f; gunRim.enabled = gunKey.enabled;
-                gunRim.color = Color.Lerp(gunKey.color, new Color(0.85f, 0.92f, 1f), 0.5f);
+                // (owner's lighting brief, 15 Dec 2026: from the sun's side of the gun, at the time of day's share, in the sun's colour -
+                //  ViewModelLightingRig; without the clock, the fixed corner and the cool colour as before)
+                var rdir = ViewModelLightingRig.RimDir(ct, (ct.up * 0.7f - ct.forward * 0.6f - ct.right * 0.5f * WorkSide).normalized);
+                gunRim.transform.position = gm + rdir * GunKeyDist; gunRim.intensity = gunKey.intensity * (ViewModelLightingRig.On ? ViewModelLightingRig.Rim : 0.65f); gunRim.enabled = gunKey.enabled;
+                gunRim.color = ViewModelLightingRig.On ? Color.Lerp(gunKey.color, ViewModelLightingRig.SunColour, 0.6f) : Color.Lerp(gunKey.color, new Color(0.85f, 0.92f, 1f), 0.5f);
             }
         }
         if (Mathf.Abs(armShade - armShadeSet) < 0.005f) return;
@@ -619,8 +621,9 @@ public class ViewModel : MonoBehaviour
         //  steps it found are turned at once; on anything that moves the hand on the gun - a new weapon or role, the aim
         //  coming or going, learning - it runs every frame)
         int key = settleW * 2 + (support ? 1 : 0);
-        bool full = work || setKey[h] != key || (aimT > 0.01f && aimT < 0.99f) || openTries[settleW, support ? 1 : 0] < 30 || ((Time.frameCount + h * 2) & 3) == 0;
-        settleFull[h] = full;
+        bool trigNow = !support && trigT > 0.5f;      // (and on the frame the trigger finger goes onto the trigger or comes off it: searched one frame in eight, its new place came up to 0.13 s late, a 32 deg jump)
+        bool full = work || setKey[h] != key || trigNow != setTrig[h] || (aimT > 0.01f && aimT < 0.99f) || openTries[settleW, support ? 1 : 0] < 30 || (HG(364, 1f) > 0.5f ? ((Time.frameCount + h * 4) & 7) == 0 : ((Time.frameCount + h * 2) & 3) == 0);      // (15 Dec 2026: one frame in eight - the steps the hands' joints are shown at are held to 180 deg a second while the hold stands (SteadyFingers), and the arms' cost back to 0.36 ms; -hg 364 0: one in four)
+        settleFull[h] = full; setTrig[h] = trigNow;
         setKey[h] = key;
         float wHeld = 0, wGun = 1, w0 = 1; Transform held = null;
         if (work)
@@ -819,8 +822,8 @@ public class ViewModel : MonoBehaviour
     }
 
     // ---------- the PKM: which sight is on it, its top cover, its belt and its bipod ----------
-    Transform cover, coverGrip, belt, bipod, legL, legR; int pkmOptic, pkmEv; float bipodT; Renderer[] pkmStock;
     float coverShut;
+    Transform cover, coverGrip, belt, bipod, legL, legR; int pkmOptic, pkmEv; float bipodT; Renderer[] pkmStock;
     // (15 Dec 2026, owner: "the belt is only a picture - it must move when firing"; then: "it must move as the body moves, as the gun
     //  changes hands and as the box is changed") the belt is MgBelt's now: whole rounds in their links, drawn one link in by each
     //  round, swinging with the gun, shortening as it runs out; here only what it is doing - at rest, or in the reload (PkmReload)
@@ -2976,7 +2979,8 @@ public class ViewModel : MonoBehaviour
     static void PA(string k, double t0) { if (!Profiling) return; Prof[k] = (Prof.TryGetValue(k, out var v) ? v : 0) + profW.Elapsed.TotalMilliseconds - t0; }
     void LateUpdate()
     {
-        costWatch.Restart(); for (int h = 0; h < 2; h++) anat[h]?.ResetCounts(); LateUpdateInner(); ClampHands(); SteadyFingers(); costWatch.Stop();
+        costWatch.Restart(); for (int h = 0; h < 2; h++) anat[h]?.ResetCounts();
+        double tL = PT(); LateUpdateInner(); PA("inner (all)", tL); tL = PT(); ClampHands(); PA("clamp hands", tL); tL = PT(); SteadyFingers(); PA("steady fingers", tL); costWatch.Stop();
         CostMs = Mathf.Lerp(CostMs, (float)costWatch.Elapsed.TotalMilliseconds, 0.05f);
         if (CostCount && CostN < CostSamples.Length) CostSamples[CostN++] = (float)costWatch.Elapsed.TotalMilliseconds;
     }
@@ -2994,10 +2998,10 @@ public class ViewModel : MonoBehaviour
     public static int JitterJumps, jwH = -1, jwI, jwJ;
     static readonly string[] JitterFinger = { "index", "middle", "ring", "little", "thumb" };
     public static string JitterWorst => jwH < 0 ? "-" : $"{(jwH == 0 ? "right" : "left")} {JitterFinger[jwI]} {jwJ + 1}";
-    readonly bool[] settleFull = new bool[2];
+    readonly bool[] settleFull = new bool[2], setTrig = new bool[2]; public static bool JitterTraceOn;
     public static readonly System.Text.StringBuilder JitterTrace = new System.Text.StringBuilder();
     public static void JitterReset() { JitterTrace.Clear(); JitterRaw = JitterOut = JitterRawMax = JitterOutMax = 0f; JitterFrames = 0; JitterJumps = 0; jwH = -1; }
-    readonly Quaternion[,] rawPrev = new Quaternion[2, 15];
+    readonly Quaternion[,] rawPrev = new Quaternion[2, 15]; readonly int[] steadyKey = { -9, -9 };
     void SteadyFingers()
     {
         bool on = HG(351, 1f) > 0.5f;
@@ -3009,8 +3013,17 @@ public class ViewModel : MonoBehaviour
         {
             bool live = same && fingPrevFrame[h] == Time.frameCount - 1; fingPrevFrame[h] = Time.frameCount;
             bool skip = !on || (placedSupport[h] && Playing(reloadAnim));
-            // (for the tests: the left thumb frame by frame - F a full settling search, r a replay of it - and how far each of its joints turned since the last frame)
-            bool trace = h == 1 && live && JitterTrace.Length < 900; if (trace) JitterTrace.Append(settleFull[1] ? " F" : " r");
+            // (15 Dec 2026, what was left of the trembling once the thumb's own causes were gone: the settling's full search runs
+            //  one frame in four in steps of 4 deg, and with the gun moving in the hands as it fires it came out a few steps
+            //  different each time - a support little finger or the firing thumb went 20-80 deg one way and back in a frame or two.
+            //  While the hold itself stands - the same gun and hold, the aim not on its way, no reload, no sprint - a joint turns
+            //  no faster than a hand's own fingers settle on a grip (-hg 357: 180 deg a second); the trigger finger is never held
+            //  back. -hg 357 0: off)
+            bool steady = on && live && !Playing(reloadAnim) && sprintT <= 0.2f && (aimT < 0.01f || aimT > 0.99f) && holdKey[h] == steadyKey[h];
+            steadyKey[h] = holdKey[h];
+            float maxTurn = HG(357, 180f) * Time.deltaTime;
+            // (for the tests: frame by frame, each hand - F a full settling search, r a replay of it - and every joint that turned over 10 deg)
+            bool trace = JitterTraceOn && live && JitterTrace.Length < 1400; if (trace) JitterTrace.Append(h == 0 ? " |" : ",").Append(h == 0 ? 'R' : 'L').Append(settleFull[h] ? 'F' : 'r');
             for (int i = 0; i < 5; i++)
                 for (int j = 0; j < 3; j++)
                 {
@@ -3019,9 +3032,11 @@ public class ViewModel : MonoBehaviour
                     if (live)
                     {
                         float ar = Quaternion.Angle(rawPrev[h, k], rawNow); raw += ar; if (ar > 10f) jump = true;
-                        if (trace && i == 4) JitterTrace.Append(j == 0 ? "" : "/").Append(ar.ToString("F0"));
+                        if (trace && ar > 10f) JitterTrace.Append(' ').Append("imrlt"[i]).Append(j + 1).Append('=').Append(ar.ToString("F0"));
                         if (ar > rawMax) { rawMax = ar; if (ar > JitterRawMax) { jwH = h; jwI = i; jwJ = j; } }
-                        if (!skip && Quaternion.Angle(fingPrev[h, k], now) < 10f) { now = Quaternion.Slerp(fingPrev[h, k], now, t); b.localRotation = now; }
+                        // (written back only where it differs from what the solvers left: a write dirties the hand's transforms)
+                        if (!skip && Quaternion.Angle(fingPrev[h, k], now) < 10f) { now = Quaternion.Slerp(fingPrev[h, k], now, t); if (Quaternion.Dot(now, rawNow) < 0.9999999f) b.localRotation = now; }
+                        else if (!skip && steady && maxTurn > 0f && !(h == 0 && i == 0)) { now = Quaternion.RotateTowards(fingPrev[h, k], now, maxTurn); if (Quaternion.Dot(now, rawNow) < 0.9999999f) b.localRotation = now; }
                         float ao = Quaternion.Angle(fingPrev[h, k], now); outv += ao; outMax = Mathf.Max(outMax, ao); n++;
                     }
                     fingPrev[h, k] = now; rawPrev[h, k] = rawNow;
@@ -3713,16 +3728,28 @@ public class ViewModel : MonoBehaviour
                 //  thumb reaches it: the thumb lies forward along the near side, as the hold asks, only shorter)
                 Vector3 L = g.line.normalized, r0 = joint - th[0].position;
                 float bq = Vector3.Dot(r0, L), cq = r0.sqrMagnitude - reach * reach, disc = bq * bq - cq;
-                if (disc >= 0f) { float back = bq - Mathf.Sqrt(disc); if (back > 0f) { joint -= L * back; tip -= L * back; } }
+                // (15 Dec 2026, the trembling thumb: where the bore never came within reach the place was not slid at all, and
+                //  where it just did it was slid all the way to it - centimetres apart, the least sway of the hand choosing between
+                //  them frame by frame. Out of reach it now slides to the point of the line nearest the thumb's root, which is where
+                //  the slide comes to as the line comes within reach: one place, moving smoothly. -hg 355 0: as before)
+                bool smooth = HG(355, 1f) > 0.5f;
+                if (disc >= 0f || smooth) { float back = disc >= 0f ? bq - Mathf.Sqrt(disc) : bq; if (back > 0f) { joint -= L * back; tip -= L * back; } }
                 tj = joint - th[0].position;
             }
-            if (tj.magnitude > reach)
+            float overTh = tj.magnitude - reach;
+            if (overTh > 0f) joint = th[0].position + tj.normalized * reach;
+            // ... but outside the grip
+            // (15 Dec 2026, the trembling thumb, found frame by frame: slid back along the bore the place comes to exactly the
+            //  thumb's reach, and whether it was "out of reach" was the last digit of the sum - one frame it was, and was then
+            //  pushed out of the wood onto its side; the next it was not, and stayed inside it: the thumb snapped between the two,
+            //  90-150 deg, on a frame in two. Pushed out always, the support thumb stood 28 mm off the handguard. The push now
+            //  grows from nothing at the edge of the thumb's reach to all of it a centimetre beyond. -hg 356 0: all or nothing as before)
+            float pushTh = HG(356, 1f) > 0.5f ? Mathf.Clamp01(overTh / 0.01f) : overTh > 0f ? 1f : 0f;
+            if (pushTh > 0f)
             {
-                joint = th[0].position + tj.normalized * reach;
-                // ... but outside the grip
                 var ax0 = g.c + a * Vector3.Dot(joint - g.c, a); var off = joint - ax0;
                 float ox = Vector3.Dot(off, ex) / g.ax, oy = Vector3.Dot(off, ey) / g.ey, e = Mathf.Sqrt(ox * ox + oy * oy);
-                if (e < 1f && e > 1e-4f) joint = ax0 + off / e;
+                if (e < 1f && e > 1e-4f) joint = Vector3.Lerp(joint, ax0 + off / e, pushTh);
             }
             var palm = Vector3.Cross(aF, (idxH[h].position - litH[h].position).normalized) * (h == 0 ? 1 : -1);
             // (owner, 15 Dec 2026: "the fingers tremble on what they hold - the support hand on the handguard while firing". It was
@@ -3732,6 +3759,16 @@ public class ViewModel : MonoBehaviour
             //  still or firing. Where that is weak the side the joint went last time is kept - in the hand's own frame, so it
             //  turns with the hand. -hg 354 0: as before)
             var pole = -palm + a * 0.3f;
+            // (owner, 15 Dec 2026, his shots: "the thumb, right and left, must never point up nor go into the stock or the grip -
+            //  it closes the grip with the last three fingers". The thumb's middle joint was bent where the palm's general facing
+            //  sent it, and on the pistol grip that was the wrong side: bent BACK 70-87 deg, leaning 50-59, the thumb standing up
+            //  off the grip. It now bends the way its own joint bends (HandAnatomy's hinge): the joint stands out on the back of
+            //  the thumb and the thumb closes toward the palm, in its own plane. -hg 358 0: as before)
+            if (anat[h] != null && HG(358, 1f) > 0.5f)
+            {
+                var dors = -Vector3.Cross(anat[h].Hinge(4, 1), (th[2].position - th[1].position).normalized);
+                if (dors.sqrMagnitude > 1e-6f) pole = dors.normalized;
+            }
             if (HG(354, 1f) > 0.5f)
             {
                 var dir = (joint - th[0].position).normalized; var perp = pole - dir * Vector3.Dot(pole, dir);
@@ -3746,6 +3783,7 @@ public class ViewModel : MonoBehaviour
                 if (perp.sqrMagnitude > 1e-8f) { thumbSide[h] = hand.InverseTransformDirection(perp.normalized); thumbSideSet[h] = true; pole = perp.normalized; }
             }
             TwoBone(th[0], th[1], th[2], joint, pole);
+            ThumbPlane(h, th, joint);
             var tdir = th[2].childCount > 0 ? th[2].GetChild(0).position - th[2].position : th[2].position - th[1].position;
             Aim(th[2], tdir, tip - th[2].position);
             if (w < 0.999f) for (int j = 0; j < 3; j++) th[j].localRotation = Quaternion.Slerp(keep[j], th[j].localRotation, w);
@@ -3999,6 +4037,12 @@ public class ViewModel : MonoBehaviour
             float gx = g36 ? 0.022f : fal ? 0.0255f : a74 ? akm.GripHalfDepth : 0.019f, gy = g36 ? 0.0245f : fal ? 0.0195f : a74 ? akm.GripHalfWidth : 0.012f;
             var gc = g36 ? new Vector3(0, -0.040f, 0.0015f) : fal ? new Vector3(0, -0.040f, -0.0145f) : new Vector3(0, -0.060f, a74 ? akm.GripZ : 0);
             float kn = g36 ? 0.008f : fal ? 0.023f : 0.030f, th = g36 ? 0.030f : fal ? 0.035f : 0.047f;
+            // (owner, 15 Dec 2026, his shots and the photograph beside them: "the thumb never up - it closes the grip with the
+            //  last three fingers". Its last joint was put 12-22 mm up the grip from the knuckles, and from the heel of the hand
+            //  the thumb climbed the back of the grip and stood up behind the receiver. It now goes round the back of the grip
+            //  a few millimetres over the knuckle line, as in the photograph, its tip on along the far side toward the middle
+            //  finger. -hg 363: how far over the knuckles; negative: as before)
+            if (HG(363, 0.004f) >= 0f) th = kn + HG(363, 0.004f);
             Vector3 A(float s) => gm.TransformPoint(gc) + ga * s;
             var wr = new Wrap
             {
@@ -4080,7 +4124,7 @@ public class ViewModel : MonoBehaviour
         var wr = new Wrap { c = hc, axis = row0, line = f, ex = mcH, ax = ax, ey = ey, first = 0, stop = (360f + Mathf.Lerp(HG(111, -50f), HG(75, 63f), rd)) * Mathf.Deg2Rad - ka, press = HG(95, -2f) };      // (the fingers up the far side to 2 o'clock, what is left of them straight on up it)
         // (the knuckles under the wood a little past its middle: the palm then lies on the bottom from the near corner on)
         wr.knuckle = hc + mcH * (Mathf.Cos(ka) * (ax + 0.001f)) + u * (Mathf.Sin(ka) * (ey + 0.001f));
-        float kf = Vector3.Dot(wr.knuckle - hc, f), tu = Mathf.Lerp(HG(66, 0.0f), HG(65, 0.55f), rd);
+        float kf = Vector3.Dot(wr.knuckle - hc, f), tu = Mathf.Lerp(HG(66, 0.0f), HG(65, 0.2f), rd);      // (owner, 15 Dec 2026, his shots: the thumb never up. At the ready its last joint was 0.55 of the way up the near side and the thumb rose to the top edge beside the rear sight - 0.2: along the side, pointing forward)
         wr.thumbJoint = hc - rs * (hx + 0.008f) + u * (hy * tu) + f * (kf + HG(64, 0.02f));
         wr.thumbTip = wr.thumbJoint + f * 0.032f + rs * 0.002f - u * 0.002f;
         var seat = gm.TransformVector(Seat(key, ha)); wr.knuckle += seat; wr.thumbJoint += seat; wr.thumbTip += seat; holdKey[ha] = key;
@@ -5133,7 +5177,10 @@ public class ViewModel : MonoBehaviour
         }
         PA("place: palm gap", tG); double tI = PT();
         padMiss[h] = -1;
-        if (g.padW > 0.01f) IndexPad(h, g.pad, g.padW);
+        // (the trigger finger is laid once, after the hand's turn below, where that turn runs and does not read it: it was laid
+        //  twice a frame, before the turn and again after it - 0.03 ms of the 0.36 the arms have)
+        bool turnStep = wrap && wrapLimit && !g.support && anat[h] != null && HG(345, 1f) > 0.5f, idxLate = turnStep && HG(359, 1f) > 0.5f;
+        if (g.padW > 0.01f && !idxLate) IndexPad(h, g.pad, g.padW);
         // THE BACK OF THE HAND ON THE LINE OF THE FINGERS (owner, 15 Dec 2026: joints bent past what a hand can). Measured
         // from the points alone, the holds stood the hand up off the wood - the AK's firing hand's knuckles laid BACK 24-56 deg,
         // so its fingers could follow the outline at all. A hand round a bar has the back of the hand running on from the
@@ -5141,14 +5188,21 @@ public class ViewModel : MonoBehaviour
         // hand back about its own knuckle row leaves every knuckle where it is and every finger where it lies, and bends every
         // knuckle that much more - so the hand is turned until the knuckles read 15 deg on the average (never more than 60),
         // the arm solved to where the wrist then is, and the forearm turned with it again. -hg 345 0: off; 347: the bend.
-        if (wrap && wrapLimit && !g.support && anat[h] != null && HG(345, 1f) > 0.5f)      // (the firing hand: the support hand turned took its thumb 30 mm off the HK416's handguard)
+        if (turnStep)      // (the firing hand: the support hand turned took its thumb 30 mm off the HK416's handguard)
         {
             // (and the trigger finger with them: laid on the trigger, its knuckle read -17..-30 - the trigger above the line of
             //  the back of the hand. The hand turns back until its least knuckle reads 0, or its most 85 - whichever comes first)
             var an = anat[h]; float sum = 0f, lo = 999f, hi = -999f; int n = 0;
-            for (int i = g.padW > 0.01f ? 0 : g.wrap.first; i < 4; i++) if (fing[h][i][0]) { float b = an.Bend(i, 0); sum += b; lo = Mathf.Min(lo, b); hi = Mathf.Max(hi, b); n++; }
+            // (15 Dec 2026, the owner: the trigger finger alone moves when he fires - so it is not counted here: with it in, the
+            //  hand turned for it, and turned again each time it went to the trigger and came off. -hg 359 0: counted as before)
+            bool idxIn = g.padW > 0.01f && HG(359, 1f) < 0.5f;
+            for (int i = idxIn ? 0 : Mathf.Max(1, g.wrap.first); i < 4; i++) if (fing[h][i][0]) { float b = an.Bend(i, 0); sum += b; lo = Mathf.Min(lo, b); hi = Mathf.Max(hi, b); n++; }
             // (the trigger finger, put on its trigger again after the turn, comes back ~8 deg short of where the turn left it: aimed 8 past 0)
-            float need = n > 0 ? Mathf.Min(Mathf.Max(HG(347, 15f) - sum / n, (g.padW > 0.01f ? HG(350, 8f) : 0f) - lo), HandAnatomy.FlexMax[0] - 3f - hi) : 0f;
+            // (with the trigger finger out the hand is turned by the three fingers round the grip alone: their knuckles to 45 deg
+            //  on average before they are laid on the wood - the turn the trigger finger's old reading gave, 38-45 deg, that put
+            //  the palm on the grip and the middle and ring knuckles at 24-28; at 15 they came out laid back, -2)
+            float want = idxIn || Shown == Sniper ? HG(347, 15f) : HG(360, 45f);      // (not the SVD's: its thumb goes through the stock's hole, and the hand turned that far broke it, 139/-149 deg)
+            float need = n > 0 ? Mathf.Min(Mathf.Max(want - sum / n, (idxIn ? HG(350, 8f) : 0f) - lo), HandAnatomy.FlexMax[0] - 3f - hi) : 0f;
             if (WrapDebugOn) PalmWrapDebug[h] = $" knuckles {lo:F0}..{hi:F0} deg ({sum / Mathf.Max(1, n):F0} on average), hand turned back {Mathf.Clamp(need, 0f, 45f) * g.wrapW:F0}";
             if (need > 0.5f)
             {
@@ -5168,12 +5222,14 @@ public class ViewModel : MonoBehaviour
                 if (th3)
                 {
                     TwoBone(th[0], th[1], th[2], thE, thJ - (th[0].position + thE) * 0.5f);      // (the pole is a direction: toward where the middle joint was)
+                    ThumbPlane(h, th, thE);
                     var tn = Tip(th) - th[2].position; if (tn.sqrMagnitude > 1e-9f) th[2].rotation = Quaternion.FromToRotation(tn, thT - th[2].position) * th[2].rotation;
                     // (its lean left as the hold lays it: taken out, with the thumb kept off the index finger, the thumb's tip left
                     //  the magazine and the wood - 11 reloads and 31 holds off it)
                 }
-                if (g.padW > 0.01f) IndexPad(h, g.pad, g.padW);
+                if (g.padW > 0.01f && !idxLate) IndexPad(h, g.pad, g.padW);
             }
+            if (g.padW > 0.01f && idxLate) IndexPad(h, g.pad, g.padW);
         }
         PA("place: index pad", tI); double tS = PT();
         // the support hand learns its seat on the handguard - not while it is off it looking the rifle over
@@ -5354,10 +5410,46 @@ public class ViewModel : MonoBehaviour
         // (its last joint was swung onto the pad by the shortest turn: leaning 22-34 deg and turned 28-38 about itself - the bend
         //  is kept, the lean and the turn taken out)
         if (anat[h] != null && HG(349, 1f) > 0.5f) anat[h].ClampFinger(0, false);
+        // (owner, 15 Dec 2026: "the index finger straight, outside the trigger, still; into the trigger only as he fires, and
+        //  straight outside it again when he stops". Taken to its point on the frame by the same two-bone reach as to the
+        //  trigger, it lay there with its last joint curled 48-62 deg. Off the trigger it is now straight - its two outer
+        //  joints at a finger's own few degrees - and laid from its knuckle along the line to the point on the frame; going to
+        //  the trigger it bends into the reach above as the trigger time comes in. -hg 359 0: as before)
+        float sw = 1f - Mathf.SmoothStep(0f, 1f, trigT);
+        if (anat[h] != null && sw > 0.001f && weight > 0.5f && HG(359, 1f) > 0.5f)
+        {
+            var an = anat[h]; var keep = padKeep; for (int j = 0; j < 3; j++) keep[j] = f[j].localRotation;
+            an.Set(0, 1, 4f); an.Set(0, 2, 4f);
+            var tipNow = Tip(f) - f[0].position; var wantDir = target - f[0].position;
+            // (along the side of the receiver, not in across it: laid on the line to the point, the straight finger ran on past
+            //  it into the M4's and HK416's receivers, 0-1 mm)
+            int gw = Shown; if (gw >= 0 && model[gw]) { var side = model[gw].right * (h == 0 ? 1f : -1f); float inw = Vector3.Dot(wantDir, side); if (inw < 0f) wantDir -= side * inw; var upG = model[gw].up; float dn = Vector3.Dot(wantDir, upG); if (dn < 0f) wantDir -= upG * dn; }      // (and level or up along the frame, not down into the M4's magazine well)
+            if (tipNow.sqrMagnitude > 1e-8f && wantDir.sqrMagnitude > 1e-8f) f[0].rotation = Quaternion.FromToRotation(tipNow, wantDir) * f[0].rotation;
+            an.ClampFinger(0);
+            if (sw < 0.999f) for (int j = 0; j < 3; j++) f[j].localRotation = Quaternion.Slerp(keep[j], f[j].localRotation, sw);
+        }
         padMiss[h] = Vector3.Distance(f[2].position + (f[2].position - f[1].position).normalized * (l3 * 0.5f), target);
     }
 
     public static readonly string[] PalmWrapDebug = { "", "" };
+    readonly Quaternion[] padKeep = new Quaternion[3];
+    // (15 Dec 2026, the thumbs: reached by two bones, the thumb's first bone was swung by the shortest turn and its middle joint
+    //  then bent across its own hinge - leaning 56-70 deg, the thumb standing off the grip. The first bone is turned about its
+    //  own length (its middle joint stays where it is) until that joint's hinge lies square to the bend, and the joint is bent
+    //  again onto the same place: a thumb bending as a thumb bends. -hg 361 0: off)
+    void ThumbPlane(int h, Transform[] th, Vector3 target)
+    {
+        if (anat[h] == null || HG(361, 1f) < 0.5f || !th[0] || !th[1] || !th[2]) return;
+        Vector3 p0 = th[0].position, p1 = th[1].position, d0 = p1 - p0, a1 = target - p1;
+        if (d0.sqrMagnitude < 1e-8f || a1.sqrMagnitude < 1e-8f) return;
+        var nrm = Vector3.Cross(d0, a1); if (nrm.sqrMagnitude < 1e-10f) return;      // (straight: any plane will do)
+        var d = d0.normalized; var h1 = anat[h].Hinge(4, 1);
+        Vector3 hp = h1 - d * Vector3.Dot(h1, d), np = nrm - d * Vector3.Dot(nrm, d);
+        if (hp.sqrMagnitude < 1e-8f || np.sqrMagnitude < 1e-8f) return;
+        // (no more than a thumb's own turn about its length, 45 deg: turned all the way the AK's and M4's read 64-67)
+        th[0].rotation = Quaternion.AngleAxis(Mathf.Clamp(Vector3.SignedAngle(hp, np, d), -HG(362, 45f), HG(362, 45f)), d) * th[0].rotation;
+        var cur = th[2].position - th[1].position; if (cur.sqrMagnitude > 1e-9f) th[1].rotation = Quaternion.FromToRotation(cur, target - th[1].position) * th[1].rotation;
+    }
     readonly Vector3[] thumbSide = new Vector3[2]; readonly bool[] thumbSideSet = new bool[2];
     bool wrapLimit = true;
     readonly Quaternion[] knuckleKeep = new Quaternion[15];

@@ -540,8 +540,40 @@ public class GraphicsQuality : MonoBehaviour
         }
     }
 
+    // the SSAO tier's scale on the occlusion's strength (TimeOfDaySystem sets the strength per time of day and multiplies it by
+    // this), and the occlusion set from outside: radius, strength, how much it darkens direct light
+    public static float SsaoScale => SsaoTier switch { 0 => 0f, 1 => 0.72f, 2 => 1f, _ => 1.08f };
+    public static int SsaoVersion { get; private set; }
+    public static void SetSsao(float radius, float intensity, float direct)
+    {
+        if (SsaoTier <= 0) return;
+        foreach (var rp in new[] { GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset, QualitySettings.renderPipeline as UniversalRenderPipelineAsset })
+        {
+            if (!rp || rp.name.Contains("Mobile")) continue;
+            try
+            {
+                var list = typeof(UniversalRenderPipelineAsset).GetField("m_RendererDataList", BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(rp) as ScriptableRendererData[];
+                if (list == null) continue;
+                foreach (var data in list)
+                {
+                    if (!data) continue;
+                    foreach (var f in data.rendererFeatures)
+                    {
+                        if (!f || f.GetType().Name != "ScreenSpaceAmbientOcclusion") continue;
+                        var sf = f.GetType().GetField("m_Settings", BindingFlags.NonPublic | BindingFlags.Instance); var s = sf?.GetValue(f); if (s == null) continue;
+                        void SetF(string n, float v) { var fi = s.GetType().GetField(n, BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance); if (fi != null) fi.SetValue(s, v); }
+                        SetF("Radius", radius); SetF("Intensity", intensity); SetF("DirectLightingStrength", direct);
+                        sf.SetValue(f, s);
+                    }
+                }
+            }
+            catch { }
+        }
+    }
+
     static void ApplySsaoFeature()
     {
+        SsaoVersion++;
         foreach (var rp in new[] { GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset, QualitySettings.renderPipeline as UniversalRenderPipelineAsset })
         {
             if (!rp || rp.name.Contains("Mobile")) continue;

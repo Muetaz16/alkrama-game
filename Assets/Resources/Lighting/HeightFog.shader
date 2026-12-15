@@ -1,0 +1,98 @@
+// THE AIR (owner's lighting brief, 15 Dec 2026: "volumetric fog, height falloff, anisotropy, rays piercing the morning
+// mist"). URP 17.6 has no volumetric fog of its own (HDRP's is not in it), so this is the one most games ship: an analytic
+// exponential HEIGHT fog, integrated exactly along each pixel's ray (dense on the sea and the street, thin over the roofs),
+// lit by the sky and by the sun through a Henyey-Greenstein phase (the glow round a low sun), and - where the profile asks
+// for shafts - a short march through the sun's own shadow map in the first metres, so the light between the buildings
+// comes as rays. One full-screen pass over the opaque scene and the sky, before the transparent things.
+Shader "Hidden/Benghazi/HeightFog"
+{
+    SubShader
+    {
+        Tags { "RenderPipeline"="UniversalPipeline" }
+        ZWrite Off ZTest Always Cull Off Blend Off
+        Pass
+        {
+            Name "HeightFog"
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Frag
+            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
+            #pragma multi_compile_local _ _SHAFTS
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
+            #include "Packages/com.unity.render-pipelines.core/Runtime/Utilities/Blit.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
+
+            float4 _FogParams;      // x density at the base (1/m), y height falloff (1/m), z base height (m), w max distance (m)
+            float4 _FogParams2;     // x anisotropy g, y absorption share, z shafts strength, w shafts reach (m)
+            float4 _FogAlbedo;      // rgb the air's colour
+            float4 _FogSun;         // rgb the sun's light (game units), w unused
+            float4 _FogSunDir;      // xyz toward the sun
+            float4 _FogSky;         // rgb the sky's light in the air
+            float4 _FogShaftSteps;  // x steps
+
+            float Phase(float g, float c) { float g2 = g * g; return (1.0 - g2) / pow(max(1.0 + g2 - 2.0 * g * c, 1e-4), 1.5); }   // HG x 4 pi (1 = isotropic)
+
+            half4 Frag(Varyings input) : SV_Target
+            {
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
+                float2 uv = input.texcoord;
+                half4 col = SAMPLE_TEXTURE2D_X_LOD(_BlitTexture, sampler_LinearClamp, uv, 0);
+                float raw = SampleSceneDepth(uv);
+            #if UNITY_REVERSED_Z
+                bool sky = raw <= 1e-6; float rawFar = 1e-6;
+            #else
+                bool sky = raw >= 1.0 - 1e-6; float rawFar = 1.0 - 1e-6;
+            #endif
+                float3 cam = GetCameraPositionWS();
+                float3 wp = ComputeWorldSpacePosition(uv, sky ? rawFar : raw, UNITY_MATRIX_I_VP);
+                float3 v = wp - cam; float dist = length(v); float3 dir = v / max(dist, 1e-4);
+                dist = sky ? _FogParams.w : min(dist, _FogParams.w);
+
+                // the optical depth of an exponential height fog along the ray, in closed form
+                float k = _FogParams.y, h0 = cam.y - _FogParams.z;
+                float d0 = _FogParams.x * exp(-k * h0);
+                float kd = k * dir.y * dist;
+                float od = abs(kd) > 1e-3 ? d0 * (1.0 - exp(-kd)) / (k * dir.y) : d0 * dist;
+                float ext = od * (1.0 + _FogParams2.y);
+                float T = exp(-ext);                                   // what of the scene comes through
+                if (T > 0.9995) return col;
+
+                // the light the air sends to the eye: the sky's, and the sun's through the phase
+                float sunVis = 1.0;
+            #if defined(_SHAFTS) && (defined(_MAIN_LIGHT_SHADOWS) || defined(_MAIN_LIGHT_SHADOWS_CASCADE))
+                {
+                    // a short march through the shadow map in the near air, weighted by the fog's own density, jittered per
+                    // pixel; what it finds replaces the sun's share of the near part of the ray
+                    int n = (int)_FogShaftSteps.x; float L = min(dist, _FogParams2.w);
+                    float j = InterleavedGradientNoise(input.positionCS.xy, 0);
+                    float acc = 0, wsum = 0;
+                    for (int s = 0; s < n; s++)
+                    {
+                        float t = (s + j) / n * L; float3 p = cam + dir * t;
+                        float w = exp(-k * (p.y - _FogParams.z));
+                        acc += MainLightRealtimeShadow(TransformWorldToShadowCoord(p)) * w; wsum += w;
+                    }
+                    float vis = acc / max(wsum, 1e-5);
+                    // the near part's share of the light the whole ray scatters
+                    float odNear = od * saturate(L / max(dist, 1e-3));
+                    float share = saturate((1.0 - exp(-odNear * (1.0 + _FogParams2.y))) / max(1.0 - T, 1e-4));
+                    sunVis = lerp(1.0, vis, share * saturate(_FogParams2.z));
+                    sunVis *= lerp(1.0, 1.0 + 0.6 * (vis - 0.5), share * saturate(_FogParams2.z - 1.0));     // over 1: the rays a little harder
+                }
+            #endif
+                float c = dot(dir, _FogSunDir.xyz);
+                half3 inscatter = _FogAlbedo.rgb * (_FogSky.rgb + _FogSun.rgb * Phase(_FogParams2.x, c) * sunVis);
+                float scatterShare = 1.0 / (1.0 + _FogParams2.y);      // what of the extinction is scattering, not absorption
+                inscatter *= scatterShare;
+                // (the photographed sky already holds the air's light: over it the fog may only add - the glow round the sun, the
+                //  haze at the horizon - never darken it. The first pass drew noon's horizon navy)
+                if (sky) inscatter = max(inscatter, col.rgb);
+                col.rgb = col.rgb * T + inscatter * (1.0 - T);
+                return col;
+            }
+            ENDHLSL
+        }
+    }
+    Fallback Off
+}

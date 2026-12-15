@@ -120,6 +120,23 @@ public class TimeOfDay : MonoBehaviour
         Current = start; now = to = from = Presets[start]; dirFrom = dirTo = Dir(start); ShowSky(start); Apply(now); Environment();
         NvgSetup(); MistSetup(); MistJump();
         if (NvgArg) SetNvg(true);
+        // THE CLOCK (owner's lighting brief, 15 Dec 2026): the profiles, the continuous day, the air, the grade and the gun's
+        // light (Assets/Scripts/Lighting). From here on this script keeps the sky's light off the ground, the mist, the eye and
+        // the night vision, and every other script's way in (Set, Current, Name); the values come from TimeOfDaySystem.
+        // "-oldtod" leaves it out: the five discrete presets as they were.
+        if (!OldLook && !TimeOfDaySystem.Off) { CinematicVolumeController.Ensure(transform); system = TimeOfDaySystem.Create(this, sun, start); }
+    }
+    TimeOfDaySystem system;
+    bool driven; int dA, dB; float dT, evRoom = 99f;
+    /// <summary>TimeOfDaySystem, every frame: which two times of day the clock is between and what they make of the light.</summary>
+    public void Driven(int a, int b, float t, float postExposure, Color sunCol, float sunPower, Vector3 toSun, float mistAt, float groundAlbedo, float evMin, float evNow, bool now)
+    {
+        driven = true; dA = a; dB = b; dT = t;
+        int was = Current; Current = t < 0.5f ? a : b; fromIndex = a; blend = 1f;
+        if (Current != was && Current != Night) SetNvg(false);
+        baseExposure = postExposure; evRoom = Mathf.Max(0f, evNow - evMin);
+        BounceDriven(sunCol, sunPower, toSun, groundAlbedo);
+        if (mist) { mistLevel = mistAt; var em = mist.emission; em.rateOverTime = mistLevel * MistMax / MistLife; if (now) MistJump(true); }
     }
 
     static int Find(string s)
@@ -139,6 +156,7 @@ public class TimeOfDay : MonoBehaviour
             Current = index;
             return;
         }
+        if (inst.system && inst.system.enabled) { inst.system.GoTo(index, instant); inst.labelUntil = Time.time + 3f; if (index != Night) SetNvg(false); return; }
         inst.dirFrom = inst.CurrentDir(); inst.dirTo = inst.Dir(index);
         inst.fromIndex = Current; Current = index; inst.from = inst.now; inst.to = Presets[index]; inst.blend = instant ? 1 : 0; inst.labelUntil = Time.time + 3f;
         if (instant) { inst.now = inst.to; inst.ShowSky(index); inst.Apply(inst.now); inst.Environment(); inst.MistJump(); }
@@ -157,6 +175,7 @@ public class TimeOfDay : MonoBehaviour
         if (k != null && k.tKey.wasPressedThisFrame && !GameStart.MenuOpen && !(wc && wc.externalInput)) Set(Current + 1);
         if (k != null && k.nKey.wasPressedThisFrame && !GameStart.MenuOpen && !(wc && wc.externalInput)) SetNvg(!Nvg);
         MistUpdate();
+        if (driven) { Eye(); return; }
         if (blend < 1)
         {
             blend = Mathf.Min(1, blend + Time.deltaTime / 2.5f);
@@ -183,10 +202,10 @@ public class TimeOfDay : MonoBehaviour
         var ca = prof.Add<ChromaticAberration>(true); ca.intensity.Override(LookStandard.ChromaticAberration);
         split = prof.Add<SplitToning>(true); split.shadows.overrideState = true; split.highlights.overrideState = true; split.balance.Override(0f);
     }
-    Color ColourMix(System.Func<int, Color> v) => Color.Lerp(v(fromIndex < 0 ? Current : Mathf.Clamp(fromIndex, 0, Presets.Length - 1)), v(Current), blend >= 1 ? 1 : Mathf.SmoothStep(0, 1, blend));
+    Color ColourMix(System.Func<int, Color> v) => driven ? Color.Lerp(v(dA), v(dB), dT) : Color.Lerp(v(fromIndex < 0 ? Current : Mathf.Clamp(fromIndex, 0, Presets.Length - 1)), v(Current), blend >= 1 ? 1 : Mathf.SmoothStep(0, 1, blend));
     static bool NewLook => !OldLook && !LookStandard.Before;
     // a depth-pass value for what is on screen now: blended the way the presets are while the time changes
-    float DepthMix(float[] v) => Mathf.Lerp(v[(fromIndex < 0 ? Current : Mathf.Clamp(fromIndex, 0, v.Length - 1))], v[Current], blend >= 1 ? 1 : Mathf.SmoothStep(0, 1, blend));
+    float DepthMix(float[] v) => driven ? Mathf.Lerp(v[dA], v[dB], dT) : Mathf.Lerp(v[(fromIndex < 0 ? Current : Mathf.Clamp(fromIndex, 0, v.Length - 1))], v[Current], blend >= 1 ? 1 : Mathf.SmoothStep(0, 1, blend));
     static Preset Mix(Preset a, Preset b, float t) => new Preset
     {
         name = b.name, clock = b.clock, elevation = Mathf.Lerp(a.elevation, b.elevation, t), bearing = Mathf.LerpAngle(a.bearing, b.bearing, t),
@@ -266,7 +285,14 @@ public class TimeOfDay : MonoBehaviour
         // in the open: nothing. Under a roof with the street in view: about a stop. Shut in: nearly two.
         eyeWant = Mathf.Lerp(2.5f, 0f, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.02f, 0.45f, open)));
         float rate = eyeWant < eye ? 2.6f : 0.75f;                 // stops per second: fast to the light, slow to the dark
-        eye = Mathf.MoveTowards(eye, eyeWant, rate * Time.deltaTime);
+        if (driven)
+        {
+            // (owner's lighting brief, 15 Dec 2026: the camera settles in 0.4 s going into the light, 0.8 s going into the dark -
+            //  time constants, so a big change starts fast and eases in - and never opens past the profile's EV minimum)
+            eyeWant = Mathf.Min(eyeWant, evRoom);
+            eye = Mathf.Lerp(eye, eyeWant, 1f - Mathf.Exp(-Time.deltaTime / (eyeWant < eye ? 0.4f : 0.8f)));
+        }
+        else eye = Mathf.MoveTowards(eye, eyeWant, rate * Time.deltaTime);
         if (grade) grade.postExposure.value = baseExposure + eye;
         if (nvgGrade) nvgGrade.postExposure.value = baseExposure + eye + NvgGain;
     }
@@ -289,6 +315,17 @@ public class TimeOfDay : MonoBehaviour
         bounce.color = p.sun * new Color(0.95f, 0.8f, 0.62f);
         bounce.intensity = p.sunPower * (OldLook ? OldBounceShare : BounceShare) * Mathf.Sqrt(high);
         if (!OldLook) bounce.intensity = Mathf.Max(bounce.intensity, DepthMix(LowFill));      // the low sun's warm fill
+        bounce.enabled = bounce.intensity > 0.01f;
+    }
+
+    // the same light off the ground, from the clock's sun: the ground's albedo x the sun on it (0.27 was the owner's share at
+    // the sand's 0.3), and the low sun's warm fill as he set it
+    void BounceDriven(Color sunCol, float sunPower, Vector3 toSun, float albedo)
+    {
+        if (!bounce) Bounce(now, toSun);
+        float high = Mathf.Clamp01(toSun.y);
+        bounce.color = sunCol * new Color(0.95f, 0.8f, 0.62f);
+        bounce.intensity = Mathf.Max(sunPower * albedo * 0.9f * Mathf.Sqrt(high), DepthMix(LowFill));
         bounce.enabled = bounce.intensity > 0.01f;
     }
 
@@ -379,17 +416,18 @@ public class TimeOfDay : MonoBehaviour
         mistLevel = DepthMix(MistAt);
         var em = mist.emission; em.rateOverTime = mistLevel * MistMax / MistLife;
     }
-    void MistJump()
+    void MistJump() => MistJump(false);
+    void MistJump(bool keepLevel)
     {
         if (!mist) return;
-        MistGround(); MistRate(); mist.Clear(true);
+        MistGround(); if (!keepLevel) MistRate(); mist.Clear(true);
         if (mistLevel > 0.01f) { mist.Simulate(MistLife, true, true, true); mist.Play(); } else mist.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
     }
     void MistUpdate()
     {
         if (!mist) return;
         if (Time.time - mistGroundAt > 0.5f) { mistGroundAt = Time.time; MistGround(); }
-        if (blend < 1) MistRate();
+        if (blend < 1 && !driven) MistRate();
         if (mistLevel > 0.01f && !mist.isPlaying) mist.Play();
     }
 
@@ -401,6 +439,7 @@ public class TimeOfDay : MonoBehaviour
     public static string Matrix()
     {
         if (!inst || !inst.sun || !inst.grade) return "matrix: no time of day";
+        if (inst.system && inst.system.enabled) return "matrix " + inst.system.Line() + $", eye {inst.eye:F2}, bounce {(inst.bounce && inst.bounce.enabled ? inst.bounce.intensity : 0f):F2}, mist {inst.mistLevel:F2} ({(inst.mist ? inst.mist.particleCount : 0)} puffs), nvg {(Nvg ? "on" : "off")}" + (CinematicVolumeController.Instance ? "; " + CinematicVolumeController.Instance.Line() : "");
         var s = inst.sun; var up = -s.transform.forward;
         float elev = Mathf.Asin(Mathf.Clamp(up.y, -1f, 1f)) * Mathf.Rad2Deg;
         var rp = (QualitySettings.renderPipeline ? QualitySettings.renderPipeline : GraphicsSettings.currentRenderPipeline) as UniversalRenderPipelineAsset;
@@ -424,7 +463,8 @@ public class TimeOfDay : MonoBehaviour
         if (GameStart.MenuOpen || Time.time > labelUntil || Event.current.type != EventType.Repaint) return;
         UiKit.Ensure(Screen.height);
         float a = Mathf.Clamp01((labelUntil - Time.time) * 1.6f);
-        string lbl = UiKit.ShapeIfArabic(Loc.TimeName(Current)) + (Nvg ? "  NVG" : "");
+        string tn = Loc.TimeName(Current); if (system && system.enabled) tn = tn.Replace(Presets[Current].clock, TimeOfDaySystem.Clock(system.hours));      // (the clock's own hour, not the preset's)
+        string lbl = UiKit.ShapeIfArabic(tn) + (Nvg ? "  NVG" : "");
         float bw = Mathf.Clamp(Screen.width * 0.20f, 190f, 290f), bh = Screen.height * 0.046f;
         var r = new Rect((Screen.width - bw) * 0.5f, Screen.height * 0.105f, bw, bh);
         var keep = GUI.color;

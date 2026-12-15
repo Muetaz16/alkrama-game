@@ -336,6 +336,7 @@ public class AutoTest : MonoBehaviour
     // on average and never a step of 4 (a flick of the settling) in one frame
     IEnumerator FingerJitter(WeaponController gun)
     {
+        ViewModel.JitterTraceOn = true;
         var list = new (int slot, int rifle, string name)[] { (0, 0, "ak"), (0, 5, "m4a1"), (3, 0, "pkm"), (0, 11, "g36k"), (1, -1, "svd") };      // (on the machine-gun slot the number is the machine gun)
         int bad = 0;
         foreach (var (slot, rifle, nm) in list)
@@ -348,14 +349,17 @@ public class AutoTest : MonoBehaviour
             var w = gun.Get(slot); if (w != null) w.mag = Mathf.Max(w.mag, 30);
             ViewModel.JitterReset(); yield return new WaitForSeconds(0.6f);
             float sr = ViewModel.JitterRaw / Mathf.Max(1, ViewModel.JitterFrames), so = ViewModel.JitterOut / Mathf.Max(1, ViewModel.JitterFrames), srM = ViewModel.JitterRawMax, soM = ViewModel.JitterOutMax; string sw = $"{ViewModel.JitterJumps} of {ViewModel.JitterFrames} frames with a jump over 10 deg, the worst {ViewModel.JitterWorst}"; string strace = ViewModel.JitterTrace.ToString();
-            ViewModel.JitterReset(); gun.fireHeld = true; yield return new WaitForSeconds(0.6f); gun.fireHeld = false;
-            float fr = ViewModel.JitterRaw / Mathf.Max(1, ViewModel.JitterFrames), fo = ViewModel.JitterOut / Mathf.Max(1, ViewModel.JitterFrames), frM = ViewModel.JitterRawMax, foM = ViewModel.JitterOutMax; string fw = $"{ViewModel.JitterJumps} of {ViewModel.JitterFrames} frames with a jump over 10 deg, the worst {ViewModel.JitterWorst}";
+            // (counted from 0.15 s into the burst: the trigger finger going from the frame onto the trigger as the burst starts is a move, not a tremble)
+            gun.fireHeld = true; yield return new WaitForSeconds(0.15f); ViewModel.JitterReset(); yield return new WaitForSeconds(0.6f); gun.fireHeld = false;
+            string ftrace = ViewModel.JitterTrace.ToString(); float fr = ViewModel.JitterRaw / Mathf.Max(1, ViewModel.JitterFrames), fo = ViewModel.JitterOut / Mathf.Max(1, ViewModel.JitterFrames), frM = ViewModel.JitterRawMax, foM = ViewModel.JitterOutMax; string fw = $"{ViewModel.JitterJumps} of {ViewModel.JitterFrames} frames with a jump over 10 deg, the worst {ViewModel.JitterWorst}";
             bool ok = so < 0.3f && fo < 0.3f && soM < 4f && foM < 4f; if (!ok) bad++;
             log.WriteLine($"fingers still on the {nm} (aimed): held still {sr:F2} deg a frame asked, {so:F2} shown (most {srM:F1} / {soM:F1}; {sw}); firing {fr:F2} asked, {fo:F2} shown (most {frM:F1} / {foM:F1}; {fw}) - {(ok ? "PASS" : "FAIL")}");
-            log.WriteLine($"   left thumb frame by frame, held still:{strace}");
+            log.WriteLine($"   joints turning over 10 deg in a frame (R/L hand, F a full settling search), held still:{strace}");
+            log.WriteLine($"   ... firing:{ftrace}");
             gun.aimHeld = false; yield return new WaitForSeconds(0.5f);
         }
         if (HeroRoster.Rifle != 0) { HeroRoster.Rifle = 0; gun.ApplyLoadout(); }
+        ViewModel.JitterTraceOn = false;
         log.WriteLine($"fingers still on every gun held and fired: {bad} trembling - {(bad == 0 ? "PASS" : "FAIL")}");
     }
 
@@ -2362,6 +2366,14 @@ public class AutoTest : MonoBehaviour
                 yield return Shot($"time_{i}_{TimeOfDay.Presets[i].name.ToLowerInvariant()}.png");
                 cam.yaw = startYaw + 150f; yield return new WaitForSeconds(0.8f);
                 yield return Shot($"time_{i}_{TimeOfDay.Presets[i].name.ToLowerInvariant()}_b.png");
+                if (TimeOfDaySystem.Active)
+                {
+                    // (owner's lighting brief: the air toward the sun - the glow, the shafts between the buildings, the gun against the light)
+                    var ts = -RenderSettings.sun.transform.forward; cam.yaw = Mathf.Atan2(ts.x, ts.z) * Mathf.Rad2Deg; cam.pitch = -Mathf.Clamp(Mathf.Asin(ts.y) * Mathf.Rad2Deg * 0.5f, 0f, 12f);
+                    yield return new WaitForSeconds(0.8f);
+                    yield return Shot($"time_{i}_{TimeOfDay.Presets[i].name.ToLowerInvariant()}_tosun.png");
+                    cam.pitch = 2f;
+                }
                 if (i == 1 || i == 3)
                 {
                     // the surface audit, at noon and at sunset: a building's face and corners close up, and a man in
@@ -2398,15 +2410,33 @@ public class AutoTest : MonoBehaviour
                 // the cost of the picture: frame time with no cap (vsync off), over 150 frames of each view
                 int vs = QualitySettings.vSyncCount, tf = Application.targetFrameRate; QualitySettings.vSyncCount = 0; Application.targetFrameRate = -1;
                 float ms = 0, worstMs = 0; int fr = 0;
+                // (owner's lighting brief, 15 Dec 2026: the GPU's own time, the CPU's main thread, the draw calls and the graphics
+                //  memory as well - FrameTimingManager and the release player's render and memory counters)
+                double gpu = 0, cpu = 0; int gfr = 0; long draws = 0, batches = 0, setpass = 0; int rfr = 0; long gfxMem = 0;
+                var recDraw = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Render, "Draw Calls Count");
+                var recBatch = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Render, "Batches Count");
+                var recPass = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Render, "SetPass Calls Count");
+                var recMem = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Memory, "Gfx Used Memory");
+                var ft = new FrameTiming[1];
                 for (int v = 0; v < 2; v++)
                 {
                     cam.yaw = startYaw + 150f * v; yield return new WaitForSeconds(0.4f);
-                    for (int k = 0; k < 150; k++) { yield return null; float d = Time.unscaledDeltaTime * 1000f; ms += d; worstMs = Mathf.Max(worstMs, d); fr++; }
+                    for (int k = 0; k < 150; k++)
+                    {
+                        yield return null; float d = Time.unscaledDeltaTime * 1000f; ms += d; worstMs = Mathf.Max(worstMs, d); fr++;
+                        FrameTimingManager.CaptureFrameTimings();
+                        if (FrameTimingManager.GetLatestTimings(1, ft) > 0 && ft[0].gpuFrameTime > 0) { gpu += ft[0].gpuFrameTime; cpu += ft[0].cpuMainThreadFrameTime; gfr++; }
+                        if (recDraw.Valid && recDraw.LastValue > 0) { draws += recDraw.LastValue; batches += recBatch.LastValue; setpass += recPass.LastValue; rfr++; }
+                        if (recMem.Valid) gfxMem = System.Math.Max(gfxMem, recMem.LastValue);
+                    }
                 }
+                recDraw.Dispose(); recBatch.Dispose(); recPass.Dispose(); recMem.Dispose();
                 QualitySettings.vSyncCount = vs; Application.targetFrameRate = tf;
+                log.WriteLine($"cost {TimeOfDay.Name}: GPU {(gfr > 0 ? gpu / gfr : -1):F2} ms, CPU main {(gfr > 0 ? cpu / gfr : -1):F2} ms ({gfr} timed frames), draw calls {(rfr > 0 ? draws / rfr : -1)}, batches {(rfr > 0 ? batches / rfr : -1)}, set-pass {(rfr > 0 ? setpass / rfr : -1)}, gfx memory peak {gfxMem / 1048576} MB, quality {GraphicsQuality.Name} {Screen.width}x{Screen.height}");
                 log.WriteLine($"time of day {TimeOfDay.Name} ({(TimeOfDay.OldLook ? "old look" : "depth pass")}): {ms / fr:F2} ms a frame uncapped ({1000f * fr / ms:F0} fps), worst {worstMs:F1} ms, fog {RenderSettings.fogDensity:F4}");
                 log.WriteLine($"time of day {TimeOfDay.Name}: sun {RenderSettings.sun.intensity:F2} at {Vector3.Angle(-RenderSettings.sun.transform.forward, Vector3.ProjectOnPlane(-RenderSettings.sun.transform.forward, Vector3.up)):F0} deg up, sky light {RenderSettings.ambientIntensity:F2}, {1f / Time.smoothDeltaTime:F0} fps");
                 log.WriteLine(TimeOfDay.Matrix());
+                if (TimeOfDaySystem.Active) log.WriteLine($"tod lights: sun {RenderSettings.sun.intensity:F3} colour {RenderSettings.sun.color}, ambient sky {RenderSettings.ambientSkyColor} horizon {RenderSettings.ambientEquatorColor} ground {RenderSettings.ambientGroundColor}, fog pass {(!RenderSettings.fog)}");
                 if (i == TimeOfDay.Night)
                 {
                     // the first view through the night-vision tube, and what it costs
@@ -2418,6 +2448,42 @@ public class AutoTest : MonoBehaviour
                     log.WriteLine($"nvg: {nms / nfr:F2} ms a frame uncapped (first view only), " + TimeOfDay.Matrix());
                     TimeOfDay.SetNvg(false);
                 }
+            }
+            if (TimeOfDaySystem.Active)
+            {
+                // THE WHOLE DAY IN A MINUTE: the clock run round once, and the biggest step any value takes between two frames.
+                // A discrete jump shows as one step many times the others; a smooth day has none.
+                var sys = TimeOfDaySystem.Instance; float keepDay = sys.dayMinutes; sys.dayMinutes = 1f;
+                cam.yaw = startYaw; cam.pitch = 2f; yield return null;
+                var sun = RenderSettings.sun; Quaternion pr = sun.transform.rotation; float pi = sun.intensity, pev = sys.EvNow, pfog = sys.S.fogDensity; Color pc = sun.color;
+                var stepPrev = new float[5]; var stepPrev2 = new float[5]; var spikes = new int[5]; var spikeAt = new[] { "", "", "", "", "" };
+                float mAng = 0, mI = 0, mEv = 0, mCol = 0, mFog = 0; string aAt = "", iAt = "", eAt = "", cAt = "", fAt = ""; int sf = 0; float start = sys.hours, gone = 0;
+                while (gone < 24f && sf < 40000)
+                {
+                    yield return null; sf++;
+                    float step = Mathf.Repeat(sys.hours - start, 24f); if (step < gone - 12f) break;
+                    float mins = Mathf.Max((step - gone) * 60f, 1e-3f); gone = Mathf.Max(gone, step);
+                    // (rates per game minute: the clock moves ~9 game minutes a frame here, so a step is judged against the time it took)
+                    // (the angle from the cross and the dot of the two directions: Quaternion.Angle's acos rounds steps under ~0.05 deg)
+                    Vector3 f0 = pr * Vector3.forward, f1 = sun.transform.forward;
+                    float ang = Mathf.Atan2(Vector3.Cross(f0, f1).magnitude, Vector3.Dot(f0, f1)) * Mathf.Rad2Deg / mins, di = Mathf.Abs(Mathf.Log(Mathf.Max(sun.intensity, 1e-5f) / Mathf.Max(pi, 1e-5f), 2f));
+                    di /= mins; float dev = Mathf.Abs(sys.EvNow - pev) / mins, dc = 1f / mins * Mathf.Max(Mathf.Abs(sun.color.r - pc.r), Mathf.Max(Mathf.Abs(sun.color.g - pc.g), Mathf.Abs(sun.color.b - pc.b)));
+                    float df = Mathf.Abs(Mathf.Log(Mathf.Max(sys.S.fogDensity, 1e-6f) / Mathf.Max(pfog, 1e-6f), 2f)) / mins;
+                    string at = TimeOfDaySystem.Clock(sys.hours);
+                    // a JUMP is one frame's step several times the steps either side of it (a smooth curve has none, however steep)
+                    // (on the rates per game minute: a long frame moves everything further, and is not a jump)
+                    float[] cur = { ang, di, dev, dc, df }; float[] floor = { 0.1f, 0.02f, 0.02f, 0.002f, 0.02f };
+                    for (int q = 0; q < 5; q++) { if (sf > 2 && stepPrev[q] > floor[q] && stepPrev[q] > 4f * Mathf.Max(stepPrev2[q], cur[q])) { spikes[q]++; if (spikeAt[q] == "") spikeAt[q] = at; } stepPrev2[q] = stepPrev[q]; stepPrev[q] = cur[q]; }
+                    if (ang > mAng) { mAng = ang; aAt = at; } if (di > mI) { mI = di; iAt = at; } if (dev > mEv) { mEv = dev; eAt = at; } if (dc > mCol) { mCol = dc; cAt = at; } if (df > mFog) { mFog = df; fAt = at; }
+                    pr = sun.transform.rotation; pi = sun.intensity; pev = sys.EvNow; pc = sun.color; pfog = sys.S.fogDensity;
+                    if (sf % 600 == 0) log.WriteLine("sweep " + sys.Line());
+                }
+                sys.dayMinutes = keepDay;
+                float per = 24f * 60f / Mathf.Max(sf, 1);
+                log.WriteLine($"day sweep: {sf} frames for {gone:F1} h ({per:F1} game minutes a frame); fastest change, per game minute: sun direction {mAng:F3} deg at {aAt}, sun strength {mI:F4} stops at {iAt}, " +
+                              $"exposure {mEv:F4} EV at {eAt}, sun colour {mCol:F5} at {cAt}, fog {mFog:F4} stops at {fAt}; " +
+                              $"jumps (one frame 4x its neighbours): direction {spikes[0]} {spikeAt[0]}, strength {spikes[1]} {spikeAt[1]}, exposure {spikes[2]} {spikeAt[2]}, colour {spikes[3]} {spikeAt[3]}, fog {spikes[4]} {spikeAt[4]} - " +
+                              $"{(spikes[0] + spikes[1] + spikes[2] + spikes[3] + spikes[4] == 0 ? "PASS (continuous)" : "FAIL (a jump)")}");
             }
             log.WriteLine("done"); log.Close();
             Application.Quit(); yield break;
