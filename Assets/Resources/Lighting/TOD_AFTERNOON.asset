@@ -20,7 +20,7 @@ MonoBehaviour:
   sunYaw: 245
   sunLux: 35000
   sunKelvin: 3800
-  sunTint: {r: 0.44652, g: 0.6399427, b: 1, a: 1}
+  sunTint: {r: 0.49552828, g: 0.6811274, b: 1, a: 1}
   shadowStrength: 0.92
   skyResource: Sky/Sky_AFTERNOON
   skyExposure: 0.9
@@ -51,15 +51,15 @@ MonoBehaviour:
   liftOffset: 0.03
   gamma: {r: 0.47843137, g: 0.4745098, b: 0.46666667, a: 1}
   gammaOffset: 0
-  gain: {r: 0.9254902, g: 0.8666667, b: 0.78431374, a: 1}
+  gain: {r: 0.93333334, g: 0.84313726, b: 0.7294118, a: 1}
   gainOffset: 0
   gradeStrength: 0.2
-  saturation: -10
+  saturation: -9
   splitShadows: {r: 0.48, g: 0.5, b: 0.55, a: 1}
-  splitHighlights: {r: 0.52, g: 0.51, b: 0.49, a: 1}
-  whiteBalance: -1
+  splitHighlights: {r: 0.53, g: 0.51, b: 0.48, a: 1}
+  whiteBalance: 3
   whiteBalanceTint: 0
-  bloomTint: {r: 1, g: 0.98, b: 0.95, a: 1}
+  bloomTint: {r: 1, g: 0.97, b: 0.93, a: 1}
   ssaoRadius: 0.85
   ssaoIntensity: 1.45
   ssaoDirect: 0.45

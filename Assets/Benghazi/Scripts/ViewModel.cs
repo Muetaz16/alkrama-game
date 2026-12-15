@@ -72,7 +72,7 @@ public class ViewModel : MonoBehaviour
     // and the axis are the same, so what is on the axis in one is on the axis in the other: the front post on the
     // sights is on the crosshair in both. The gun camera's field of view follows the world's in proportion (the aim's
     // zoom, the sprint's widening). -onecamera: the old way, for a comparison.
-    public const int ArmsLayer = 30; public const float ViewNear = 0.01f; public static float ViewFov => HG(51, 47.5f); public static float AdsViewFov => HG(140, 41f); public static bool OneCamera;      // (Exact 20-22% CoD MW2 Remastered hero weapon framing: 47.5 deg telephoto ready lens, 41 deg crisp ADS lens)
+    public const int ArmsLayer = 30; public const float ViewNear = 0.01f; public static float ViewFov => HG(51, 47.5f); public static float AdsViewFov => HG(140, 41f); public static float ViewScale => HG(365, 0.84f); public static bool OneCamera;      // (Exact 20-22% CoD MW2 Remastered hero weapon framing: 47.5 deg telephoto ready lens, 41 deg crisp ADS lens)
     Camera vmCam;
     /// <summary>The camera the gun and the arms are drawn by (the world's when there is only one).</summary>
     public Camera ViewCamera => vmCam ? vmCam : cam;
@@ -3080,7 +3080,20 @@ public class ViewModel : MonoBehaviour
     {
         if (!root) return;
         root.gameObject.SetActive(visible);
-        if (vmCam) { vmCam.enabled = visible; float ga = Mathf.SmoothStep(0, 1, aimT); vmCam.fieldOfView = Mathf.Clamp(Mathf.Lerp(ViewFov * cam.fieldOfView / WeaponController.FirstPersonFov, AdsViewFov, ga), 2f, 120f); }      // (in step with the world's: the aim's zoom, the sprint's widening)
+        if (vmCam)
+        {
+            vmCam.enabled = visible; float ga = Mathf.SmoothStep(0, 1, aimT);
+            vmCam.ResetProjectionMatrix();
+            vmCam.fieldOfView = Mathf.Clamp(Mathf.Lerp(ViewFov * cam.fieldOfView / WeaponController.FirstPersonFov, AdsViewFov, ga), 2f, 120f);      // (in step with the world's: the aim's zoom, the sprint's widening)
+            // (15 Dec 2026, owner: "the gun is big for the screen and, with the optics on it, blocks the view - the angle, the grip and
+            //  what shows of it are right; only a fitting scale") the gun's and the arms' picture drawn smaller by one number
+            //  (ViewScale) about the screen's bottom-right corner, where the gun leaves it: the same picture - its angle, its
+            //  perspective, the cover and the bit of the stock - only smaller, nothing below or right of the edges brought in.
+            //  Back to 1 on the way to the sights, so the sight comes to the middle as it did. (The fit above places the gun in
+            //  the unscaled picture; AsWorldSees goes through this camera's matrix, so the shot still leaves the muzzle)
+            float vs = Mathf.Lerp(ViewScale, 1f, ga);
+            if (vs < 0.999f) { var P = vmCam.projectionMatrix; Vector4 r3 = P.GetRow(3); P.SetRow(0, P.GetRow(0) * vs + r3 * (1f - vs)); P.SetRow(1, P.GetRow(1) * vs - r3 * (1f - vs)); vmCam.projectionMatrix = P; }
+        }
         if (!visible) { lastYaw = rig.yaw + rig.WatchYaw; lastPitch = rig.pitch + rig.WatchPitch; return; }
         // in the menus the game is stopped (time scale 0) but the soldier behind them still breathes and keeps watch
         float dt = Mathf.Max(GameStart.MenuOpen ? Mathf.Min(Time.unscaledDeltaTime, 0.1f) : Time.deltaTime, 1e-4f); time += dt;
@@ -4267,6 +4280,18 @@ public class ViewModel : MonoBehaviour
             var hd = handle[w] ? handle[w].position : bolt[w] ? bolt[w].TransformPoint(handleAt[w]) : gm.TransformPoint(new Vector3(0, 0.08f, 0.1f));
             return H(hd - u * 0.03f + gm.right * 0.026f + f * 0.035f, u * 0.75f - f * 0.45f, -gm.right, 0.05f, 1.1f, 1.1f, 1.0f, 1.0f, 0.3f);
         }
+        if (kind == 14 && w == PKM && mgBelt)
+        {
+            // (15 Dec 2026) the belt's first round in the hand: lifted out of the box's mouth, laid on the tray, held there.
+            // From below on the feed side, the palm against the round's case from outside, the fingers up and over it onto the
+            // link, the thumb under it - the forearm down the gun's side and out of sight under it. (Over the top of the gun,
+            // as first made, the forearm lay between the eye and the tray and filled the picture: the probe's 0.56-0.74.)
+            var tip = gm.TransformPoint(mgBelt.TipGun(beltLayK, beltSeatK));
+            var fr = gm.right * GunFactory.GpmgInfo(mgKind).feedSide;
+            Vector3 F14 = (u * 0.80f - fr * 0.40f + f * 0.08f).normalized, P14 = -fr;
+            g.rot = Basis(F14, Vector3.Cross(F14, P14) * s); g.wrist = tip + fr * 0.016f - u * 0.006f - F14 * 0.05f - P14 * 0.018f;
+            g.i = 0.78f; g.m = 0.82f; g.r = 0.85f; g.l = 0.86f; g.t = 0.5f; return g;
+        }
         if (kind == 9 && coverGrip)
         {
             // on the PKM's top cover: the hand over it from the working side, palm down, lifting it or pressing it shut
@@ -4313,18 +4338,6 @@ public class ViewModel : MonoBehaviour
                         thumbJoint = cw - rs * (hx + 0.0075f) - hf * (hz * 0.15f) + hu * 0.03f };
                     wr.thumbTip = wr.thumbJoint + hu * 0.02f + hf * 0.018f;
                     Vector3 mc = hf * 0.95f + rs * 0.12f - hu * 0.1f;
-        if (kind == 14 && w == PKM && mgBelt)
-        {
-            // (15 Dec 2026) the belt's first round in the hand: lifted out of the box's mouth, laid on the tray, held there.
-            // From below on the feed side, the palm against the round's case from outside, the fingers up and over it onto the
-            // link, the thumb under it - the forearm down the gun's side and out of sight under it. (Over the top of the gun,
-            // as first made, the forearm lay between the eye and the tray and filled the picture: the probe's 0.56-0.74.)
-            var tip = gm.TransformPoint(mgBelt.TipGun(beltLayK, beltSeatK));
-            var fr = gm.right * GunFactory.GpmgInfo(mgKind).feedSide;
-            Vector3 F14 = (u * 0.80f - fr * 0.40f + f * 0.08f).normalized, P14 = -fr;
-            g.rot = Basis(F14, Vector3.Cross(F14, P14) * s); g.wrist = tip + fr * 0.016f - u * 0.006f - F14 * 0.05f - P14 * 0.018f;
-            g.i = 0.78f; g.m = 0.82f; g.r = 0.85f; g.l = 0.86f; g.t = 0.5f; return g;
-        }
                     g.wrist = wr.knuckle - mc.normalized * 0.08f; g.rot = Basis(mc, hu); g.wrap = wr; g.wrapW = 1;
                 }
                 else
@@ -5342,7 +5355,7 @@ public class ViewModel : MonoBehaviour
         var src = ViewCamera; if (!src) return "";
         float Part(int mask)
         {
-            var go = new GameObject("cover probe"); var c = go.AddComponent<Camera>(); c.CopyFrom(src); c.enabled = false;
+            var go = new GameObject("cover probe"); var c = go.AddComponent<Camera>(); c.CopyFrom(src); c.projectionMatrix = src.projectionMatrix; c.enabled = false;      // (the gun camera's scaled picture too)
             c.clearFlags = CameraClearFlags.SolidColor; c.backgroundColor = new Color(1, 0, 1, 1); c.cullingMask = mask; c.allowHDR = false; c.allowMSAA = false;
             var rt = new RenderTexture(320, 180, 24, RenderTextureFormat.ARGB32); c.targetTexture = rt; c.Render();
             RenderTexture.active = rt; var tex = new Texture2D(320, 180, TextureFormat.RGB24, false); tex.ReadPixels(new Rect(0, 0, 320, 180), 0, 0); tex.Apply(); RenderTexture.active = null;

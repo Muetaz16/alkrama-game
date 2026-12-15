@@ -131,15 +131,15 @@ public class TimeOfDayProfile : ScriptableObject
                 break;
             case 2:     // LATE AFTERNOON 16:30-18:00
                 p.windowStart = 16.5f; p.windowEnd = 18f; p.sunPitchStart = 20f; p.sunPitchEnd = 20f; p.sunYaw = 245f;
-                p.sunLux = 35000f; p.sunKelvin = 3800f; p.SetTintFor(Hex("FFDCB6")); p.shadowStrength = 0.92f;     // (#FFAE59 first)
+                p.sunLux = 35000f; p.sunKelvin = 3800f; p.SetTintFor(Hex("FFD3A4")); p.shadowStrength = 0.92f;     // golden, not orange (#FFAE59 first: Mars; #FFDCB6 then: daylight-cool)
                 p.skyLux = 9000f; p.skyExposure = 0.9f; p.skyGrade = 0.2f; p.zenith = Hex("3F6BA6"); p.horizon = Hex("D9D0C2"); p.ground = Hex("77716A"); p.groundAlbedo = 0.3f;
                 p.fogBaseDensity = 0.0016f; p.fogHeightFalloff = 0.06f; p.fogAnisotropy = 0.65f; p.fogAlbedo = Hex("CFCCC6"); p.fogAbsorption = 0.1f; p.fogMaxDistance = 900f;
                 p.lightShafts = 0.5f; p.groundMist = 0f;
                 p.rayleigh = 0.0116f; p.mie = 0.028f; p.extinction = 1.1f;
                 p.briefEV100 = 12.6f; p.exposureCompensation = 0.4f; p.evMin = 9f; p.evMax = 15f; p.postExposure = 0.12f;
-                p.contrast = 11f; p.lift = Hex("161C26"); p.liftOffset = 0.03f; p.gamma = Hex("7A7977"); p.gain = Hex("ECDDC8"); p.gradeStrength = 0.2f; p.saturation = -10f;
-                p.splitShadows = new Color(0.48f, 0.5f, 0.55f); p.splitHighlights = new Color(0.52f, 0.51f, 0.49f);
-                p.whiteBalance = -1f; p.bloomTint = new Color(1f, 0.98f, 0.95f);
+                p.contrast = 11f; p.lift = Hex("161C26"); p.liftOffset = 0.03f; p.gamma = Hex("7A7977"); p.gain = Hex("EED7BA"); p.gradeStrength = 0.2f; p.saturation = -9f;
+                p.splitShadows = new Color(0.48f, 0.5f, 0.55f); p.splitHighlights = new Color(0.53f, 0.51f, 0.48f);
+                p.whiteBalance = 3f; p.bloomTint = new Color(1f, 0.97f, 0.93f);      // (-1 first: the highlights neutral, R-B -0.01)
                 p.rim = 0.7f; p.keyFloor = 0.5f;
                 break;
             case 3:     // SUNSET 18:30-19:30

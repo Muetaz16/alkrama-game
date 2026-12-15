@@ -108,11 +108,17 @@ public static partial class GunFactory
 
         // 1. Main receiver, barrel, gas system, bipod, stock, pistol grip
         AddGpmgMesh(g, $"{key} body", mBody, mat);
+        // (15 Dec 2026, owner: "sculpt the MG5's receiver rear in code, like the PKM's top cover") its end cap, its walls and
+        // the rear of its top cover made again (Tools/mg5_receiver.py; cut out of the generated body and cover), on their own
+        // sheet in the gun's coat - "GpmgMat_<key>_rcv", which GunCamo paints by the place on the gun as it does the rest
+        var rcvMat = Resources.Load<Material>($"Weapons/MG/{key}_rcv_mat");
+        if (rcvMat) AddGpmgMesh(g, $"{key} receiver", Resources.Load<Mesh>($"Weapons/MG/{key}_rcv_body"), rcvMat);
 
         // 2. Front-hinged top feed cover (lifts during reload) + CoverGrip + Picatinny OpticRailMount (all 4 optics)
         var cover = Node(g, "Cover", meta.CoverHingeV);
         if (kind == 0) PkmCadCover(cover, meta.CoverHingeV, meta.SightIronV);       // (15 Dec 2026: the PKM's made again, sharp - GunPkmCover.cs)
         else AddGpmgMesh(cover, $"{key} top cover", mCover, mat);
+        if (rcvMat) AddGpmgMesh(cover, $"{key} top cover rear", Resources.Load<Mesh>($"Weapons/MG/{key}_rcv_cover"), rcvMat);
         Node(cover, "CoverGrip", meta.CoverGripV);
 
         // Optic rail mount sits flush on this weapon's real Picatinny rail and swings open with the cover.
@@ -162,6 +168,9 @@ public static partial class GunFactory
         {
             s.Box(V3(0.002f, 0f, 0f), V3(0.014f, 0.007f, 0.011f), 0.0012f);
             s.Box(V3(0.010f, -0.001f, 0.001f), V3(0.006f, 0.018f, 0.016f), 0.0020f);
+            // (15 Dec 2026) the MG5's handle on a stem down into the slot milled in its new wall (floor 21.8 mm out): it stood
+            // clear of the wall, its inner face 7 mm off the slot floor
+            if (kind == 2) s.Box(V3(-0.0085f, 0.0010f, 0f), V3(0.0070f, 0.0050f, 0.0080f), 0.0008f);   // (x 22..29 mm: the slot floor to the handle)
         }, new Vector3(0.006f, 0f, 0f)).name = "handle";
 
         // 6. Standard named combat & sight anchors (used by ViewModel, PlayerBodyPose, WeaponController, Slings)

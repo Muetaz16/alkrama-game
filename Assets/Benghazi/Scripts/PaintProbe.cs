@@ -72,6 +72,14 @@ public class PaintProbe : MonoBehaviour
             Macro(vc, new Vector3(0.30f, -0.10f, 0.40f), new Vector3(0.07f, -0.15f, 0.42f), 30f, $"macro_{key}_right.png");
             Macro(vc, new Vector3(-0.16f, 0.02f, 0.20f), new Vector3(0.07f, -0.14f, 0.45f), 30f, $"macro_{key}_left.png");
             Macro(vc, new Vector3(0.05f, 0.10f, 0.20f), new Vector3(0.07f, -0.13f, 0.52f), 34f, $"macro_{key}_top.png");
+            if (g == 3)
+            {
+                // (15 Dec 2026) the MG5's charging handle on its stem in the wall's slot, from the right behind it and from above
+                var h = FindObjectsByType<Transform>(FindObjectsSortMode.None).Where(t => t.name == "Bolt" && t.gameObject.activeInHierarchy).OrderBy(t => (t.position - vc.position).sqrMagnitude).FirstOrDefault();      // (the handle's node in the hands: the nearest the eye)
+                if (h) L($"hk_mg5: bolt node {(h.position - vc.position).magnitude:F3} m from the eye, layer {h.gameObject.layer}, holds: {string.Join(", ", h.GetComponentsInChildren<Transform>(true).Skip(1).Select(t => t.name))}");
+                if (h) { var at = vc.InverseTransformPoint(h.position); Macro(vc, at + new Vector3(0.11f, 0.03f, -0.08f), at, 22f, "macro_hk_mg5_handle.png"); Macro(vc, at + new Vector3(0.03f, 0.12f, 0.01f), at, 22f, "macro_hk_mg5_handle_top.png"); }
+                else L("hk_mg5: no handle found");
+            }
             L($"{key}: pictures taken");
         }
         // the MG5 in each camouflage, the full coat (over its steel and its optic) and the furniture only: the pattern laid

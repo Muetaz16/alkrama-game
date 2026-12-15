@@ -82,6 +82,8 @@ public static class VolumetricFx
     /// <summary>How strongly the fire under the smoke shows: weak against the noon sun, strong at night.</summary>
     public static float EmberForTime()
     {
-        switch (TimeOfDay.Current) { case 4: return 1.0f; case 0: case 3: return 0.6f; default: return 0.35f; }
+        // night 0.6 (1.0 first: through the night-vision tube the columns' foot glowed as one big bright patch); less again
+        // through the tube, whose gain does the rest
+        switch (TimeOfDay.Current) { case 4: return TimeOfDay.Nvg ? 0.3f : 0.6f; case 0: case 3: return 0.6f; default: return 0.35f; }
     }
 }

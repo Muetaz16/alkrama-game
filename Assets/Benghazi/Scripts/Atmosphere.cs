@@ -95,8 +95,9 @@ public class Atmosphere : MonoBehaviour
 
     void Update()
     {
-        if (emberMats.Count == 0 || TimeOfDay.Current == emberAt) return;
-        emberAt = TimeOfDay.Current; float k = VolumetricFx.EmberForTime();
+        int at = TimeOfDay.Current + (TimeOfDay.Nvg ? 10 : 0);          // (the tube changes the glow too)
+        if (emberMats.Count == 0 || at == emberAt) return;
+        emberAt = at; float k = VolumetricFx.EmberForTime();
         for (int i = 0; i < emberMats.Count; i++) emberMats[i].SetFloat("_EmberStrength", emberBase[i] * k);
     }
     Material EmberMat(Material m, float strength) { emberMats.Add(m); emberBase.Add(strength); m.SetFloat("_EmberStrength", strength * VolumetricFx.EmberForTime()); return m; }

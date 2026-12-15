@@ -28,53 +28,7 @@ public static class GpmgBuilder
             string binPath = $"{Dir}/{key}.bin";
             if (!File.Exists(binPath)) { Debug.LogError($"[gpmg] missing {binPath}"); continue; }
 
-            // Configure crisp 2K texture import settings (2K sRGB Albedo, 2K NormalMap, 2K Linear MS, 16x Aniso!)
-            ConfigureTex($"{Dir}/{key}_base.png", true, false, 2048);
-            ConfigureTex($"{Dir}/{key}_normal.png", false, true, 2048);
-            ConfigureTex($"{Dir}/{key}_ms.png", false, false, 2048);
-
-            var baseTex = AssetDatabase.LoadAssetAtPath<Texture2D>($"{Dir}/{key}_base.png");
-            var normTex = AssetDatabase.LoadAssetAtPath<Texture2D>($"{Dir}/{key}_normal.png");
-            var msTex = AssetDatabase.LoadAssetAtPath<Texture2D>($"{Dir}/{key}_ms.png");
-
-            // Create/Update URP PBR Material (named GpmgMat_<key> so GunCamo can apply all 5 camos + full coat!)
-            string matPath = $"{Dir}/{key}_mat.mat";
-            var mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
-            bool isNewMat = !mat;
-            if (!mat) mat = new Material(sh);
-            mat.shader = sh;
-            mat.name = $"GpmgMat_{key}";
-            mat.SetColor("_BaseColor", Color.white);
-            if (baseTex) mat.SetTexture("_BaseMap", baseTex);
-            if (normTex)
-            {
-                mat.SetTexture("_BumpMap", normTex);
-                mat.SetFloat("_BumpScale", 0.65f);
-                mat.EnableKeyword("_NORMALMAP");
-            }
-            if (msTex)
-            {
-                mat.SetTexture("_MetallicGlossMap", msTex);
-                mat.SetFloat("_Metallic", 1.0f);       // driven by calibrated 2K _ms.R (0.20..0.38 smooth matte steel, ZERO chrome/transparency!)
-                mat.SetFloat("_Smoothness", 1.0f);     // (13 Dec 2026, the per-part bake: the map holds what the light sees - steel 0.24-0.36, polymer 0.14-0.24, never over 0.46)    // multiplied by 2K _ms.A -> 0.14..0.21 velvet-matte gunmetal (ZERO extra shine!)
-                mat.EnableKeyword("_METALLICSPECGLOSSMAP");
-                mat.SetTexture("_OcclusionMap", msTex);
-                mat.SetFloat("_OcclusionStrength", 0.90f);
-                mat.EnableKeyword("_OCCLUSIONMAP");
-            }
-            else
-            {
-                mat.SetFloat("_Metallic", 0.28f);
-                mat.SetFloat("_Smoothness", 0.24f);
-            }
-            mat.SetFloat("_EnvironmentReflections", 1f);
-            mat.SetFloat("_SpecularHighlights", 1f);
-            // Double-sided opaque rendering (Cull Off) so any open-shell Meshy barrel/box faces render 100% solid with auto VFACE normal!
-            mat.SetFloat("_Cull", 0f);
-            mat.SetFloat("_Surface", 0f);
-            mat.SetFloat("_AlphaClip", 0f);
-            if (isNewMat) AssetDatabase.CreateAsset(mat, matPath);
-            else EditorUtility.SetDirty(mat);
+            GpmgMaterial(key, sh);
 
             // Parse multi-part binary (.bin) -> 4 readable Unity Mesh assets (<key>_body/cover/mag/belt.asset)
             using (var fs = File.OpenRead(binPath))
@@ -125,6 +79,60 @@ public static class GpmgBuilder
         Debug.Log($"[gpmg] GpmgBuilder complete: {built}/5 GPMGs + WeaponCatalog overwritten.");
     }
 
+    // (15 Dec 2026) a gun's sheets set up and its GpmgMat_<key> made or updated - and a part with its own sheet, made by a tool
+    // (hk_mg5_rcv: the MG5's rear receiver, Tools/mg5_receiver.py), whose name GunCamo reads the same way
+    static Material GpmgMaterial(string key, Shader sh)
+    {
+        // Configure crisp 2K texture import settings (2K sRGB Albedo, 2K NormalMap, 2K Linear MS, 16x Aniso!)
+        ConfigureTex($"{Dir}/{key}_base.png", true, false, 2048);
+        ConfigureTex($"{Dir}/{key}_normal.png", false, true, 2048);
+        ConfigureTex($"{Dir}/{key}_ms.png", false, false, 2048);
+
+        var baseTex = AssetDatabase.LoadAssetAtPath<Texture2D>($"{Dir}/{key}_base.png");
+        var normTex = AssetDatabase.LoadAssetAtPath<Texture2D>($"{Dir}/{key}_normal.png");
+        var msTex = AssetDatabase.LoadAssetAtPath<Texture2D>($"{Dir}/{key}_ms.png");
+
+        // Create/Update URP PBR Material (named GpmgMat_<key> so GunCamo can apply all 5 camos + full coat!)
+        string matPath = $"{Dir}/{key}_mat.mat";
+        var mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+        bool isNewMat = !mat;
+        if (!mat) mat = new Material(sh);
+        mat.shader = sh;
+        mat.name = $"GpmgMat_{key}";
+        mat.SetColor("_BaseColor", Color.white);
+        if (baseTex) mat.SetTexture("_BaseMap", baseTex);
+        if (normTex)
+        {
+            mat.SetTexture("_BumpMap", normTex);
+            mat.SetFloat("_BumpScale", 0.65f);
+            mat.EnableKeyword("_NORMALMAP");
+        }
+        if (msTex)
+        {
+            mat.SetTexture("_MetallicGlossMap", msTex);
+            mat.SetFloat("_Metallic", 1.0f);       // driven by calibrated 2K _ms.R (0.20..0.38 smooth matte steel, ZERO chrome/transparency!)
+            mat.SetFloat("_Smoothness", 1.0f);     // (13 Dec 2026, the per-part bake: the map holds what the light sees - steel 0.24-0.36, polymer 0.14-0.24, never over 0.46)    // multiplied by 2K _ms.A -> 0.14..0.21 velvet-matte gunmetal (ZERO extra shine!)
+            mat.EnableKeyword("_METALLICSPECGLOSSMAP");
+            mat.SetTexture("_OcclusionMap", msTex);
+            mat.SetFloat("_OcclusionStrength", 0.90f);
+            mat.EnableKeyword("_OCCLUSIONMAP");
+        }
+        else
+        {
+            mat.SetFloat("_Metallic", 0.28f);
+            mat.SetFloat("_Smoothness", 0.24f);
+        }
+        mat.SetFloat("_EnvironmentReflections", 1f);
+        mat.SetFloat("_SpecularHighlights", 1f);
+        // Double-sided opaque rendering (Cull Off) so any open-shell Meshy barrel/box faces render 100% solid with auto VFACE normal!
+        mat.SetFloat("_Cull", 0f);
+        mat.SetFloat("_Surface", 0f);
+        mat.SetFloat("_AlphaClip", 0f);
+        if (isNewMat) AssetDatabase.CreateAsset(mat, matPath);
+        else EditorUtility.SetDirty(mat);
+        return mat;
+    }
+
     // (15 Dec 2026) only the meshes of the guns named (-gpmgkeys hk_mg5,pkm; all five if none), out of their .bin - their
     // materials and the catalogue left as they are - then the Windows build: for a .bin reworked by a tool
     // (Tools/mesh_denoise.py) without the five materials' settings put back to this file's first values
@@ -136,6 +144,7 @@ public static class GpmgBuilder
         AssetDatabase.Refresh();
         foreach (var key in keys)
         {
+            if (key.EndsWith("_rcv")) GpmgMaterial(key, Shader.Find("Universal Render Pipeline/Lit"));      // (its own sheet: its material)
             string binPath = $"{Dir}/{key}.bin";
             if (!File.Exists(binPath)) { Debug.LogError($"[gpmg] missing {binPath}"); continue; }
             using (var br = new BinaryReader(File.OpenRead(binPath)))

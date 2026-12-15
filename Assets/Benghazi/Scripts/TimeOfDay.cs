@@ -336,7 +336,7 @@ public class TimeOfDay : MonoBehaviour
     // its bloom on every lamp and fire. Its own volume over the time-of-day one (priority 41, which the quality menu's lens
     // scaling - priority 40 - leaves alone). Only at night: going to another time of day takes it off.
     public const int Night = 4;
-    const float NvgGain = 1.6f;
+    const float NvgGain = 1.0f;          // (1.6 first: the night's smoke columns burnt out to a bright green bank over the sea)
     public static bool Nvg { get; private set; }
     static readonly bool NvgArg = System.Environment.CommandLine.Contains("-nvg");
     Volume nvgVol; ColorAdjustments nvgGrade;

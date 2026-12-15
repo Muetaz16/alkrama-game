@@ -199,14 +199,19 @@ public static partial class GunFactory
     static bool GpmgPlaceMap(string key, int w, out Vector3[] P, out Vector3[] N)
     {
         P = N = null;
-        int kind = key == null ? -1 : System.Array.IndexOf(MgKeys, key);
+        // (15 Dec 2026) "<gun>_rcv": the MG5's rear receiver made in code (Tools/mg5_receiver.py), on its own sheet - its two
+        // meshes, the one on the gun and the one on the cover's hinge, placed as the gun's own
+        string mk = key != null && key.EndsWith("_rcv") ? key.Substring(0, key.Length - 4) : key;
+        int kind = mk == null ? -1 : System.Array.IndexOf(MgKeys, mk);
         if (kind < 0) return false;
         if (gpmgPlace.TryGetValue((key, w), out var have)) { P = have.p; N = have.n; return P != null; }
         var meta = GpmgInfo(kind);
         P = new Vector3[w * w]; N = new Vector3[w * w]; int filled = 0;
-        foreach (var (part, off) in new[] { ("body", Vector3.zero), ("cover", meta.CoverHingeV), ("mag", meta.MagPivotV) })
+        var placed = mk == key ? new[] { ("body", Vector3.zero), ("cover", meta.CoverHingeV), ("mag", meta.MagPivotV) }
+                               : new[] { ("rcv_body", Vector3.zero), ("rcv_cover", meta.CoverHingeV) };
+        foreach (var (part, off) in placed)
         {
-            var mesh = Resources.Load<Mesh>($"Weapons/MG/{key}_{part}");
+            var mesh = Resources.Load<Mesh>($"Weapons/MG/{mk}_{part}");
             if (!mesh || !mesh.isReadable) continue;
             var v = mesh.vertices; var uv = mesh.uv; var t = mesh.triangles;
             if (uv == null || uv.Length != v.Length) continue;
