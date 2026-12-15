@@ -125,6 +125,52 @@ public static class GpmgBuilder
         Debug.Log($"[gpmg] GpmgBuilder complete: {built}/5 GPMGs + WeaponCatalog overwritten.");
     }
 
+    // (15 Dec 2026) only the meshes of the guns named (-gpmgkeys hk_mg5,pkm; all five if none), out of their .bin - their
+    // materials and the catalogue left as they are - then the Windows build: for a .bin reworked by a tool
+    // (Tools/mesh_denoise.py) without the five materials' settings put back to this file's first values
+    public static void MeshesAndWindows()
+    {
+        var args = Environment.GetCommandLineArgs(); int i = Array.IndexOf(args, "-gpmgkeys");
+        var env = Environment.GetEnvironmentVariable("GPMG_KEYS");          // (or in the environment)
+        var keys = i >= 0 && i + 1 < args.Length ? args[i + 1].Split(',') : !string.IsNullOrEmpty(env) ? env.Split(',') : Keys;
+        AssetDatabase.Refresh();
+        foreach (var key in keys)
+        {
+            string binPath = $"{Dir}/{key}.bin";
+            if (!File.Exists(binPath)) { Debug.LogError($"[gpmg] missing {binPath}"); continue; }
+            using (var br = new BinaryReader(File.OpenRead(binPath)))
+            {
+                if (Encoding.ASCII.GetString(br.ReadBytes(4)) != "GPMG") { Debug.LogError($"[gpmg] bad magic in {binPath}"); continue; }
+                int partCount = br.ReadInt32();
+                for (int p = 0; p < partCount; p++)
+                {
+                    string pname = Encoding.ASCII.GetString(br.ReadBytes(br.ReadByte()));
+                    br.ReadSingle(); br.ReadSingle(); br.ReadSingle();
+                    int nv = br.ReadInt32(), nt = br.ReadInt32();
+                    var verts = new Vector3[nv]; var norms = new Vector3[nv]; var uvs = new Vector2[nv]; var tris = new int[nt * 3];
+                    for (int k = 0; k < nv; k++) verts[k] = new Vector3(br.ReadSingle(), br.ReadSingle(), br.ReadSingle());
+                    for (int k = 0; k < nv; k++) norms[k] = new Vector3(br.ReadSingle(), br.ReadSingle(), br.ReadSingle());
+                    for (int k = 0; k < nv; k++) uvs[k] = new Vector2(br.ReadSingle(), br.ReadSingle());
+                    for (int k = 0; k < nt * 3; k++) tris[k] = br.ReadInt32();
+                    string meshPath = $"{Dir}/{key}_{pname}.asset";
+                    var mesh = AssetDatabase.LoadAssetAtPath<Mesh>(meshPath);
+                    if (nv < 3 || nt < 1) continue;
+                    bool fresh = !mesh;
+                    if (fresh) mesh = new Mesh();
+                    mesh.Clear(); mesh.name = $"{key}_{pname}";
+                    mesh.indexFormat = nv > 65000 ? UnityEngine.Rendering.IndexFormat.UInt32 : UnityEngine.Rendering.IndexFormat.UInt16;
+                    mesh.SetVertices(verts); mesh.SetNormals(norms); mesh.SetUVs(0, uvs);
+                    mesh.SetTriangles(AkArsenalBuilder.NoSlivers(verts, tris), 0);
+                    mesh.RecalculateTangents(); mesh.RecalculateBounds();
+                    if (fresh) AssetDatabase.CreateAsset(mesh, meshPath); else EditorUtility.SetDirty(mesh);
+                    Debug.Log($"[gpmg] {key}_{pname}: {nv} corners, {nt} triangles");
+                }
+            }
+        }
+        AssetDatabase.SaveAssets();
+        SoldierSetup.BuildWindows();
+    }
+
     [MenuItem("Alkarama/Weapons/Build 5 GPMG Assets & Build Windows")]
     public static void BuildAllAndWindows()
     {

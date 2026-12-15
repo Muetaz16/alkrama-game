@@ -262,7 +262,9 @@ def bake(key, idx):
         r, g, b = base[:, :, 0], base[:, :, 1], base[:, :, 2]; lum = 0.299 * r + 0.587 * g + 0.114 * b
 
     cavity, edge = normal_cavity_and_edge(norm)
-    geo_edge, geo_cav = creases(parts, w)
+    # (15 Dec 2026) the MG5's generated mesh folds its flat plates 10-50 degrees (smoothed by Tools/mesh_denoise.py, not all
+    # of it): at 38 degrees every fold left was drawn as a worn edge or a dark groove - its real edges meet at 60-90
+    geo_edge, geo_cav = creases(parts, w, deg=55.0 if key == "hk_mg5" else 38.0)
     edge = np.maximum(edge, np.clip(geo_edge * 1.35, 0, 1)); cavity = np.maximum(cavity, np.clip(geo_cav * 1.25, 0, 1))
     fbm_macro = tileable_fbm(h, w, seed=131 + idx * 37); fbm_micro = tileable_fbm(h, w, seed=419 + idx * 53); fbm_slow = tileable_fbm(h, w, seed=877 + idx * 29)
 
@@ -386,7 +388,7 @@ def bake(key, idx):
     fine = rng.normal(0.0, 1.0, (h // 2, w // 2)).astype(np.float32)
     fine = np.asarray(Image.fromarray(np.clip((fine * 0.16 + 0.5) * 255.0, 0, 255).astype(np.uint8), mode="L").resize((w, h), Image.Resampling.BILINEAR), dtype=np.float32) / 255.0 - 0.5
     gx = (np.roll(fine, -1, axis=1) - np.roll(fine, 1, axis=1)) * 0.20; gy = (np.roll(fine, -1, axis=0) - np.roll(fine, 1, axis=0)) * 0.20      # (a peened grain that breaks a grazing reflection up; was 0.12)
-    flat_k = metalish * 0.78 + (paint + poly + rubber) * 0.65 + (wood + brass) * 0.50
+    flat_k = metalish * 0.78 + (paint + poly + rubber) * (0.90 if key == "hk_mg5" else 0.65) + (wood + brass) * 0.50      # (the MG5's sheet: its lumps are the generator's, not the gun's)
     nxc = np.clip(nx_lo * (1.0 - flat_k) + (nx - nx_lo) * 0.88 + gx * metalish, -0.92, 0.92)
     nyc = np.clip(ny_lo * (1.0 - flat_k) + (ny - ny_lo) * 0.88 + gy * metalish, -0.92, 0.92)
     nzc = np.sqrt(np.clip(1.0 - nxc * nxc - nyc * nyc, 0.08, 1.0))

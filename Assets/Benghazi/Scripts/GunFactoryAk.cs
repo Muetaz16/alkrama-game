@@ -290,7 +290,7 @@ public static partial class GunFactory
                 if (!m || !finishedMats.Add(m)) continue;
                 if (!m.shader || !m.shader.name.EndsWith("/Lit")) continue;
                 if (m.HasProperty("_Surface") && m.GetFloat("_Surface") > 0.5f) continue;
-                m.SetFloat("_Cull", oneSided ? 2f : 0f); m.doubleSidedGI = !oneSided;
+                m.SetFloat("_Cull", oneSided ? 2f : 0f); m.doubleSidedGI = !oneSided;                TodFinish.Register(m);          // (15 Dec 2026: the hour's finish on it - dew at dawn, dry at noon, oil at night)
             }
         }
         return root;

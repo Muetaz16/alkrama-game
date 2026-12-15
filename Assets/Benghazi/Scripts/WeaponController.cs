@@ -1325,6 +1325,7 @@ public class WeaponController : MonoBehaviour
     {
         if (player.Swimming != slung) Sling(player.Swimming);
         if (vm) vm.SetMagRounds(weapons[0].mag);              // (15 Dec 2026) the rounds left, seen in the rifle's magazine
+        if (vm && weapons.Length > 3) vm.SetBeltRounds(weapons[3].mag);      // ... and on the machine gun's belt (MgBelt)
         LateRocketPack();
         if (chest && !camRig.firstPerson)
         {

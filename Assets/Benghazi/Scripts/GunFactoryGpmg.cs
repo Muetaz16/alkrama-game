@@ -103,7 +103,6 @@ public static partial class GunFactory
         var mBody = Resources.Load<Mesh>($"Weapons/MG/{key}_body");
         var mCover = Resources.Load<Mesh>($"Weapons/MG/{key}_cover");
         var mMag = Resources.Load<Mesh>($"Weapons/MG/{key}_mag");
-        var mBelt = Resources.Load<Mesh>($"Weapons/MG/{key}_belt");
 
         var g = Node(parent, key.ToUpperInvariant(), Vector3.zero);
 
@@ -112,17 +111,21 @@ public static partial class GunFactory
 
         // 2. Front-hinged top feed cover (lifts during reload) + CoverGrip + Picatinny OpticRailMount (all 4 optics)
         var cover = Node(g, "Cover", meta.CoverHingeV);
-        AddGpmgMesh(cover, $"{key} top cover", mCover, mat);
+        if (kind == 0) PkmCadCover(cover, meta.CoverHingeV, meta.SightIronV);       // (15 Dec 2026: the PKM's made again, sharp - GunPkmCover.cs)
+        else AddGpmgMesh(cover, $"{key} top cover", mCover, mat);
         Node(cover, "CoverGrip", meta.CoverGripV);
 
         // Optic rail mount sits flush on this weapon's real Picatinny rail and swings open with the cover.
         // HK MG5 (kind 2) carries a tall sculpted rear diopter ring (2.4 cm above rail), so it gets a clean 18 mm Picatinny riser
         // so Holo / RedDot / 4x sight windows have 100% unobstructed view above the rear sight!
         float opticRiser = kind == 2 ? 0.018f : 0f;
+        // (15 Dec 2026) the PKM's new cover has its rail on the front deck (z 45..127 mm, its lugs' tops at 110.8 mm: 8 mm under
+        // the line from the rear notch, which runs over it to the front post) - the optics stand on that, clear of the rear sight
+        float railTop = kind == 0 ? PkmCoverRailTop : meta.railTopY, railZ = kind == 0 ? PkmCoverRailZ : meta.railZ;
         var mountPos = new Vector3(
             0f,
-            (meta.railTopY + opticRiser - meta.CoverHingeV.y) - 0.035f,
-            (meta.railZ - meta.CoverHingeV.z) + 0.160f
+            (railTop + opticRiser - meta.CoverHingeV.y) - 0.035f,
+            (railZ - meta.CoverHingeV.z) + 0.160f
         );
         var railMount = Node(cover, "OpticRailMount", mountPos);
         MgOptics(railMount, false, MgRailY);
@@ -148,9 +151,10 @@ public static partial class GunFactory
         var mag = Node(g, "Magazine", meta.MagPivotV);
         AddGpmgMesh(mag, $"{key} ammo box", mMag, mat);
 
-        // 4. Brass ammunition belt (hidden during box removal, re-laid across feed tray)
+        // 4. The belt, made of whole rounds in their links on this gun's own path (MgBelt.cs, 15 Dec 2026: the generated
+        //    belt was one lump whose round at the box's mouth was cut in two; it is no longer drawn)
         var belt = Node(g, "Belt", Vector3.zero);
-        AddGpmgMesh(belt, $"{key} belt", mBelt, mat);
+        MgBelt.Build(belt, g, mag, kind, meta);
 
         // 5. Right-side charging handle & bolt node (animated on rack / M240B cock-bolt-first)
         var bolt = Node(g, "Bolt", meta.BoltPosV);

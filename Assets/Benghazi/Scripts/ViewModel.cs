@@ -321,6 +321,7 @@ public class ViewModel : MonoBehaviour
         {
             var gmeta = GunFactory.GpmgInfo(mgKind);
             cover = GunFactory.Find(model[i], "Cover"); coverGrip = GunFactory.Find(model[i], "CoverGrip"); belt = GunFactory.Find(model[i], "Belt");
+            mgBelt = belt ? belt.GetComponent<MgBelt>() : null; if (mgBelt) mgBelt.enabled = true;       // (15 Dec 2026: the belt of whole rounds that moves, MgBelt.cs)
             bipod = GunFactory.Find(model[i], "Bipod"); legL = GunFactory.Find(model[i], "LegL"); legR = GunFactory.Find(model[i], "LegR");
             butt[i] = new Vector3(0, 0f, gmeta.buttZ);
             var pgl = GunFactory.Find(model[i], "GripL"); if (pgl) gripL[i] = model[i].InverseTransformPoint(pgl.position);
@@ -448,7 +449,7 @@ public class ViewModel : MonoBehaviour
         if (wb > wa) { weight = wb; return b; }
         weight = wa; return a;
     }
-    static bool OnGun(int kind) => kind == 0 || kind == 4 || kind == 9;
+    static bool OnGun(int kind) => kind == 0 || kind == 4 || kind == 9 || kind == 14;
     void OnDestroy() { foreach (var c in handCol) if (c) Destroy(c.gameObject); foreach (var c in heldCol) if (c) Destroy(c.gameObject); }
     static readonly Collider[] handHits = new Collider[4];
     int settleW = -1; public static int SettleOpened, SettleClosed;
@@ -819,25 +820,36 @@ public class ViewModel : MonoBehaviour
 
     // ---------- the PKM: which sight is on it, its top cover, its belt and its bipod ----------
     Transform cover, coverGrip, belt, bipod, legL, legR; int pkmOptic, pkmEv; float bipodT; Renderer[] pkmStock;
-    // (15 Dec 2026, owner: "the belt is only a picture - it must move when firing") each round draws the belt one link into the
-    // gun from its feed side (the PKM's and PKP's from the right, the others' from the left) in 55 ms, then it is back where it
-    // was a link further on - the links alike, the jump back does not show; the hanging run swings a little after each pull.
-    // The links' pitch: 7.62x54R 13.5 mm, 5.56 (M27) 9.8, 7.62x51 (M13 / DM6) 12.7
-    float beltShotT = -9f; int beltShots, beltCounted; public static int BeltSteps; public static float BeltMaxShift;
-    static readonly float[] BeltPitch = { 0.0135f, 0.0098f, 0.0127f, 0.0127f, 0.0135f };
+    float coverShut;
+    // (15 Dec 2026, owner: "the belt is only a picture - it must move when firing"; then: "it must move as the body moves, as the gun
+    //  changes hands and as the box is changed") the belt is MgBelt's now: whole rounds in their links, drawn one link in by each
+    //  round, swinging with the gun, shortening as it runs out; here only what it is doing - at rest, or in the reload (PkmReload)
+    MgBelt mgBelt; float beltLayK, beltSeatK;
+    public static int BeltSteps { get => MgBelt.Steps; set => MgBelt.Steps = value; }
+    public static float BeltMaxShift { get => MgBelt.MaxShift; set => MgBelt.MaxShift = value; }
+    /// <summary>The rounds left on the machine gun's belt (WeaponController, each frame).</summary>
+    public void SetBeltRounds(int n) { if (mgBelt) mgBelt.rounds = n; }
     void BeltFeed()
     {
-        if (!belt) return;
-        float t = Time.time - beltShotT;
-        if (Shown != PKM || !belt.gameObject.activeInHierarchy || t > 0.6f || Playing(reloadAnim)) { belt.localPosition = Vector3.zero; belt.localRotation = Quaternion.identity; return; }
-        var gm = GunFactory.GpmgInfo(mgKind); float pitch = BeltPitch[Mathf.Clamp(mgKind, 0, BeltPitch.Length - 1)];
-        bool fresh = beltCounted != beltShots;                                    // a shot this frame has not shown yet
-        float step = t < 0.055f ? Sm(t, 0f, 0.055f) : (fresh ? 1f : 0f);          // the pull; at 0.055 s the next link is where this one was
-                                                                                  // (a frame longer than the pull still shows it once: pk2, M249 4 pulls for 8 rounds)
-        float sway = Mathf.Sin(t * 38f) * Mathf.Exp(-t * 9f);                       // the hanging run swinging after the pull
-        belt.localPosition = new Vector3(-gm.feedSide * pitch * step, -0.0012f * Mathf.Abs(sway), 0f);
-        belt.localRotation = Quaternion.Euler(0f, 0f, gm.feedSide * 1.1f * sway);
-        if (step > 0f) { if (beltCounted != beltShots) { beltCounted = beltShots; BeltSteps++; } BeltMaxShift = Mathf.Max(BeltMaxShift, Mathf.Abs(belt.localPosition.x)); }
+        if (!mgBelt) return;
+        if (!(Playing(reloadAnim) && reloadAnim.weapon == PKM)) { mgBelt.mode = MgBelt.Mode.Rest; mgBelt.box = null; }
+    }
+    // in the reload: with the old box while it is there and the cover is up; two rounds out of the new box's mouth; from "go"
+    // the hand's: lifted out of the mouth and over onto the tray by "up", pressed home against the stop by "seat"
+    void BeltReload(float T, float open, float go, float up, float seat)
+    {
+        if (!mgBelt) return;
+        bool oldThere = mag[PKM] && mag[PKM].gameObject.activeSelf && !dropped, newThere = spare[PKM] && spare[PKM].gameObject.activeSelf;
+        if (T >= go) { mgBelt.mode = MgBelt.Mode.Lay; beltLayK = Mathf.InverseLerp(go, up, T); beltSeatK = Mathf.InverseLerp(up, seat, T); }
+        else
+        {
+            beltLayK = beltSeatK = 0f;
+            if (oldThere && open > 0.5f) { mgBelt.mode = MgBelt.Mode.Carry; mgBelt.box = mag[PKM]; }
+            else if (oldThere) mgBelt.mode = MgBelt.Mode.Rest;
+            else if (newThere) { mgBelt.mode = MgBelt.Mode.FromBox; mgBelt.box = spare[PKM]; }
+            else mgBelt.mode = MgBelt.Mode.Gone;
+        }
+        mgBelt.layK = beltLayK; mgBelt.seatK = beltSeatK;
     }
     public int PkmOptic => pkmOptic;
     public void SetPkmOptic(int k)
@@ -854,7 +866,14 @@ public class ViewModel : MonoBehaviour
     //  - M249 SAW & HK MG5 (left-fed):    lift cover -> swap pouch/box -> lay belt from LEFT -> slap cover -> rack right handle
     //  - M240B / FN MAG (m240_cock_first, per TM 9-1005-313-10):
     //      COCK RIGHT CHARGING HANDLE FIRST to lock bolt to rear -> lift cover -> swap box -> lay belt from LEFT -> slap cover (ready!)
-    const float PkA = 0.13f, PkB = 0.62f, PkC = 0.74f, PkU = RSeated + 0.02f;
+    const float PkA = 0.13f, PkB = 0.50f, PkC = 0.76f, PkU = RSeated + 0.02f;
+    // (15 Dec 2026, owner: "the hand seen putting the belt in its tray before the cover is shut") the belt laid by the hand: from
+    // the seated box to the belt's end (B..Go), its first round lifted out of the mouth and over onto the tray (Go..Up), pressed
+    // home against the cartridge stop and held (Up..Seat), the hand to the cover (Seat..Off) and the cover shut (Off..C).
+    // Cover first (PKM, PKP); then the handle drawn
+    const float LayGo = 0.54f, LayUp = 0.64f, LaySeat = 0.67f, LayOff = 0.71f;
+    // handle first (M249, MG5, M240B: bolt locked back, cover up): the boxes 0.28..CkB, the belt laid, the cover slapped shut at 0.80..0.87
+    const float CkBox = 0.28f, CkB = 0.58f, CkGo = 0.62f, CkUp = 0.72f, CkSeat = 0.75f, CkOff = 0.80f;
     // (15 Dec 2026: the NATO open-bolt guns' drill - the M249's, the MG5's and the M240B's: the handle drawn back and the bolt
     //  locked to the rear FIRST, then the cover; the PKM and PKP keep theirs - cover, belt, cover shut, then the handle)
     bool IsM240CockFirst { get { var st = GunFactory.GpmgInfo(mgKind).reloadStyle; return st == "m240_cock_first" || !OldMgDrill && (st == "m249_left" || st == "mg5_left"); } }
@@ -863,9 +882,9 @@ public class ViewModel : MonoBehaviour
     {
         if (IsM240CockFirst)
         {
-            // 0..0.18 cock bolt first; 0.18..0.28 open cover; 0.28..0.76 box/belt swap; 0.76..1.00 slap cover & return hand
-            if (T < 0.28f) return 0f;
-            if (T < 0.76f) return Mathf.Lerp(0f, PkU, (T - 0.28f) / 0.48f);
+            // 0..0.18 cock bolt first; 0.18..0.28 open cover; 0.28..0.58 the boxes changed; 0.58..0.80 the belt laid; 0.80..1.00 slap cover & return hand
+            if (T < CkBox) return 0f;
+            if (T < CkB) return Mathf.Lerp(0f, PkU, (T - CkBox) / (CkB - CkBox));
             return PkU;
         }
         return T < PkA ? 0 : T < PkB ? Mathf.Lerp(0, PkU, (T - PkA) / (PkB - PkA)) : T < PkC ? PkU : Mathf.Lerp(PkU, 1, (T - PkC) / (1 - PkC));
@@ -895,14 +914,23 @@ public class ViewModel : MonoBehaviour
             // Step 2 & 4: lift cover at 0.20..0.28, slap cover shut at 0.80..0.87 (bolt stays locked open — ready to fire!)
             float open = Sm(T, 0.20f, 0.28f) * (1f - Sm(T, 0.80f, 0.87f));
             if (cover) cover.localEulerAngles = new Vector3(58f * open, 0, 0);
-            if (belt) belt.gameObject.SetActive(T < 0.50f || T > 0.72f);
+            BeltReload(T, open, CkGo, CkUp, CkSeat);
+            coverShut = Sm(T, CkSeat, CkOff) * (1f - Sm(T, 0.87f, 0.95f));
+            // (the cock-first guns: the gun turned on its side to the hand and dropped from the eye while the belt is laid and the
+            //  cover is shut - the hand works low beside the gun, the forearm out of the middle of the picture)
+            float lookC = Sm(T, CkB, CkGo + 0.02f) * (1f - Sm(T, CkOff, CkOff + 0.06f));
+            pos += new Vector3(-0.03f, -0.05f, 0.03f) * lookC; rot += new Vector3(0f, 0f, 24f * gmeta.feedSide) * lookC;
 
-            // Hand choreography: 0..0.18 charging handle (4) -> 0.18..0.28 cover (9) -> 0.28..0.76 box/belt -> 0.76..0.88 slap cover (9) -> 0.88..1.00 handguard (0)
+            // Hand choreography: 0..0.18 charging handle (4) -> 0.18..0.28 cover (9) -> 0.28..0.58 the boxes -> 0.58..0.75 the belt's
+            // first round (14) out of the box onto the tray -> 0.75..0.80 to the cover (9), slapped shut 0.80..0.87 -> 0.88..1.00 handguard (0)
             if (T < 0.06f) { lhA = 0; lhB = 4; lhK = Sm(T, 0.00f, 0.06f); }
             else if (T < 0.17f) { lhA = lhB = 4; lhK = 0f; }
             else if (T < 0.28f) { lhA = 4; lhB = 9; lhK = Sm(T, 0.17f, 0.23f); }
-            else if (T < 0.76f) { if (lhA == 0) lhA = 9; }
-            else if (T < 0.88f) { lhA = 2; lhB = 9; lhK = Sm(T, 0.76f, 0.82f); }
+            else if (T < CkB) { if (lhA == 0) lhA = 9; }
+            else if (T < CkGo) { lhA = 2; lhB = 14; lhK = Sm(T, CkB, CkGo); }
+            else if (T < CkSeat) { lhA = lhB = 14; lhK = 0f; }
+            else if (T < CkOff) { lhA = 14; lhB = 9; lhK = Sm(T, CkSeat, CkOff - 0.01f); }
+            else if (T < 0.88f) { lhA = lhB = 9; lhK = 0f; }
             else { lhA = 9; lhB = 0; lhK = Sm(T, 0.88f, 0.98f); }
             return;
         }
@@ -911,12 +939,25 @@ public class ViewModel : MonoBehaviour
         float down2 = Sm(T, 0f, 0.1f) * (1 - Sm(T, 0.84f, 0.98f));
         pos += new Vector3(0.012f, -0.05f, 0.02f) * down2; rot += new Vector3(9f, 0, feedTilt) * down2;
         ReloadPose(PKM, PkmWarp(T), a, ref pos, ref rot);
-        float open2 = Sm(T, 0.07f, 0.15f) * (1 - Sm(T, 0.665f, 0.72f));
-        if (cover) cover.localEulerAngles = new Vector3(68f * open2, 0, 0);
-        if (belt) belt.gameObject.SetActive(T < 0.46f || T > 0.64f);
+        float open2 = Sm(T, 0.07f, 0.15f) * (1 - Sm(T, LayOff, PkC - 0.01f));
+        // (15 Dec 2026, owner: "the viewer must see the hand set the belt in its way before the cover is shut") the PKM's
+        // cover goes up and over to stand on its hinge (its manual: opened fully), not 68 degrees back toward the eye - so
+        // tilted it stood between the eye and the tray, its underside filling the picture (the probe's 0.42-0.66); and while
+        // the belt goes in, the gun comes up 40 mm and 26 degrees of its roll given back (its top turned up to the eye): the eye
+        // looks down into the feedway, the tray, the round and the fingers on it. (Its muzzle tipped down as well brought the
+        // butt up into the picture: the probe's bp3.)
+        if (cover) cover.localEulerAngles = new Vector3(96f * open2, 0, 0);
+        float look = Sm(T, PkB - 0.08f, PkB + 0.02f) * (1 - Sm(T, LaySeat, LayOff + 0.02f));      // (down again before the cover is shut: the hand on it stays under the eye)
+        coverShut = Sm(T, LaySeat, LayOff) * (1 - Sm(T, PkC + 0.02f, PkC + 0.08f));
+        pos += new Vector3(0f, -0.03f, 0.07f) * coverShut;          // (the gun out and down while the cover is shut: the arm reaches out long and low, not up past the eye)
+        pos += new Vector3(0f, 0.04f, 0.02f) * look; rot += new Vector3(0f, 0f, 26f * gmeta.feedSide) * look;
+        BeltReload(T, open2, LayGo, LayUp, LaySeat);
         if (T < PkA) { lhA = 0; lhB = 9; lhK = Sm(T, 0.01f, 0.075f); }
         else if (T < PkB) { if (lhA == 0) lhA = 9; }
-        else if (T < PkC) { lhA = 2; lhB = 9; lhK = Sm(T, PkB, PkB + 0.05f); }
+        else if (T < LayGo) { lhA = 2; lhB = 14; lhK = Sm(T, PkB, LayGo); }
+        else if (T < LaySeat) { lhA = lhB = 14; lhK = 0f; }
+        else if (T < LayOff) { lhA = 14; lhB = 9; lhK = Sm(T, LaySeat, LayOff - 0.005f); }
+        else if (T < PkC) { lhA = lhB = 9; lhK = 0f; }
         else if (lhA == 2) lhA = 9;
     }
 
@@ -931,7 +972,7 @@ public class ViewModel : MonoBehaviour
         // the launcher is recoilless: what the firer feels is the blast, a shove and a jump of the muzzle
         if (w == Launcher) { recPV += new Vector3(0, 0.3f, -1.1f); recRV += new Vector3(-150f, Random.Range(-30f, 30f), Random.Range(-40f, 40f)); }
         // the machine gun weighs three rifles: each round moves it less, but it never stops hammering
-        else if (w == PKM) { recPV += new Vector3(Random.Range(-0.06f, 0.06f), 0.07f, -0.95f) * s; recRV += new Vector3(-62f, Random.Range(-26f, 26f), Random.Range(-34f, 34f)) * rs; beltShotT = Time.time; beltShots++; }
+        else if (w == PKM) { recPV += new Vector3(Random.Range(-0.06f, 0.06f), 0.07f, -0.95f) * s; recRV += new Vector3(-62f, Random.Range(-26f, 26f), Random.Range(-34f, 34f)) * rs; if (mgBelt) mgBelt.Shot(); }
         else if (w == AK) { recPV += new Vector3(Random.Range(-0.08f, 0.08f), 0.12f, -1.25f) * s; recRV += new Vector3(-95f, Random.Range(-35f, 35f), Random.Range(-45f, 45f)) * rs; }
         else { recPV += new Vector3(0, 0.35f, -3.2f) * s; recRV += new Vector3(-320f, Random.Range(-40f, 40f), Random.Range(-60f, 90f)) * rs; }
         if (flash[w] && !(w == Sniper && HeroRoster.SvdSuppressed) && !(w == PKM && GunFactory.MgQuiet))          // the suppressor swallows the flame
@@ -2871,14 +2912,14 @@ public class ViewModel : MonoBehaviour
                     if (pkmEv == 0 && u > 0.09f) { pkmEv = 1; onSound?.Invoke("boltback"); }       // M240B: cock bolt back FIRST
                     if (pkmEv == 1 && u > 0.16f) { pkmEv = 2; onSound?.Invoke("boltfwd"); }        // charging handle forward
                     if (pkmEv == 2 && u > 0.20f) { pkmEv = 3; onSound?.Invoke("coveropen"); }      // lift feed cover (opens 0.20-0.28)
-                    if (pkmEv == 3 && u > 0.72f) { pkmEv = 4; onSound?.Invoke("beltlay"); }        // the belt laid (shown again at 0.72)
+                    if (pkmEv == 3 && u > CkUp) { pkmEv = 4; onSound?.Invoke("beltlay"); }         // the links laid on the tray
                     if (pkmEv == 4 && u > 0.86f) { pkmEv = 5; onSound?.Invoke("coverslam"); }      // slap cover shut (closes 0.80-0.87)
                 }
                 else
                 {
                     if (pkmEv == 0 && u > 0.09f) { pkmEv = 1; onSound?.Invoke("coveropen"); }      // cover latch & lift (opens 0.07-0.15)
-                    if (pkmEv == 1 && u > 0.64f) { pkmEv = 2; onSound?.Invoke("beltlay"); }        // the belt laid (shown again at 0.64)
-                    if (pkmEv == 2 && u > 0.715f) { pkmEv = 3; onSound?.Invoke("coverslam"); }     // cover slapped shut (closes 0.665-0.72)
+                    if (pkmEv == 1 && u > LayUp) { pkmEv = 2; onSound?.Invoke("beltlay"); }         // the links laid on the tray
+                    if (pkmEv == 2 && u > PkC - 0.015f) { pkmEv = 3; onSound?.Invoke("coverslam"); } // cover slapped shut (closes 0.71-0.75)
                     float w = PkmWarp(u);                                                            // then the right-side handle racked, on the hand's own times
                     if (pkmEv == 3 && w > RPull + 0.03f) { pkmEv = 4; onSound?.Invoke("boltback"); }
                     if (pkmEv == 4 && w > RHome) { pkmEv = 5; onSound?.Invoke("boltfwd"); }
@@ -4186,7 +4227,11 @@ public class ViewModel : MonoBehaviour
         {
             // on the PKM's top cover: the hand over it from the working side, palm down, lifting it or pressing it shut
             Vector3 fingers = rs * 0.8f - u * 0.3f;
-            g.wrist = coverGrip.position - fingers.normalized * 0.075f + u * 0.03f; g.rot = Basis(fingers, -f);
+            // (15 Dec 2026) the PKM's cover stood up on its hinge: the hand on the middle of its back, not at its top 23 cm up
+            // (the arm up there crossed the whole picture), lower as it rises; and shut with the palm on the front half of its
+            // back (the rear end, nearly shut, is 30 cm from the eye: the forearm over it filled the picture, the probe's 0.74)
+            var cg = coverGrip.position; if (cover && w == PKM) cg = Vector3.Lerp(cg, cover.position, Mathf.Max(0.65f * Mathf.Clamp01(cover.localEulerAngles.x / 96f), 0.6f * coverShut));
+            g.wrist = cg - fingers.normalized * 0.075f + u * 0.03f; g.rot = Basis(fingers, -f);
             g.i = g.m = g.r = g.l = 0.5f; g.t = 0.3f; return g;
         }
         if (kind == 1)
@@ -4224,6 +4269,18 @@ public class ViewModel : MonoBehaviour
                         thumbJoint = cw - rs * (hx + 0.0075f) - hf * (hz * 0.15f) + hu * 0.03f };
                     wr.thumbTip = wr.thumbJoint + hu * 0.02f + hf * 0.018f;
                     Vector3 mc = hf * 0.95f + rs * 0.12f - hu * 0.1f;
+        if (kind == 14 && w == PKM && mgBelt)
+        {
+            // (15 Dec 2026) the belt's first round in the hand: lifted out of the box's mouth, laid on the tray, held there.
+            // From below on the feed side, the palm against the round's case from outside, the fingers up and over it onto the
+            // link, the thumb under it - the forearm down the gun's side and out of sight under it. (Over the top of the gun,
+            // as first made, the forearm lay between the eye and the tray and filled the picture: the probe's 0.56-0.74.)
+            var tip = gm.TransformPoint(mgBelt.TipGun(beltLayK, beltSeatK));
+            var fr = gm.right * GunFactory.GpmgInfo(mgKind).feedSide;
+            Vector3 F14 = (u * 0.80f - fr * 0.40f + f * 0.08f).normalized, P14 = -fr;
+            g.rot = Basis(F14, Vector3.Cross(F14, P14) * s); g.wrist = tip + fr * 0.016f - u * 0.006f - F14 * 0.05f - P14 * 0.018f;
+            g.i = 0.78f; g.m = 0.82f; g.r = 0.85f; g.l = 0.86f; g.t = 0.5f; return g;
+        }
                     g.wrist = wr.knuckle - mc.normalized * 0.08f; g.rot = Basis(mc, hu); g.wrap = wr; g.wrapW = 1;
                 }
                 else

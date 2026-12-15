@@ -53,7 +53,7 @@ public static partial class GunFactory
     public static int SkinTexturesMade; public static float SkinMs;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetSkins() { skinKey.Clear(); skinMat.Clear(); skinBack.Clear(); skinTex.Clear(); skinPx.Clear(); SkinTexturesMade = 0; SkinMs = 0; }
+    static void ResetSkins() { gpmgPlace.Clear(); skinKey.Clear(); skinMat.Clear(); skinBack.Clear(); skinTex.Clear(); skinPx.Clear(); SkinTexturesMade = 0; SkinMs = 0; }
     // the pattern's own pixels, kept: the texture made from them is given to the card and can not be read back (defect 236:
     // GetPixels32 on it threw in the player on every frame, and no machine gun or arsenal rifle ever took a pattern)
     static readonly System.Collections.Generic.Dictionary<(int, int), (Color32[] px, int w, int h)> skinPx = new System.Collections.Generic.Dictionary<(int, int), (Color32[], int, int)>();
@@ -80,8 +80,13 @@ public static partial class GunFactory
         if (!gun) return; SkinBases();
         pattern = Mathf.Clamp(pattern, 0, CamoCount - 1); if (pattern == 0) full = false;
         var mag = Find(gun, "Magazine");
+        // (15 Dec 2026, owner's MG5 pictures: a speckled block under a black sight) a desert-railed gun's optics are in the
+        // sights' black (GunOptics.PaintOpticsLikeRail) and the full coat could not reach them - but the riser and clamps
+        // under them, the sights' own material, took the pattern: the mount is left whole, in its sight's finish
+        var mount = DesertRail(gun.name.ToLowerInvariant()) ? Find(gun, "OpticRailMount") : null;
         foreach (var r in gun.GetComponentsInChildren<MeshRenderer>(true))
         {
+            if (mount && r.transform.IsChildOf(mount)) continue;
             bool inMag = mag && r.transform.IsChildOf(mag);     // the spare magazines are cloned from it: painted only in the full coat
             var ms = r.sharedMaterials; bool any = false;
             for (int i = 0; i < ms.Length; i++)
@@ -133,6 +138,14 @@ public static partial class GunFactory
             var cpx = camo.px;
             var outPx = new Color32[w * h];
             float blend = full ? 0.80f : 0.54f;
+            // (15 Dec 2026, owner: "the German machine gun still has black spots and its lines deformed") the pattern was laid
+            // on the texture sheet's own grid: on a generated gun's sheet - hundreds of islands, each at its own scale and
+            // turn - it broke at every island's edge and its dark spots fell anywhere. Now by the place on the gun: each
+            // texel's point and face from the gun's own meshes, the pattern (GpmgCamoTile m a tile) seen along the side, the
+            // top and the front and blended by the face's turn (triplanar) - one continuous coat over the islands
+            bool placed = GpmgPlaceMap(baseM.name.StartsWith("GpmgMat_") ? baseM.name.Substring(8) : null, w, out var placeP, out var placeN);
+            float pxm = cw / GpmgCamoTile;
+            Color32 At(float u, float v) { int ix = (int)Mathf.Repeat(u * pxm, cw), iy = (int)Mathf.Repeat(v * pxm, ch); return cpx[Mathf.Min(iy, ch - 1) * cw + Mathf.Min(ix, cw - 1)]; }
             for (int y = 0; y < h; y++)
             {
                 int sy = y * sh / h, cy = (y * 2) % ch;
@@ -141,6 +154,14 @@ public static partial class GunFactory
                     int sx = x * sw / w, cx = (x * 2) % cw;
                     var sb = spx[sy * sw + sx];
                     var cb = cpx[cy * cw + cx];
+                    int pi = y * w + x;
+                    if (placed && placeN[pi] != Vector3.zero)
+                    {
+                        var p = placeP[pi]; var n = placeN[pi];
+                        float ax = n.x * n.x, ay = n.y * n.y, az = n.z * n.z; ax *= ax; ay *= ay; az *= az; float sum = ax + ay + az;
+                        Color32 c1 = At(p.z, p.y), c2 = At(p.z, p.x + 0.137f), c3 = At(p.x + 0.211f, p.y + 0.073f);       // side, top, front (each its own part of the pattern)
+                        cb = new Color32(B8((c1.r * ax + c2.r * ay + c3.r * az) / sum), B8((c1.g * ax + c2.g * ay + c3.g * az) / sum), B8((c1.b * ax + c2.b * ay + c3.b * az) / sum), 255);
+                    }
                     // Keep deep crevices dark and modulate camo by underlying luminance so rivets/vents stay crisp
                     float lum = (sb.r * 0.299f + sb.g * 0.587f + sb.b * 0.114f) / 255f;
                     float shade = Mathf.Lerp(0.45f, 1.18f, Mathf.Clamp01(lum * 1.45f));
@@ -167,6 +188,60 @@ public static partial class GunFactory
         else if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 0.80f);
         skinMat[(baseM, pKey)] = m; skinBack[m] = baseM;
         return m;
+    }
+
+    // the camouflage tile the machine guns' coat is cut from: the polymer kind's, 4 x 0.09 m square (SkinTextures, key 0)
+    const float GpmgCamoTile = 0.36f;
+    static readonly Dictionary<(string, int), (Vector3[] p, Vector3[] n)> gpmgPlace = new Dictionary<(string, int), (Vector3[], Vector3[])>();
+    /// <summary>Per texel of a w x w sheet of the machine gun "key": the point on the gun it paints and its face's normal
+    /// (zero where no face is): the body, the top cover and the ammo box, each at its node (GunFactoryGpmg), rasterised in
+    /// their UVs; two texels past each island's edge filled from it (the mips read there). Once per gun and size.</summary>
+    static bool GpmgPlaceMap(string key, int w, out Vector3[] P, out Vector3[] N)
+    {
+        P = N = null;
+        int kind = key == null ? -1 : System.Array.IndexOf(MgKeys, key);
+        if (kind < 0) return false;
+        if (gpmgPlace.TryGetValue((key, w), out var have)) { P = have.p; N = have.n; return P != null; }
+        var meta = GpmgInfo(kind);
+        P = new Vector3[w * w]; N = new Vector3[w * w]; int filled = 0;
+        foreach (var (part, off) in new[] { ("body", Vector3.zero), ("cover", meta.CoverHingeV), ("mag", meta.MagPivotV) })
+        {
+            var mesh = Resources.Load<Mesh>($"Weapons/MG/{key}_{part}");
+            if (!mesh || !mesh.isReadable) continue;
+            var v = mesh.vertices; var uv = mesh.uv; var t = mesh.triangles;
+            if (uv == null || uv.Length != v.Length) continue;
+            for (int i = 0; i < t.Length; i += 3)
+            {
+                Vector3 va = v[t[i]], vb = v[t[i + 1]], vc = v[t[i + 2]];
+                var fn = Vector3.Cross(vb - va, vc - va); if (fn.sqrMagnitude < 1e-16f) continue; fn.Normalize();
+                Vector2 a = uv[t[i]] * w, b = uv[t[i + 1]] * w, c = uv[t[i + 2]] * w;
+                float den = (b.y - c.y) * (a.x - c.x) + (c.x - b.x) * (a.y - c.y); if (Mathf.Abs(den) < 1e-9f) continue;
+                int x0 = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(a.x, Mathf.Min(b.x, c.x)))), x1 = Mathf.Min(w - 1, Mathf.CeilToInt(Mathf.Max(a.x, Mathf.Max(b.x, c.x))));
+                int y0 = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(a.y, Mathf.Min(b.y, c.y)))), y1 = Mathf.Min(w - 1, Mathf.CeilToInt(Mathf.Max(a.y, Mathf.Max(b.y, c.y))));
+                for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++)
+                {
+                    float px = x + 0.5f, py = y + 0.5f;
+                    float l1 = ((b.y - c.y) * (px - c.x) + (c.x - b.x) * (py - c.y)) / den, l2 = ((c.y - a.y) * (px - c.x) + (a.x - c.x) * (py - c.y)) / den, l3 = 1f - l1 - l2;
+                    if (l1 < -0.02f || l2 < -0.02f || l3 < -0.02f) continue;
+                    int k = y * w + x; if (N[k] == Vector3.zero) filled++;
+                    P[k] = va * l1 + vb * l2 + vc * l3 + off; N[k] = fn;
+                }
+            }
+        }
+        for (int pass = 0; pass < 2; pass++)
+        {
+            var N2 = (Vector3[])N.Clone(); var P2 = (Vector3[])P.Clone();
+            for (int y = 0; y < w; y++) for (int x = 0; x < w; x++)
+            {
+                int k = y * w + x; if (N[k] != Vector3.zero) continue;
+                int s = x > 0 && N[k - 1] != Vector3.zero ? k - 1 : x < w - 1 && N[k + 1] != Vector3.zero ? k + 1 : y > 0 && N[k - w] != Vector3.zero ? k - w : y < w - 1 && N[k + w] != Vector3.zero ? k + w : -1;
+                if (s >= 0) { N2[k] = N[s]; P2[k] = P[s]; }
+            }
+            N = N2; P = P2;
+        }
+        if (filled == 0) { P = N = null; }
+        gpmgPlace[(key, w)] = (P, N);
+        return P != null;
     }
 
     static Material SkinMaterial(Material baseM, int pattern)

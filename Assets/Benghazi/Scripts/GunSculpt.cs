@@ -193,6 +193,17 @@ public static partial class GunFactory
             return this;
         }
 
+        /// <summary>(15 Dec 2026) A quad (or triangle when d == c) turned to face outDir: for shells whose sections are not
+        /// convex (Loft turns every face away from the section's middle, which is wrong on the inside of a channel).</summary>
+        public Sculpt Quad(Vector3 outDir, Vector3 a, Vector3 b, Vector3 c, Vector3 d) { if ((c - d).sqrMagnitude < 1e-14f) Face(outDir, a, b, c); else Face(outDir, a, b, c, d); return this; }
+        /// <summary>(15 Dec 2026) A flat cap at z over the polygon "loop" (x, y; any shape, ear-clipped), facing +z or -z.</summary>
+        public Sculpt CapZ(float z, Vector2[] loop, bool forward)
+        {
+            var poly = new List<Vector2>(Wind(loop, true)); var tri = Ears(poly); var o = forward ? Vector3.forward : Vector3.back;
+            for (int i = 0; i + 2 < tri.Count; i += 3) Face(o, new Vector3(poly[tri[i]].x, poly[tri[i]].y, z), new Vector3(poly[tri[i + 1]].x, poly[tri[i + 1]].y, z), new Vector3(poly[tri[i + 2]].x, poly[tri[i + 2]].y, z));
+            return this;
+        }
+
         /// <summary>A round section (for Loft): centre (x, y), radii rx, ry, n points from the top, going round.</summary>
         public static Vector2[] Oval(float x, float y, float rx, float ry, int n = 16)
         {

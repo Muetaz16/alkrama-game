@@ -79,7 +79,14 @@ def _regions(key, meta, X, Y, Z, on, valid):
             R += [("body", rest, "paint"), ("grip", grip, "poly"), ("stock", stock, "poly"), ("black", barrel | tube, "black"), ("sight", sights, "matte")]
             if key == "hk417": R += [("mag", on("mag") & valid, "smoke")]
         elif key == "scarh":
-            siderail = rest & (Z > 0.262) & (Y < bore + 0.006)             # the black rails low on the front of the handguard
+            # the black rails low on the front of the handguard. (15 Dec 2026, row 333) Not "below a height" any more: that plane
+            # (y 67 mm) ran through the rail blocks' middle and over the handguard's wall behind them, and the sheet's shards
+            # crossing it left black drips on the tan. The blocks by their own measures off the mesh: z 298..432 mm, y 52.5..
+            # 81.5 mm, outside x +-23.2 mm: their faces, the slots' floors and the screws in them (the handguard's wall is +-22.4
+            # behind them); and under them the slope
+            # and the bottom rail as before (z over 262 mm, y under 52.5)
+            block = (Z > 0.298) & (Z < 0.432) & (Y > 0.0525) & (Y < 0.0815) & (np.abs(X) > 0.0232)
+            siderail = rest & (block | ((Z > 0.262) & (Y <= 0.0525)))
             upper = rest & ~siderail & (Y > 0.040); lower = rest & ~siderail & (Y <= 0.040)
             R += [("upper", upper, "paint"), ("lower", lower, "poly"), ("siderail", siderail, "black"), ("grip", grip, "poly"),
                   ("stock", stock, "poly"), ("mag", on("mag") & valid, "paint"), ("black", barrel, "black"), ("sight", sights, "matte")]
@@ -107,14 +114,16 @@ def wear_paint(out, m_out, s_out, sel, wear, cav, bare_k=0.90, metal=True, bare=
         m_out[sel] = m_out[sel] * (1.0 - w[:, 0]) + 0.58 * w[:, 0]        # (the defect-244 ceiling: no sparks on the edges)
         s_out[sel] = s_out[sel] * (1.0 - w[:, 0]) + 0.30 * w[:, 0]
 
-def _recolour(out, m_out, s_out, mask, target, finish, lum, rep, name, wear=None, cav=None):
+def _recolour(out, m_out, s_out, mask, target, finish, lum, rep, name, wear=None, cav=None, keep_dark=40):
     if mask.sum() < 300: return
     target = _desert(target)
     med = float(np.median(lum[mask])); medc = np.median(out[mask], axis=0)
     # the source's near-black details smaller than ~2 mm (screws, holes, slots) stay as they are
     # (counted by area: a screw's head is ~12 texels; the source's long thin strokes - the drips over the SCAR-H's side rail -
     # passed a 7x7 opening as "small" and stayed black)
-    dk = mask & (lum < 0.45 * med); lab, nlab = label(dk); area = np.bincount(lab.ravel()); dk = dk & (area[lab] <= 40)
+    # keep_dark 0: none kept (a coat whose screws and holes are all in the mesh: the dark islands are the sheet's smears)
+    dk = mask & (lum < 0.45 * med); lab, nlab = label(dk); area = np.bincount(lab.ravel()); dk = dk & (area[lab] <= keep_dark)
+    if keep_dark < 40: rep.append(f"{name}: {int((mask & (lum < 0.45 * med)).sum())} texels of the sheet's black under the coat")
     sel = mask & ~dk
     if finish in ("steel", "blued"):
         # bare steel's own finishes: the sheet's tone kept at a third of its swing (the stamping, the welds, the pins), metal
@@ -167,9 +176,12 @@ def _recolour(out, m_out, s_out, mask, target, finish, lum, rep, name, wear=None
         k = k * (1.0 + 0.006 * np.clip(mot[sel], -2.0, 2.0))[:, None]
         if cav is not None and finish != "cloth": k = k * (1.0 - np.clip(gaussian_filter(cav, 1.2)[sel] * 0.18, 0, 0.18))[:, None]
         out[sel] = np.clip(target * k, 0, 1)
-        m_out[sel] = 0.02 if finish != "paint" else 0.04
+        # (15 Dec 2026, owner: "polish the desert metallic paint - its beauty and its elegance") the coat a satin ceramic over
+        # steel with a little metal in its light (0.10: the sun's glint along a flat, never a mirror - the defect-244 ceiling
+        # is 0.58) and smoother (0.36): it was a chalky 0.30 / 0.04 that read as dry plastic
+        m_out[sel] = 0.02 if finish != "paint" else 0.10
         s_med = float(np.median(s_out[sel]))
-        base_s = {"paint": 0.30, "poly": 0.24, "cloth": 0.12}[finish]
+        base_s = {"paint": 0.36, "poly": 0.24, "cloth": 0.12}[finish]
         s_out[sel] = np.clip(base_s + (s_out[sel] - s_med) * 0.4, base_s - 0.08, base_s + 0.08)
         # a painted metal part wears to its metal; a polymer one only scuffs paler; cloth not at all
         if finish == "paint": wear_paint(out, m_out, s_out, sel, wear, cav)
@@ -291,6 +303,12 @@ def _control_islands(meta, P, T, verbose=False):
     tv = P[T]; np.minimum.at(lo, tl, tv.min(1)); np.maximum.at(hi, tl, tv.max(1))
     ext = (hi - lo).max(1); cz = (lo[:, 2] + hi[:, 2]) / 2; cy = (lo[:, 1] + hi[:, 1]) / 2
     zone = (ext < 0.05) & (cz > z0) & (cz < h0) & (cy > rb - 0.07) & (cy < top)
+    # (15 Dec 2026, owner: "take away the black spots") the decimated sheets left shards that pass every test above: the
+    # HK417 had 130 "controls", most of them pieces of the magazine well's front (z 160-215 mm, one of them 48 mm long - the
+    # black triangle by the magazine) and of the receiver's top. The controls of these rifles all sit behind the magazine
+    # well's front (the selector, the bolt catch, the magazine release, the forward assist), or are the charging handle's
+    # latch at the back of the top; and none is longer than 35 mm
+    zone &= (ext < 0.035) & (cz < 0.135) & ((cy < 0.095) | (cz < -0.005))
     out_ = zone & ((lo[:, 0] > hw - 0.0006) & (hi[:, 0] > hw + 0.0015) | (hi[:, 0] < -hw + 0.0006) & (lo[:, 0] < -hw - 0.0015))
     trig = zone & (np.abs(lo[:, 0]) < 0.0075) & (np.abs(hi[:, 0]) < 0.0075) & (hi[:, 1] - lo[:, 1] > 0.012) & (cz > mr - 0.07) & (cz < mr - 0.02) \
         & (lo[:, 1] > rb - 0.012) & (hi[:, 1] < rb + 0.045)
@@ -385,7 +403,28 @@ def apply(key, meta, out, m_out, s_out, valid, X, Y, Z, on, parts=None, wear=Non
             if name in ref: _recolour(out, m_out, s_out, mask, ref[name], finish, lum, rep, name, wear, cav)
     elif key == "hk_mg5" and paint is not None and wear is not None:
         # the MG5's one tan coat (the bake's ral8000) worn the same way
-        sel = (paint > 0.9) & valid; wear_paint(out, m_out, s_out, sel, wear, cav); rep.append(f"tan coat worn on {int(sel.sum())} texels")
+        # (15 Dec 2026, owner: "polish the MG5's desert metallic paint, take away the black spots") it kept the generated
+        # sheet's own patches - brown-black smears and streaks a third of the coat's tone - under the wear: now the same
+        # even coat as the HK rifles' (it is the same RAL 8000), the sheet's swing at 12 %, the relief from the bake's cavity
+        lum0 = out @ np.array([0.299, 0.587, 0.114], np.float32)
+        # the coat by its place, not by the sheet's colour (the smears are dark: the colour test left them out): all of the
+        # body and the top cover but the barrel and its front sight ahead of the handguard (z over 405 mm) and the bipod folded
+        # under the handguard (y under 12 mm there), which are black steel
+        black = (Z > 0.405) | ((Y < 0.012) & (Z > 0.19))
+        sel = (((on("body") | on("cover")) & ~black) | on("mag") | (paint > 0.9)) & valid       # (the ammo box too: black strokes on its side)
+        # (its bake's edges and hollows come from a decimated mesh's shards: at full strength every shard's edge read as worn
+        # bare and every crease as dirt - a camouflage of streaks: 45 % of the wear, half the hollows)
+        _recolour(out, m_out, s_out, sel, HK["body"], "paint", lum0, rep, "tan coat", wear * 0.35, None if cav is None else cav * 0.3, keep_dark=0)
+        # (15 Dec 2026, owner's list: "the MG5's buttons and trigger still in the paint's colour") the decimated sheet has no
+        # parts of its own to find (6270 shards), so by their place, measured off its mesh: the selector's hub (r 8.5 mm round
+        # z -50, y -16 mm) and its lever back to z -80 mm on each side, where they stand out of the receiver's walls (right
+        # +16.0 mm, left -18.3 mm; the right hub sits 4 mm into the wall, its face at +12: all its disc), and the trigger blade between the walls
+        lum = out @ np.array([0.299, 0.587, 0.114], np.float32); body = on("body") & valid
+        disc = ((Z + 0.050) ** 2 + (Y + 0.016) ** 2) < 0.0085 ** 2
+        lever = (Z > -0.080) & (Z < -0.050) & (Y > -0.0225) & (Y < -0.0115)
+        sel_ = body & ((disc & ((X > 0.0110) | (X < -0.0188))) | (lever & ((X > 0.0165) | (X < -0.0188))))
+        trig = body & (Z > -0.030) & (Z < -0.010) & (Y > -0.0700) & (Y < -0.0380) & (np.abs(X) < 0.0095)
+        _recolour(out, m_out, s_out, sel_ | trig, HK["ctl"], "ctl", lum, rep, "controls (selector, trigger)", wear, cav)
     if key in CTL_KEYS and parts is not None:
         names = [p[0] for p in parts]
         if "body" in names:
