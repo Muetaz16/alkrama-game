@@ -10,7 +10,7 @@ public static class TimeOfDayProfileAssets
     const string Folder = "Assets/Resources/Lighting";
 
     [MenuItem("Benghazi/Lighting/Create missing time-of-day profiles")]
-    public static void EnsureAll() => Write(System.Environment.CommandLine.Contains("-todreset"));
+    public static void EnsureAll() { Write(System.Environment.CommandLine.Contains("-todreset")); DetailNormalAssets.EnsureAll(); }      // (and the second normal layer on the city and the guns)
 
     [MenuItem("Benghazi/Lighting/Reset time-of-day profiles to the brief")]
     public static void ResetAll() => Write(true);

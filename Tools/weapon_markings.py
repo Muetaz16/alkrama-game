@@ -26,11 +26,17 @@ def _desert(c):
     if sat < 0.06 or (c[0] - c[2]) / max(float(c[0]), 1e-3) > 0.55: return c       # (a grey, a black; a wood or a red-brown bakelite)
     return np.clip((l + (c - l) * 1.10) * 0.94, 0, 1).astype(np.float32)
 
+STAMPED = []                    # the texels each printed mark covered (bake_weapon_pbr keeps the source's own lettering off there)
+TS = 1.0                        # the sheet's texels per 2K texel (bake_weapon_pbr sets it: 2 on a 4K sheet)
 BARE = _c(128, 126, 120)        # the aluminium / steel under a worn coat
 _warm = None
 
 # the references' colours (sRGB), per gun and part; the HK416 is the HK417's sister in the same RAL 8000 finish
-HK = dict(body=_c(141, 118, 78), stock=_c(153, 129, 99), grip=_c(140, 115, 83), black=_c(60, 60, 57), ctl=_c(46, 46, 45), sight=_c(52, 52, 50))
+HK = dict(body=_c(141, 118, 78), stock=_c(153, 129, 99), grip=_c(140, 115, 83), black=_c(60, 60, 57), ctl=_c(46, 46, 45), sight=_c(52, 52, 50),
+          barrel=_c(54, 55, 56))
+# (15 Dec 2026, owner's brief: "HK416 / HK417 / MG5 in RAL 8000 desert with dark matte barrel steel; the SCAR-H a two-tone FDE;
+# the M4A1, G36K, HK437, FAMAS, M249 and M240B black anodised aluminium and textured polymer") the barrels ahead of the
+# handguard a dark phosphated steel (metal 0.50 / smoothness 0.27) instead of the anodised black
 # (15 Dec 2026, owner: "the NATO guns' safety buttons as the real ones"; "the desert guns' optics the black of their sights,
 # that looks like black plastic") on every photograph of a tan HK416, HK417 and SCAR-H the selector levers, the bolt catch,
 # the magazine release, the charging handle's latch and the trigger are black steel, and the sights black: "ctl" and "sight"
@@ -41,9 +47,10 @@ CTL_KEYS = ("hk416", "hk417", "scarh")
 SMOKE = _c(70, 66, 60)
 REF = {
     "hk417": dict(HK, mag=SMOKE), "hk416": HK, "g36k": dict(mag=SMOKE),
-    "scarh": dict(upper=_c(156, 137, 109), lower=_c(155, 134, 108), stock=_c(163, 143, 116), mag=_c(136, 119, 90), grip=_c(58, 58, 57), siderail=_c(42, 42, 40), black=_c(61, 62, 57),
+    "scarh": dict(upper=_c(156, 137, 109), lower=_c(140, 124, 96), barrel=HK["barrel"], stock=_c(163, 143, 116), mag=_c(136, 119, 90), grip=_c(58, 58, 57), siderail=_c(42, 42, 40), black=_c(61, 62, 57),
                   ctl=HK["ctl"], sight=HK["sight"]),
-    "m4a1": dict(receiver=_c(68, 68, 68), rail=_c(67, 56, 47), stock=_c(176, 160, 138), mag=_c(137, 121, 97), grip=_c(56, 56, 56), black=_c(61, 61, 58)),
+    # (15 Dec 2026, owner's brief: the M4A1 black anodised and polymer - was the photograph's tan stock, brown rail and tan magazine)
+    "m4a1": dict(receiver=_c(52, 52, 52), rail=_c(50, 50, 50), stock=_c(47, 47, 46), mag=_c(52, 52, 50), grip=_c(47, 47, 46), black=_c(52, 52, 51), barrel=HK["barrel"]),
     "m249": dict(receiver=_c(63, 63, 62), stock=_c(55, 55, 54), pouch=_c(104, 86, 60)),
     # (15 Dec 2026, owner: "the AK-74 must look a real weapon, not a cartoon - each metal as it really is") the 1970s AK-74:
     # laminated birch stock and handguards under a red-brown varnish, the "plum" bakelite magazine and grip (no grain), a
@@ -76,7 +83,7 @@ def _regions(key, meta, X, Y, Z, on, valid):
         stock = on("stock_factory") & valid & (Z > bz + 0.013)              # (its butt pad, the last 13 mm, stays rubber)
         rest = body & ~barrel & ~sights & ~tube & ~grip
         if key in ("hk417", "hk416"):
-            R += [("body", rest, "paint"), ("grip", grip, "poly"), ("stock", stock, "poly"), ("black", barrel | tube, "black"), ("sight", sights, "matte")]
+            R += [("body", rest, "paint"), ("grip", grip, "poly"), ("stock", stock, "poly"), ("barrel", barrel, "steel"), ("black", tube, "black"), ("sight", sights, "matte")]
             if key == "hk417": R += [("mag", on("mag") & valid, "smoke")]
         elif key == "scarh":
             # the black rails low on the front of the handguard. (15 Dec 2026, row 333) Not "below a height" any more: that plane
@@ -89,12 +96,12 @@ def _regions(key, meta, X, Y, Z, on, valid):
             siderail = rest & (block | ((Z > 0.262) & (Y <= 0.0525)))
             upper = rest & ~siderail & (Y > 0.040); lower = rest & ~siderail & (Y <= 0.040)
             R += [("upper", upper, "paint"), ("lower", lower, "poly"), ("siderail", siderail, "black"), ("grip", grip, "poly"),
-                  ("stock", stock, "poly"), ("mag", on("mag") & valid, "paint"), ("black", barrel, "black"), ("sight", sights, "matte")]
+                  ("stock", stock, "poly"), ("mag", on("mag") & valid, "paint"), ("barrel", barrel, "steel"), ("sight", sights, "matte")]
         else:
             rl = rest & (Z > h0) & (Y > bore - 0.035)                       # the free-float rail, its front sight base excepted
             rec = rest & ~rl
-            R += [("receiver", rec, "black"), ("rail", rl, "paint"), ("grip", grip, "poly"), ("stock", stock, "poly"),
-                  ("mag", on("mag") & valid, "poly"), ("black", barrel | tube, "black")]
+            R += [("receiver", rec, "black"), ("rail", rl, "black"), ("grip", grip, "poly"), ("stock", stock, "poly"),
+                  ("mag", on("mag") & valid, "poly"), ("barrel", barrel, "steel"), ("black", tube, "black")]
     elif key == "m249":
         b = (on("body") | on("cover")) & valid
         R += [("receiver", b & (Z >= -0.17), "black"), ("stock", b & (Z < -0.17), "black")]
@@ -122,7 +129,7 @@ def _recolour(out, m_out, s_out, mask, target, finish, lum, rep, name, wear=None
     # (counted by area: a screw's head is ~12 texels; the source's long thin strokes - the drips over the SCAR-H's side rail -
     # passed a 7x7 opening as "small" and stayed black)
     # keep_dark 0: none kept (a coat whose screws and holes are all in the mesh: the dark islands are the sheet's smears)
-    dk = mask & (lum < 0.45 * med); lab, nlab = label(dk); area = np.bincount(lab.ravel()); dk = dk & (area[lab] <= keep_dark)
+    dk = mask & (lum < 0.45 * med); lab, nlab = label(dk); area = np.bincount(lab.ravel()); dk = dk & (area[lab] <= keep_dark * TS * TS)
     if keep_dark < 40: rep.append(f"{name}: {int((mask & (lum < 0.45 * med)).sum())} texels of the sheet's black under the coat")
     sel = mask & ~dk
     if finish in ("steel", "blued"):
@@ -171,18 +178,19 @@ def _recolour(out, m_out, s_out, mask, target, finish, lum, rep, name, wear=None
         # (+-0.6 % over ~1 cm: a finer, stronger one read as sand on the coat, +-1.5 % as water stains)
         swing = 0.12 if finish != "cloth" else 0.35
         k = np.clip(1.0 + swing * (lum[sel] / max(med, 1e-3) - 1.0), 0.88, 1.12)[:, None]
-        rs = np.random.RandomState(4111); mot = gaussian_filter(rs.rand(*lum.shape).astype(np.float32), 7.0)
+        rs = np.random.RandomState(4111); mot = gaussian_filter(rs.rand(*lum.shape).astype(np.float32), 7.0 * TS)
         mot = (mot - mot.mean()) / max(float(mot.std()), 1e-6)
         k = k * (1.0 + 0.006 * np.clip(mot[sel], -2.0, 2.0))[:, None]
-        if cav is not None and finish != "cloth": k = k * (1.0 - np.clip(gaussian_filter(cav, 1.2)[sel] * 0.18, 0, 0.18))[:, None]
+        if cav is not None and finish != "cloth": k = k * (1.0 - np.clip(gaussian_filter(cav, 1.2 * TS)[sel] * 0.18, 0, 0.18))[:, None]
         out[sel] = np.clip(target * k, 0, 1)
         # (15 Dec 2026, owner: "polish the desert metallic paint - its beauty and its elegance") the coat a satin ceramic over
         # steel with a little metal in its light (0.10: the sun's glint along a flat, never a mirror - the defect-244 ceiling
         # is 0.58) and smoother (0.36): it was a chalky 0.30 / 0.04 that read as dry plastic
         m_out[sel] = 0.02 if finish != "paint" else 0.10
         s_med = float(np.median(s_out[sel]))
-        base_s = {"paint": 0.36, "poly": 0.24, "cloth": 0.12}[finish]
-        s_out[sel] = np.clip(base_s + (s_out[sel] - s_med) * 0.4, base_s - 0.08, base_s + 0.08)
+        base_s = {"paint": 0.36, "poly": 0.19, "cloth": 0.12}[finish]
+        # (15 Dec 2026, owner's brief: polymer 0.14-0.24 - it was 0.24 +- 0.08)
+        s_out[sel] = np.clip(base_s + (s_out[sel] - s_med) * 0.4, base_s - (0.05 if finish == "poly" else 0.08), base_s + (0.05 if finish == "poly" else 0.08))
         # a painted metal part wears to its metal; a polymer one only scuffs paler; cloth not at all
         if finish == "paint": wear_paint(out, m_out, s_out, sel, wear, cav)
         elif finish == "poly": wear_paint(out, m_out, s_out, sel, None if wear is None else wear * 0.35, cav, 0.6, metal=False)
@@ -382,7 +390,7 @@ def _stamp(out, parts, names, side, zc, yc, mask, wm, hm, how, rep, label):
         fi, u, v = fi[keep], u[keep], v[keep]
         Hh, Ww = mask.shape; al_m = mask[np.clip((v * Hh).astype(int), 0, Hh - 1), np.clip((u * Ww).astype(int), 0, Ww - 1)]
         on = al_m > 0.02; fi, al_m = fi[on], al_m[on]
-        flat = out.reshape(-1, 3); o = flat[fi]
+        flat = out.reshape(-1, 3); o = flat[fi]; STAMPED.append(fi.copy())
         if how == "light": col = np.clip(o + (1.0 - o) * 0.34, 0, 1); al = 0.95
         elif how == "white": col = np.broadcast_to(_c(205, 205, 198), o.shape); al = 0.85
         elif how == "dark": col = o * 0.42; al = 0.95
@@ -394,7 +402,7 @@ def _stamp(out, parts, names, side, zc, yc, mask, wm, hm, how, rep, label):
 
 def apply(key, meta, out, m_out, s_out, valid, X, Y, Z, on, parts=None, wear=None, cav=None, paint=None):
     """the palette and the marks on the finished sheet (in place); returns the report lines"""
-    rep = []
+    rep = []; STAMPED.clear()
     if key in REF:
         lum = out @ np.array([0.299, 0.587, 0.114], np.float32); ref = REF[key]
         global _warm

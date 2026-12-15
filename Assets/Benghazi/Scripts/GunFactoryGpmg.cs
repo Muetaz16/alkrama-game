@@ -164,7 +164,7 @@ public static partial class GunFactory
 
         // 5. Right-side charging handle & bolt node (animated on rack / M240B cock-bolt-first)
         var bolt = Node(g, "Bolt", meta.BoltPosV);
-        Emit(bolt, $"{key} handle", pkBare, s =>
+        Emit(bolt, $"{key} handle", kind == 2 ? pkOptic : pkBare, s =>      // (the MG5's handle is black, as its sights: the bare steel read chrome-white in the sun)
         {
             s.Box(V3(0.002f, 0f, 0f), V3(0.014f, 0.007f, 0.011f), 0.0012f);
             s.Box(V3(0.010f, -0.001f, 0.001f), V3(0.006f, 0.018f, 0.016f), 0.0020f);

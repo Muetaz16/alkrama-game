@@ -366,9 +366,10 @@ HF, YB2, YD, RD = 0.0170, 0.0585, 0.0830, 0.0020
 HP, YP, HN, YN, HD, YDV, HS, SF, LT, HT = 0.0118, 0.0855, 0.0108, 0.0905, 0.0141, 0.0940, 0.0135, 0.0947, 0.0983, 0.0104
 HI2, YC = 0.0155, 0.0810
 CZ0, CZ1 = -0.1355, -0.0035
-FZ1 = 0.1350                       # the new work's front: the cover and the feed housing end here, on the old hinge block
+FZ1 = 0.1350                       # the feed housing's front and the rail's end
+NZ1 = 0.1530                       # the cover's nose (no rail), then its knuckle on the hinge pin (HINGE: z 160.2, y 66 mm)
 WZ0, YWIN = 0.0720, 0.0735         # the belt's way in on the left (its rounds z 75.6..145.6 mm): the cover's flank lifted, the wall let down
-CBAND = (0.1270, 0.1278, 0.1342, FZ1, 0.0010)
+CBAND = (NZ1 - 0.0080, NZ1 - 0.0072, NZ1 - 0.0008, NZ1, 0.0010)
 BASE_Z = (-0.1065, -0.0855)        # the rear sight's base
 
 def lug_spans():
@@ -381,18 +382,21 @@ def lug_spans():
         out.append((z0, z1))
     return out
 
-def cover_ring(z):
+def cover_ring(z, norail=False):
     pts, cls, outer = [], [], []
     def add(x, y, c=COAT, o=True): pts.append((XK + x, y)); cls.append(c); outer.append(o)
     yl = YWIN if z > WZ0 + 5e-6 else YB2                 # (the left flank's foot)
     add(HF, YB2, o=False); add(HF, YB2 + 0.0005); add(HF, YD - RD)
     for k in range(1, 6):
         a = math.radians(90 * k / 6); add(HF - RD + RD * math.cos(a), YD - RD + RD * math.sin(a))
-    add(HF - RD, YD); add(HP + 0.0003, YD); add(HP, YD + 0.0003, o=False)
-    add(HP, YP - 0.0003, o=False); add(HP - 0.0003, YP, o=False); add(HN, YP, o=False); add(HN, YN, o=False)
-    add(HD, YDV, o=False); add(HS, SF, o=False); add(-HS, SF, o=False); add(-HD, YDV, o=False)
-    add(-HN, YN, o=False); add(-HN, YP, o=False); add(-(HP - 0.0003), YP, o=False); add(-HP, YP - 0.0003, o=False)
-    add(-HP, YD + 0.0003, o=False); add(-(HP + 0.0003), YD); add(-(HF - RD), YD)
+    add(HF - RD, YD)
+    if not norail:
+        add(HP + 0.0003, YD); add(HP, YD + 0.0003, o=False)
+        add(HP, YP - 0.0003, o=False); add(HP - 0.0003, YP, o=False); add(HN, YP, o=False); add(HN, YN, o=False)
+        add(HD, YDV, o=False); add(HS, SF, o=False); add(-HS, SF, o=False); add(-HD, YDV, o=False)
+        add(-HN, YN, o=False); add(-HN, YP, o=False); add(-(HP - 0.0003), YP, o=False); add(-HP, YP - 0.0003, o=False)
+        add(-HP, YD + 0.0003, o=False); add(-(HP + 0.0003), YD)
+    add(-(HF - RD), YD)
     for k in range(1, 6):
         a = math.radians(90 + 90 * k / 6); add(-(HF - RD) + RD * math.cos(a), YD - RD + RD * math.sin(a))
     add(-HF, YD - RD); add(-HF, yl + 0.0005); add(-HF, yl, o=False)
@@ -408,9 +412,13 @@ def cover_ring(z):
     return r, np.array(cls)
 
 def cover_rear():
-    zs = sorted({CZ0, CZ0 + 0.0010, -0.1000, -0.0600, -0.0300, 0.0000, 0.0350, WZ0, WZ0 + 1e-5, 0.1000} | set(CBAND[:4]))
+    zs = sorted({CZ0, CZ0 + 0.0010, -0.1000, -0.0600, -0.0300, 0.0000, 0.0350, WZ0, WZ0 + 1e-5, 0.1000, FZ1})
     rings, cls = zip(*[cover_ring(z) for z in zs])
     prims = [loft(rings, zs, cls[1], caps=(True, True), name="cover")]
+    # the nose ahead of the rail's end (its cap on the rail's end face: none of its own), the band round its front
+    zs = sorted({FZ1, FZ1 + 0.0060} | set(CBAND[:4]))
+    rings, cls = zip(*[cover_ring(z, True) for z in zs])
+    prims.append(loft(rings, zs, cls[1], caps=(False, True), name="cover nose"))
     # the inside closed at the pressed end
     prims.append(hull(box_pts((XK - HI2 - 0.0002, YB2, CZ0), (XK + HI2 + 0.0002, YC + 0.0002, CZ0 + 0.0015), 0.0002), name="cover end plate"))   # (the pressed end, in the coat)
     # the rail's lugs: 10.0 mm pitch, 5.2 mm slots, the last slot running into the old rail's
@@ -477,6 +485,12 @@ def cover_rear():
         prims.append(hull(dome_pts((-0.0310, WY1, z), (0, 1, 0), 0.0019, 0.0008), name="wing rivet"))
     for z in (0.0700, 0.1180):
         prims.append(hull(dome_pts((XK + HF, 0.0705, z), (1, 0, 0), 0.0021, 0.0009), name="cover rivet"))
+    # ---- the nose down to the knuckle (a wedge), the knuckle round the hinge pin
+    hz, hy = HINGE[2], HINGE[1]
+    pts = [(XK + sx * (HF - 0.0005), y, NZ1 - 0.0010) for sx in (-1, 1) for y in (YWIN, YD - 0.0006)]
+    pts += [(XK + sx * (HF - 0.0012), y, hz) for sx in (-1, 1) for y in (hy - 0.0040, hy + 0.0052)]
+    prims.append(hull(pts, name="cover nose wedge"))
+    prims.append(hull(cyl_pts((XK - HF + 0.0004, hy, hz), (XK + HF - 0.0004, hy, hz), 0.0052, 32, 0.0005, 0.0005), name="cover knuckle"))
     return prims
 
 def rect_r(x0, x1, z0, z1, r00, r10, r11, r01, n=6):
@@ -487,6 +501,133 @@ def rect_r(x0, x1, z0, z1, r00, r10, r11, r01, n=6):
         for k in range(n + 1):
             a = math.radians(a0 + 90 * k / n); pts.append((cx + r * math.cos(a), cz + r * math.sin(a)))
     return pts
+
+# ============================================================== ahead of the feed housing, below it, the handguard's rails, the barrel
+XR = -0.0018                          # the handguard's middle (its side rails' tops -39.5 / +35.9 mm)
+LB0 = -0.0060                         # the lower housing's band: its foot
+SIDE_LUGS = [0.2734 + 0.01121 * k for k in range(11)]       # the side rails' teeth (measured: 11.2 mm pitch)
+BOT_LUGS = [0.2643 + 0.0112 * k for k in range(12)]         # the bottom rail's
+BX, BY, BR = -0.0025, 0.0452, 0.0108                         # the barrel (measured r 10.5-12.0 over z 510-630 mm)
+TZ1 = 0.1830                          # the trunnion's front: the handguard's shell from here
+CUTS2 = [
+    ((-0.0320, 0.0285), (LB0, 0.0950), (FZ1, 0.1600)),                      # the hinge block
+    ((-0.0320, 0.0320), (0.0585, 0.0950), (0.1600, 0.1720)),                # the old hinge ears
+    ((-0.0340, 0.0330), (-0.0260, 0.0585), (0.1600, TZ1)),                  # the trunnion
+    ((-0.0240, 0.0190), (0.0585, 0.0740), (0.1600, TZ1)),                   # (its top, under the knuckle)
+    ((-0.0320, 0.0285), (LB0, 0.0235), (-0.1040, FZ1)),                     # the lower housing's band
+    ((-0.0600, XR - 0.0195), (-0.0245, 0.0400), (0.1830, 0.2625)),          # the bipod yoke's arms
+    ((XR + 0.0195, 0.0600), (-0.0245, 0.0400), (0.1830, 0.2625)),
+    ((-0.0600, XR - 0.0232), (-0.0015, 0.0345), (0.2650, 0.3940)),          # the left rail
+    ((XR + 0.0232, 0.0600), (-0.0015, 0.0345), (0.2650, 0.3940)),           # the right rail
+    ((-0.0175, 0.0120), (-0.0215, -0.0062), (0.2560, 0.3960)),              # the bottom rail
+    ((-0.0175, 0.0125), (0.0300, 0.0605), (0.4900, 0.7200)),                # the barrel and the flash hider
+]
+
+def smooth_rest(P, N, T, cuts, label):
+    """the old mesh that is left, smoothed again (the dents under 0.6 mm: the plates put on their planes), its corners
+    on the cut planes held where they are (the new parts close on them)"""
+    for k_, v_ in (("DN_JOIN", "9"), ("DN_FLAT", "14"), ("DN_PLATEK", "1.5")): os.environ.setdefault(k_, v_)     # (plates joined a little wider)
+    import mesh_denoise as dn
+    pin = np.zeros(len(P), bool)
+    for box in cuts:
+        for ax in range(3):
+            for bnd in box[ax]:
+                if bnd is None: continue
+                on = np.abs(P[:, ax] - bnd) < 2e-6
+                for a2 in range(3):
+                    if a2 == ax: continue
+                    lo, hi = box[a2]
+                    if lo is not None: on &= P[:, a2] > lo - 1e-4
+                    if hi is not None: on &= P[:, a2] < hi + 1e-4
+                pin |= on
+    e0, f0, s0 = dn.fold_stats(P, T)
+    Pn, W, moved, n0, nn = dn.denoise(P.astype(np.float64), T, 0.35, 16, maxd=0.0006)
+    Pn[pin] = P[pin]
+    Nn = dn.normals(Pn, T, face_n=nn)
+    e1, f1, s1 = dn.fold_stats(Pn, T)
+    print(f"{label}: folds (8-35 deg) {f0 * 100:.1f}% -> {f1 * 100:.1f}% of {e0} edges; corners moved median {np.median(moved) * 1000:.3f} mm, "
+          f"99th {np.percentile(moved, 99) * 1000:.3f}; {pin.sum()} held on the cuts")
+    return Pn.astype(P.dtype), Nn
+
+def pic_rail(base, o, w, z0, z1, D, lugs, L=0.0058, name="rail"):
+    """a Picatinny rail of the gun's own section (as its top rail): a pad, its neck, the dovetail, the spine and the teeth -
+    base (x, y) its foot's middle, o the way out, w across it, D the teeth's height over the foot"""
+    WP, WN, WD, WS, WL, ch = 0.0112, 0.0094, 0.0128, 0.0122, 0.0105, 0.00035
+    base, o, w = np.asarray(base, float), np.asarray(o, float), np.asarray(w, float)
+    prof = [(0.0, WP), (max(D - 0.0085, 0.0004), WP), (D - 0.0080, WN), (D - 0.0068, WN), (D - 0.0042, WD), (D - 0.0034, WD), (D - 0.0030, WS)]
+    ring = [base + o * d + w * h for d, h in prof] + [base + o * d - w * h for d, h in reversed(prof)]
+    ring = np.array(ring)
+    if 0.5 * np.sum(ring[:, 0] * np.roll(ring[:, 1], -1) - np.roll(ring[:, 0], -1) * ring[:, 1]) < 0: ring = ring[::-1]
+    prims = [loft([ring, ring], [z0, z1], name=name + " spine")]
+    for k, zc in enumerate(lugs):
+        pts = []
+        for zz, top in ((zc - L / 2, False), (zc - L / 2 + ch, True), (zc + L / 2 - ch, True), (zc + L / 2, False)):
+            q = [(D - 0.0033, WS - 0.0001), (D - (0 if top else ch), WL if top else WL - ch)]
+            if top: q.append((D - ch, WL + ch * 0.8))
+            for d, h in q:
+                for sg in (-1, 1): xy = base + o * d + w * h * sg; pts.append((xy[0], xy[1], zz))
+        prims.append(hull(pts, name=f"{name} tooth {k}"))
+    return prims
+
+def front_parts():
+    prims = []
+    FXL, FXR = -0.0212, 0.0178
+    # ---- the lower housing's band under the walls, the tang to the hinge block, its two cross pins
+    prims.append(hull(box_pts((FXL - 0.0003, LB0, -0.1045), (FXR + 0.0003, 0.0234, FZ1 + 0.0005), 0.0008), name="lower band"))
+    for z in (-0.0880, 0.0320):
+        for sx, x in ((-1, FXL - 0.0003), (1, FXR + 0.0003)):
+            prims.append(hull(dome_pts((x, 0.0090, z), (sx, 0, 0), 0.0034, 0.0010), CTL, name="cross pin"))
+    # ---- the hinge block: the feed housing's front, low under the belt (its tray's height), its right lip under the
+    # cover's flank, a band where it meets the trunnion, the ears round the cover's knuckle and their pin
+    hz, hy = HINGE[2], HINGE[1]
+    prims.append(hull(box_pts((FXL - 0.0003, LB0, FZ1 - 0.0005), (FXR + 0.0003, 0.0545, 0.1610), 0.0006), name="hinge block"))
+    prims.append(hull(box_pts((0.0125, 0.0540, FZ1 - 0.0005), (FXR + 0.0003, YT, 0.1610), 0.0004), name="hinge block lip"))
+    prims.append(hull(box_pts((FXL - 0.0011, LB0, 0.1560), (FXR + 0.0011, 0.0545, 0.1615), 0.0004), name="hinge band"))
+    for x0, x1 in ((XK - HF - 0.0036, XK - HF - 0.0004), (XK + HF + 0.0004, XK + HF + 0.0036)):
+        ring = [(0.1520, 0.0540), (0.1684, 0.0540)] + [(hz + 0.0082 * math.cos(math.radians(a)), hy + 0.0082 * math.sin(math.radians(a))) for a in range(0, 181, 15)]
+        prims.append(hull([(x, y, z) for z, y in ring for x in (x0 + 0.0003, x1 - 0.0003)] + [(x, y, z) for z, y in ring for x in (x0, x1) if y < hy + 0.0075], name="hinge ear"))
+    prims.append(hull(cyl_pts((XK - HF - 0.0040, hy, hz), (XK + HF + 0.0040, hy, hz), 0.0022, 20, 0.0003, 0.0003), CTL, name="hinge pin"))
+    prims.append(hull(dome_pts((XK - HF - 0.0036, hy, hz), (-1, 0, 0), 0.0036, 0.0011), CTL, name="hinge pin head"))
+    # ---- the trunnion ahead of it: a tombstone (flat flanks, the round top under the knuckle) to the handguard's shell,
+    # its two cross bolts
+    TX = XR; pts = []
+    for z, sh in ((0.1610, 0.0006), (0.1618, 0.0), (TZ1 - 0.0008, 0.0), (TZ1, 0.0006)):
+        for sx in (-1, 1): pts += [(TX + sx * (0.0268 - sh), -0.0228 + sh, z), (TX + sx * (0.0268 - sh), 0.0480, z)]
+        zt = max(z, 0.1662)
+        for a in range(0, 181, 10):
+            pts.append((TX + (0.0268 - sh) * math.cos(math.radians(a)), 0.0480 + (0.0225 - sh) * math.sin(math.radians(a)), zt))
+    prims.append(hull(pts, name="trunnion"))
+    for z in (0.1680, 0.1770):
+        for sx in (-1, 1):
+            prims.append(hull(dome_pts((TX + sx * 0.0268, 0.0060, z), (sx, 0, 0), 0.0030, 0.0009), CTL, name="trunnion bolt"))
+    # ---- the bipod's yoke round the handguard: on each side an arm out over the folded leg and a strut down to its hinge
+    arm = [(17, 23), (17, 36), (32, 36), (42, 33), (47, 27), (48, 20), (45, 14), (40, 14), (36, 22), (20, 23)]
+    strut = [(48, 18), (40, 19), (19, -3), (18, -21), (25, -21), (27, -14)]
+    for sx in (-1, 1):
+        for nm, poly in (("yoke arm", arm), ("yoke strut", strut)):
+            pts = []
+            for z, sh in ((0.1835, 0.6), (0.1843, 0.0), (0.2597, 0.0), (0.2605, 0.6)):
+                cx, cy = np.mean([q[0] for q in poly]), np.mean([q[1] for q in poly])
+                for qx, qy in poly:
+                    d = math.hypot(qx - cx, qy - cy); f = (d - sh) / d
+                    pts.append((XR + sx * (cx + (qx - cx) * f) / 1000.0, (cy + (qy - cy) * f) / 1000.0, z))
+            prims.append(hull(pts, name=nm))
+        prims.append(hull(cyl_pts((XR + sx * 0.0485, 0.0205, 0.1860), (XR + sx * 0.0485, 0.0205, 0.2580), 0.0040, 20, 0.0004, 0.0004), CTL, name="yoke pin"))
+    # ---- the handguard's rails: left and right at 3 and 9 o'clock, one under it
+    prims += pic_rail((XR - 0.0220, 0.0170), (-1, 0), (0, 1), 0.2670, 0.3919, 0.0157, SIDE_LUGS, name="left rail")
+    prims += pic_rail((XR + 0.0220, 0.0170), (1, 0), (0, 1), 0.2670, 0.3919, 0.0157, SIDE_LUGS, name="right rail")
+    prims += pic_rail((-0.0028, LB0), (0, -1), (1, 0), 0.2579, 0.3939, 0.0118, BOT_LUGS, name="bottom rail")
+    # ---- the barrel from the front sight's base, the flash hider (five prongs), the bore dark inside it
+    prims.append(hull(cyl_pts((BX, BY, 0.4880), (BX, BY, 0.6870), BR, 40), INNER, name="barrel"))
+    prims.append(hull(cyl_pts((BX, BY, 0.6852), (BX, BY, 0.6965), 0.0136, 40, 0.0006, 0.0), CTL, name="flash hider base"))
+    for k in range(5):
+        a0 = math.radians(90 + 72 * k - 22); a1 = math.radians(90 + 72 * k + 22); pts = []
+        for a in np.linspace(a0, a1, 7):
+            for r, z in ((0.0082, 0.6960), (0.0136, 0.6960), (0.0082, 0.7140), (0.0128, 0.7143), (0.0136, 0.7130)):
+                pts.append((BX + r * math.cos(a), BY + r * math.sin(a), z))
+        prims.append(hull(pts, CTL, name="flash hider prong"))
+    prims.append(hull(cyl_pts((BX, BY, 0.6860), (BX, BY, 0.7132), 0.0081, 28), INNER, name="flash hider bore"))
+    return prims
 
 def receiver_parts():
     prims = [receiver()]
@@ -743,16 +884,20 @@ def main():
     P, N, U, T, c2 = subtract_box(P, N, U, T, ((None, None), (0.0235, None), (-0.1280, BAND[3])))
     P, N, U, T, c5 = subtract_box(P, N, U, T, ((-0.0700, 0.0285), (0.0235, 0.0950), (BAND[3], FZ1)))       # (the feed housing)
     P, N, U, T, c6 = subtract_box(P, N, U, T, ((0.0285, 0.0500), (0.0250, 0.0560), (BAND[3], 0.1045))); c2 += c5 + c6   # (the port bracket)
+    for box in CUTS2: P, N, U, T, c = subtract_box(P, N, U, T, box); c2 += c
+    P, N = smooth_rest(P, N, T, [((None, None), (-0.0125, None), (-0.1720, -0.1280)), ((None, None), (0.0235, None), (-0.1280, BAND[3])),
+                                 ((-0.0700, 0.0285), (0.0235, 0.0950), (BAND[3], FZ1)), ((0.0285, 0.0500), (0.0250, 0.0560), (BAND[3], 0.1045))] + CUTS2, "body")
     body[2:] = [P, N, U, T]
     print(f"body: {nt0} -> {len(T)} triangles ({c1 + c2} cut on the planes)")
     P, N, U, T = cover[2], cover[3], cover[4], cover[5]; nt0 = len(T)
-    P, N, U, T, c3 = subtract_box(P, N, U, T, ((None, None), (None, None), (None, FZ1 - cover[1][2])))
+    P, N, U, T, c3 = subtract_box(P, N, U, T, ((None, None), (None, None), (None, None)))      # (all of it: the nose, the knuckle and the ears are new)
     pv = cover[1]                                               # (and the torn lump on its right flank, under the new catch)
     P, N, U, T, c4 = subtract_box(P, N, U, T, ((0.0146 - pv[0], None), (0.0540 - pv[1], 0.0795 - pv[1]), (CZ1 - pv[2], 0.0440 - pv[2]))); c3 += c4
     cover[2:] = [P, N, U, T]
     print(f"cover: {nt0} -> {len(T)} triangles ({c3} cut)")
     # ---- the new parts
-    body_prims = receiver_parts(); cover_prims = cover_rear()
+    mg = parts[names.index("mag")]; mg[2], mg[3] = smooth_rest(mg[2], mg[3], mg[5], [], "box")
+    body_prims = receiver_parts() + front_parts(); cover_prims = cover_rear()
     prims = body_prims + cover_prims
     offsets = [np.zeros(3)] * len(body_prims) + [np.zeros(3)] * len(cover_prims)
     for pr in prims: pr.N, pr.fn, pr.wid = prim_normals(pr)

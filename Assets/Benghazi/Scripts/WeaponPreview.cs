@@ -107,7 +107,7 @@ public static class WeaponPreview
             if (snapFlashT > 0f)
             {
                 snapFlashT = Mathf.MoveTowards(snapFlashT, 0f, Time.unscaledDeltaTime / 0.36f);
-                if (rimLamp) rimLamp.intensity = rimBasePower * (1f + 1.85f * snapFlashT * snapFlashT);
+                if (rimLamp) rimLamp.intensity = rimBasePower * (1f + 1.85f * snapFlashT * snapFlashT);      // (rimBasePower carries StudioGain)
             }
             Animate();
         }
@@ -158,6 +158,7 @@ public static class WeaponPreview
         cam.orthographic = false; cam.fieldOfView = Fov; cam.nearClipPlane = 0.1f; cam.farClipPlane = 12f;
         cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = new Color(0.036f, 0.040f, 0.046f, 1f);
         cam.allowHDR = true; cam.depth = -50; cam.enabled = false;
+        HookStudio();
         SetupWeaponGrade();
         cg.transform.localPosition = ViewDir * 3f; cg.transform.LookAt(root.position);
         rt = new RenderTexture(1920, 800, 24, RenderTextureFormat.ARGB32) { name = "Weapon preview", antiAliasing = 8 };
@@ -168,12 +169,12 @@ public static class WeaponPreview
         shadow.SetParent(pivot, false); shadowMat = shadow.GetComponent<MeshRenderer>().sharedMaterial;
         // balanced AAA gunsmith studio lighting: warm key, broad camera-side soft fill (reveals flat steel receiver & dust!),
         // controlled cool back-rim (no harsh chrome outline), low bounce fill, and top Mediterranean rim
-        Lamp(new Vector3(2.4f, 1.8f, 1.2f), new Color(1f, 0.95f, 0.88f), 3.3f);
-        Lamp(new Vector3(2.7f, 0.45f, -0.85f), new Color(1f, 0.95f, 0.89f), 2.05f);
+        Lamp(new Vector3(2.4f, 1.8f, 1.2f), new Color(1f, 0.975f, 0.945f), 3.3f);
+        Lamp(new Vector3(2.7f, 0.45f, -0.85f), new Color(1f, 0.975f, 0.95f), 2.05f);
         Lamp(new Vector3(-1.3f, 1.5f, -1.6f), new Color(0.76f, 0.85f, 1f), 2.5f);
         Lamp(new Vector3(1.6f, -0.85f, -1.2f), new Color(0.86f, 0.88f, 0.94f), 1.15f);
-        rimBasePower = 1.40f;
-        rimLamp = Lamp(new Vector3(0.6f, 2.4f, 0.2f), new Color(1f, 0.94f, 0.82f), rimBasePower);
+        rimBasePower = 1.40f * StudioGain;
+        rimLamp = Lamp(new Vector3(0.6f, 2.4f, 0.2f), new Color(1f, 0.97f, 0.92f), 1.40f);      // (Lamp applies StudioGain: rimBasePower is the lamp as lit)
     }
 
     const int WeaponGradeLayer = 27;
@@ -189,6 +190,9 @@ public static class WeaponPreview
         var vol = vg.AddComponent<Volume>(); vol.isGlobal = false; vol.blendDistance = 0f; vol.priority = 100;
         var prof = ScriptableObject.CreateInstance<VolumeProfile>(); vol.sharedProfile = prof;
         var tm = prof.Add<Tonemapping>(true); tm.mode.Override(TonemappingMode.ACES);
+        // (15 Dec 2026: URP's ACES pushes a saturated hue further - the RAL8000 coat of 129/107/69, its blue 0.53 of its red, came out at
+        //  0.46: a yellow, not the reference photograph's olive-tan. Saturation -12 gives back the paint's own hue)
+        var ca = prof.Add<ColorAdjustments>(true); ca.saturation.Override(-12f);
         var bl = prof.Add<Bloom>(true); bl.intensity.Override(0.14f); bl.threshold.Override(1.05f); bl.scatter.Override(0.55f);
         weaponDof = prof.Add<DepthOfField>(true); weaponDof.mode.Override(DepthOfFieldMode.Bokeh);
         weaponDof.focusDistance.Override(3.0f); weaponDof.focalLength.Override(90f); weaponDof.aperture.Override(4.0f);
@@ -219,8 +223,51 @@ public static class WeaponPreview
     static Light Lamp(Vector3 at, Color c, float power)
     {
         var g = new GameObject("Preview lamp"); g.transform.SetParent(root, false); g.transform.localPosition = at;
-        var l = g.AddComponent<Light>(); l.type = LightType.Point; l.range = 7f; l.color = c; l.intensity = power; l.shadows = LightShadows.None;
+        var l = g.AddComponent<Light>(); l.type = LightType.Point; l.range = 7f; l.color = c; l.intensity = power * StudioGain; l.shadows = LightShadows.None;
         return l;
+    }
+
+    // (15 Dec 2026, owner: the HK416 and the MG5 "flat yellow, like clay" in the armoury, with two screenshots) The stand is in
+    // the game's scene: the time of day's sun and sky lit the gun on top of its own lamps - about two thirds of its light -
+    // so a tan coat of 129/107/69 came out at ~240/200/140, washed flat, its engravings and edges burnt out, and the
+    // picture changed with the hour (orange at sunset, dim at night). While the preview camera draws, the sun is off and
+    // the ambient is a neutral studio grey (0.21 all round, 0.10 more from above), and the lamps carry the light alone,
+    // 1.4x what they were; the game's camera gets its sun, sky and fog back the moment the picture is drawn.
+    // (1.4 took the tan to 1.48x its albedo through the ACES curve - 191/161/102 - and the black only to 1.13x; 1.0 with the
+    //  warm lamps, 164/131/76: a saturated yellow against the reference photograph's 141/118/78) 0.9, and the key, fill and
+    //  top lamps near white (they were 1/0.95/0.88 and 1/0.94/0.82: ACES pushed their warmth into the tan)
+    const float StudioGain = 0.9f;
+    static bool studioHooked; static float studioScan;
+    static Light[] studioSuns = new Light[0]; static float[] studioSunI = new float[0];
+    static SphericalHarmonicsL2 studioSavedProbe; static bool studioSavedFog, studioActive;
+    static SphericalHarmonicsL2 StudioProbe()
+    {
+        var sh = new SphericalHarmonicsL2(); sh.AddAmbientLight(new Color(0.205f, 0.208f, 0.212f));
+        sh.AddDirectionalLight(Vector3.up, new Color(0.10f, 0.10f, 0.10f), 1f); return sh;
+    }
+    static void HookStudio()
+    {
+        if (studioHooked) return; studioHooked = true;
+        RenderPipelineManager.beginCameraRendering += StudioBegin; RenderPipelineManager.endCameraRendering += StudioEnd;
+    }
+    static void StudioBegin(ScriptableRenderContext ctx, Camera c)
+    {
+        if (!cam || c != cam || studioActive) return;
+        if (Time.unscaledTime > studioScan)
+        {
+            studioScan = Time.unscaledTime + 2f; var l = new List<Light>();
+            foreach (var x in Object.FindObjectsByType<Light>(FindObjectsSortMode.None)) if (x && x.type == LightType.Directional) l.Add(x);
+            studioSuns = l.ToArray(); studioSunI = new float[studioSuns.Length];
+        }
+        for (int i = 0; i < studioSuns.Length; i++) if (studioSuns[i]) { studioSunI[i] = studioSuns[i].intensity; studioSuns[i].intensity = 0f; }
+        studioSavedProbe = RenderSettings.ambientProbe; RenderSettings.ambientProbe = StudioProbe();
+        studioSavedFog = RenderSettings.fog; RenderSettings.fog = false; studioActive = true;
+    }
+    static void StudioEnd(ScriptableRenderContext ctx, Camera c)
+    {
+        if (c != cam || !studioActive) return;
+        for (int i = 0; i < studioSuns.Length; i++) if (studioSuns[i]) studioSuns[i].intensity = studioSunI[i];
+        RenderSettings.ambientProbe = studioSavedProbe; RenderSettings.fog = studioSavedFog; studioActive = false;
     }
 
     /// <summary>The picture of entry i (see Entry). Call it every frame the picture is on the screen.</summary>

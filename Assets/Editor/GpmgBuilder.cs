@@ -239,7 +239,9 @@ public static class GpmgBuilder
         if (imp.textureType != wantType) { imp.textureType = wantType; changed = true; }
         if (imp.sRGBTexture != srgb) { imp.sRGBTexture = srgb; changed = true; }
         if (imp.isReadable != srgb) { imp.isReadable = srgb; changed = true; }
-        if (imp.maxTextureSize != maxSize) { imp.maxTextureSize = maxSize; changed = true; }
+        imp.GetSourceTextureWidthAndHeight(out int srcW, out int srcH);
+        int want = Mathf.Max(srcW, srcH) > 2048 ? 4096 : maxSize;      // (15 Dec 2026, owner: "FHD -> 4K") a 4K bake's sheet kept 4K: the quality menu's mip limit reads it down at HD / FHD (GraphicsQuality)
+        if (imp.maxTextureSize != want) { imp.maxTextureSize = want; changed = true; }
         if (imp.anisoLevel != 16) { imp.anisoLevel = 16; changed = true; }
         if (!imp.mipmapEnabled) { imp.mipmapEnabled = true; changed = true; }
         if (imp.textureCompression != TextureImporterCompression.CompressedHQ) { imp.textureCompression = TextureImporterCompression.CompressedHQ; changed = true; }

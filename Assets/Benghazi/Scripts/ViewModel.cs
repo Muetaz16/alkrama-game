@@ -187,7 +187,7 @@ public class ViewModel : MonoBehaviour
     public const int AK = 0, Sniper = 1, Knife = 2, Launcher = 3, PKM = 4; const int Slots = 5;
 
     PlayerController player; ThirdPersonCamera rig; Camera cam;
-    Transform root;
+    Transform root; public Transform Root => root;      // (the first-person gun and arms under it: TacticalWeaponPBRController)
     readonly Transform[] holder = new Transform[Slots], model = new Transform[Slots], mag = new Transform[Slots], bolt = new Transform[Slots],
         handle = new Transform[Slots], muzzle = new Transform[Slots], eject = new Transform[Slots], flash = new Transform[Slots];
     readonly Vector3[] butt = new Vector3[Slots];

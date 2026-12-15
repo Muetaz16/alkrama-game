@@ -33,6 +33,19 @@ CUTS = {
     "m249":  ("MG",   [(0.0225, 0.0995, -0.1320, -0.0690, "cover"), (0.0225, 0.0995, -0.1370, -0.1170),
                        (0.0360, 0.0995, -0.1320, -0.1040, "cover"), (0.0360, 0.0995, -0.1370, -0.1040)]),   # (its drums, 3 cm left)
 }
+# (15 Dec 2026, owner: "CNC-cut MIL-STD-1913 Picatinny rails") the generated top rails of five rifles are 20-28 mm wide
+# lumps with wavy teeth (the standard: 21.2 mm, a slot every 10.01 mm, 45-degree flanks): cut off down to their neck, 9 mm
+# under the rail's top, where the receiver or the handguard begins; GunCncRails.cs lays a machined rail
+# on the same top in their place. The HK417's top steps up and down along its length and the FAMAS's rail is its carrying
+# handle's own top (no neck to cut at): both keep theirs
+RAILS = {
+    "m4a1":  (0.0160, 0.0858, 0.056, 0.364),
+    "hk416": (0.0160, 0.0977, 0.051, 0.392),
+    "scarh": (0.0160, 0.1178, 0.014, 0.412),
+    "hk437": (0.0160, 0.1040, 0.030, 0.362),
+    "g36k":  (0.0160, 0.1360, 0.036, 0.286),
+}
+for _k, _b in RAILS.items(): CUTS[_k] = (CUTS[_k][0], CUTS[_k][1] + [_b])
 
 def read_bin(path):
     d = open(path, "rb").read(); o = 4; n = struct.unpack_from("<i", d, o)[0]; o += 4; parts = []

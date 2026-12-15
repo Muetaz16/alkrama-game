@@ -210,6 +210,7 @@ public static partial class GunFactory
         // model's, its tip level with the notch's shoulders (the middle of the AK-12's aperture): the line of sight
         // level with the bore, as on the real rifle
         var fp = meta.frontPost;
+        if (nato && HasCncRail(key)) MakeCncRail(g, key);              // (15 Dec 2026: the machined MIL-STD-1913 top rail in place of the generated one, GunCncRails.cs)
         if (HasCadSights(key)) MakeCadSights(g, key, meta, nato);      // (the five coarse ones: machined sights, GunCadSights.cs)
         else if (fp != null && fp.Length >= 3 && fp[2] - fp[1] > 0.0034f)
             Emit(g, key + " front post", pkOptic, s => s.Box(V3(0, (fp[1] + fp[2]) * 0.5f, fp[0]), V3(0.0018f, fp[2] - fp[1], 0.0022f), 0.0003f));

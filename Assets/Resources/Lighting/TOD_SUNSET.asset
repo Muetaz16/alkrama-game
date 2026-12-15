@@ -15,29 +15,61 @@ MonoBehaviour:
   stateName: SUNSET
   windowStart: 18.5
   windowEnd: 19.5
-  sunPitchStart: 2.2
-  sunPitchEnd: 2.2
-  sunYaw: 272
-  sunLux: 4200
-  sunKelvin: 2200
-  sunTint: {r: 0.06016802, g: 0.14660169, b: 1, a: 1}
+  sunPitchStart: 4
+  sunPitchEnd: 1.5
+  sunYaw: 275
+  sunLux: 3800
+  sunKelvin: 2900
+  sunHex: {r: 1, g: 0.43843395, b: 0.1297503, a: 1}
   shadowStrength: 0.85
+  shadowBias: 0.7
+  shadowNormalBias: 0.45
+  shadowNearPlane: 0.2
+  indirectBounce: 1.3
+  blendIn:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 0
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0
+      outWeight: 0
+    - serializedVersion: 3
+      time: 1
+      value: 1
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0
+      outWeight: 0
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
   skyResource: Sky/Sky_SUNSET
-  skyExposure: 0.46
+  skyExposure: 0.62
   skyGrade: 0.1
-  skyLux: 900
+  skyLux: 1500
   zenith: {r: 0.17254902, g: 0.21176471, b: 0.28627452, a: 1}
   horizon: {r: 0.7882353, g: 0.627451, b: 0.5176471, a: 1}
   ground: {r: 0.2901961, g: 0.27058825, b: 0.2509804, a: 1}
   groundAlbedo: 0.25
-  fogBaseDensity: 0.0022
+  fogBaseDensity: 0.00085
   fogHeightFalloff: 0.07
-  fogAnisotropy: 0.75
-  fogAlbedo: {r: 0.8156863, g: 0.7529412, b: 0.7058824, a: 1}
+  fogAnisotropy: 0.78
+  fogAlbedo: {r: 0.8509804, g: 0.7137255, b: 0.63529414, a: 1}
   fogAbsorption: 0.08
   fogMaxDistance: 800
   lightShafts: 0.9
   groundMist: 0.3
+  heatShimmer: 0
+  dew: 0.15
+  weaponWetness: 0.1
+  detailRelief: 1
   rayleigh: 0.0116
   mie: 0.035
   extinction: 1.25
@@ -45,23 +77,34 @@ MonoBehaviour:
   exposureCompensation: 0.2
   evMin: 6
   evMax: 13
-  postExposure: 0.25
-  contrast: 10
-  lift: {r: 0.08627451, g: 0.10980392, b: 0.14901961, a: 1}
-  liftOffset: 0.035
-  gamma: {r: 0.47843137, g: 0.4745098, b: 0.46666667, a: 1}
+  postExposure: 0.4
+  adaptToLight: 0.4
+  adaptToDark: 0.8
+  contrast: 13
+  lift: {r: 0.07058824, g: 0.08627451, b: 0.1254902, a: 1}
+  liftOffset: 0.015
+  gamma: {r: 0.47058824, g: 0.46666667, b: 0.45882353, a: 1}
   gammaOffset: 0
-  gain: {r: 0.92156863, g: 0.8156863, b: 0.7058824, a: 1}
+  gain: {r: 0.8980392, g: 0.8352941, b: 0.7529412, a: 1}
   gainOffset: 0
   gradeStrength: 0.2
-  saturation: -8
-  splitShadows: {r: 0.48, g: 0.5, b: 0.54, a: 1}
-  splitHighlights: {r: 0.52, g: 0.5, b: 0.48, a: 1}
+  saturation: 8
+  splitShadows: {r: 0.44, g: 0.52, b: 0.54, a: 1}
+  splitHighlights: {r: 0.57, g: 0.51, b: 0.43, a: 1}
   whiteBalance: 0
   whiteBalanceTint: 0
   bloomTint: {r: 1, g: 0.96, b: 0.92, a: 1}
-  ssaoRadius: 0.85
-  ssaoIntensity: 1.45
-  ssaoDirect: 0.45
+  shadowsTint: {r: 0.07450981, g: 0.09019608, b: 0.1254902, a: 1}
+  shadowsTintStrength: 0.12
+  aperture: 2.8
+  focalLength: 35
+  depthOfField: 0
+  focusDistance: 15
+  bloomIntensity: 0.25
+  bloomThreshold: 1.2
+  lensDirt: 0.7
+  ssaoRadius: 0.75
+  ssaoIntensity: 1.35
+  ssaoDirect: 0.42
   rim: 1
   keyFloor: 0.6

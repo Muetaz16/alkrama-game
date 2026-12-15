@@ -2354,6 +2354,85 @@ public class AutoTest : MonoBehaviour
             log.WriteLine("done"); log.Close();
             Application.Quit(); yield break;
         }
+        if (System.Environment.CommandLine.Contains("-todshots"))
+        {
+            // (owner's lighting brief of the four times, 15 Dec 2026) the four times at the brief's clock and the night for the
+            // regression, each from three views - first person into the sun, first person with the sun behind, and the corniche
+            // toward the lighthouse - captured at 2x and 3x the window (1280x720: 2560x1440 and 3840x2160); then the frame time
+            // of each quality tier at the window's own size
+            foreach (var en in EnemyAI.All.ToArray()) if (en) Destroy(en.gameObject);
+            var sp1 = FindFirstObjectByType<EnemySpawner>(); if (sp1) sp1.enabled = false;
+            var lh = FindLighthouseInScene(); var eye0 = player.transform.position;
+            log.WriteLine($"todshots: window {Screen.width}x{Screen.height}, {SystemInfo.graphicsDeviceName}, lighthouse at {lh:F0}");
+            var times = new[] { (0, 6.25f, "dawn"), (1, 12.5f, "noon"), (2, 16.5f, "afternoon"), (3, 18.75f, "sunset"), (4, 0.17f, "night") };
+            foreach (var (pi, hr, tn) in times)
+            {
+                TimeOfDay.Set(pi, true); if (TimeOfDaySystem.Active) TimeOfDaySystem.Instance.hours = hr;
+                yield return new WaitForSeconds(2.5f);      // (the exposure settles in 0.4-0.8 s)
+                var ts = -RenderSettings.sun.transform.forward; float sunYaw = Mathf.Atan2(ts.x, ts.z) * Mathf.Rad2Deg;
+                var toL = lh - eye0; float lhYaw = Mathf.Atan2(toL.x, toL.z) * Mathf.Rad2Deg;
+                log.WriteLine($"{tn}: clock {(TimeOfDaySystem.Active ? TimeOfDaySystem.Clock(TimeOfDaySystem.Instance.hours) : "?")}, sun elevation {Mathf.Asin(ts.y) * Mathf.Rad2Deg:F1}, azimuth {(sunYaw + 360f) % 360f:F0} (0 = +z), colour {RenderSettings.sun.color}, intensity {RenderSettings.sun.intensity:F2}");
+                {
+                    // the light's own sun/shade ratio (before the tone curve): the ground and a wall turned to the sun, lit by the sun
+                    // and the ambient, against the same in shade (the ambient alone) - gamma-space units, as the shader adds them
+                    float Lum(Color c) => 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b;
+                    float sunL = Lum(RenderSettings.sun.color) * RenderSettings.sun.intensity, el = Mathf.Asin(Mathf.Clamp01(ts.y));
+                    float up = Lum(RenderSettings.ambientSkyColor), side = Lum(RenderSettings.ambientEquatorColor);
+                    log.WriteLine($"{tn}: ambient sky {up:F3} equator {side:F3} ground {Lum(RenderSettings.ambientGroundColor):F3} ({RenderSettings.ambientMode}); sun/shade stops on the ground {Mathf.Log((sunL * Mathf.Sin(el) + up) / Mathf.Max(up, 1e-4f), 2f):F2}, on a wall facing the sun {Mathf.Log((sunL * Mathf.Cos(el) + side) / Mathf.Max(side, 1e-4f), 2f):F2}");
+                }
+                {
+                    // the grey card: a cube of 50 % grey (matte), one face square to the sun's azimuth and one at 90 degrees to it (no
+                    // sun on it: the ambient alone, as in shade), read off the finished frame - the brief's sun/shade "after the tone curve"
+                    var mc = Camera.main; cam.yaw = sunYaw + 225f; cam.pitch = 4f; yield return new WaitForSeconds(1.2f);      // (the rig turns over a few frames: the card is placed once it has)
+                    var fw = Vector3.ProjectOnPlane(mc.transform.forward, Vector3.up).normalized;
+                    var card = GameObject.CreatePrimitive(PrimitiveType.Cube); Destroy(card.GetComponent<Collider>());
+                    var cm = new Material(Shader.Find("Universal Render Pipeline/Lit")); cm.SetColor("_BaseColor", new Color(0.5f, 0.5f, 0.5f)); cm.SetFloat("_Smoothness", 0f); cm.SetFloat("_Metallic", 0f);
+                    card.GetComponent<Renderer>().sharedMaterial = cm; card.transform.localScale = Vector3.one * 0.7f;
+                    card.transform.position = mc.transform.position + fw * 3.2f - mc.transform.right * 0.5f - Vector3.up * 0.75f; card.transform.rotation = Quaternion.Euler(0f, sunYaw + 45f, 0f);      // (its top below the eye: the top face is the ground in the sun; two sides half in and half out of it, the faces then picked by their normals)
+                    var cardPos = card.transform.position; var cardRot = card.transform.rotation;
+                    for (float tw = 0f; tw < 0.6f; tw += Time.unscaledDeltaTime) { card.transform.SetPositionAndRotation(cardPos, cardRot); yield return null; }      // (held: lower down, something in the street turned it)
+                    card.transform.SetPositionAndRotation(cardPos, cardRot); yield return new WaitForEndOfFrame();
+                    var grab = ScreenCapture.CaptureScreenshotAsTexture();
+                    Color Patch(Vector3 w) { var sp = mc.WorldToScreenPoint(w); Color acc = Color.clear; int nn = 0; for (int dx = -4; dx <= 4; dx++) for (int dy = -4; dy <= 4; dy++) { int px = (int)sp.x + dx, py = (int)sp.y + dy; if (px < 0 || py < 0 || px >= grab.width || py >= grab.height) continue; acc += grab.GetPixel(px, py); nn++; } return nn > 0 ? acc / nn : Color.black; }
+                    var ct = card.transform; var toCam = (mc.transform.position - ct.position).normalized; var sunD = -RenderSettings.sun.transform.forward;
+                    Vector3 nSun = Vector3.zero, nShade = Vector3.zero, nTop = Vector3.zero; float bSun = -9f, bShade = 9f, bTop = -9f;
+                    foreach (var n in new[] { ct.forward, -ct.forward, ct.right, -ct.right, ct.up, -ct.up })
+                    {
+                        if (Vector3.Dot(n, toCam) < 0.15f) continue;      // (the faces the camera sees)
+                        float nl = Vector3.Dot(n, sunD), up = Vector3.Dot(n, Vector3.up);
+                        if (up > bTop) { bTop = up; nTop = n; }
+                        if (Mathf.Abs(up) < 0.5f && nl > bSun) { bSun = nl; nSun = n; }
+                        if (Mathf.Abs(up) < 0.5f && Mathf.Abs(nl) < Mathf.Abs(bShade)) { bShade = nl; nShade = n; }
+                    }
+                    Color litC = Patch(ct.position + nSun * 0.36f), shC = Patch(ct.position + nShade * 0.36f), topC = Patch(ct.position + nTop * 0.36f);
+                    float Lin(Color c) { float y = 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b; return Mathf.Pow(Mathf.Max(y, 1e-4f), 2.2f); }
+                    log.WriteLine($"{tn}: grey card after the tone curve (card yaw {ct.eulerAngles.y:F0}, sun yaw {sunYaw:F0}) - side face in the sun #{ColorUtility.ToHtmlStringRGB(litC)} (N.L {bSun:F2}), side face out of it #{ColorUtility.ToHtmlStringRGB(shC)} (N.L {bShade:F2}): {Mathf.Log(Lin(litC) / Lin(shC), 2f):F2} stops; top face #{ColorUtility.ToHtmlStringRGB(topC)} (N.L {Vector3.Dot(nTop, sunD):F2}): {Mathf.Log(Lin(topC) / Lin(shC), 2f):F2} stops over the shade face");
+                    yield return Shot($"tod_{tn}_card.png");
+                    Destroy(grab); Destroy(card); Destroy(cm);
+                }
+                foreach (var (vn, yaw, pitch) in new[] { ("tosun", sunYaw, -Mathf.Clamp(Mathf.Asin(ts.y) * Mathf.Rad2Deg * 0.5f, 0f, 12f)), ("awaysun", sunYaw + 180f, 2f), ("lighthouse", lhYaw, 1f) })
+                {
+                    cam.yaw = yaw; cam.pitch = pitch; yield return new WaitForSeconds(1.0f);
+                    foreach (int k in new[] { 2, 3 })
+                    {
+                        yield return new WaitForEndOfFrame();
+                        ScreenCapture.CaptureScreenshot(Path.Combine(outDir, $"tod_{tn}_{vn}_{(k == 2 ? "2k" : "4k")}.png"), k);
+                        yield return null; yield return null;
+                    }
+                }
+            }
+            // the frame time per quality tier (vsync off), the noon's start view, 200 frames each
+            TimeOfDay.Set(1, true); if (TimeOfDaySystem.Active) TimeOfDaySystem.Instance.hours = 12.5f; cam.yaw = startYaw; cam.pitch = 2f;
+            QualitySettings.vSyncCount = 0; Application.targetFrameRate = -1;
+            for (int q = 0; q < 4; q++)
+            {
+                GraphicsQuality.Set(q, false, false); QualitySettings.vSyncCount = 0; Application.targetFrameRate = -1; yield return new WaitForSeconds(1.5f);      // (the menu puts its own frame cap back)
+                float sum = 0; int fr = 0; while (fr < 200) { yield return null; sum += Time.unscaledDeltaTime; fr++; }
+                log.WriteLine($"tier {q} ({GraphicsQuality.Name}): {sum / fr * 1000f:F2} ms a frame ({fr / sum:F0} fps) at {Screen.width}x{Screen.height}, render scale {UnityEngine.Rendering.Universal.UniversalRenderPipeline.asset.renderScale:F2}, upscaler {UnityEngine.Rendering.Universal.UniversalRenderPipeline.asset.upscalingFilter}, shadows {UnityEngine.Rendering.Universal.UniversalRenderPipeline.asset.shadowDistance:F0} m x{UnityEngine.Rendering.Universal.UniversalRenderPipeline.asset.shadowCascadeCount} @{UnityEngine.Rendering.Universal.UniversalRenderPipeline.asset.mainLightShadowmapResolution}");
+            }
+            log.WriteLine("done"); log.Close();
+            Application.Quit(); yield break;
+        }
         if (System.Environment.CommandLine.Contains("-timeshots"))
         {
             // the same two views at each time of day
@@ -2765,7 +2844,3 @@ public class AutoTest : MonoBehaviour
         { yield return Pkm(); yield return Saw(); yield return Loadout(); }
         yield return Boundary();
         yield return Swim();
-        log.WriteLine("done"); log.Close();
-        Application.Quit();
-    }
-}

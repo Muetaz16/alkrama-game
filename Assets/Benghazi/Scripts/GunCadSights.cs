@@ -4,7 +4,7 @@ using UnityEngine;
 // (14 Dec 2026) Machined sights for the five rifles whose generated models are too coarse to keep their own: the HK416
 // (10 thousand triangles in its source), HK417 (29), SCAR-H (51), FAMAS (5) and AK-74 (4) had diopter rings, ears and posts
 // of 8-10 sides - melted lumps 10 cm from the eye. Tools/blender/cad_sight_cut.py cuts those off the meshes (the rear sight
-// above its base block, the front sight above its column); here they are made again, once, in dark steel: rings of 40 sides
+// above its base block, the front sight above its column); here they are made again, once, in dark steel: rings of 48 sides (40 before 15 Dec 2026; the brief: 36-48)
 // with a hole through them, flat-topped posts 1.8 mm wide, ears the same both sides. Everything stands on the rifle's own
 // anchors - the ring's middle and the post's top on the line from Sight to FrontSight - so the zero is the zero it was.
 // The NATO rear sights fold away under an optic (RifleSetOptic: "cad rear sight"), as a back-up sight does; the AK's notch,
@@ -116,11 +116,11 @@ public static partial class GunFactory
             if (c.foldBack) Node(pivot, "fold back", Vector3.zero);
             Emit(pivot, key + " cad rear leaf", pkOptic, s =>
             {
-                s.seg = 40;
+                s.seg = 48;
                 // the tower up into the ring, the ring with its aperture, two ears (where it has them)
                 var tw = c.tower * 0.5f; float tTop = sy - c.rIn - 0.0006f;
                 s.SlabZ(rz, new[] { new Vector2(-tw - 0.0012f, c.baseY), new Vector2(tw + 0.0012f, c.baseY), new Vector2(tw, tTop), new Vector2(-tw, tTop) }, c.len * 1.3f, 0.0004f, 2);
-                s.SlabZ(rz, GunFactory.Sculpt.Oval(0, sy, c.rOut, c.rOut, 40), c.len, 0.0005f, 3, GunFactory.Sculpt.Oval(0, sy, c.rIn, c.rIn, 40));
+                s.SlabZ(rz, GunFactory.Sculpt.Oval(0, sy, c.rOut, c.rOut, 48), c.len, 0.0005f, 3, GunFactory.Sculpt.Oval(0, sy, c.rIn, c.rIn, 48));
                 if (c.earT > 0f)
                     for (int side = -1; side <= 1; side += 2)
                         s.At(V3(side * c.earX, 0, 0)).Slab(RoundRectZY(rz - c.earLen * 0.5f, rz + c.earLen * 0.5f, c.baseY, sy + c.earUp, 0.0022f), c.earT, 0.0005f, 2).Home();
@@ -128,7 +128,7 @@ public static partial class GunFactory
         }
         else Emit(rearParent, key + " cad rear sight", pkOptic, s =>
         {
-            s.seg = 40;
+            s.seg = 48;
             {
                 // the AK's leaf: a U notch 2.2 mm wide, its shoulders on the line of sight, 3 mm deep; the leaf ahead of it
                 // and the slider on the leaf, both under the notch's bottom; a block behind it over the cut
@@ -147,11 +147,11 @@ public static partial class GunFactory
         if (c.rearOnly) return;
         Emit(g, key + " cad front sight", pkOptic, s =>
         {
-            s.seg = 40;
+            s.seg = 48;
             float colTop = fy - c.fR - c.fT * 0.4f;
             s.Box(V3(0, (c.colY + colTop) * 0.5f, fz), V3(c.colW, colTop - c.colY, c.colLen), 0.0006f);
             if (c.frontRing)
-                s.SlabZ(fz, GunFactory.Sculpt.Oval(0, fy, c.fR + c.fT, c.fR + c.fT, 40), c.fLen, 0.0005f, 2, GunFactory.Sculpt.Oval(0, fy, c.fR, c.fR, 40));
+                s.SlabZ(fz, GunFactory.Sculpt.Oval(0, fy, c.fR + c.fT, c.fR + c.fT, 48), c.fLen, 0.0005f, 2, GunFactory.Sculpt.Oval(0, fy, c.fR, c.fR, 48));
             else
             {
                 // the ears: one band round the post from 35 degrees over the right to 35 over the left, open at the top

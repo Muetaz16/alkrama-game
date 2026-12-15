@@ -31,9 +31,9 @@ public static class LookStandard
 
     // ---------------------------------------------------------------- the lens
     public const float BloomThreshold = 1.1f, BloomIntensity = 0.24f, BloomScatter = 0.62f, BloomDirt = 0.8f;
-    public const float VignetteIntensity = 0.22f, VignetteSmoothness = 0.45f;
-    public const FilmGrainLookup Grain = FilmGrainLookup.Thin1; public const float GrainIntensity = 0.12f, GrainResponse = 0.8f;
-    public const float ChromaticAberration = 0.045f;
+    public const float VignetteIntensity = 0.18f, VignetteSmoothness = 0.45f;
+    public const FilmGrainLookup Grain = FilmGrainLookup.Thin1; public const float GrainIntensity = 0.06f, GrainResponse = 0.8f;
+    public const float ChromaticAberration = 0f;      // (owner's lighting brief, 15 Dec 2026: the fringe broke the gun's edges in first person - off)
 
     // ---------------------------------------------------------------- per time of day: DAWN NOON AFTERNOON SUNSET MIDNIGHT
     // the sun's colour as a film-maker gives it: a colour temperature, then a small tint for what the air does to it

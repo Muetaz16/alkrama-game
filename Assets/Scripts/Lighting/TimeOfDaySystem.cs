@@ -50,6 +50,7 @@ public class TimeOfDaySystem : MonoBehaviour
         public float contrast, liftOff, gammaOff, gainOff, gradeStrength, saturation; public Color lift, gamma, gain, splitS, splitH;
         public float ssaoRadius, ssaoIntensity, ssaoDirect, rim, keyFloor;
         public float wb, wbTint; public Color bloomTint;
+        public float shBias, shNormal, shNear, bounce, heat, dew, wet, relief, adaptUp, adaptDown, shadowsK, aperture, focal, focus, dof, bloomI, bloomT, dirt; public Color shadowsTint;
         public Color SunColour => TimeOfDayProfile.Normalised(Mathf.CorrelatedColorTemperatureToRGB(kelvin) * tint);
         public float Elevation => Mathf.Asin(Mathf.Clamp((sunRot * Vector3.back).y, -1f, 1f)) * Mathf.Rad2Deg;
 
@@ -57,7 +58,7 @@ public class TimeOfDaySystem : MonoBehaviour
         {
             return new State
             {
-                sunRot = Quaternion.Euler(Mathf.Lerp(p.sunPitchStart, p.sunPitchEnd, along), p.sunYaw, 0f), sunLux = p.sunLux, kelvin = p.sunKelvin, shadow = p.shadowStrength, tint = p.sunTint,
+                sunRot = Quaternion.Euler(Mathf.Lerp(p.sunPitchStart, p.sunPitchEnd, along), p.sunYaw, 0f), sunLux = p.sunLux, kelvin = p.sunKelvin, shadow = p.shadowStrength, tint = p.TintNow,
                 skyLux = p.skyLux, skyExposure = p.skyExposure, skyGrade = p.skyGrade, groundAlbedo = p.groundAlbedo, zenith = p.zenith, horizon = p.horizon, ground = p.ground,
                 fogDensity = p.fogBaseDensity, fogFalloff = p.fogHeightFalloff, fogG = p.fogAnisotropy, fogAbsorb = p.fogAbsorption, fogMax = p.fogMaxDistance, shafts = p.lightShafts, mist = p.groundMist, fogAlbedo = p.fogAlbedo,
                 rayleigh = p.rayleigh, mie = p.mie, extinction = p.extinction,
@@ -66,6 +67,10 @@ public class TimeOfDaySystem : MonoBehaviour
                 lift = p.lift, gamma = p.gamma, gain = p.gain, splitS = p.splitShadows, splitH = p.splitHighlights,
                 ssaoRadius = p.ssaoRadius, ssaoIntensity = p.ssaoIntensity, ssaoDirect = p.ssaoDirect, rim = p.rim, keyFloor = p.keyFloor,
                 wb = p.whiteBalance, wbTint = p.whiteBalanceTint, bloomTint = p.bloomTint,
+                shBias = p.shadowBias, shNormal = p.shadowNormalBias, shNear = p.shadowNearPlane, bounce = p.indirectBounce, heat = p.heatShimmer,
+                dew = p.dew, wet = p.weaponWetness, relief = p.detailRelief, adaptUp = p.adaptToLight, adaptDown = p.adaptToDark,
+                shadowsTint = p.shadowsTint, shadowsK = p.shadowsTintStrength, aperture = p.aperture, focal = p.focalLength, focus = p.focusDistance,
+                dof = p.depthOfField ? 1f : 0f, bloomI = p.bloomIntensity, bloomT = p.bloomThreshold, dirt = p.lensDirt,
             };
         }
         static float L(float a, float b, float t) => a + (b - a) * t;
@@ -85,6 +90,10 @@ public class TimeOfDaySystem : MonoBehaviour
             lift = C(a.lift, b.lift, t), gamma = C(a.gamma, b.gamma, t), gain = C(a.gain, b.gain, t), splitS = C(a.splitS, b.splitS, t), splitH = C(a.splitH, b.splitH, t),
             ssaoRadius = L(a.ssaoRadius, b.ssaoRadius, t), ssaoIntensity = L(a.ssaoIntensity, b.ssaoIntensity, t), ssaoDirect = L(a.ssaoDirect, b.ssaoDirect, t), rim = L(a.rim, b.rim, t), keyFloor = L(a.keyFloor, b.keyFloor, t),
             wb = L(a.wb, b.wb, t), wbTint = L(a.wbTint, b.wbTint, t), bloomTint = C(a.bloomTint, b.bloomTint, t),
+            shBias = L(a.shBias, b.shBias, t), shNormal = L(a.shNormal, b.shNormal, t), shNear = L(a.shNear, b.shNear, t), bounce = L(a.bounce, b.bounce, t), heat = L(a.heat, b.heat, t),
+            dew = L(a.dew, b.dew, t), wet = L(a.wet, b.wet, t), relief = L(a.relief, b.relief, t), adaptUp = L(a.adaptUp, b.adaptUp, t), adaptDown = L(a.adaptDown, b.adaptDown, t),
+            shadowsTint = C(a.shadowsTint, b.shadowsTint, t), shadowsK = L(a.shadowsK, b.shadowsK, t), aperture = Log(a.aperture, b.aperture, t), focal = L(a.focal, b.focal, t), focus = Log(a.focus, b.focus, t),
+            dof = L(a.dof, b.dof, t), bloomI = L(a.bloomI, b.bloomI, t), bloomT = L(a.bloomT, b.bloomT, t), dirt = L(a.dirt, b.dirt, t),
         };
     }
 
@@ -138,7 +147,13 @@ public class TimeOfDaySystem : MonoBehaviour
         Debug.Log("[tod] " + Line());
     }
 
-    void OnDestroy() { if (fogPass != null) RenderPipelineManager.beginCameraRendering -= Inject; if (Instance == this) Instance = null; }
+    void OnDestroy()
+    {
+        if (fogPass != null) RenderPipelineManager.beginCameraRendering -= Inject;
+        EnvironmentDetailNormalMapper.Restore(); TacticalWeaponPBRController.Restore();      // (the scene's materials as they were: in the editor they are the project's assets)
+        if (Instance == this) Instance = null;
+    }
+    UniversalAdditionalLightData sunData;
 
     // the game camera only: not the gun's overlay camera, the menu's previews or the probes' cameras
     void Inject(ScriptableRenderContext ctx, Camera cam)
@@ -164,8 +179,8 @@ public class TimeOfDaySystem : MonoBehaviour
         if (goT < 1f) { goT = Mathf.Min(1f, goT + dt / GoSeconds); hours = Mathf.Repeat(Mathf.Lerp(goFrom, goTo, Mathf.SmoothStep(0f, 1f, goT)), 24f); }
         else if (dayMinutes > 0f) hours = Mathf.Repeat(hours + dt * 24f / (dayMinutes * 60f), 24f);
         Evaluate();
-        // the camera follows the light: quickly toward a brighter scene, slowly toward a darker one (the brief's 0.4 s / 0.8 s)
-        float tau = EvTarget > EvNow ? 0.4f : 0.8f;
+        // the camera follows the light: quickly toward a brighter scene, slowly toward a darker one (the profile's 0.4 s / 0.8 s)
+        float tau = Mathf.Max(0.05f, EvTarget > EvNow ? S.adaptUp : S.adaptDown);
         EvNow = Mathf.Lerp(EvNow, EvTarget, 1f - Mathf.Exp(-dt / tau));
         Apply(false);
     }
@@ -185,7 +200,7 @@ public class TimeOfDaySystem : MonoBehaviour
             if (hh >= s && hh <= e) { A = B = order[k]; T = 0f; S = State.Of(p, Mathf.InverseLerp(s, e, hh)); break; }
             float ns = q.windowStart; if (ns < e) ns += 24f; if (ns < e) ns += 24f;
             float he = hh < e ? hh + 24f : hh;
-            if (he >= e && he <= ns) { A = order[k]; B = order[(k + 1) % n]; T = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(e, ns, he)); S = State.Mix(State.Of(p, 1f), State.Of(q, 0f), T); break; }
+            if (he >= e && he <= ns) { A = order[k]; B = order[(k + 1) % n]; T = Mathf.Clamp01(q.blendIn != null && q.blendIn.length > 1 ? q.blendIn.Evaluate(Mathf.InverseLerp(e, ns, he)) : Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(e, ns, he))); S = State.Mix(State.Of(p, 1f), State.Of(q, 0f), T); break; }      // (the curve of the state it is going into)
         }
         float eKey = S.sunLux + 0.5f * S.skyLux;                                     // an incident meter turned to the sun: the sun and half the sky
         float meter = Mathf.Log(eKey / 2.5f, 2f);                                     // EV100 = log2(E / C), C = 250 for a flat receptor (ISO 2720)
@@ -225,6 +240,10 @@ public class TimeOfDaySystem : MonoBehaviour
         SunI = Rendered(S.sunLux, EvNow); SkyI = Rendered(S.skyLux, EvNow);
         var sunCol = S.SunColour; var toSun = S.sunRot * Vector3.back;
         sun.transform.rotation = S.sunRot; sun.color = sunCol; sun.intensity = SunI; sun.shadowStrength = S.shadow;
+        // the profile's shadow bias and near plane on the light itself (the gun's overlay camera swaps its own in and back, ViewModelLightingRig)
+        if (!sunData) sunData = sun.GetUniversalAdditionalLightData();
+        if (sunData) sunData.usePipelineSettings = false;
+        sun.shadowBias = S.shBias; sun.shadowNormalBias = S.shNormal; sun.shadowNearPlane = S.shNear;
         // the sky's light: the trilight at the sky's illuminance, its colours keeping their own brightness against each other
         float lz = Luma(S.zenith), lh = Luma(S.horizon), sc = SkyI / Mathf.Max(0.5f * (lz + lh), 1e-3f);
         RenderSettings.ambientSkyColor = S.zenith * sc; RenderSettings.ambientEquatorColor = S.horizon * sc;
@@ -233,9 +252,11 @@ public class TimeOfDaySystem : MonoBehaviour
         Sky(toSun, now);
         Air(sunCol, toSun, sc);
         Ssao();
-        if (legacy) legacy.Driven(A, B, T, S.postExposure, sunCol, SunI, toSun, S.mist, S.groundAlbedo, S.evMin, EvNow, now);
+        if (legacy) legacy.Driven(A, B, T, S.postExposure, sunCol, SunI, toSun, S.mist, S.groundAlbedo * S.bounce, S.evMin, EvNow, now);
         CinematicVolumeController.Instance?.Set(this);
         ViewModelLightingRig.Set(this, sunCol, toSun);
+        TacticalWeaponPBRController.Tick(this);
+        EnvironmentDetailNormalMapper.Tick(this);
     }
     static float Luma(Color c) => 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b;
 
@@ -277,6 +298,8 @@ public class TimeOfDaySystem : MonoBehaviour
         fogMat.SetColor("_FogSun", sunCol * (SunI * 0.25f));                // radiance = albedo x E x HG/(4 pi); E pre-exposed = pi x I, HG here x 4 pi
         fogMat.SetColor("_FogSky", skyAir);
         fogMat.SetVector("_FogSunDir", toSun);
+        // the shimmer over the far hot ground: a pixel's worth of wobble at 1080p, past 60 m, near the horizon
+        fogMat.SetVector("_FogHeat", new Vector4(S.heat * 0.0011f, 60f, Time.time, 0f));
     }
 
     // URP's SSAO is a renderer feature (its volume override is behind MODERN_SSAO, off in 17.6): set through its settings,
@@ -295,6 +318,7 @@ public class TimeOfDaySystem : MonoBehaviour
         float el = S.Elevation;
         return $"tod {Clock(hours)} {TimeOfDayProfile.Names[A]}{(A != B ? $"->{TimeOfDayProfile.Names[B]} {T:F2}" : "")}: sun {S.sunLux:F2} lx {S.kelvin:F0} K at {el:F1} deg (yaw {S.sunRot.eulerAngles.y:F0}) = {SunI:F3}, " +
                $"sky {S.skyLux:F3} lx = {SkyI:F3}, EV meter {MeterEV:F2} target {EvTarget:F2} now {EvNow:F2} (brief {S.briefEV:F1}, range {S.evMin:F1}..{S.evMax:F1}), post {S.postExposure:+0.00;-0.00}, " +
-               $"fog {S.fogDensity:F4}/m falloff {S.fogFalloff:F3} g {S.fogG:F2} shafts {S.shafts:F2}, ssao {S.ssaoRadius:F2}/{S.ssaoIntensity:F2}/{S.ssaoDirect:F2}, K {K:F1}{(Missing.Length > 0 ? ", DEFAULTS for " + Missing : "")}";
+               $"fog {S.fogDensity:F4}/m falloff {S.fogFalloff:F3} g {S.fogG:F2} shafts {S.shafts:F2} heat {S.heat:F2}, ssao {S.ssaoRadius:F2}/{S.ssaoIntensity:F2}/{S.ssaoDirect:F2}, " +
+               $"sun colour #{ColorUtility.ToHtmlStringRGB(S.SunColour)} bias {S.shBias:F2}/{S.shNormal:F2}, dew {S.dew:F2} wet {S.wet:F2}, {TacticalWeaponPBRController.Line()}, {EnvironmentDetailNormalMapper.Line()}, K {K:F1}{(Missing.Length > 0 ? ", DEFAULTS for " + Missing : "")}";
     }
 }

@@ -30,6 +30,7 @@ Shader "Hidden/Benghazi/HeightFog"
             float4 _FogSunDir;      // xyz toward the sun
             float4 _FogSky;         // rgb the sky's light in the air
             float4 _FogShaftSteps;  // x steps
+            float4 _FogHeat;        // x shimmer (uv), y start distance (m), z time (s)
 
             float Phase(float g, float c) { float g2 = g * g; return (1.0 - g2) / pow(max(1.0 + g2 - 2.0 * g * c, 1e-4), 1.5); }   // HG x 4 pi (1 = isotropic)
 
@@ -37,8 +38,25 @@ Shader "Hidden/Benghazi/HeightFog"
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
                 float2 uv = input.texcoord;
-                half4 col = SAMPLE_TEXTURE2D_X_LOD(_BlitTexture, sampler_LinearClamp, uv, 0);
                 float raw = SampleSceneDepth(uv);
+                // HEAT SHIMMER (owner's third lighting brief: noon over the hot street): the far ground near the horizon read a
+                // pixel up or down, in bands that rise with time; never the near scene, never the sky
+                float2 uvc = uv;
+                if (_FogHeat.x > 0.0)
+                {
+                    float eye = LinearEyeDepth(raw, _ZBufferParams);
+                #if UNITY_REVERSED_Z
+                    bool skyH = raw <= 1e-6;
+                #else
+                    bool skyH = raw >= 1.0 - 1e-6;
+                #endif
+                    float w = skyH ? 0.0 : saturate((eye - _FogHeat.y) / 140.0) * saturate(1.0 - abs(uv.y - 0.5) * 2.2);
+                    float wob = sin(uv.y * 900.0 - _FogHeat.z * 5.0 + sin(uv.x * 70.0 + _FogHeat.z * 1.3) * 2.0) * sin(uv.x * 23.0 + _FogHeat.z * 0.7);
+                    float2 uv2 = uv + float2(0.25, 1.0) * wob * _FogHeat.x * w;
+                    // (only where what it reads is far too: no near edge smeared onto the distance)
+                    if (w > 0.0 && LinearEyeDepth(SampleSceneDepth(uv2), _ZBufferParams) > _FogHeat.y) uvc = uv2;
+                }
+                half4 col = SAMPLE_TEXTURE2D_X_LOD(_BlitTexture, sampler_LinearClamp, uvc, 0);
             #if UNITY_REVERSED_Z
                 bool sky = raw <= 1e-6; float rawFar = 1e-6;
             #else

@@ -27,10 +27,10 @@ public class GraphicsQuality : MonoBehaviour
 
     public static readonly Level[] Levels =
     {
-        new Level { name = "LOW",    scale = 75f,  shadowDistance = 45f,  msaa = 1 },
-        new Level { name = "MEDIUM", scale = 100f, shadowDistance = 100f, msaa = 2 },
+        new Level { name = "LOW",    scale = 75f,  shadowDistance = 80f,  msaa = 1 },
+        new Level { name = "MEDIUM", scale = 100f, shadowDistance = 120f, msaa = 2 },
         new Level { name = "HIGH",   scale = 100f, shadowDistance = 150f, msaa = 4 },
-        new Level { name = "ULTRA",  scale = 100f, shadowDistance = 210f, msaa = 4 },
+        new Level { name = "ULTRA",  scale = 75f,  shadowDistance = 200f, msaa = 1 },
     };
     public const int DefaultLevel = 2;
 
@@ -254,7 +254,7 @@ public class GraphicsQuality : MonoBehaviour
         if (setResolution)
             ResolutionIndex = Mathf.Clamp(index, 0, 3); // 0=HD, 1=FHD, 2=2K, 3=4K
 
-        RenderScaleIndex = index switch { 0 => 1, 1 => 3, 2 => 3, _ => 3 }; // 75% on HD-Low, 100% on FHD/2K/4K
+        RenderScaleIndex = index switch { 0 => 1, 1 => 3, 2 => 3, _ => 1 }; // 75% on HD-Low and on 4K (STP rebuilds it), 100% on FHD/2K; 4K native is the 100% render scale in the menu
         TextureTier = index;
         ModelLodTier = index;
         ViewDistanceTier = index;
@@ -374,7 +374,7 @@ public class GraphicsQuality : MonoBehaviour
         OnSettingsChanged?.Invoke();
 
         float rs = RenderScaleValues[Mathf.Clamp(RenderScaleIndex, 0, RenderScaleValues.Length - 1)];
-        float sd = ShadowTier switch { 0 => 45f, 1 => 100f, 2 => 150f, _ => 210f };
+        float sd = ShadowDistance;
         int msaa = AntiAliasingTier switch { 0 => 1, 1 => 1, 2 => 2, _ => 4 };
         Debug.Log($"[quality-urp] {Name}: res {Screen.width}x{Screen.height}, renderScale {rs:F0}%, texMipLimit {QualitySettings.globalTextureMipmapLimit}, lodBias {QualitySettings.lodBias:F2}, shadows {sd:F0}m (T{ShadowTier}), MSAA {msaa}x, SSAO T{SsaoTier}, VFX T{VfxTier}");
     }
@@ -432,17 +432,23 @@ public class GraphicsQuality : MonoBehaviour
     static void ApplyPipelineAndShadows()
     {
         float rs = RenderScaleValues[Mathf.Clamp(RenderScaleIndex, 0, RenderScaleValues.Length - 1)] / 100f;
-        float shadowDist = ShadowTier switch { 0 => 45f, 1 => 100f, 2 => 150f, _ => 210f };
-        int cascades = ShadowTier switch { 0 => 1, 1 => 2, 2 => 4, _ => 4 };
-        int msaa = AntiAliasingTier switch { 0 => 1, 1 => 1, 2 => 2, _ => 4 };
+        // (owner's lighting brief, 15 Dec 2026) the shadows per tier: HD 1024 / 2 cascades / 80 m / soft low, FHD 2048 / 4 / 120 m /
+        // medium, 2K 4096 / 4 / 150 m / high, 4K 4096 / 4 / 200 m / high; under 100 % the picture is rebuilt by STP (Unity 6's
+        // temporal upscaler) at 2K and 4K, FSR below them or without compute shaders - STP is its own anti-aliasing, so no MSAA
+        float shadowDist = ShadowDistance;
+        int cascades = ShadowTier switch { 0 => 2, _ => 4 };
+        int shadowRes = ShadowTier switch { 0 => 1024, 1 => 2048, _ => 4096 };
+        bool stp = rs < 0.99f && Current >= 2 && SystemInfo.supportsComputeShaders;
+        int msaa = stp ? 1 : AntiAliasingTier switch { 0 => 1, 1 => 1, 2 => 2, _ => 4 };
 
         foreach (var rp in new[] { GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset, QualitySettings.renderPipeline as UniversalRenderPipelineAsset })
         {
             if (!rp || rp.name.Contains("Mobile")) continue;
             rp.renderScale = rs;
-            rp.upscalingFilter = rs < 0.99f ? UpscalingFilterSelection.FSR : UpscalingFilterSelection.Auto;
+            rp.upscalingFilter = stp ? UpscalingFilterSelection.STP : rs < 0.99f ? UpscalingFilterSelection.FSR : UpscalingFilterSelection.Auto;
             rp.shadowDistance = shadowDist;
             rp.shadowCascadeCount = cascades;
+            rp.mainLightShadowmapResolution = shadowRes;
             rp.msaaSampleCount = msaa;
             rp.maxAdditionalLightsCount = ShadowTier switch { 0 => 1, 1 => 2, 2 => 4, _ => 8 };
         }
@@ -450,7 +456,11 @@ public class GraphicsQuality : MonoBehaviour
         var sun = RenderSettings.sun;
         if (!sun) foreach (var l in FindObjectsByType<Light>(FindObjectsSortMode.None)) if (l.type == LightType.Directional) { sun = l; break; }
         if (sun && sun.shadows != LightShadows.None)
-            sun.shadows = ShadowTier == 0 ? LightShadows.Hard : LightShadows.Soft;
+        {
+            sun.shadows = LightShadows.Soft;
+            var sd = sun.GetComponent<UniversalAdditionalLightData>();
+            if (sd) sd.softShadowQuality = ShadowTier switch { 0 => SoftShadowQuality.Low, 1 => SoftShadowQuality.Medium, _ => SoftShadowQuality.High };
+        }
     }
 
     static void ApplyTexturesAndModels()
@@ -524,6 +534,7 @@ public class GraphicsQuality : MonoBehaviour
                 };
                 data.antialiasingQuality = AntiAliasingTier >= 3 ? AntialiasingQuality.High : AntialiasingQuality.Medium;
                 data.renderPostProcessing = true;
+                data.dithering = true;      // (the long gradients of the dawn and sunset skies band in 8 bits without it)
             }
 
             // Apply draw distance scaling only to the main world camera (leave preview/viewmodel cameras alone)
@@ -542,6 +553,7 @@ public class GraphicsQuality : MonoBehaviour
 
     // the SSAO tier's scale on the occlusion's strength (TimeOfDaySystem sets the strength per time of day and multiplies it by
     // this), and the occlusion set from outside: radius, strength, how much it darkens direct light
+    public static float ShadowDistance => ShadowTier switch { 0 => 80f, 1 => 120f, 2 => 150f, _ => 200f };
     public static float SsaoScale => SsaoTier switch { 0 => 0f, 1 => 0.72f, 2 => 1f, _ => 1.08f };
     public static int SsaoVersion { get; private set; }
     public static void SetSsao(float radius, float intensity, float direct)
@@ -621,20 +633,16 @@ public class GraphicsQuality : MonoBehaviour
             if (!v || !v.isGlobal || v.priority != 40 || !v.profile) continue;
             if (v.profile.TryGet<Bloom>(out var bl))
             {
-                bl.active = PostFxTier >= 1;
-                if (bl.active)
-                {
-                    float mul = PostFxTier switch { 1 => 0.65f, 2 => 1.0f, _ => 1.15f };
-                    bl.intensity.Override(LookStandard.BloomIntensity * mul);
-                    bl.highQualityFiltering.Override(PostFxTier >= 2);
-                }
+                bl.active = true;
+                float mul = PostFxTier switch { 0 => 0f, 1 => 0.65f, 2 => 1.0f, _ => 1.15f };
+                bl.intensity.Override(LookStandard.BloomIntensity * mul);
+                bl.highQualityFiltering.Override(PostFxTier >= 2);
             }
-            if (v.profile.TryGet<Vignette>(out var vg))
-                vg.active = PostFxTier >= 1;
-            if (v.profile.TryGet<FilmGrain>(out var gr))
-                gr.active = PostFxTier >= 2 && FilmGrainEnabled;
-            if (v.profile.TryGet<ChromaticAberration>(out var ca))
-                ca.active = PostFxTier >= 2 && FilmGrainEnabled;
+            // (15 Dec 2026) an effect switched off here let the scene's PostFX asset under it through - its vignette 0.26, grain
+            // 0.2 and fringe 0.09, stronger than this volume's: so each stays on and goes to zero instead
+            if (v.profile.TryGet<Vignette>(out var vg)) { vg.active = true; vg.intensity.Override(PostFxTier >= 1 ? LookStandard.VignetteIntensity : 0f); }
+            if (v.profile.TryGet<FilmGrain>(out var gr)) { gr.active = true; gr.intensity.Override(PostFxTier >= 2 && FilmGrainEnabled ? LookStandard.GrainIntensity : 0f); }
+            if (v.profile.TryGet<ChromaticAberration>(out var ca)) { ca.active = true; ca.intensity.Override(0f); }
         }
     }
 

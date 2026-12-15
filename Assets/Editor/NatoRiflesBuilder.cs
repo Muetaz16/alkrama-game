@@ -100,7 +100,9 @@ public static class NatoRiflesBuilder
         if (imp.textureType != wantType) { imp.textureType = wantType; changed = true; }
         if (imp.sRGBTexture != srgb) { imp.sRGBTexture = srgb; changed = true; }
         if (imp.isReadable != srgb) { imp.isReadable = srgb; changed = true; }           // (the albedo: GunCamo reads it to lay a pattern over it)
-        if (imp.maxTextureSize != 2048) { imp.maxTextureSize = 2048; changed = true; }
+        imp.GetSourceTextureWidthAndHeight(out int srcW, out int srcH);
+        int want = Mathf.Max(srcW, srcH) > 2048 ? 4096 : 2048;      // (15 Dec 2026, owner: "FHD -> 4K") a 4K bake's sheet kept 4K: the quality menu's mip limit reads it down at HD / FHD (GraphicsQuality)
+        if (imp.maxTextureSize != want) { imp.maxTextureSize = want; changed = true; }
         if (imp.anisoLevel != 16) { imp.anisoLevel = 16; changed = true; }
         if (!imp.mipmapEnabled) { imp.mipmapEnabled = true; changed = true; }
         if (imp.textureCompression != TextureImporterCompression.CompressedHQ) { imp.textureCompression = TextureImporterCompression.CompressedHQ; changed = true; }
