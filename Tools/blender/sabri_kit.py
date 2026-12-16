@@ -16,6 +16,7 @@ T = 0.22          # facade skin thickness
 W2 = 2.0          # half bay width
 H = 3.2           # floor height
 
+BEVEL = {"Trim", "Frame", "Stone", "Block", "Door"}; BEVEL_W = 0.025          # (graphics roadmap) chamfered materials and width (m)
 MATS = ["Plaster", "Trim", "Glass", "Frame", "Shutter", "Metal", "Dark", "Block", "ShopShutter", "Sign", "Door", "Rebar", "Stone"]
 COLORS = {"Plaster": (0.85, 0.8, 0.7), "Trim": (0.8, 0.76, 0.68), "Glass": (0.08, 0.09, 0.1), "Frame": (0.8, 0.8, 0.78),
           "Shutter": (0.25, 0.4, 0.3), "Metal": (0.12, 0.12, 0.12), "Dark": (0.02, 0.02, 0.02), "Block": (0.55, 0.5, 0.45),
@@ -56,6 +57,27 @@ class Piece:
         idx = self.mi(mat)
         for f in [(0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5)]:
             face = self.bm.faces.new([vs[k] for k in f]); face.material_index = idx
+        if mat in BEVEL: self.chamfer(vs, min(x1 - x0, y1 - y0, z1 - z0), idx)
+
+    # (graphics roadmap, 15 Dec 2026) a 2.5 cm chamfer on the edges of the trim, frames, stone, blocks and doors, so every
+    # corner of a surround, a sill, a band or a corner stone catches a line of light (flat-shaded, one segment). Not on
+    # the edges that lie on a bay's side (x = +-W2: the next bay goes on there), on the wall (y = 0), or on a storey's
+    # floor or top (z = 0 / H): a chamfer there would cut a groove at every seam. Plaster walls are left square: their
+    # boxes meet each other round the openings, where a chamfer would show as a crack.
+    def chamfer(self, vs, smallest, idx):
+        off = min(BEVEL_W, 0.3 * smallest)
+        if off < 0.004: return
+        e = 1e-4
+        def seam(a, b):
+            A, B = a.co, b.co
+            return (abs(A.x) >= W2 - e and abs(B.x) >= W2 - e and A.x * B.x > 0) or (A.y >= -e and B.y >= -e) \
+                or (A.z <= e and B.z <= e) or (A.z >= H - e and B.z >= H - e)
+        vset = set(vs)
+        edges = [ed for ed in self.bm.edges if ed.verts[0] in vset and ed.verts[1] in vset and not seam(*ed.verts)]
+        if edges:
+            # (16 Dec 2026) the chamfer faces take the box's own material: bevel's default (material 0, the piece's first - mostly the
+            # plaster) drew a 15-35 mm plaster-coloured border round every frame, trim, door and stone (the mesh audit)
+            bmesh.ops.bevel(self.bm, geom=edges, offset=off, offset_type="OFFSET", segments=1, profile=0.5, affect="EDGES", clamp_overlap=True, material=idx)
 
     def finish(self):
         bm = self.bm

@@ -901,11 +901,13 @@ public static class WeaponPreview
     }
 
     /// <summary>For probes: renders entry i directly from the Armoury studio camera and writes a PNG file.</summary>
-    public static void Save(int entryIndex, string path)
+    public static void Save(int entryIndex, string path) => Save(entryIndex, path, 18f, -3f, 3f);
+    /// <summary>The same with the turntable at a given turn, tilt and roll (degrees) - the MG5 probe's sides (15 Dec 2026).</summary>
+    public static void Save(int entryIndex, string path, float yaw, float pitch, float roll)
     {
         Picture(entryIndex);
         if (!cam || !rt) return;
-        if (pivot) pivot.localRotation = Quaternion.Euler(0f, 18f, 0f) * Quaternion.Euler(-3f, 0f, 3f);
+        if (pivot) pivot.localRotation = Quaternion.Euler(0f, yaw, 0f) * Quaternion.Euler(pitch, 0f, roll);
         cam.Render();
         var was = RenderTexture.active;
         RenderTexture.active = rt;

@@ -234,10 +234,20 @@ Shader "Benghazi/CharacterSkin"
             // WHAT IS SKIN, IN THE PICTURE: a mask the material names (all of it, or a texture's red), or else its colour -
             // skin lies red to orange (hue 0-36 degrees: khaki and sand are past 40), well saturated but not near black
             // (hair, a beard, a black vest) nor grey (cloth, webbing, steel)
+            half DisplayMax(half3 c)
+            {
+            #ifndef UNITY_COLORSPACE_GAMMA
+                c = LinearToSRGB(c);
+            #endif
+                return max(c.r, max(c.g, c.b));
+            }
             half CharacterSkinMask(half3 c, float2 uv)
             {
                 if (_SkinMaskMode > 1.5) return SAMPLE_TEXTURE2D(_SkinMaskMap, sampler_BaseMap, uv).r;
                 if (_SkinMaskMode > 0.5) return 1;
+            #ifndef UNITY_COLORSPACE_GAMMA
+                c = LinearToSRGB(c);          // (the numbers below are display values: in linear light sand and khaki passed for skin)
+            #endif
                 half mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
                 half sat = (mx - mn) / max(mx, 0.001h);
                 half hue = (c.g - c.b) / max(mx - mn, 0.001h);              // 0 red .. 1 yellow, while red is the largest
@@ -310,7 +320,7 @@ Shader "Benghazi/CharacterSkin"
                     half throat = SAMPLE_TEXTURE2D(_SkinMaskMap, sampler_BaseMap, input.uv).g;
                     surfaceData.albedo = lerp(surfaceData.albedo, saturate(surfaceData.albedo * _NeckToneShift.rgb), throat);
                 }
-                half hair =(1.0h - skin) * (1.0h - smoothstep(0.03h, 0.10h, max(surfaceData.albedo.r, max(surfaceData.albedo.g, surfaceData.albedo.b))));
+                half hair =(1.0h - skin) * (1.0h - smoothstep(0.03h, 0.10h, DisplayMax(surfaceData.albedo)));
                 // (LookProbe: what is skin, white, unlit - a mask or a shemagh is told from a face by its texture, not by the light on it)
                 if (_SkinDebug > 0.5h)
                 {

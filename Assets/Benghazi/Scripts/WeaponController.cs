@@ -545,7 +545,8 @@ public class WeaponController : MonoBehaviour
                 var nrm = Vector3.Cross(dir, Rt).normalized; if (Vector3.Dot(nrm, (a + b) * 0.5f - core) < 0f) nrm = -nrm;          // (its face out from the shoulder)
                 seg.transform.SetPositionAndRotation((a + b) * 0.5f, Quaternion.LookRotation(dir, nrm));
                 seg.transform.localScale = new Vector3(0.045f, 0.007f, len + 0.012f);
-                seg.GetComponent<Renderer>().sharedMaterial = strapMat;
+                var segR = seg.GetComponent<Renderer>(); segR.sharedMaterial = strapMat;
+                if (camRig && camRig.firstPerson) segR.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly;      // (fitted after SetView hid his body: they hung before the swimmer's eyes - 16 Dec 2026)
                 seg.transform.SetParent(pack, true);
             }
             StrapInfo += $"{(s < 0 ? "left" : "right")} strap {pts.Count - 1} segments; ";
@@ -1390,7 +1391,7 @@ public class WeaponController : MonoBehaviour
     void Pso1(float cx, float cy, float h, float m)
     {
         float th = Mathf.Max(1.6f, h * 0.0022f);
-        bool lamp = TimeOfDay.Current == 4;
+        bool lamp = TimeOfDay.Current == TimeOfDay.Night || TimeOfDay.Current == TimeOfDay.Fajr;
         var ink = lamp ? new Color(0.93f, 0.14f, 0.09f, 0.95f) : new Color(0.02f, 0.02f, 0.02f, 0.96f);
         void Line(Vector2 a, Vector2 b, float t)
         {
@@ -1502,6 +1503,7 @@ public class WeaponController : MonoBehaviour
 
     void OnGUI()
     {
+        if (PhotoMode.Active) return;      // (photo mode: the HUD off the screen)
         if (GameStart.MenuOpen || DiverIntro.AnyCine) return;
         float w = Screen.width, h = Screen.height, cx = w / 2, cy = h / 2;
         var white = Texture2D.whiteTexture;
@@ -1618,14 +1620,21 @@ public class WeaponController : MonoBehaviour
         var small = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(h * 0.021f) };
         string ammo = W.melee ? "" : reloading ? "RELOADING" : $"{W.mag} / {W.reserve}";
         Shadowed(new Rect(w - 420, h - 110, 400, 90), $"{W.name}\n{ammo}", style);
-        Shadowed(new Rect(20, h - 70, 1500, 60), "LMB fire · RMB aim · R reload · Q/E lean · X shoulder · 1 rifle 2 MG 3 RPG 4 grenade (hold LMB overarm / RMB underarm, let go to throw) · 6 7 8 quick throw · B sight · F knife · V view · Shift sprint / hold breath · C crouch · Z prone · Space jump · T time of day · F11 window" + (lastShot != "" ? $"   last: {lastShot}" : ""), small);
+        // (graphics roadmap, 15 Dec 2026) the key help across the bottom cut every frame of play: shown for the first two
+        // minutes, faded out over two seconds, and back for 12 s on F1 (and while the game is paused it never counts down)
+        if (Keyboard.current != null && Keyboard.current.f1Key.wasPressedThisFrame && Event.current.type == EventType.Repaint) helpUntil = Time.unscaledTime + 12f;
+        float helpA = Mathf.Max(Mathf.Clamp01((HelpSeconds - Time.timeSinceLevelLoad) / 2f), Mathf.Clamp01((helpUntil - Time.unscaledTime) / 2f));
+        if (helpA > 0.001f)
+            Shadowed(new Rect(20, h - 70, 1500, 60), "LMB fire · RMB aim · R reload · Q/E lean · X shoulder · 1 rifle 2 MG 3 RPG 4 grenade (hold LMB overarm / RMB underarm, let go to throw) · 6 7 8 quick throw · B sight · F knife · V view · Shift sprint / hold breath · C crouch · Z prone · Space jump · T time of day · F11 window" + (lastShot != "" ? $"   last: {lastShot}" : ""), small, helpA);
     }
 
+    const float HelpSeconds = 120f; static float helpUntil = -1f;
+
     // white text with a dark shadow so it reads on bright stone and sky
-    static void Shadowed(Rect r, string text, GUIStyle style)
+    static void Shadowed(Rect r, string text, GUIStyle style, float alpha = 1f)
     {
-        GUI.color = new Color(0, 0, 0, 0.8f); GUI.Label(new Rect(r.x + 2, r.y + 2, r.width, r.height), text, style);
-        GUI.color = Color.white; GUI.Label(r, text, style);
+        GUI.color = new Color(0, 0, 0, 0.8f * alpha); GUI.Label(new Rect(r.x + 2, r.y + 2, r.width, r.height), text, style);
+        GUI.color = new Color(1f, 1f, 1f, alpha); GUI.Label(r, text, style); GUI.color = Color.white;
     }
 }
 

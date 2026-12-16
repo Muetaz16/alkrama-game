@@ -120,6 +120,7 @@ public class TacticalHud : MonoBehaviour
 
     void OnGUI()
     {
+        if (PhotoMode.Active) return;      // (photo mode: the HUD off the screen)
         if (GameStart.MenuOpen || hidden || DiverIntro.AnyCine || Event.current.type != EventType.Repaint) return;
         float w = Screen.width, h = Screen.height;
         UiKit.Ensure(h);

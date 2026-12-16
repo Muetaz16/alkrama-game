@@ -35,7 +35,7 @@ public sealed class MgBelt : MonoBehaviour
     {
         new[] { V(0.012f, 0.058f), V(0.027f, 0.061f), V(0.045f, 0.057f), V(0.056f, 0.050f), V(0.063f, 0.037f), V(0.068f, 0.023f), V(0.072f, 0.008f), V(0.076f, -0.006f), V(0.080f, -0.040f) },            // PKM, from the right
         new[] { V(-0.012f, 0.062f), V(-0.031f, 0.064f), V(-0.043f, 0.054f), V(-0.051f, 0.043f), V(-0.060f, 0.033f), V(-0.065f, 0.022f), V(-0.069f, 0.010f), V(-0.071f, -0.003f), V(-0.072f, -0.040f) },  // M249, from the left
-        new[] { V(-0.012f, 0.062f), V(-0.035f, 0.066f), V(-0.050f, 0.058f), V(-0.058f, 0.040f), V(-0.063f, 0.025f), V(-0.066f, 0.011f), V(-0.068f, 0.000f), V(-0.069f, -0.040f) },                         // HK MG5
+        new[] { V(-0.0123f, 0.0585f), V(-0.0223f, 0.0570f), V(-0.0363f, 0.0550f), V(-0.0493f, 0.0490f), V(-0.0553f, 0.0380f), V(-0.0603f, 0.0250f), V(-0.0643f, 0.0110f), V(-0.0653f, -0.0025f), V(-0.0673f, -0.0170f), V(-0.0680f, -0.0400f) },      // HK MG5: the photographs' own column, over the tan feed plate down into the pouch (Tools/blender/gun_hd_mg5.py)
         new[] { V(-0.010f, 0.056f), V(-0.022f, 0.059f), V(-0.035f, 0.055f), V(-0.043f, 0.046f), V(-0.045f, 0.032f), V(-0.045f, 0.016f), V(-0.045f, 0.001f), V(-0.045f, -0.040f) },                         // M240B
         new[] { V(0.012f, 0.055f), V(0.030f, 0.056f), V(0.045f, 0.052f), V(0.053f, 0.040f), V(0.056f, 0.026f), V(0.057f, 0.012f), V(0.056f, -0.002f), V(0.055f, -0.040f) },                               // PKP
     };
@@ -46,8 +46,9 @@ public sealed class MgBelt : MonoBehaviour
         null, null, null,
         new[] { V(-0.028f, 0.057f), V(-0.046f, 0.056f), V(-0.058f, 0.047f), V(-0.064f, 0.033f), V(-0.066f, 0.017f) },
     };
-    // the rounds' middles along the bore (the generated belts' own), and the links' pitch: 7.62x54R 13.5 mm, 5.56 (M27) 9.8, 7.62x51 (M13 / DM6) 12.7
-    static readonly float[] Mid = { 0.1376f, 0.1081f, 0.1106f, 0.1343f, 0.1446f };
+    // the rounds' middles along the bore (the generated belts' own; the MG5's in the middle of its feed window, 72-135 mm, as in
+    // the photographs), and the links' pitch: 7.62x54R 13.5 mm, 5.56 (M27) 9.8, 7.62x51 (M13 / DM6) 12.7
+    static readonly float[] Mid = { 0.1376f, 0.1081f, 0.0900f, 0.1343f, 0.1446f };
     static readonly float[] Pitches = { 0.0135f, 0.0098f, 0.0127f, 0.0127f, 0.0135f };
     const float PullTime = 0.055f, W0 = 28.27f, Zeta = 0.22f, MaxD = 0.010f;
 

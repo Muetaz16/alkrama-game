@@ -8,12 +8,13 @@
    "zMax": 0.5876,
    "boreY": 0.061,
    "tris": {
-    "body": 44886,
-    "mag": 3776,
-    "bolt": 1914,
-    "stock_factory": 4224
+    "body": 79781,
+    "mag": 8246,
+    "bolt": 4728,
+    "stock_factory": 9360,
+    "sight": 2536
    },
-   "totalTris": 54800,
+   "totalTris": 104651,
    "sourceTris": 923686,
    "lateralScale": 1.0,
    "halfWidth": 0.0125,
@@ -359,6 +360,19 @@
    "handguardAt": [
     0.0356,
     0.0238
+   ],
+   "railTopY": 0.0948,
+   "railZ": 0.1302,
+   "leafPivot": [
+    0.0,
+    0.108,
+    0.0352
+   ],
+   "magMouth": [
+    0.0186,
+    0.0986,
+    0.1562,
+    0.0081
    ]
   },
   {
@@ -369,12 +383,12 @@
    "zMax": 0.6204,
    "boreY": 0.061,
    "tris": {
-    "body": 32096,
-    "mag": 4032,
-    "bolt": 1254,
-    "stock_factory": 4600
+    "body": 37148,
+    "mag": 3750,
+    "bolt": 856,
+    "stock_factory": 9674
    },
-   "totalTris": 41982,
+   "totalTris": 51428,
    "sourceTris": 10028,
    "lateralScale": 1.0,
    "halfWidth": 0.0137,
@@ -740,6 +754,14 @@
    "handguardAt": [
     0.0239,
     0.0327
+   ],
+   "railTopY": 0.1067,
+   "railZ": 0.1194,
+   "magMouth": [
+    0.0086,
+    0.1037,
+    0.1721,
+    0.0139
    ]
   },
   {
@@ -750,12 +772,12 @@
    "zMax": 0.6896,
    "boreY": 0.061,
    "tris": {
-    "body": 20894,
-    "mag": 2354,
-    "bolt": 604,
-    "stock_factory": 6268
+    "body": 42615,
+    "mag": 7219,
+    "bolt": 736,
+    "stock_factory": 10810
    },
-   "totalTris": 30120,
+   "totalTris": 61380,
    "sourceTris": 28808,
    "lateralScale": 0.8903,
    "halfWidth": 0.015,
@@ -1136,6 +1158,14 @@
    "handguardAt": [
     0.0211,
     0.0335
+   ],
+   "railTopY": 0.1098,
+   "railZ": 0.1192,
+   "magMouth": [
+    0.0039,
+    0.1032,
+    0.1916,
+    0.0117
    ]
   },
   {
@@ -1146,12 +1176,12 @@
    "zMax": 0.6926,
    "boreY": 0.061,
    "tris": {
-    "body": 30521,
-    "mag": 3920,
-    "bolt": 438,
-    "stock_factory": 6911
+    "body": 35167,
+    "mag": 3800,
+    "bolt": 400,
+    "stock_factory": 9099
    },
-   "totalTris": 41790,
+   "totalTris": 48466,
    "sourceTris": 50832,
    "lateralScale": 0.9631,
    "halfWidth": 0.017,
@@ -1211,15 +1241,15 @@
    ],
    "boltPos": [
     0.0,
-    0.0645,
-    0.2321
+    0.102,
+    0.2582
    ],
    "boltHandle": [
-    -0.0208,
-    0.0645,
-    0.2321
+    -0.04,
+    0.102,
+    0.2582
    ],
-   "boltOut": -0.0348,
+   "boltOut": 0.022,
    "handguardBottomY": 0.03,
    "handguardTopY": 0.1269,
    "handguardHalf": 0.0272,
@@ -1502,6 +1532,14 @@
    "handguardAt": [
     0.0303,
     0.0211
+   ],
+   "railTopY": 0.1268,
+   "railZ": 0.0767,
+   "magMouth": [
+    0.0051,
+    0.1099,
+    0.1937,
+    0.0145
    ]
   },
   {
@@ -1512,12 +1550,13 @@
    "zMax": 0.5131,
    "boreY": 0.061,
    "tris": {
-    "body": 33610,
-    "mag": 3784,
+    "body": 49028,
+    "mag": 8343,
     "bolt": 0,
-    "stock_factory": 8796
+    "stock_factory": 14074,
+    "sight": 823
    },
-   "totalTris": 46190,
+   "totalTris": 72268,
    "sourceTris": 117470,
    "lateralScale": 0.9542,
    "halfWidth": 0.016,
@@ -1858,6 +1897,19 @@
    "handguardAt": [
     0.0274,
     0.0279
+   ],
+   "railTopY": 0.113,
+   "railZ": 0.0958,
+   "leafPivot": [
+    0.0,
+    0.126,
+    0.0008
+   ],
+   "magMouth": [
+    0.0081,
+    0.1054,
+    0.18,
+    0.016
    ]
   },
   {
@@ -1868,12 +1920,12 @@
    "zMax": 0.4415,
    "boreY": 0.061,
    "tris": {
-    "body": 39715,
-    "mag": 622,
-    "bolt": 2011,
-    "stock_factory": 396
+    "body": 62714,
+    "mag": 6354,
+    "bolt": 1260,
+    "stock_factory": 1974
    },
-   "totalTris": 42744,
+   "totalTris": 72302,
    "sourceTris": 5350,
    "lateralScale": 1.0,
    "halfWidth": 0.0123,
@@ -2259,7 +2311,9 @@
    "handguardAt": [
     0.0528,
     0.0027
-   ]
+   ],
+   "railTopY": 0.1605,
+   "railZ": 0.0834
   },
   {
    "key": "g36k",
@@ -2269,12 +2323,13 @@
    "zMax": 0.5806,
    "boreY": 0.061,
    "tris": {
-    "body": 47150,
-    "mag": 3564,
+    "body": 84120,
+    "mag": 7792,
     "bolt": 0,
-    "stock_factory": 3528
+    "stock_factory": 7836,
+    "sight": 5001
    },
-   "totalTris": 54242,
+   "totalTris": 104749,
    "sourceTris": 637836,
    "lateralScale": 0.7056,
    "halfWidth": 0.017,
@@ -2570,6 +2625,19 @@
    "handguardAt": [
     0.0183,
     0.0263
+   ],
+   "railTopY": 0.145,
+   "railZ": 0.114,
+   "leafPivot": [
+    0.0,
+    0.1458,
+    0.019
+   ],
+   "magMouth": [
+    0.0217,
+    0.1113,
+    0.1856,
+    0.0099
    ]
   }
  ],

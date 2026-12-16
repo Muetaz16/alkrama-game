@@ -723,6 +723,7 @@ public class MissionDirector : MonoBehaviour
 
     void OnGUI()
     {
+        if (PhotoMode.Active) return;      // (photo mode: the HUD off the screen)
         if (!CineCam) return;
         float w = Screen.width, h = Screen.height, bar = h * 0.11f, u = h / 1080f;
         UiKit.Fill(new Rect(0, 0, w, bar), Color.black, 0f); UiKit.Fill(new Rect(0, h - bar, w, bar), Color.black, 0f);

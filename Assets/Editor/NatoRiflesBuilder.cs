@@ -52,10 +52,11 @@ public static class NatoRiflesBuilder
         mat.shader = sh; mat.name = $"GpmgMat_{key}";
         mat.SetColor("_BaseColor", Color.white);
         mat.SetTexture("_BaseMap", baseTex);
-        mat.SetTexture("_BumpMap", normTex); mat.SetFloat("_BumpScale", 0.65f); mat.EnableKeyword("_NORMALMAP");
+        mat.SetTexture("_BumpMap", normTex); mat.SetFloat("_BumpScale", 1f);      // (16 Dec 2026: 0.65 -> 1, the normals are baked from the full sources now)
+        mat.EnableKeyword("_NORMALMAP");
         // metallic from _ms.R and smoothness from _ms.A as the bake wrote them (Tools/bake_weapon_pbr.py: steel 0.44-0.58 / 0.24-0.36,
         // polymer 0-0.04 / 0.14-0.24, wood 0 / 0.22-0.34, rubber 0 / 0.08-0.15) - the material's own scales are 1
-        mat.SetTexture("_MetallicGlossMap", msTex); mat.SetFloat("_Metallic", 1f); mat.SetFloat("_Smoothness", 1.0f); mat.EnableKeyword("_METALLICSPECGLOSSMAP");
+        mat.SetTexture("_MetallicGlossMap", msTex); mat.SetFloat("_Metallic", 1f); mat.SetFloat("_Smoothness", key == "g36k" ? 0.9f : 1.0f); mat.EnableKeyword("_METALLICSPECGLOSSMAP");
         mat.SetTexture("_OcclusionMap", msTex); mat.SetFloat("_OcclusionStrength", 0.90f); mat.EnableKeyword("_OCCLUSIONMAP");
         mat.SetFloat("_EnvironmentReflections", 1f); mat.SetFloat("_SpecularHighlights", 1f);
         mat.SetFloat("_Cull", 0f);          // both faces: an open shell in a generated model still draws solid

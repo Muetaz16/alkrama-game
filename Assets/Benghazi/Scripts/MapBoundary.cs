@@ -16,13 +16,17 @@ public class MapBoundary : MonoBehaviour
     float outsideFor;
     GUIStyle big, small;
     Texture2D red;
+    // (graphics roadmap, 16 Dec 2026) the smoke is unlit (Sprites/Default): at night it kept its daylight beige and, under the
+    // night's exposure, burnt to a cream bank behind the whole city. It now darkens with the light, as the ground mist does
+    Material smokeMat; float smokeTintAt;
+    static readonly Color SmokeNight = new(0.3f, 0.33f, 0.42f, 1f);
 
     void Start()
     {
         var shader = Shader.Find("Sprites/Default");
         if (shader)
         {
-            var mat = new Material(shader) { mainTexture = Puff(128) };
+            var mat = new Material(shader) { mainTexture = Puff(128) }; smokeMat = mat;
             // one long emitter per land side, puffs spread along the whole border and drifting slowly. The sea is
             // its own edge: no smoke over the water (it hid the sea from the whole Corniche and cost frames).
             foreach (var side in new[] { Vector3.right, Vector3.left, Vector3.forward, Vector3.back })
@@ -112,6 +116,7 @@ public class MapBoundary : MonoBehaviour
 
     void Update()
     {
+        if (smokeMat && Time.unscaledTime >= smokeTintAt) { smokeTintAt = Time.unscaledTime + 0.25f; smokeMat.color = Color.Lerp(Color.white, SmokeNight, TimeOfDay.NightWeight); }
         if (!health) { health = FindFirstObjectByType<PlayerHealth>(); if (health) { player = health.transform; body = health.GetComponent<CharacterController>(); } }
         if (!health || health.Dead) { outsideFor = 0; return; }
         float d = Depth(player.position);

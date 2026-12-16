@@ -6,12 +6,12 @@
  "zMax": 0.4415,
  "boreY": 0.061,
  "tris": {
-  "body": 39715,
-  "mag": 622,
-  "bolt": 2011,
-  "stock_factory": 396
+  "body": 62714,
+  "mag": 6354,
+  "bolt": 1260,
+  "stock_factory": 1974
  },
- "totalTris": 42744,
+ "totalTris": 72302,
  "sourceTris": 5350,
  "lateralScale": 1.0,
  "halfWidth": 0.0123,

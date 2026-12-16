@@ -177,6 +177,7 @@ public class HitFeedback : MonoBehaviour
 
     void OnGUI()
     {
+        if (PhotoMode.Active) return;      // (photo mode: the HUD off the screen)
         if (GameStart.MenuOpen || !hp || Event.current.type != EventType.Repaint) return;
         var keep = GUI.color; var keepM = GUI.matrix;
         for (int i = splats.Count - 1; i >= 0; i--)

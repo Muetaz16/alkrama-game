@@ -13,8 +13,9 @@ MonoBehaviour:
   m_Name: TOD_MIDNIGHT
   m_EditorClassIdentifier: Assembly-CSharp::TimeOfDayProfile
   stateName: MIDNIGHT
-  windowStart: 23.5
-  windowEnd: 1.5
+  windowStart: 21
+  windowEnd: 5
+  keyHour: 4.5
   sunPitchStart: 45
   sunPitchEnd: 45
   sunYaw: 145
@@ -80,7 +81,7 @@ MonoBehaviour:
   postExposure: 1.47
   adaptToLight: 0.4
   adaptToDark: 0.8
-  contrast: 8
+  contrast: 6
   lift: {r: 0.07058824, g: 0.08627451, b: 0.1254902, a: 1}
   liftOffset: 0.015
   gamma: {r: 0.47058824, g: 0.46666667, b: 0.45882353, a: 1}
@@ -88,14 +89,14 @@ MonoBehaviour:
   gain: {r: 0.8980392, g: 0.8352941, b: 0.7529412, a: 1}
   gainOffset: 0
   gradeStrength: 0.06
-  saturation: -24
+  saturation: -26
   splitShadows: {r: 0.48, g: 0.5, b: 0.54, a: 1}
   splitHighlights: {r: 0.5, g: 0.5, b: 0.51, a: 1}
   whiteBalance: 0
   whiteBalanceTint: 0
   bloomTint: {r: 0.94, g: 0.96, b: 1, a: 1}
   shadowsTint: {r: 0.07450981, g: 0.09019608, b: 0.1254902, a: 1}
-  shadowsTintStrength: 0.08
+  shadowsTintStrength: 0.05
   aperture: 2.8
   focalLength: 35
   depthOfField: 0
@@ -103,8 +104,8 @@ MonoBehaviour:
   bloomIntensity: 0.15
   bloomThreshold: 0.95
   lensDirt: 0.5
-  ssaoRadius: 0.75
-  ssaoIntensity: 1.35
-  ssaoDirect: 0.42
+  ssaoRadius: 0.5
+  ssaoIntensity: 1.1
+  ssaoDirect: 0.15
   rim: 0.6
   keyFloor: 0.5

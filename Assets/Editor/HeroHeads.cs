@@ -822,6 +822,13 @@ public static class HeroHeads
 
     /// <summary>The hair's colour lifted, per head (sRGB factors): Bazaza's chestnut from his photographs.</summary>
     static readonly Dictionary<string, Vector3> HairLift = new() { { "hero_0_main", new Vector3(2.12f, 2.10f, 1.96f) } };          // (owner, 12 Dec 2026, the closing brief: 15-20% lighter and a little warmer, his portrait's light chestnut; was 1.78 1.86 1.80)
+    /// <summary>The default soldier's sheets alone, made again from the build's own (batch: -executeMethod HeroHeads.TouchUpMain).</summary>
+    public static void TouchUpMain()
+    {
+        var man = JsonUtility.FromJson<Manifest>(File.ReadAllText("Assets/Benghazi/Resources/Data/heads.json"));
+        foreach (var e in man.heads) if (e.key == "hero_0_main") TouchUp(e, man.bodyNeckY, man.collarTop);
+        AssetDatabase.Refresh(); AssetDatabase.SaveAssets();
+    }
     public static string TouchReport = "";
     static void TouchUp(Entry e, float neckTop, float collarTop)
     {
@@ -1141,7 +1148,7 @@ public static class HeroHeads
                 if (ear1.Length > 5)
                 {
                     float earTop = ear1.Max(p => p.y), earLow = ear1.Min(p => p.y) - 0.012f, earZ1 = ear1.Average(p => p.z);
-                    var scalp = new bool[A.Length];
+                    var scalp = new bool[A.Length]; var sideOf = new float[A.Length];          // (how far out to his temples: 0 the crown, 1 the sides)
                     for (int t = 0; t < tri.Length; t += 3)
                     {
                         var cen = (v[tri[t]] + v[tri[t + 1]] + v[tri[t + 2]]) / 3f;
@@ -1156,7 +1163,7 @@ public static class HeroHeads
                             {
                                 float px = x + 0.5f, py = y + 0.5f;
                                 float w0 = ((b2.x - px) * (c2.y - py) - (c2.x - px) * (b2.y - py)) / area, w1 = ((c2.x - px) * (a2.y - py) - (a2.x - px) * (c2.y - py)) / area;
-                                if (w0 < -0.02f || w1 < -0.02f || 1 - w0 - w1 < -0.02f) continue; scalp[y * W + x] = true;
+                                if (w0 < -0.02f || w1 < -0.02f || 1 - w0 - w1 < -0.02f) continue; scalp[y * W + x] = true; sideOf[y * W + x] = Mathf.InverseLerp(0.45f, 0.85f, Mathf.Abs(cen.x - cx1) / half1) * Mathf.InverseLerp(earTop + 0.055f, earTop + 0.015f, cen.y);
                             }
                     }
                     // (owner, 12 Dec 2026, the hard reset: "still dark, 46 30 27 against his portrait's 120 99 90". A factor on near-black
@@ -1164,20 +1171,29 @@ public static class HeroHeads
                     //  strand's light and dark (its brightness against the hair's mean), and one texel in twelve half way to a soft grey)
                     double lsum = 0; int ln = 0;
                     for (int i = 0; i < A.Length; i++) { if (!scalp[i]) continue; var c = A[i]; if (Mathf.Max(c.r, Mathf.Max(c.g, c.b)) > 115) continue; lsum += 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; ln++; }
-                    float lmean = ln > 0 ? (float)(lsum / ln) : 20f; var chestnut = new Vector3(112f, 80f, 58f) * (lift.x / 2.12f); var grey = new Vector3(168f, 160f, 152f);
+                    float lmean = ln > 0 ? (float)(lsum / ln) : 20f; // (owner, 16 Dec 2026: "his hair is meant to be DARK chestnut with a light white greying, not a light chestnut
+                    //  near blond". The old tone was chosen when the game drew in gamma; in linear light, under the sun, it read as
+                    //  blond. Dark chestnut now, and the grey lies in whole strands - the hair's own lighter ridges, in loose
+                    //  tufts, few on the crown and more at the temples - instead of single texels scattered evenly)
+                    var chestnut = new Vector3(64f, 43f, 31f) * (lift.x / 2.12f); var grey = new Vector3(150f, 146f, 141f); int greyed = 0;
+                    var lumA = new float[A.Length]; for (int i = 0; i < A.Length; i++) lumA[i] = 0.2126f * A[i].r + 0.7152f * A[i].g + 0.0722f * A[i].b;
+                    float Around(int i) { int x = i % W, y = i / W; float sum = 0; int n = 0; for (int dy = -4; dy <= 4; dy += 2) for (int dx = -4; dx <= 4; dx += 2) { int xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue; sum += lumA[yy * W + xx]; n++; } return sum / Mathf.Max(1, n); }
                     for (int i = 0; i < A.Length; i++)
                     {
                         if (!scalp[i]) continue; var c = A[i]; int mx = Mathf.Max(c.r, Mathf.Max(c.g, c.b));
                         float dark = 1f - Mathf.Clamp01((mx - 70f) / 45f); if (dark <= 0f) continue;
                         if (lab[i] != null && DE(lab[i], skin) < 16f) continue;          // (his skin under the fade stays his skin)
                         float l = 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b; var col = chestnut * Mathf.Clamp(l / Mathf.Max(1f, lmean), 0.45f, 1.7f);
-                        uint h = (uint)i * 2654435761u; h ^= h >> 15; if (h % 12u == 0u) col = Vector3.Lerp(col, grey, 0.5f);
+                        float ridge = Mathf.InverseLerp(1.04f, 1.30f, lumA[i] / Mathf.Max(1f, Around(i)));
+                        float tuft = Mathf.PerlinNoise((i % W) * 0.055f + 11f, (i / W) * 0.055f + 37f), from = Mathf.Lerp(0.66f, 0.42f, sideOf[i]);
+                        float gr = ridge * Mathf.InverseLerp(from, from + 0.14f, tuft) * 0.62f; if (gr > 0.01f) { col = Vector3.Lerp(col, grey, gr); if (gr > 0.2f) greyed++; }
                         var to = new Color32((byte)Mathf.Clamp(col.x, 0, 255), (byte)Mathf.Clamp(col.y, 0, 255), (byte)Mathf.Clamp(col.z, 0, 255), c.a);
                         A[i] = Color32.Lerp(c, to, dark); hairLifted++;
                     }
+                    Debug.Log($"[hero heads] hair {e.key}: grey strands on {greyed} texels, {100f * greyed / Mathf.Max(1, hairLifted):F1} % of it");
                 }
             }
-            Debug.Log($"[hero heads] hair {e.key}: {hairLifted} texels of his hair lifted by {lift}");
+            Debug.Log($"[hero heads] hair {e.key}: {hairLifted} texels of his hair given his dark chestnut");
         }
         int padA = Pad(A, W, H, cover); if (N != null) Pad(N, W, H, cover); if (G != null) Pad(G, gw, gh, gcover);
         void Save(Texture2D t, Color32[] px, string kind) { if (t == null || px == null) return; t.SetPixels32(px); t.Apply(false); File.WriteAllBytes(Dst(kind), t.EncodeToPNG()); AssetDatabase.ImportAsset(Dst(kind), ImportAssetOptions.ForceUpdate); }

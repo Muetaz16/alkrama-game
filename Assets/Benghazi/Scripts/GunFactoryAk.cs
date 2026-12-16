@@ -55,7 +55,7 @@ public static partial class GunFactory
         public float handguardBottomY = 0.032f, handguardTopY = 0.107f, handguardHalf = 0.019f, gripBottomY = -0.085f, stockMountHeight = 0.05f, boltOut = 0.005f;
         public float railTopY, railZ;                                       // (the NATO rifles: the top rail's lugs and the optic's middle on it)
         public bool aperture;
-        public float[] muzzle, eject, sight, frontSight, frontTipModel, frontPost, stockMount, magPivot, magRear, magFront, magBottom, boltPos, gripL, grip, handguardZ, handguardAt;
+        public float[] muzzle, eject, sight, frontSight, frontTipModel, frontPost, stockMount, magPivot, magRear, magFront, magBottom, boltPos, magMouth, gripL, grip, handguardZ, handguardAt, leafPivot;
 
         static Vector3 V(float[] a, Vector3 def) => a != null && a.Length >= 3 ? new Vector3(a[0], a[1], a[2]) : def;
         public Vector3 MuzzleV => V(muzzle, new Vector3(0, 0.061f, 0.69f));
@@ -210,8 +210,17 @@ public static partial class GunFactory
         // model's, its tip level with the notch's shoulders (the middle of the AK-12's aperture): the line of sight
         // level with the bore, as on the real rifle
         var fp = meta.frontPost;
-        if (nato && HasCncRail(key)) MakeCncRail(g, key);              // (15 Dec 2026: the machined MIL-STD-1913 top rail in place of the generated one, GunCncRails.cs)
-        if (HasCadSights(key)) MakeCadSights(g, key, meta, nato);      // (the five coarse ones: machined sights, GunCadSights.cs)
+        // (16 Dec 2026, the rifles from their full sources, Tools/blender/gun_hd.py) a rifle that has its own rear sight as a part
+        // (the M4A1, the HK437, the G36K) wears it, and the rail it came with; the sight comes off under an optic
+        var ownSight = nato ? Resources.Load<Mesh>($"{dir}{key}_sight") : null;
+        if (ownSight)
+        {
+            var os = Node(g, "cad rear sight", meta.leafPivot != null && meta.leafPivot.Length >= 3 ? new Vector3(meta.leafPivot[0], meta.leafPivot[1], meta.leafPivot[2]) : meta.SightV);
+            Node(os, "fold off", Vector3.zero); AddAkMesh(os, key + " rear sight", ownSight, mat);
+            if (key == "g36k") RailUnderOptic(g, key, Vector3.zero, -0.0230f, 0.0355f, 0.1458f);
+        }
+        else if (nato && HasCncRail(key)) MakeCncRail(g, key);              // (15 Dec 2026: the machined MIL-STD-1913 top rail in place of the generated one, GunCncRails.cs)
+        if (HasCadSights(key) && !ownSight) MakeCadSights(g, key, meta, nato);      // (the five coarse ones: machined sights, GunCadSights.cs)
         else if (fp != null && fp.Length >= 3 && fp[2] - fp[1] > 0.0034f)
             Emit(g, key + " front post", pkOptic, s => s.Box(V3(0, (fp[1] + fp[2]) * 0.5f, fp[0]), V3(0.0018f, fp[2] - fp[1], 0.0022f), 0.0003f));
 

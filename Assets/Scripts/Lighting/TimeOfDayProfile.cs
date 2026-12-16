@@ -106,14 +106,15 @@ public class TimeOfDayProfile : ScriptableObject
     [Tooltip("Rim from the sun's side, x the key's strength")] [Range(0, 2)] public float rim = 0.65f;
     [Tooltip("Floor under the key when the sun is behind the gun (0-1)")] [Range(0, 1)] public float keyFloor = 0.5f;
 
-    public float KeyHour => Mid(windowStart, windowEnd);
+    [Tooltip("The hour a mission at this time starts at, and the T key goes to (-1: the middle of the window)")] public float keyHour = -1f;
+    public float KeyHour => keyHour >= 0f ? keyHour : Mid(windowStart, windowEnd);
     public static float Mid(float a, float b) { if (b < a) b += 24f; return Mathf.Repeat((a + b) * 0.5f, 24f); }
 
     // ---------------------------------------------------------------------------------------------------------------
     // THE FIVE, AS THE BRIEF GIVES THEM. Where it gives a number it is used; where it gives none the value is the one
     // the owner signed off in TimeOfDay / LookStandard, so nothing he approved moves without a reason. Used by the editor
     // to write the assets, and at run time only if an asset is missing (with a warning in the log).
-    public static readonly string[] Names = { "DAWN", "NOON", "AFTERNOON", "SUNSET", "MIDNIGHT" };
+    public static readonly string[] Names = { "DAWN", "NOON", "AFTERNOON", "SUNSET", "MIDNIGHT", "FAJR" };
     public static TimeOfDayProfile Defaults(int i)
     {
         var p = CreateInstance<TimeOfDayProfile>();
@@ -122,8 +123,10 @@ public class TimeOfDayProfile : ScriptableObject
         // black, gamma a neutral weathered concrete #787775, gain pale daylight gold #E5D5C0 - each as the HUE of its
         // trackball, toward it by gradeStrength; the deep shade #131720 (ShadowsMidtonesHighlights); SSAO 0.75 m / 1.35 /
         // 0.42 direct; bloom 0.15 over 0.95 with a lens dirt; the fog's phase 0.72-0.78 forward
-        p.lift = Hex("121620"); p.liftOffset = 0.015f; p.gamma = Hex("787775"); p.gain = Hex("E5D5C0"); p.shadowsTint = Hex("131720");
-        p.ssaoRadius = 0.75f; p.ssaoIntensity = 1.35f; p.ssaoDirect = 0.42f; p.bloomIntensity = 0.15f; p.bloomThreshold = 0.95f; p.lensDirt = 0.5f;
+        p.lift = Hex("121620"); p.liftOffset = 0.015f; p.gainOffset = i == 4 ? 0f : 0.05f;     // (graphics roadmap, 16 Dec 2026: the day's whites 5 % further up - 0.00 % clipped before. The lift stays at the brief's 0.015: at 0 the frames crushed 5-9 % to black, over the brief's 1 %)
+        p.gamma = Hex("787775"); p.gain = Hex("E5D5C0"); p.shadowsTint = Hex("131720");
+        p.ssaoRadius = 0.5f; p.ssaoIntensity = 1.1f; p.ssaoDirect = 0.15f;     // (the brief's 0.75 / 1.35 / 0.42 first: whole walls, cars and backs in shade went black, 16 Dec 2026)
+        p.bloomIntensity = 0.15f; p.bloomThreshold = 0.95f; p.lensDirt = 0.5f;
         switch (i)
         {
             // SECOND PASS (owner, 15 Dec 2026, evening: "it looks like Mars"; his reference: a steel-blue dawn, neutral weathered
@@ -137,7 +140,8 @@ public class TimeOfDayProfile : ScriptableObject
             // light's chromaticity - and encoded for gamma space (TimeOfDayProfile.Encode), which lands them where the
             // second pass measured its way to; the ambient's horizon and ground stay neutral; saturation about twice as low.
             case 0:     // DAWN 05:30-06:30
-                p.windowStart = 5.5f; p.windowEnd = 6.5f; p.sunPitchStart = 4.8f; p.sunPitchEnd = 6.2f; p.sunYaw = 82.5f;
+                p.windowStart = 6f; p.windowEnd = 6.4f;      // (owner, 16 Dec 2026: this light is a quarter hour after sunrise - 05:57 in a Benghazi summer - so 06:12)
+                 p.sunPitchStart = 4.8f; p.sunPitchEnd = 6.2f; p.sunYaw = 82.5f;
                 p.sunLux = 2400f; p.sunKelvin = 2800f; p.sunHex = Hex("FFC88A"); p.shadowStrength = 0.8f;
                 p.skyLux = 900f; p.zenith = Hex("162338"); p.horizon = Hex("EAD1B2"); p.ground = Hex("4A4744"); p.groundAlbedo = 0.25f;
                 p.skyExposure = 0.8f; p.skyGrade = 0.6f;
@@ -153,13 +157,14 @@ public class TimeOfDayProfile : ScriptableObject
                 p.rim = 0.9f; p.keyFloor = 0.6f;
                 break;
             case 1:     // NOON 12:00-13:30
-                p.windowStart = 12f; p.windowEnd = 13.5f; p.sunPitchStart = 83.5f; p.sunPitchEnd = 83.5f; p.sunYaw = 180f;
+                p.windowStart = 12.2f; p.windowEnd = 13.2f; p.sunPitchStart = 81.3f; p.sunPitchEnd = 81.3f;      // (owner, 16 Dec 2026: noon is the sun at its highest and brightest - solar noon 12:42 at 20.07 E, UTC+2)
+                 p.sunYaw = 180f;
                 p.sunLux = 105000f; p.sunKelvin = 5600f; p.sunHex = Hex("FFFFFF"); p.shadowStrength = 0.93f;
                 p.skyLux = 18000f; p.skyExposure = 0.85f; p.skyGrade = 0.1f; p.zenith = Hex("4A78B8"); p.horizon = Hex("C9D3DC"); p.ground = Hex("8A8274"); p.groundAlbedo = 0.32f;
                 p.fogBaseDensity = 0.0009f; p.fogHeightFalloff = 0.045f; p.fogAnisotropy = 0.72f; p.fogAlbedo = Hex("C6CDD6"); p.fogAbsorption = 0.12f; p.fogMaxDistance = 1000f;
                 p.lightShafts = 0f; p.groundMist = 0f; p.heatShimmer = 1f;
                 p.rayleigh = 0.0116f; p.mie = 0.021f; p.extinction = 1f;
-                p.briefEV100 = 14.8f; p.exposureCompensation = 0f; p.evMin = 10f; p.evMax = 16f; p.postExposure = 0.02f;
+                p.briefEV100 = 14.8f; p.exposureCompensation = -0.2f; p.evMin = 10f; p.evMax = 16f; p.postExposure = 0.02f;
                 p.contrast = 11f; p.gradeStrength = 0.2f; p.saturation = -9f; p.shadowsTintStrength = 0.15f;     // (contrast 13, lift offset 0 first: the shade crushed to black)
                 p.splitShadows = new Color(0.48f, 0.5f, 0.55f); p.splitHighlights = new Color(0.51f, 0.5f, 0.49f);
                 p.whiteBalance = -2f; p.bloomTint = Color.white;
@@ -192,8 +197,23 @@ public class TimeOfDayProfile : ScriptableObject
                 p.whiteBalance = 0f; p.bloomTint = new Color(1f, 0.96f, 0.92f); p.lensDirt = 0.7f;
                 p.rim = 1.0f; p.keyFloor = 0.6f;
                 break;
+            case 5:     // DAWN, first light (owner, 16 Dec 2026: the hour every stage begins at). 05:30, the sun 27 minutes under the horizon
+                // (05:57): the light is the glow over the land to the east, broad and weak, and the whole blue sky; the clock runs on into
+                // the sunrise by itself at 06:00. The lamps of the night still burn (TimeOfDay.NightShare)
+                p.windowStart = 5.35f; p.windowEnd = 5.65f; p.keyHour = 5.5f; p.sunPitchStart = 9f; p.sunPitchEnd = 8f; p.sunYaw = 82.5f;
+                p.sunLux = 35f; p.sunKelvin = 4600f; p.sunHex = Hex("DCAA98"); p.shadowStrength = 0.35f; p.indirectBounce = 1f;
+                p.skyLux = 140f; p.zenith = Hex("6C7A96"); p.horizon = Hex("92939E"); p.ground = Hex("4A484C"); p.groundAlbedo = 0.28f;      // (a zenith as dark as the sky looks left the paving black, darker than at night)
+                p.skyResource = "Sky/Sky_DAWN"; p.skyExposure = 0.34f; p.skyGrade = 0.6f;
+                p.fogBaseDensity = 0.0013f; p.fogHeightFalloff = 0.09f; p.fogAnisotropy = 0.7f; p.fogAlbedo = Hex("A6ACB8"); p.fogAbsorption = 0.08f; p.fogMaxDistance = 700f;
+                p.lightShafts = 0f; p.groundMist = 0.25f; p.dew = 0.5f; p.weaponWetness = 0.35f; p.rayleigh = 0.0116f; p.mie = 0.036f; p.extinction = 1.3f;
+                p.briefEV100 = 6.9f; p.exposureCompensation = 1.3f; p.evMin = 3f; p.evMax = 9f; p.postExposure = 0.25f;
+                p.contrast = 2f; p.gradeStrength = 0.15f; p.saturation = -12f; p.shadowsTintStrength = 0.12f; p.bloomThreshold = 1.2f; p.bloomIntensity = 0.25f;
+                p.splitShadows = new Color(0.46f, 0.49f, 0.56f); p.splitHighlights = new Color(0.53f, 0.5f, 0.5f);
+                p.whiteBalance = -3f; p.bloomTint = new Color(0.97f, 0.97f, 1f); p.rim = 0.8f; p.keyFloor = 0.6f;
+                break;
             default:    // MIDNIGHT 23:30-01:30
-                p.windowStart = 23.5f; p.windowEnd = 1.5f; p.sunPitchStart = 45f; p.sunPitchEnd = 45f; p.sunYaw = 145f;
+                p.windowStart = 21f; p.windowEnd = 5f; p.keyHour = 4.5f;      // (owner, 16 Dec 2026: the night is the raid hour, 04:00-05:00; dark from 21:00)
+                 p.sunPitchStart = 45f; p.sunPitchEnd = 45f; p.sunYaw = 145f;
                 p.sunLux = 0.12f; p.sunKelvin = 4800f; p.sunHex = Hex("4B628A"); p.shadowStrength = 0.75f;
                 p.skyLux = 0.012f; p.zenith = Hex("080D15"); p.horizon = Hex("1E232E"); p.ground = Hex("0E0F11"); p.groundAlbedo = 0.2f;
                 p.skyExposure = 0.2f; p.skyGrade = 0.25f;
@@ -210,6 +230,7 @@ public class TimeOfDayProfile : ScriptableObject
                 break;
         }
         if (i < 4) FourTimesBrief(p, i);
+        if (i < 4) p.postExposure = new[] { 0.05f, -0.1f, -0.05f, 0.1f }[i];      // (cinematic plan, stage 1, 16 Dec 2026: as the assets stand, under TimeOfDaySystem's clean sky)
         return p;
     }
 
@@ -231,13 +252,14 @@ public class TimeOfDayProfile : ScriptableObject
         switch (i)
         {
             case 0:     // DAWN: from the land, behind the city
-                p.sunKelvin = 3300f; p.skyLux = 1450f;      /* (grey card at 1,300: 1.54 stops, the brief 1.0-1.5) */ p.indirectBounce = 1.3f; p.shadowStrength = 0.72f; p.groundMist = 0.4f; p.skyExposure = 0.7f;     // (the mist banks at 1 and the photo at 0.8 washed the sea side white)
-                p.fogBaseDensity = 0.0012f; p.fogAlbedo = Hex("C3C2D0");
+                p.sunKelvin = 3300f; p.skyLux = 1450f; p.indirectBounce = 1.3f; p.shadowStrength = 0.72f;      // (grey card: 1,300 lux of sky -> 1.54 stops, 1,450 -> 1.18; the brief 1.0-1.5)
+                p.groundMist = 0.25f; p.skyExposure = 0.7f; p.horizon = Hex("D8BBB2");      // (the mist banks at 1 and the photo at 0.8 left the sea side milky white: a cold, rose-grey dawn haze instead)
+                p.fogBaseDensity = 0.0012f; p.fogAlbedo = Hex("B9B5C6");
                 p.contrast = 8f; p.saturation = -10f;
                 p.splitShadows = new Color(0.45f, 0.49f, 0.58f); p.splitHighlights = new Color(0.55f, 0.5f, 0.5f);
                 break;
             case 1:     // NOON: high from the south
-                p.sunPitchStart = p.sunPitchEnd = 72f; p.sunKelvin = 5900f; p.skyLux = 32000f; p.groundAlbedo = 0.42f; p.indirectBounce = 1.25f;      // (grey card: 18,000 lux of sky -> the sunlit ground 5.0 stops over a wall in shade, #192C42; the brief 2.0-2.5)
+                p.sunPitchStart = p.sunPitchEnd = 81.3f; p.sunLux = 110000f; p.sunKelvin = 5900f; p.skyLux = 40000f; p.groundAlbedo = 0.42f; p.indirectBounce = 1.25f;      // (grey card: 18,000 lux of sky -> the sunlit ground 5.0 stops over a wall in shade, #192C42; 32,000 -> 2.9; the brief 2.0-2.5)
                 p.fogBaseDensity = 0.00048f; p.fogAlbedo = Hex("C9D0D8");
                 p.contrast = 11f; p.saturation = 0f;
                 p.splitShadows = new Color(0.5f, 0.5f, 0.5f); p.splitHighlights = new Color(0.5f, 0.5f, 0.5f);
@@ -249,8 +271,8 @@ public class TimeOfDayProfile : ScriptableObject
                 p.splitShadows = new Color(0.48f, 0.5f, 0.54f); p.splitHighlights = new Color(0.56f, 0.51f, 0.44f);
                 break;
             case 3:     // SUNSET: west, over the sea
-                p.sunPitchStart = 4f; p.sunPitchEnd = 1.5f; p.sunKelvin = 2900f; p.skyLux = 1500f; p.indirectBounce = 1.3f;      // (grey card: 2,600 -> 1.0 stop, the brief 1.5-2.0)
-                p.skyExposure = 0.62f; p.postExposure = 0.4f;
+                p.sunPitchStart = 4f; p.sunPitchEnd = 1.5f; p.sunKelvin = 2900f; p.skyLux = 1700f; p.indirectBounce = 1.3f;      // (grey card: 2,600 -> 1.0 stop, 1,500 -> 2.05; the brief 1.5-2.0)
+                p.skyExposure = 0.56f; p.postExposure = 0.4f; p.skyGrade = 0.4f; p.horizon = Hex("E39A72");      // (the photograph graded 0.1 read white toward the sun: the brief's orange-pink)
                 p.fogBaseDensity = 0.00085f; p.fogAlbedo = Hex("D9B6A2");
                 p.contrast = 13f; p.saturation = 8f;
                 p.splitShadows = new Color(0.44f, 0.52f, 0.54f); p.splitHighlights = new Color(0.57f, 0.51f, 0.43f);
@@ -266,7 +288,8 @@ public class TimeOfDayProfile : ScriptableObject
     public static Color Encode(Color linear)
     {
         var c = Normalised(linear);
-        if (QualitySettings.activeColorSpace == ColorSpace.Gamma) c = new Color(Mathf.Pow(c.r, 1f / 2.2f), Mathf.Pow(c.g, 1f / 2.2f), Mathf.Pow(c.b, 1f / 2.2f), 1f);
+        // (in linear colour space too: Unity takes a light's colour as a display colour and linearises it itself)
+        c = new Color(Mathf.Pow(c.r, 1f / 2.2f), Mathf.Pow(c.g, 1f / 2.2f), Mathf.Pow(c.b, 1f / 2.2f), 1f);
         return c;
     }
     public Color TintNow
@@ -278,4 +301,6 @@ public class TimeOfDayProfile : ScriptableObject
         }
     }
     public Color SunColour => Normalised(Mathf.CorrelatedColorTemperatureToRGB(sunKelvin) * TintNow);
-    public static Color Norma
+    public static Color Normalised(Color c) { float m = Mathf.Max(c.r, Mathf.Max(c.g, c.b)); return m > 1e-5f ? new Color(c.r / m, c.g / m, c.b / m, 1f) : Color.white; }
+    public static Color Hex(string h) { ColorUtility.TryParseHtmlString("#" + h, out var c); return c; }
+}

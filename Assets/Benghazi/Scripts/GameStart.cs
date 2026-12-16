@@ -1645,9 +1645,9 @@ public partial class GameStart : MonoBehaviour
 
                     int t = OptRow(ref sy, 0f, innerW, compactH, Tx("توقيت الهجوم والإضاءة", "TIME OF THE ASSAULT"),
                         Tx("ساعة بدء المعركة: الضوء والظلال ولون السماء والبحر.", "When the fight begins: sunlight, shadows, sky and sea tone."),
-                        new[] { Disp(Loc.TimeName(0)), Disp(Loc.TimeName(1)), Disp(Loc.TimeName(2)), Disp(Loc.TimeName(3)), Disp(Loc.TimeName(4)) },
-                        HeroRoster.StartTimeOfDay);
-                    if (t >= 0) { HeroRoster.StartTimeOfDay = t; TimeOfDay.Set(t, true); }
+                        System.Array.ConvertAll(TimeOfDay.Order, i => Disp(Loc.TimeName(i))),
+                        System.Array.IndexOf(TimeOfDay.Order, HeroRoster.StartTimeOfDay));
+                    if (t >= 0) { t = TimeOfDay.Order[t]; HeroRoster.StartTimeOfDay = t; TimeOfDay.Set(t, true); }
                 }
                 else
                 {

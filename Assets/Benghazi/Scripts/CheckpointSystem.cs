@@ -24,7 +24,7 @@ public static class CheckpointSystem
         public int rifle = 0;           // 0 AK-47, 1 AK-74, 2 AK-12, 3 AK-103 black, 4 AK-103 green (a save from before it has none: the AK-47)
         public int rifleSet = 0;        // 1: the numbers above are the AK arsenal's (13 Dec 2026). A save from before it counted 2 = FAL, 3 = G36 - rifles the armoury no longer has: it gets the AK-47
         public int rifleStock = 0;      // the stock on a rifle of the arsenal: 0 its own, 1 EVO, 2 tactical, 3 wire folder, 4 triangle folder
-        public int timeOfDay = 0;
+        public int timeOfDay = TimeOfDay.Fajr;
         public int[] selectedSquad = new[] { 0, 1, 2 };
         public string playerName = "";      // the player's own name, raw as typed (a save from before it: none - the hero's name is shown)
         public int killsAtCheckpoint = 0;

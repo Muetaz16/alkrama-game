@@ -1183,7 +1183,7 @@ public static partial class GunFactory
         Init();
         cal = Mathf.Clamp(cal, 0, Calibres.Length - 1); var c = Calibres[cal];
         if (!lacquer) lacquer = Lit(new Color(0.33f, 0.29f, 0.19f), 0.30f, 0.52f, null, "LacquerSteel");
-        if (!bulletCopper) bulletCopper = Lit(new Color(0.50f, 0.30f, 0.20f), 0.80f, 0.46f, null, "BulletCopper");
+        if (!bulletCopper) bulletCopper = Lit(new Color(0.50f, 0.30f, 0.20f), 0.78f, 0.46f, null, "BulletCopper");      // (16 Dec 2026: metal 0.80 -> 0.78, the weapons' ceiling)
         caseMat = c.steel ? lacquer : brass; bulletMat = bulletCopper;
         if (roundMeshes[cal]) return roundMeshes[cal];
         float oal = Oal[cal], zb = -oal / 2f, ze = zb + c.len, rb = c.rad * (c.neck - 0.07f);
@@ -1199,6 +1199,10 @@ public static partial class GunFactory
         Add(Lathe(zs, zm, rb, rb, 0f, 12), Vector3.zero, t1);                 // the shank in the neck and just out of it
         Add(Lathe(zm, zo, rb, rb * 0.70f, 0f, 12), Vector3.zero, t1);         // the ogive
         Add(Lathe(zo, oal / 2f, rb * 0.70f, rb * 0.14f, 0f, 12), Vector3.zero, t1);
+        // (16 Dec 2026) the lathes' and the head's caps close on the axis with one triangle of each pair on the centre twice -
+        //  100 of zero area in a round, flagged by WeaponMatProbe on the belt: left out
+        static List<int> Solid(List<Vector3> pv, List<int> t) { var o = new List<int>(t.Count); for (int i = 0; i + 2 < t.Count; i += 3) if (Vector3.Cross(pv[t[i + 1]] - pv[t[i]], pv[t[i + 2]] - pv[t[i]]).sqrMagnitude >= 1e-20f) { o.Add(t[i]); o.Add(t[i + 1]); o.Add(t[i + 2]); } return o; }
+        t0 = Solid(v, t0); t1 = Solid(v, t1);
         var mesh = new Mesh { name = "round " + c.name, subMeshCount = 2 };
         mesh.SetVertices(v); mesh.SetNormals(n); mesh.SetUVs(0, uv); mesh.SetTriangles(t0, 0); mesh.SetTriangles(t1, 1); mesh.RecalculateBounds();
         return roundMeshes[cal] = mesh;

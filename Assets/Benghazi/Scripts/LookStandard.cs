@@ -38,18 +38,18 @@ public static class LookStandard
     // ---------------------------------------------------------------- per time of day: DAWN NOON AFTERNOON SUNSET MIDNIGHT
     // the sun's colour as a film-maker gives it: a colour temperature, then a small tint for what the air does to it
     // (sunset first at 2300 K: with the skin's own scatter a face went brick red - 2700 K, the owner's old sunset colour)
-    public static readonly float[] SunKelvin = { 3300f, 5500f, 4500f, 2700f, 8500f };
-    public static readonly Color[] SunTint = { new(1f, 0.97f, 0.97f), Color.white, Color.white, new(1f, 0.93f, 0.86f), new(0.62f, 0.74f, 1f) };
+    public static readonly float[] SunKelvin = { 3300f, 5500f, 4500f, 2700f, 8500f, 5200f };
+    public static readonly Color[] SunTint = { new(1f, 0.97f, 0.97f), Color.white, Color.white, new(1f, 0.93f, 0.86f), new(0.62f, 0.74f, 1f), new(1f, 0.9f, 0.9f) };
     // saturation in all (the old was the preset's less 10: -22 -14 -16 -4 -28, drained to grey at dawn and night)
-    public static readonly float[] Saturation = { -12f, -9f, -10f, -8f, -14f };
+    public static readonly float[] Saturation = { -12f, -9f, -10f, -8f, -14f, -13f };
     // contrast: ACES has its own; the old 12-16 on top crushed a face's shaded side to black at noon
-    public static readonly float[] Contrast = { 9f, 11f, 10f, 9f, 6f };
+    public static readonly float[] Contrast = { 9f, 11f, 10f, 9f, 6f, 8f };
     // the cinema split: shade a little cool, light a little warm (URP's split toning: grey is no change)
-    public static readonly Color[] SplitShadows = { new(0.47f, 0.5f, 0.56f), new(0.48f, 0.5f, 0.55f), new(0.48f, 0.5f, 0.54f), new(0.45f, 0.49f, 0.58f), new(0.46f, 0.5f, 0.58f) };
-    public static readonly Color[] SplitHighlights = { new(0.55f, 0.51f, 0.48f), new(0.53f, 0.51f, 0.48f), new(0.55f, 0.51f, 0.46f), new(0.53f, 0.5f, 0.47f), new(0.5f, 0.5f, 0.52f) };   // (sunset 0.58 0.5 0.42 first: the sun already paints it orange)
+    public static readonly Color[] SplitShadows = { new(0.47f, 0.5f, 0.56f), new(0.48f, 0.5f, 0.55f), new(0.48f, 0.5f, 0.54f), new(0.45f, 0.49f, 0.58f), new(0.46f, 0.5f, 0.58f), new(0.46f, 0.49f, 0.57f) };
+    public static readonly Color[] SplitHighlights = { new(0.55f, 0.51f, 0.48f), new(0.53f, 0.51f, 0.48f), new(0.55f, 0.51f, 0.46f), new(0.53f, 0.5f, 0.47f), new(0.5f, 0.5f, 0.52f), new(0.53f, 0.5f, 0.5f) };   // (sunset 0.58 0.5 0.42 first: the sun already paints it orange)
     // the light on a face in shade, from the sky and the ground (TimeOfDay's ambient x this): the shaded cheek at 0.07-0.1
     // on the screen was below any film's toe
-    public static readonly float[] AmbientLift = { 1.08f, 1.05f, 1.05f, 1.05f, 1f };
+    public static readonly float[] AmbientLift = { 1.08f, 1.05f, 1.05f, 1.05f, 1f, 1.05f };
 
     public static Color SunColour(int time)
     {

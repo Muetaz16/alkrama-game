@@ -82,7 +82,7 @@ public static class ArabicText
         {
             if (!Ltr(o[i])) continue;
             int j = i;
-            while (j + 1 < m && (Ltr(o[j + 1]) || (LtrBridge(o[j + 1]) && j + 2 < m && Ltr(o[j + 2])))) j++;
+            while (j + 1 < m && (Ltr(o[j + 1]) || ((LtrBridge(o[j + 1]) || (o[j + 1] == ' ' && (Latin(o[j]) || (j + 2 < m && Latin(o[j + 2]))))) && j + 2 < m && Ltr(o[j + 2])))) j++;
             System.Array.Reverse(o, i, j - i + 1);
             i = j;
         }
@@ -90,5 +90,7 @@ public static class ArabicText
     }
 
     static bool Ltr(char c) { return c < '֐' && char.IsLetterOrDigit(c); }
+    // (16 Dec 2026) a name of two Latin words ("MK MG5", "M249 SAW") is one run: its space does not turn the words round
+    static bool Latin(char c) { return c < '\u0590' && char.IsLetter(c); }
     static bool LtrBridge(char c) { return c == ':' || c == '-' || c == '–' || c == '.' || c == '/'; }
 }

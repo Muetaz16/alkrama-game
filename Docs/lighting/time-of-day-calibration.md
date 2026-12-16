@@ -18,6 +18,33 @@ Shared by all five: lift #121620 (+0.015), gamma #787775, gain #E5D5C0; shadow b
 
 The scattering column of the brief: Rayleigh 0.0116 /km at every time (sea-level, 550 nm). Mie is 0.042 at dawn (coastal dew), 0.021 at noon, 0.028 in the late afternoon, 0.035 at sunset and 0.025 at night. Extinction multipliers run 1.4 / 1.0 / 1.1 / 1.25 / 1.1. The fallback haze uses them (`RenderSettings` exponential fog, 1/km to 1/m); so does the height fog pass, as its floor density.
 
+## The real coast of Libya, and the clean sky (16 Dec 2026)
+
+This replaces the sky, exposure and light-key values of the table above by day. The project is in Linear colour space now (note 1 below is history).
+
+**The sun** (solar position for Benghazi, 32.12 N 20.07 E, UTC+2; elevation / azimuth). The game's noon is the sun of about 28 April:
+
+| | Game | 28 April, computed |
+|---|---|---|
+| Noon | 72 / 180 | 72 / 186 (12:45) |
+| 16:30 | 28.6 / 245 | 34 / 265 |
+| Low sun, evening | 2.2 / 275 | 3 / 285 (19:00) |
+| Sunrise | dawn window 05:30-06:30 | about 06:00, azimuth 73 |
+
+**The sky** (screen hex, top of the frame down to the horizon). Photographs on Wikimedia Commons; phone and camera processing differs, so they set the direction, not exact values:
+
+| Time | Real photographs | Game now |
+|---|---|---|
+| Clear day | Sidi Khrebish lighthouse 5171BE, 8097C7; Benghazi waterfront 698CB8, A5B0AB; Tobruk haze 909CC0, ADB0BC | noon 5B7DA2, ACB7BA |
+| Late afternoon | Benghazi waterfront (low light) 698CB8, 95AFC2, A5B0AB | 647AA0, 9EA2AE, B8B5B2 |
+| Sunset | coast 415F83, 6F8599, 999B8C, C19F79; Benghazi toward the sun B1B2AE, C2A183, CE9F73 | 4C5E83, 6F758D, 968F94, B4A797 |
+| Night | Benghazi lake 0E121C, 21252A, with the lit city's glow | the photographed night sky; a dark city |
+| Dawn | none found; set by the sunset's rule, paler and hazier | - |
+
+Grey card, sun face over shade face, in stops: dawn 1.70, noon 1.84, afternoon 2.29, sunset 1.70, night 5.12.
+
+**The frozen probe.** The scene's one reflection probe was rendered once, at the session's first hour, and lit every shaded surface by it for the whole session. It is off; `TimeOfDaySystem.DrawEnv` draws the sky's own reflection cube as the clock moves. `-oldenv` restores the old way, `-lightparts` (with `-todshots`) takes each light away in turn at night.
+
 ## Where the brief's numbers could not be taken as written
 
 1. **The project is in Gamma color space** (`m_ActiveColorSpace: 0`). Lux has no meaning in its lights. The lux values are kept as data and turned into game units in one place (`TimeOfDaySystem.Rendered`): pre-exposed (Lagarde 2014), taken relative to noon's sun, raised to 1/2.2, and pinned so noon's sun is the owner's 1.5. The first pass, without the 1/2.2, drew the sky light at a third of the photographed sky.
@@ -52,3 +79,66 @@ Built player, HIGH, vsync off. Each figure is an average over 2 views × 150 fra
 - **1440p:** not measured on this screen. Scaled from 1920×1200 by pixel count (×1.6), the GPU time would be about 7.5 ms, so above 90 fps. This is an estimate.
 - **Unity's own counters:** "Gfx Used Memory" and "Batches Count" read 0 in a release player, so VRAM is nvidia-smi's figure for the whole card, desktop included.
 - **Continuity:** the day sweep runs the clock round once in 60 s (0.4 game minutes a frame). There were 0 one-frame jumps in sun direction, strength, exposure, color or fog (`-timeshots`, "day sweep" line). The fastest change is 1.6° of sun per game minute at 18:15 (point 8 above).
+
+## Fourth brief: the four times against the photographs (15 Dec 2026)
+
+`TimeOfDayProfile.FourTimesBrief` sets these values on top of `Defaults`. `-todreset` writes them to `TOD_*.asset`. Midnight is unchanged.
+
+| Time | Clock | Sun elevation | Kelvin → sun hex (from the kelvin) | Sky lux | Fog σ at base, /m → half-contrast (ln2/σ) | Contrast / saturation | Split shadows / highlights | Bloom |
+|---|---|---|---|---|---|---|---|---|
+| Dawn | 06:15 | 5.9° from the east (land) | 3300 | 1,450 | 0.0012 → 580 m (brief 450–700) | 8 / −10 | cold (0.45,0.49,0.58) / rose (0.55,0.5,0.5) | 0.25 @ 1.2 |
+| Noon | 12:30 | 72° (Benghazi 32.1°N: 81.3° at most; the old 83.5° was impossible) | 5900 | 40,000 | 0.00048 → 1,440 m (1.2–1.8 km) | 11 / 0 | neutral | 0.25 @ 1.2 |
+| Late afternoon | 16:30 | 29°, from the south-west | 4500 | 20,000 | 0.00058 → 1,195 m (1.0–1.5 km) | 12 / +5 | (0.48,0.5,0.54) / amber (0.56,0.51,0.44) | 0.25 @ 1.2 |
+| Sunset | 18:45 | 3.4°, from the west (the sea) | 2900 | 1,700 | 0.00085 → 815 m (700–1000 m) | 13 / +8 | teal (0.44,0.52,0.54) / amber (0.57,0.51,0.43) | 0.25 @ 1.2 |
+
+Other changes:
+- Dawn: ground mist 0.25 and photo exposure 0.7. The mist at 1 and the photo at 0.8 left the sea side milky white. The fog is now rose-grey #B9B5C6 and the horizon #D8BBB2.
+- Sunset: the photograph is graded 0.4 toward a horizon of #E39A72. At 0.1 it read white toward the sun.
+
+The shade is filled by the sky's lux and the bounce, never by lifting the blacks.
+
+### Sun / shade, measured
+
+`-todshots` puts a 50 % grey matte cube in the frame, its top below the eye and one side square to the sun's azimuth. It picks the faces by their normals and reads them off the finished frame, after the tone curve. The stops are log2 of linear luma.
+
+| Time | First pass (the brief's values, before the fill was tuned) | Final | Brief |
+|---|---|---|---|
+| Dawn, wall in the sun vs wall out of it | 1.04 (1,500 lux), 1.54 (1,300) | 1.23 | 1.0–1.5 |
+| Noon, sunlit ground vs wall in shade | 5.05 (shade #192C42, navy) | 2.21 | 2.0–2.5 |
+| Late afternoon, wall in the sun vs shade | 2.55 | 1.89 | ~2.0 |
+| Sunset, wall in the sun vs shade | 1.00 | 1.52 | 1.5–2.0 |
+| Midnight | 4.2 | 4.2 (unchanged) | — |
+
+### The frames (Tools/lighting_metrics.py)
+
+The shots are 4 times × 3 views (toward the sun, away from it, the corniche to the lighthouse) at 2560×1440 and 3840×2160, taken with `ScreenCapture` superSize 2 and 3 from a 1280×720 window. The monitor's limit is 1920×1200.
+
+- **Clipped** (any channel ≥ 254, sun disc excluded): 0.00–0.01 % in every frame (limit 0.5 %).
+- **Crushed** (luma ≤ 3): 0.00–0.01 % (limit 1 %).
+- 4K and 2K measure the same, within 0.02 stop.
+- **The photographs.** The two reference photographs (AK-74 low sun; PKM noon/afternoon/sunset) are not on disk. `--ref` (CIE76 ΔE of sky, lit and shaded stone) is ready but has not been run against them.
+
+### Quality tiers (GraphicsQuality)
+
+| Tier | Shadows | Soft shadows | Render scale / upscaler | Frame at 1280×720, RTX 5060 Laptop, vsync off |
+|---|---|---|---|---|
+| LOW (HD) | 1024, 2 cascades, 80 m | low | 0.75 FSR | 3.19 ms |
+| MEDIUM (FHD) | 2048, 4, 120 m | medium | 1.0 | 3.86 ms |
+| HIGH (2K) | 4096, 4, 150 m | high | 1.0 | 4.03 ms |
+| ULTRA (4K) | 4096, 4, 200 m | high | 0.75 STP (native possible: scale 1.0) | 3.87 ms |
+
+Every camera has dithering on (8-bit banding in the sky). Chromatic aberration is 0, vignette 0.18 and grain 0.06.
+
+**The effects at priority 40 are zeroed, not switched off.** Switching them off let `PostFX.asset` show through underneath: CA 0.09, grain 0.2, vignette 0.26, bloom 0.34 @ 0.95.
+
+**The fps are for a 1280×720 window.** This screen cannot show a native 2K or 4K output.
+
+## The dawn every stage begins at (16 Dec 2026, owner)
+
+"Make dawn the default for starting any stage, then sunrise, then the rest, and keep it changeable during the game."
+
+- A sixth time, FAJR (`TOD_FAJR.asset`, clock 05:30, window 05:21–05:39), between the night (to 05:00) and the sunrise (from 06:00). The sun is under the horizon (it rises 05:57): a broad weak glow over the land to the east and the whole blue sky; no sun disc (`SunDisc`); the street lamps half lit (`TimeOfDay.NightShare`).
+- It is index 5 (`TimeOfDay.Fajr`), so 0–4 stay what scripts and probes know. The day's own order for the menu and the T key is `TimeOfDay.Order`: dawn, sunrise, noon, afternoon, sunset, the night before dawn. Index 0 is now named Sunrise on the screen; `-time dawn` still means index 0 for the probes, `-time fajr` the new one.
+- `HeroRoster.StartTimeOfDay` and a new checkpoint begin at FAJR; a checkpoint saved before keeps its own hour. The clock runs in real time, so a stage played past half an hour sees the sun rise.
+- Keys for FAJR, set by looking at ten city streets and the Corniche (`Benghazi.exe -citynight`): sun 0.5, sky 1.0, side light 0.62. With the side light at 1 every wall stood white over black paving. GPU at dawn in the ten streets: mean 5.3 ms, worst 6.35 ms (1920x1200, HIGH); night 4.9 / 5.9.
+- The street lamps are six times their first strength (`-lampgain 6` is the default): at 1 their pools were lost beside the moon.

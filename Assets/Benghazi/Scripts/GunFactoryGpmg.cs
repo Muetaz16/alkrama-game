@@ -31,7 +31,7 @@ public static partial class GunFactory
         public int ejectSide = -1;     // -1 left (PKM, PKP), +1 right (M249), 0 bottom (M240B); the MG5 throws DOWN whatever its json says and the M249 down and right (WeaponController.Shell, 15 Dec 2026)
         public string reloadStyle = "pk_right";
         public bool hasForegrip;
-        public float[] muzzle, eject, sightIron, frontSight, gripR, gripL, coverHinge, coverGrip, magPivot, boltPos;
+        public float[] muzzle, eject, sightIron, frontSight, gripR, gripL, coverHinge, coverGrip, magPivot, boltPos, leafPivot;      // (leafPivot: the foot of the gun's own folding rear sight, if it is a part of its own)
         public float railTopY = 0.105f, railZ = 0.04f, buttZ = -0.39f;
 
         public Vector3 V(float[] a, Vector3 def) => a != null && a.Length >= 3 ? new Vector3(a[0], a[1], a[2]) : def;
@@ -113,6 +113,12 @@ public static partial class GunFactory
         // sheet in the gun's coat - "GpmgMat_<key>_rcv", which GunCamo paints by the place on the gun as it does the rest
         var rcvMat = Resources.Load<Material>($"Weapons/MG/{key}_rcv_mat");
         if (rcvMat) AddGpmgMesh(g, $"{key} receiver", Resources.Load<Mesh>($"Weapons/MG/{key}_rcv_body"), rcvMat);
+        // (15 Dec 2026, owner's MG5 photographs: "fix the dents in the stock, the rails, the box and the grip") the rest of the
+        // generated furniture made again in code (Tools/mg5_parts.py: stock, trigger group and grip, handguard with its holes
+        // cut through, gas block, carrying handle, bipod; the pouch on the box's node below) on their own sheet - "GpmgMat_
+        // <key>_parts", painted by GunCamo by the place on the gun like the rest
+        var partsMat = Resources.Load<Material>($"Weapons/MG/{key}_parts_mat");
+        if (partsMat) AddGpmgMesh(g, $"{key} furniture", Resources.Load<Mesh>($"Weapons/MG/{key}_parts_body"), partsMat);
 
         // 2. Front-hinged top feed cover (lifts during reload) + CoverGrip + Picatinny OpticRailMount (all 4 optics)
         var cover = Node(g, "Cover", meta.CoverHingeV);
@@ -120,11 +126,23 @@ public static partial class GunFactory
         else AddGpmgMesh(cover, $"{key} top cover", mCover, mat);
         if (rcvMat) AddGpmgMesh(cover, $"{key} top cover rear", Resources.Load<Mesh>($"Weapons/MG/{key}_rcv_cover"), rcvMat);
         Node(cover, "CoverGrip", meta.CoverGripV);
+        // (16 Dec 2026) under the PKP's and the M240B's covers, sunk into them (Tools/gun_finish.py): the feed lever along the
+        // middle in its channel, the pawl carrier across it with its two pawls over the tray, rivets, the hinge's knuckle
+        if (kind == 3 || kind == 4) Emit(cover, $"{key} cover feed", pkSight, s =>
+        {
+            float yc = kind == 4 ? 0.058f : 0.052f, z0 = meta.CoverHingeV.z - 0.030f, zp = meta.EjectV.z; zp = z0 - 0.045f;
+            s.Box(V3(0f, yc + 0.0062f, z0 - 0.095f), V3(0.0170f, 0.0040f, 0.1700f), 0.0008f);
+            s.Box(V3(0.0015f, yc + 0.0034f, z0 - 0.085f), V3(0.0075f, 0.0034f, 0.1500f), 0.0008f);
+            s.Box(V3(0f, yc + 0.0040f, zp), V3(0.0290f, 0.0060f, 0.0240f), 0.0010f);
+            foreach (float sx in new[] { -1f, 1f }) s.BoxAt(V3(sx * 0.0075f, yc + 0.0012f, zp), V3(0, 0, sx * 14f), V3(0.0080f, 0.0030f, 0.0190f), 0.0007f);
+            foreach (float z in new[] { z0 - 0.010f, z0 - 0.085f, z0 - 0.130f, z0 - 0.165f }) s.Cyl(V3(0.0015f, yc + 0.0055f, z), V3(0.0015f, yc + 0.0010f, z), 0.0032f, 0.0005f, 20);
+        }, -meta.CoverHingeV);
 
         // Optic rail mount sits flush on this weapon's real Picatinny rail and swings open with the cover.
         // HK MG5 (kind 2) carries a tall sculpted rear diopter ring (2.4 cm above rail), so it gets a clean 18 mm Picatinny riser
         // so Holo / RedDot / 4x sight windows have 100% unobstructed view above the rear sight!
-        float opticRiser = kind == 2 ? 0.018f : 0f;
+        // (16 Dec 2026: no more - the MG5 is its full source now and its own rear sight folds, so the optics sit on its rail)
+        float opticRiser = 0f;
         // (15 Dec 2026) the PKM's new cover has its rail on the front deck (z 45..127 mm, its lugs' tops at 110.8 mm: 8 mm under
         // the line from the rear notch, which runs over it to the front post) - the optics stand on that, clear of the rear sight
         float railTop = kind == 0 ? PkmCoverRailTop : meta.railTopY, railZ = kind == 0 ? PkmCoverRailZ : meta.railZ;
@@ -155,7 +173,8 @@ public static partial class GunFactory
 
         // 3. Ammo box / soft pouch under receiver (swapped during reload)
         var mag = Node(g, "Magazine", meta.MagPivotV);
-        AddGpmgMesh(mag, $"{key} ammo box", mMag, mat);
+        var mPartsMag = partsMat ? Resources.Load<Mesh>($"Weapons/MG/{key}_parts_mag") : null;   // (the pouch made in code, if there is one)
+        AddGpmgMesh(mag, $"{key} ammo box", mPartsMag ? mPartsMag : mMag, mPartsMag ? partsMat : mat);
 
         // 4. The belt, made of whole rounds in their links on this gun's own path (MgBelt.cs, 15 Dec 2026: the generated
         //    belt was one lump whose round at the box's mouth was cut in two; it is no longer drawn)
@@ -164,7 +183,15 @@ public static partial class GunFactory
 
         // 5. Right-side charging handle & bolt node (animated on rack / M240B cock-bolt-first)
         var bolt = Node(g, "Bolt", meta.BoltPosV);
-        Emit(bolt, $"{key} handle", kind == 2 ? pkOptic : pkBare, s =>      // (the MG5's handle is black, as its sights: the bare steel read chrome-white in the sun)
+        // (16 Dec 2026) a gun rebuilt from its full source (Tools/blender/gun_hd_mg5.py) has its own handle, cut out with its slide
+        var mHandle = Resources.Load<Mesh>($"Weapons/MG/{key}_handle");
+        if (mHandle) { AddGpmgMesh(bolt, $"{key} handle", mHandle, mat); Node(bolt, "handle", Vector3.zero); }
+        else if (kind == 4) Emit(bolt, $"{key} handle", pkSight, s =>      // (16 Dec 2026) the PKP's source has only the slot's block: its hook as on the PKM, a tapered post with a rounded end
+        {
+            s.Cyl(V3(-0.0175f, 0f, 0f), V3(0.0120f, 0f, 0f), 0.0036f, 0.0006f, 20);
+            s.Cyl(V3(-0.0030f, 0f, 0f), V3(0.0135f, 0f, 0f), 0.0050f, 0.0018f, 24);
+        }, new Vector3(0.004f, 0f, 0f)).name = "handle";
+        else Emit(bolt, $"{key} handle", kind == 2 ? pkOptic : pkBare, s =>      // (the MG5's handle is black, as its sights: the bare steel read chrome-white in the sun)
         {
             s.Box(V3(0.002f, 0f, 0f), V3(0.014f, 0.007f, 0.011f), 0.0012f);
             s.Box(V3(0.010f, -0.001f, 0.001f), V3(0.006f, 0.018f, 0.016f), 0.0020f);
@@ -180,7 +207,16 @@ public static partial class GunFactory
             var fp = meta.FrontSightV;
             Emit(g, "m240b front post", pkOptic, s => s.Box(V3(fp.x, fp.y - 0.0052f, fp.z), V3(0.0016f, 0.0104f, 0.0022f), 0.0003f));
         }
-        if (HasCadSights(key)) MakeMgCadSights(g, cover, meta.CoverHingeV, key, meta.SightIronV, meta.FrontSightV);     // (the MG5: machined sights on its anchors, GunCadSights.cs)
+        // (16 Dec 2026) and its own rear sight, the leaf on its foot: it folds forward under an optic as the machined ones do
+        var mLeaf = Resources.Load<Mesh>($"Weapons/MG/{key}_sight");
+        if (mLeaf)
+        {
+            var leaf = Node(cover, "cad rear sight", meta.V(meta.leafPivot, meta.SightIronV) - meta.CoverHingeV);
+            if (kind != 2) Node(leaf, "fold off", Vector3.zero);       // (the M249's guarded sight is no leaf: it comes off)
+            AddGpmgMesh(leaf, $"{key} rear leaf", mLeaf, mat);
+            if (kind == 1) RailUnderOptic(cover, key, -meta.CoverHingeV, -0.1310f, -0.0700f, 0.0995f);
+        }
+        else if (HasCadSights(key)) MakeMgCadSights(g, cover, meta.CoverHingeV, key, meta.SightIronV, meta.FrontSightV);     // (the MG5: machined sights on its anchors, GunCadSights.cs)
         var o0 = Node(g, "Optic0", Vector3.zero);
         Node(o0, "Sight0", meta.SightIronV);
         Node(g, "Sight", meta.SightIronV);

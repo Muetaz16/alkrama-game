@@ -108,7 +108,7 @@ public static class GameplaySetup
     }
 
     // walkable map for the enemies: everything with a collider, the sea marked unwalkable (one box per water strip)
-    static void BakeNavMesh()
+    internal static void BakeNavMesh()
     {
         var old = GameObject.Find("NavMesh"); if (old) Object.DestroyImmediate(old);
         var go = new GameObject("NavMesh");

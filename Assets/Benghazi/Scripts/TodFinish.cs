@@ -19,10 +19,11 @@ using UnityEngine;
 public class TodFinish : MonoBehaviour
 {
     //                                       DAWN   NOON   AFTERN SUNSET MIDNIGHT
-    public static readonly float[] GunGloss = { 1.18f, 0.90f, 1.00f, 0.96f, 1.12f };     // x the material's smoothness
-    public static readonly float[] GunWet   = { 0.96f, 1.00f, 1.00f, 1.00f, 0.98f };     // x its base colour (a wet film darkens)
-    public static readonly float[] Relief   = { 1.30f, 0.80f, 1.25f, 1.15f, 0.85f };     // x the city's detail-normal strength
-    public static readonly float[] Dew      = { 0.55f, 0.00f, 0.00f, 0.05f, 0.20f };
+    public static readonly float[] GunGloss = { 1.18f, 0.90f, 1.00f, 0.96f, 1.12f, 1.16f };     // x the material's smoothness
+    public static readonly float[] GunWet   = { 0.96f, 1.00f, 1.00f, 1.00f, 0.98f, 0.96f };     // x its base colour (a wet film darkens)
+    public static readonly float[] Relief   = { 1.30f, 0.80f, 1.25f, 1.15f, 0.85f, 1.0f };     // x the city's detail-normal strength
+    public static readonly float[] Dew      = { 0.55f, 0.00f, 0.00f, 0.05f, 0.20f, 0.5f };
+    const float MaxGloss = 0.48f;                                                          // the weapons' ceiling (owner, WeaponMatProbe)
 
     static TodFinish inst;
     static readonly Dictionary<Material, (float gloss, Color col)> guns = new Dictionary<Material, (float, Color)>();
@@ -50,8 +51,11 @@ public class TodFinish : MonoBehaviour
 
     static void ApplyGun(Material m, int t)
     {
-        if (!guns.TryGetValue(m, out var b) || t < 0 || t > 4) return;
-        m.SetFloat(Smooth, Mathf.Clamp01(b.gloss * GunGloss[t]));
+        if (!guns.TryGetValue(m, out var b) || t < 0 || t >= GunGloss.Length) return;
+        // (16 Dec 2026) the dew and the gun oil raise a material's gloss only up to the weapons' ceiling, 0.48 (WeaponMatProbe):
+        //  at dawn x1.18 took the rounds' brass 0.42 -> 0.50, their copper 0.46 -> 0.54 and the optics' paint 0.42 -> 0.50 past it;
+        //  a material already above it (none on the guns) keeps its own value
+        m.SetFloat(Smooth, Mathf.Clamp01(Mathf.Min(b.gloss * GunGloss[t], Mathf.Max(b.gloss, MaxGloss))));
         if (m.HasProperty(Base)) { var c = b.col * GunWet[t]; c.a = b.col.a; m.SetColor(Base, c); }
     }
 
@@ -72,7 +76,7 @@ public class TodFinish : MonoBehaviour
     {
         int t = TimeOfDay.Current;
         if (Time.unscaledTime >= nextCity) { nextCity = Time.unscaledTime + 20f; FindCity(); }
-        if (t == shown || t < 0 || t > 4) return;
+        if (t == shown || t < 0 || t >= GunGloss.Length) return;
         shown = t;
         foreach (var m in guns.Keys) if (m) ApplyGun(m, t);
         foreach (var kv in city) if (kv.Key) kv.Key.SetFloat(Det, kv.Value * Relief[t]);

@@ -199,6 +199,8 @@ public class CharacterLook : MonoBehaviour
         // a skin colour (Dec 2026: the shemagh's red and white checks passed the colour test - lit as skin, measured as a cheek)
         var mask = MaskFor(from);
         if (mask) { s.SetFloat("_SkinMaskMode", 2); s.SetTexture("_SkinMaskMap", mask); }
+        // (the hero's body dressed before this shader was on him: its own mask, or his tone - Bazaza's - tints the whole uniform)
+        else if (from.HasProperty("_BaseMap") && HeroOutfit.SkinMaskOf(from.GetTexture("_BaseMap")) is { } hm) { s.SetFloat("_SkinMaskMode", 2); s.SetTexture("_SkinMaskMap", hm); s.SetFloat("_ThroatMask", 1); }
         // pores 14 mm a tile, whatever the mesh's texture density: from how much of the texture a square metre of it takes
         float tiles = 48f;
         if (mesh) { float metric = mesh.GetUVDistributionMetric(0); if (metric > 0 && !float.IsInfinity(metric)) tiles = Mathf.Clamp(Mathf.Sqrt(metric) * Mathf.Max(0.01f, scale) / 0.014f, 4f, 400f); }

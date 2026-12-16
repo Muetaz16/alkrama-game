@@ -25,7 +25,7 @@ public static partial class GunFactory
     {
         ["hk416"] = new CadSpec { ringZ = 0.0245f, baseY = 0.1185f, rOut = 0.0058f, rIn = 0.0026f, len = 0.0035f, tower = 0.0060f, earX = 0.0082f, earT = 0.0018f, earUp = 0.0040f, earLen = 0.0050f,
                                   colY = 0.1180f, colW = 0.0080f, colLen = 0.0090f, fR = 0.0070f, fT = 0.0018f, fLen = 0.0045f },
-        ["hk417"] = new CadSpec { ringZ = 0.0150f, baseY = 0.1250f, rOut = 0.0058f, rIn = 0.0026f, len = 0.0035f, tower = 0.0060f, earX = 0.0082f, earT = 0.0018f, earUp = 0.0040f, earLen = 0.0050f,
+        ["hk417"] = new CadSpec { ringZ = 0.0150f, baseY = 0.1250f, rOut = 0.0058f, rIn = 0.0026f, len = 0.0029f, tower = 0.0060f, earX = 0.0082f, earT = 0.0018f, earUp = 0.0040f, earLen = 0.0038f,
                                   colY = 0.1200f, colW = 0.0080f, colLen = 0.0100f, fR = 0.0072f, fT = 0.0018f, fLen = 0.0045f },
         ["scarh"] = new CadSpec { foldBack = true, ringZ = -0.0180f, baseY = 0.1450f, rOut = 0.0062f, rIn = 0.0028f, len = 0.0040f, tower = 0.0065f, earX = 0.0088f, earT = 0.0020f, earUp = 0.0035f, earLen = 0.0050f,
                                   colY = 0.1480f, colW = 0.0095f, colLen = 0.0150f, fR = 0.0052f, fT = 0.0022f, fLen = 0.0060f, frontRing = true },
@@ -34,7 +34,7 @@ public static partial class GunFactory
         // (15 Dec 2026) the HK MG5: its rotary diopter on the top cover's rail and the hooded post on the gas block, both on the
         // anchors (the generated ones stood 2.0 and 2.7 mm left of them - the post sat off the ring's middle)
         ["hk_mg5"] = new CadSpec { ringZ = -0.0962f, baseY = 0.1125f, rOut = 0.0065f, rIn = 0.0022f, len = 0.0060f, tower = 0.0075f, earX = 0.0090f, earT = 0.0020f, earUp = 0.0030f, earLen = 0.0130f,
-                                  colY = 0.0900f, colW = 0.0110f, colLen = 0.0140f, fR = 0.0075f, fT = 0.0020f, fLen = 0.0060f },
+                                  colY = 0.0900f, colW = 0.0110f, colLen = 0.0170f, fR = 0.0075f, fT = 0.0020f, fLen = 0.0060f },
         // (15 Dec 2026, owner: "a NATO gun's rear sight must fold or come off under any optic") the rear sights that were
         // part of the mesh, cut off (cad_sight_cut.py) and made again here as folding ones on the anchors; front sights kept
         ["m4a1"]  = new CadSpec { rearOnly = true, ringZ = 0.0352f, baseY = 0.1080f, rOut = 0.0060f, rIn = 0.0022f, len = 0.0045f, tower = 0.0090f, earLen = 0.0130f },
@@ -108,13 +108,13 @@ public static partial class GunFactory
         // back-up sight lies (FoldCadRear); on the AK its notch stays
         if (!c.notch)
         {
-            Emit(rearParent, key + " cad rear pad", pkOptic, s => s.Box(V3(0, c.baseY + 0.0012f, rz), V3(c.tower + 0.006f, 0.0030f, Mathf.Max(c.len, c.earLen) + 0.004f), 0.0006f), rearAt);
+            Emit(rearParent, key + " cad rear pad", pkSight, s => s.Box(V3(0, c.baseY + 0.0012f, rz), V3(c.tower + 0.006f, 0.0030f, Mathf.Max(c.len, c.earLen) + 0.004f), 0.0006f), rearAt);
             float depth = Mathf.Max(c.len * 1.3f, c.earT > 0f ? c.earLen : 0f);
             var hinge = new Vector3(0, c.baseY + 0.0027f, rz + (c.foldBack ? -depth : depth) * 0.5f);
             var pivot = Node(rearParent, "cad rear sight", rearAt + hinge);
             if (c.hideOnOptic) Node(pivot, "fold off", Vector3.zero);
             if (c.foldBack) Node(pivot, "fold back", Vector3.zero);
-            Emit(pivot, key + " cad rear leaf", pkOptic, s =>
+            Emit(pivot, key + " cad rear leaf", pkSight, s =>
             {
                 s.seg = 48;
                 // the tower up into the ring, the ring with its aperture, two ears (where it has them)
@@ -126,7 +126,7 @@ public static partial class GunFactory
                         s.At(V3(side * c.earX, 0, 0)).Slab(RoundRectZY(rz - c.earLen * 0.5f, rz + c.earLen * 0.5f, c.baseY, sy + c.earUp, 0.0022f), c.earT, 0.0005f, 2).Home();
             }, -hinge);
         }
-        else Emit(rearParent, key + " cad rear sight", pkOptic, s =>
+        else Emit(rearParent, key + " cad rear sight", pkSight, s =>
         {
             s.seg = 48;
             {
@@ -142,10 +142,10 @@ public static partial class GunFactory
                 s.Box(V3(0, c.baseY + 0.0020f, rz - 0.0065f), V3(c.tower, 0.0060f, 0.0090f), 0.0008f);
             }
         }, rearAt);
-        if (CadBases.TryGetValue(key, out var bases)) Emit(rearParent, key + " cad sight bases", pkOptic, s => { s.seg = 32; bases(s); }, rearOrigin);      // (on a machine gun's cover: from its hinge - of5, the M249's plate stood 14.5 cm ahead, under the optics)
+        if (CadBases.TryGetValue(key, out var bases)) Emit(rearParent, key + " cad sight bases", pkSight, s => { s.seg = 32; bases(s); }, rearOrigin);      // (on a machine gun's cover: from its hinge - of5, the M249's plate stood 14.5 cm ahead, under the optics)
 
         if (c.rearOnly) return;
-        Emit(g, key + " cad front sight", pkOptic, s =>
+        Emit(g, key + " cad front sight", pkSight, s =>
         {
             s.seg = 48;
             float colTop = fy - c.fR - c.fT * 0.4f;
@@ -168,6 +168,7 @@ public static partial class GunFactory
     public static void FoldCadRear(Transform gun, bool optic)
     {
         var t = gun ? Find(gun, "cad rear sight") : null; if (!t) return;
+        var under = Find(gun, "rail under optic"); if (under) under.gameObject.SetActive(optic);      // (the rail where a sight that comes off stood)
         if (Find(t, "fold off")) { t.gameObject.SetActive(!optic); return; }
         t.gameObject.SetActive(true); t.localRotation = optic ? Quaternion.Euler(Find(t, "fold back") ? -90f : 90f, 0f, 0f) : Quaternion.identity;
     }

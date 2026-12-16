@@ -45,10 +45,18 @@ public static partial class GunFactory
         cncPlans[key] = p; return p;
     }
 
-    static void MakeCncRail(Transform g, string key)
+    static void MakeCncRail(Transform g, string key) { if (CncRails.TryGetValue(key, out var c)) CncRailPiece(g, key, key + " cnc rail", c); }
+    /// <summary>(16 Dec 2026) Where a rear sight that comes off under an optic stood (the G36K's housing, the M249's guarded
+    /// leaf) its foot is a bare plate: a piece of the machined rail lies on it, shown with the optic only (FoldCadRear).</summary>
+    static void RailUnderOptic(Transform g, string key, Vector3 off, float z0, float z1, float plate)
     {
-        if (!CncRails.TryGetValue(key, out var c)) return;
-        Emit(g, key + " cnc rail", CncPlan(key), s =>
+        var n = Node(g, "rail under optic", off);
+        CncRailPiece(n, key, key + " rail under optic", new CncRail { z0 = z0, z1 = z1, top = plate + 0.0052f, cutY = plate, spineHalf = 0.0090f });
+        n.gameObject.SetActive(false);
+    }
+    static void CncRailPiece(Transform g, string key, string name, CncRail c)
+    {
+        Emit(g, name, CncPlan(key), s =>
         {
             float top = c.top, yS = top - RailSlotDepth;                                  // the slots' floor: the spine's top
             float wS = RailWideHalf - (RailSlotDepth - RailVee);                            // the dovetail's half width there (45 degrees in)

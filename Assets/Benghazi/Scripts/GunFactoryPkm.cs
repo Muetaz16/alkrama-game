@@ -14,7 +14,7 @@ public static partial class GunFactory
     static Material mPkBarrel, holoGlass, dotGlass, mPkSteel, mPkCover, mPkOlive, mPkGrip, mPkWood, mPkBrass, mPkCopper;
     static Material mSawSteel, mSawPouch, mSawPoly;
     static MeshPlan pkSaw, pkPoly, pkPouch, pkStock, pkPad, pkGripWood;
-    static MeshPlan pkBarrel, pkSteel, pkCover, pkLatch, pkBare, pkOlive, pkGrip, pkWood, pkBrass, pkCopper, pkLink, pkOptic, pkBlack;
+    static MeshPlan pkBarrel, pkSteel, pkCover, pkLatch, pkBare, pkOlive, pkGrip, pkWood, pkBrass, pkCopper, pkLink, pkOptic, pkSight, pkBlack;
 
     static void InitPkm()
     {
@@ -25,8 +25,8 @@ public static partial class GunFactory
         var tPk = Upload(SteelData(512, 0.10f, 41, new Color32(33, 34, 37, 255), 0.66f, 0.40f, 0.45f, 84f), "PkmSteel");
         mPkBarrel = Pbr("PkmBarrel", tPk, new Color(0.95f, 0.95f, 0.97f), 1f, 0.32f);
         var tOlive = Upload(SteelData(512, 0.03f, 42, new Color32(60, 66, 44, 255), 0.04f, 0.26f, 0.5f), "PkmOlive");
-        mPkSteel = Pbr("PkmSteel", tPk, Color.white, 1f, 0.35f);
-        mPkCover = Pbr("PkmCover", tPk, new Color(0.9f, 0.91f, 0.95f), 1f, 0.3f);
+        mPkSteel = Pbr("PkmSteel", tPk, Color.white, 1f, 0.12f);
+        mPkCover = Pbr("PkmCover", tPk, new Color(0.9f, 0.91f, 0.95f), 1f, 0.09f);      // (16 Dec 2026: 0.30 read as leather from the eye's 20 cm)
         mPkOlive = Pbr("PkmOlive", tOlive, Color.white, 0.9f, 0.6f);
         mPkGrip = new Material(mPoly) { name = "PkmGrip" }; mPkGrip.SetColor("_BaseColor", new Color(1f, 0.76f, 0.6f));
         var tPkWood = Upload(WoodData(512, 512, 61, 0, 0.17f, 0.72f), "PkmWood");
@@ -38,6 +38,7 @@ public static partial class GunFactory
         { var mLatch = new Material(mPkCover) { name = "PkmLatch" }; if (mLatch.HasProperty("_Smoothness")) mLatch.SetFloat("_Smoothness", 0.05f); pkLatch = Plan(mLatch, 0.16f, 0.16f, false); }
         pkOlive = Plan(mPkOlive, 0.20f, 0.20f, false); pkGrip = Plan(mPkGrip, 0.09f, 0.09f, false); pkWood = Plan(mPkWood, 0.30f, 0.11f, false); pkGripWood = One(0.16f, 0.08f, 1, false); pkGripWood.mats[0] = mPkWood;
         pkBrass = Plan(mPkBrass, 0.1f, 0.1f, false); pkCopper = Plan(mPkCopper, 0.1f, 0.1f, false); pkLink = Plan(mMag, 0.08f, 0.08f, false);
+        pkSight = Plan(Rp.Lit("CadSightBlack", new Color(0.145f, 0.147f, 0.152f), 0.22f, 0.34f), 0.16f, 0.16f, false);      // (the machined sights: an even black - the scope body's mottled map showed as bark 5 cm from the eye)
         pkOptic = Plan(mScope, 0.16f, 0.16f, true); pkBlack = Plan(mBore, 0.1f, 0.1f, false);
         var tSaw = Upload(SteelData(512, -0.4f, 43, new Color32(35, 36, 38, 255), 0.55f, 0.32f, 0.14f), "SawSteel");
         var tPouch = Upload(PolymerData(256, 44, 1.25f, 1.30f, 0.92f), "SawPouch");

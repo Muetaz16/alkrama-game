@@ -152,6 +152,9 @@ public static class HeroOutfit
         return t;
     }
 
+    /// <summary>What is skin on one of his six body sheets (null: not one of them).</summary>
+    public static Texture SkinMaskOf(Texture bodySheet) => bodySheet && bodySheet.name.StartsWith("body_") ? Sheet(bodySheet.name.EndsWith("rolled") ? "skinmask_rolled" : "skinmask_long") : null;
+
     /// <summary>The olive of his gloves in the pictures (the first-person arms' gloves, on every uniform).</summary>
     public static readonly Color Glove = new Color(0.26f, 0.27f, 0.18f);
 

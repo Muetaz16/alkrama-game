@@ -398,6 +398,10 @@ public static class SquadLobbyPreview
                 keyC = new(0.68f, 0.80f, 1f); rimC = new(0.92f, 0.72f, 0.46f); fillC = new(0.40f, 0.54f, 0.76f);
                 skyTint = new(0.36f, 0.46f, 0.64f, 1f); seaC = new(0.04f, 0.09f, 0.16f); bgC = new(0.05f, 0.08f, 0.13f, 1f);
                 kPow = 1.55f; rPow = 12f; break;
+            case 5:
+                keyC = new(0.86f, 0.80f, 0.88f); rimC = new(1f, 0.66f, 0.46f); fillC = new(0.50f, 0.60f, 0.82f);
+                skyTint = new(0.62f, 0.66f, 0.84f, 1f); seaC = new(0.06f, 0.13f, 0.22f); bgC = new(0.08f, 0.11f, 0.17f, 1f);
+                kPow = 1.7f; rPow = 13f; break;
             default:
                 keyC = new(1f, 0.91f, 0.76f); rimC = new(1f, 0.78f, 0.48f); fillC = new(0.72f, 0.82f, 0.98f);
                 skyTint = new(1.05f, 0.90f, 0.76f, 1f); seaC = new(0.08f, 0.22f, 0.35f); bgC = new(0.12f, 0.16f, 0.22f, 1f);
@@ -529,6 +533,7 @@ public static class SquadLobbyPreview
             string wantHead = i == 0
                 ? CharacterRoster.Current.head
                 : (i - 1 < chosen.Count ? chosen[i - 1].headKey : "");
+            wantHead = CharacterHeads.HeadFor(wantHead);
 
             if (redressed)
                 SoldierUniform.Dress(slotMan[i], uni, slv == 1);
@@ -536,7 +541,6 @@ public static class SquadLobbyPreview
             if (wantHead != slotHead[i] || redressed)
             {
                 slotHead[i] = wantHead;
-                if (!string.IsNullOrEmpty(wantHead))
                 {
                     var hr = CharacterHeads.Wear(slotMan[i], wantHead);
                     if (hr) { hr.gameObject.layer = 0; hr.enabled = true; hr.forceRenderingOff = false; hr.shadowCastingMode = ShadowCastingMode.On; }

@@ -24,18 +24,26 @@ public class TimeOfDay : MonoBehaviour
     }
     public static readonly Preset[] Presets =
     {
-        new Preset { name = "DAWN", clock = "05:40", elevation = 7, bearing = 180, sun = new Color(1f, 0.74f, 0.58f), sunPower = 0.75f, shadow = 0.8f,
+        new Preset { name = "DAWN", clock = "06:12", elevation = 7, bearing = 180, sun = new Color(1f, 0.74f, 0.58f), sunPower = 0.75f, shadow = 0.8f,
             sky = new Color(0.5f, 0.47f, 0.56f), skyExposure = 0.55f, skyLight = 0.75f, haze = new Color(0.6f, 0.58f, 0.66f), hazeDensity = 0.0046f, exposure = 0.3f, saturation = -12, filter = new Color(0.96f, 0.96f, 1f) },
-        new Preset { name = "NOON", clock = "12:30", elevation = 70, bearing = 90, sun = new Color(1f, 0.975f, 0.93f), sunPower = 1.5f, shadow = 0.93f,
+        new Preset { name = "NOON", clock = "12:42", elevation = 70, bearing = 90, sun = new Color(1f, 0.975f, 0.93f), sunPower = 1.5f, shadow = 0.93f,
             sky = new Color(0.5f, 0.5f, 0.5f), skyExposure = 0.82f, skyLight = 1.0f, haze = new Color(0.7f, 0.73f, 0.8f), hazeDensity = 0.0028f, exposure = 0.05f, saturation = -4, filter = Color.white },
         new Preset { name = "AFTERNOON", clock = "16:00", elevation = 34, bearing = 0, sun = new Color(1f, 0.91f, 0.78f), sunPower = 1.35f, shadow = 0.92f,
             sky = new Color(0.53f, 0.5f, 0.46f), skyExposure = 0.85f, skyLight = 0.95f, haze = new Color(0.73f, 0.7f, 0.66f), hazeDensity = 0.0032f, exposure = 0.15f, saturation = -6, filter = new Color(1f, 0.99f, 0.97f) },
         new Preset { name = "SUNSET", clock = "18:50", elevation = 5, bearing = 0, sun = new Color(1f, 0.52f, 0.26f), sunPower = 1.0f, shadow = 0.82f,
             sky = new Color(0.6f, 0.43f, 0.33f), skyExposure = 0.72f, skyLight = 1.0f, haze = new Color(0.66f, 0.43f, 0.31f), hazeDensity = 0.0028f, exposure = 0.28f, saturation = 6, filter = new Color(1f, 0.9f, 0.8f) },
-        new Preset { name = "MIDNIGHT", clock = "00:10", elevation = 42, bearing = 130, sun = new Color(0.56f, 0.66f, 0.92f), sunPower = 0.6f, shadow = 0.75f,
+        new Preset { name = "MIDNIGHT", clock = "04:30", elevation = 42, bearing = 130, sun = new Color(0.56f, 0.66f, 0.92f), sunPower = 0.6f, shadow = 0.75f,
             sky = new Color(0.07f, 0.09f, 0.16f), skyExposure = 0.6f, skyLight = 3.0f, haze = new Color(0.045f, 0.06f, 0.1f), hazeDensity = 0.0026f, exposure = 1.5f, saturation = -18, filter = new Color(0.8f, 0.88f, 1f) },
+        // (owner, 16 Dec 2026: every stage begins at dawn, then sunrise, then the rest) first light, half an hour before the sun: the
+        // last in the list so that 0-4 stay what every script and probe knows them as; the day's own order is Order below
+        new Preset { name = "FAJR", clock = "05:30", elevation = 9, bearing = 180, sun = new Color(0.86f, 0.74f, 0.74f), sunPower = 0.34f, shadow = 0.4f,
+            sky = new Color(0.3f, 0.34f, 0.46f), skyExposure = 0.4f, skyLight = 0.9f, haze = new Color(0.36f, 0.38f, 0.47f), hazeDensity = 0.0042f, exposure = 0.5f, saturation = -14, filter = new Color(0.93f, 0.95f, 1f) },
     };
 
+    public const int Fajr = 5, Sunrise = 0;
+    /// <summary>The times of day as the day runs: dawn, sunrise, noon, afternoon, sunset, the night before dawn (the menu's row and the T key).</summary>
+    public static readonly int[] Order = { Fajr, 0, 1, 2, 3, 4 };
+    public static int Next(int i) => Order[(System.Array.IndexOf(Order, i) + 1) % Order.Length];
     public static int Current { get; private set; } = 2;
     public static string Name => Presets[Current].name;
 
@@ -48,7 +56,7 @@ public class TimeOfDay : MonoBehaviour
     //   bounce    the warm light thrown up off the sand, a little stronger: undersides, faces, the shaded side of kit
     // "-oldlook" on the command line keeps the old values (the test's before/after in one build).
     public static readonly bool OldLook = System.Environment.CommandLine.Contains("-oldlook");
-    static readonly float[] Contrast = { 12f, 16f, 14f, 11f, 6f }, HazeScale = { 0.72f, 0.76f, 0.8f, 0.86f, 1f }, Lift = { 0.038f, 0.03f, 0.03f, 0.04f, 0.03f };
+    static readonly float[] Contrast = { 12f, 16f, 14f, 11f, 6f, 8f }, HazeScale = { 0.72f, 0.76f, 0.8f, 0.86f, 1f, 0.8f }, Lift = { 0.038f, 0.03f, 0.03f, 0.04f, 0.03f, 0.036f };
     // Second pass, the low sun. Lifting the blacks further only turned the sunset's shade milky; what the eye sees
     // there is light that is really in the air: the glowing sky and the warm ground throwing light back into the
     // shade. So the fill comes as LIGHT, not as a grade:
@@ -56,17 +64,17 @@ public class TimeOfDay : MonoBehaviour
     //            height and went to almost nothing - 0.09 at sunset)
     //   ambient  the sky's light a little stronger at dawn and sunset (the whole sky glows then)
     //   sun      the sunset sun a little stronger: it is what draws the warm rim along every edge facing it
-    static readonly float[] LowFill = { 0.18f, 0f, 0f, 0.34f, 0f }, AmbientScale = { 1.12f, 1f, 1f, 1.3f, 1f }, SunScale = { 1f, 1f, 1f, 1.15f, 1f };
+    static readonly float[] LowFill = { 0.18f, 0f, 0f, 0.34f, 0f, 0.05f }, AmbientScale = { 1.12f, 1f, 1f, 1.3f, 1f, 1.1f }, SunScale = { 1f, 1f, 1f, 1.15f, 1f, 1f };
     const float BounceShare = 0.27f, OldBounceShare = 0.2f;
     static TimeOfDay inst;
     static int pendingStart = -1;
 
     Light sun; float baseBearing; Material sky; Volume volume; ColorAdjustments grade; ReflectionProbe probe;
     Preset from, now, to; float blend = 1, labelUntil, lastEnv; GUIStyle style;
-    readonly Material[] skies = new Material[5]; readonly Vector3[] lightDir = new Vector3[5]; readonly bool[] hasDir = new bool[5];
+    readonly Material[] skies = new Material[6]; readonly Vector3[] lightDir = new Vector3[6]; readonly bool[] hasDir = new bool[6];
     Vector3 dirFrom, dirTo; int skyShown = -1;
     // how bright each photographed sky is shown (the night one is a real night: it needs lifting to be seen at all)
-    static readonly float[] RealSkyExposure = { 0.8f, 0.85f, 0.9f, 0.46f, 0.2f };   // the "night" photograph is a moonlit one, far brighter than the game's night: taken well down
+    static readonly float[] RealSkyExposure = { 0.8f, 0.85f, 0.9f, 0.46f, 0.2f, 0.34f };   // the "night" photograph is a moonlit one, far brighter than the game's night: taken well down
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     static void FullScreen()
@@ -102,7 +110,7 @@ public class TimeOfDay : MonoBehaviour
 
         // the photographed skies, and where the light is in each
         var info = Resources.Load<TextAsset>("Sky/sky_info");
-        for (int i = 0; i < Presets.Length; i++) { var m = Resources.Load<Material>("Sky/Sky_" + Presets[i].name); if (m) skies[i] = new Material(m); }
+        for (int i = 0; i < Presets.Length; i++) { var m = Resources.Load<Material>("Sky/Sky_" + Presets[i == Fajr ? 0 : i].name); if (m) skies[i] = new Material(m); }
         if (info)
             foreach (var line in info.text.Split('\n'))
             {
@@ -113,7 +121,7 @@ public class TimeOfDay : MonoBehaviour
                 if (d.y < 0.1f) { d.y = 0.1f; d.Normalize(); }                 // never from below the roofs: shadows would cover everything
                 lightDir[k] = d.normalized; hasDir[k] = true;
             }
-        int start = pendingStart >= 0 ? pendingStart : 2;
+        int start = pendingStart >= 0 ? pendingStart : GraphicsQuality.IsProbeOrFixedWindow ? 2 : HeroRoster.StartTimeOfDay;      // (the stage behind the menu is at the hour it will begin at; the probes keep the afternoon they compare with)
         pendingStart = -1;
         var a = System.Environment.GetCommandLineArgs();
         for (int i = 0; i < a.Length - 1; i++) if (a[i] == "-time") { int k = Find(a[i + 1]); if (k >= 0) start = k; }
@@ -128,25 +136,38 @@ public class TimeOfDay : MonoBehaviour
     }
     TimeOfDaySystem system;
     bool driven; int dA, dB; float dT, evRoom = 99f;
+    float dNight;
+    /// <summary>How far into the night the clock is (0 by day, 1 at night), for unlit things that must darken with the light.</summary>
+    public static float NightWeight => inst && inst.driven ? inst.dNight : NightShare[Current];
+    // how much of the night each time still has: at dawn the street lamps and the windows are burning yet, half as strong against the sky
+    static readonly float[] NightShare = { 0f, 0f, 0f, 0f, 1f, 0.55f };
     /// <summary>TimeOfDaySystem, every frame: which two times of day the clock is between and what they make of the light.</summary>
     public void Driven(int a, int b, float t, float postExposure, Color sunCol, float sunPower, Vector3 toSun, float mistAt, float groundAlbedo, float evMin, float evNow, bool now)
     {
+        // (16 Dec 2026) the scene's one reflection probe covers the whole stage and was photographed once, at the session's first
+        // hour: a midnight reached from the afternoon kept the afternoon's light on every shaded surface (the paving #BDB7B4, lit by
+        // nothing, against #565858 in a game begun at midnight). The sky's own reflection follows the clock now (TimeOfDaySystem.DrawEnv)
+        // and the street's probes with it (ReflectionProbeRig): this one is put out. "-oldenv" keeps it.
+        if (probe && probe.enabled && !TimeOfDaySystem.OldEnv) probe.enabled = false;
         driven = true; dA = a; dB = b; dT = t;
         int was = Current; Current = t < 0.5f ? a : b; fromIndex = a; blend = 1f;
         if (Current != was && Current != Night) SetNvg(false);
         baseExposure = postExposure; evRoom = Mathf.Max(0f, evNow - evMin);
         BounceDriven(sunCol, sunPower, toSun, groundAlbedo);
         if (mist) { mistLevel = mistAt; var em = mist.emission; em.rateOverTime = mistLevel * MistMax / MistLife; if (now) MistJump(true); }
+        float nightW = Mathf.Lerp(NightShare[a], NightShare[b], t);
+        dNight = nightW; MistTint(nightW); Shader.SetGlobalFloat("_SmokeRimCut", 0.85f * nightW);
+        NightSky(nightW);
     }
 
     static int Find(string s)
     {
-        s = s.ToLowerInvariant(); if (s == "night") s = "midnight";
+        s = s.ToLowerInvariant(); if (s == "night") s = "midnight"; if (s == "sunrise") s = "dawn"; if (s == "firstlight") s = "fajr";      // ("dawn" stays the sunrise light the probes have always asked for by that name)
         for (int i = 0; i < Presets.Length; i++) if (Presets[i].name.ToLowerInvariant() == s) return i;
         return -1;
     }
 
-    /// <summary>Go to a time of day (0 dawn .. 4 midnight).</summary>
+    /// <summary>Go to a time of day (0 sunrise, 1 noon, 2 afternoon, 3 sunset, 4 night, 5 dawn).</summary>
     public static void Set(int index, bool instant = false)
     {
         index = ((index % Presets.Length) + Presets.Length) % Presets.Length;
@@ -172,7 +193,7 @@ public class TimeOfDay : MonoBehaviour
             else Screen.SetResolution(Display.main.systemWidth, Display.main.systemHeight, FullScreenMode.FullScreenWindow);
         }
         var wc = FindPlayerWeapon();
-        if (k != null && k.tKey.wasPressedThisFrame && !GameStart.MenuOpen && !(wc && wc.externalInput)) Set(Current + 1);
+        if (k != null && k.tKey.wasPressedThisFrame && !GameStart.MenuOpen && !(wc && wc.externalInput)) Set(Next(Current));
         if (k != null && k.nKey.wasPressedThisFrame && !GameStart.MenuOpen && !(wc && wc.externalInput)) SetNvg(!Nvg);
         MistUpdate();
         if (driven) { Eye(); return; }
@@ -218,7 +239,7 @@ public class TimeOfDay : MonoBehaviour
     // where the light comes from at a time of day: where it is in that time's photograph, or the preset's angles
     Vector3 Dir(int i)
     {
-        if (hasDir[i] && skies[i] && i != 0) return lightDir[i];        // the dawn sky is mist with no sun in it: its brightest patch is overhead, so dawn keeps its own low sun
+        if (hasDir[i] && skies[i] && i != 0 && i != Fajr) return lightDir[i];        // the dawn sky is mist with no sun in it: its brightest patch is overhead, so dawn keeps its own low sun
         float e = Presets[i].elevation * Mathf.Deg2Rad, b = (baseBearing + Presets[i].bearing) * Mathf.Deg2Rad;
         return new Vector3(Mathf.Sin(b) * Mathf.Cos(e), Mathf.Sin(e), Mathf.Cos(b) * Mathf.Cos(e));
     }
@@ -284,6 +305,9 @@ public class TimeOfDay : MonoBehaviour
         float open = 0; foreach (var o in eyeOpen) open += o; open /= EyeRays;
         // in the open: nothing. Under a roof with the street in view: about a stop. Shut in: nearly two.
         eyeWant = Mathf.Lerp(2.5f, 0f, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.02f, 0.45f, open)));
+        // (cinematic plan, stage 2, 16 Dec 2026) A street with the bounced light baked is darker in its shade, as it should be: there the
+        // eye goes on opening up to three quarters of the sky in view. Not elsewhere - the rest of the city's shade was never taken down
+        OpenNow = open; eyeWant += StreetStops * Baked(eyeCam.position) * (1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.4f, 0.8f, open)));
         float rate = eyeWant < eye ? 2.6f : 0.75f;                 // stops per second: fast to the light, slow to the dark
         if (driven)
         {
@@ -295,6 +319,39 @@ public class TimeOfDay : MonoBehaviour
         else eye = Mathf.MoveTowards(eye, eyeWant, rate * Time.deltaTime);
         if (grade) grade.postExposure.value = baseExposure + eye;
         if (nvgGrade) nvgGrade.postExposure.value = baseExposure + eye + NvgGain;
+    }
+    // (16 Dec 2026, the night street) At night the sky is the street's light, and the baked probes rightly take away the sky a narrow
+    // street cannot see: its shade went black (12 % of the picture crushed, against 9 % with no probes). The probes' sky light is lifted
+    // at night only ("-nightsky 1" to see it as baked): the moon's direct light and everything outside the baked street are untouched.
+    public static float NightSkyLift = Arg("-nightsky", 2.6f);
+    UnityEngine.Rendering.ProbeVolumesOptions nightSkyOpts;
+    void NightSky(float night)
+    {
+        if (nightSkyOpts == null)
+        {
+            var go = new GameObject("Night sky in the baked street"); go.transform.SetParent(transform, false); var v = go.AddComponent<Volume>(); v.isGlobal = true; v.priority = 50;
+            var prof = ScriptableObject.CreateInstance<VolumeProfile>(); nightSkyOpts = prof.Add<UnityEngine.Rendering.ProbeVolumesOptions>(); v.sharedProfile = prof;
+        }
+        nightSkyOpts.skyOcclusionIntensityMultiplier.overrideState = true; nightSkyOpts.skyOcclusionIntensityMultiplier.value = Mathf.Lerp(1f, NightSkyLift, night);
+    }
+    /// <summary>Stops the eye opens by in the shade of a street whose bounced light is baked ("-streeteye 0.6" to try another).</summary>
+    public static float StreetStops = Arg("-streeteye", 0.9f);
+    public static float OpenNow { get; private set; }
+    static float Arg(string key, float v) { var a = System.Environment.GetCommandLineArgs(); int i = System.Array.IndexOf(a, key); return i >= 0 && i + 1 < a.Length && float.TryParse(a[i + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var x) ? x : v; }
+    ProbeVolume[] baked; ProbeVolumePerSceneData bakedData;
+    // how far inside a baked volume a place is: 0 outside, 1 from 5 m in, so the eye does not jump at its edge
+    float Baked(Vector3 at)
+    {
+        if (baked == null) { baked = FindObjectsByType<ProbeVolume>(FindObjectsSortMode.None); bakedData = FindFirstObjectByType<ProbeVolumePerSceneData>(); }
+        if (baked.Length == 0 || !bakedData || !bakedData.isActiveAndEnabled) return 0f;
+        if (!(GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset rp) || rp.lightProbeSystem != LightProbeSystem.ProbeVolumes) return 0f;      // (the low qualities do not draw the probes)
+        float best = 0f;
+        foreach (var v in baked)
+        {
+            if (!v) continue; var l = Quaternion.Inverse(v.transform.rotation) * (at - v.transform.position); var e = v.size * 0.5f;
+            best = Mathf.Max(best, Mathf.Min(e.x - Mathf.Abs(l.x), Mathf.Min(e.y - Mathf.Abs(l.y), e.z - Mathf.Abs(l.z))));
+        }
+        return Mathf.SmoothStep(0f, 1f, best / 5f);
     }
     public static float EyeStops => inst ? inst.eye : 0;
 
@@ -325,7 +382,7 @@ public class TimeOfDay : MonoBehaviour
         if (!bounce) Bounce(now, toSun);
         float high = Mathf.Clamp01(toSun.y);
         bounce.color = sunCol * new Color(0.95f, 0.8f, 0.62f);
-        bounce.intensity = Mathf.Max(sunPower * albedo * 0.9f * Mathf.Sqrt(high), DepthMix(LowFill));
+        bounce.intensity = Rp.Over(Mathf.Max(sunPower * albedo * 0.9f * Mathf.Sqrt(high), DepthMix(LowFill)));
         bounce.enabled = bounce.intensity > 0.01f;
     }
 
@@ -372,10 +429,18 @@ public class TimeOfDay : MonoBehaviour
     // the eye to the horizon; this lies on the ground. A ring of large soft puffs (the lit smoke of VolumetricFx, so the
     // low sun gilds them and the moon greys them; soft where they meet the ground and walls) from 10 to 50 m round the
     // camera, never on the lens. At most 40 of them; none at noon and in the afternoon. "-nomist" leaves it out.
-    static readonly float[] MistAt = { 1f, 0f, 0f, 0.3f, 0.15f };     // (night 0.4 first: through the tube's gain it burnt out to a white-green cloud over the sea)
+    static readonly float[] MistAt = { 1f, 0f, 0f, 0.3f, 0.15f, 0.3f };     // (night 0.4 first: through the tube's gain it burnt out to a white-green cloud over the sea)
     public static readonly bool NoMist = System.Environment.CommandLine.Contains("-nomist");
     const int MistMax = 40; const float MistLife = 20f;
-    ParticleSystem mist; float mistLevel, mistGroundAt; Vector3 mistGround;
+    ParticleSystem mist; float mistLevel, mistGroundAt; Vector3 mistGround; Material mistMat;
+    // (graphics roadmap, 16 Dec 2026) at night the pale mist took the night's lifted sky light (x3) and its +1.5 EV and burnt out
+    // to a white band along the horizon: at night it is the night air's own slate blue and takes a third of the sky's light
+    void MistTint(float night)
+    {
+        if (!mistMat) return;
+        mistMat.SetColor("_Tint", Color.Lerp(new Color(0.92f, 0.92f, 0.94f), new Color(0.26f, 0.3f, 0.38f), night));
+        mistMat.SetFloat("_AmbientStrength", Mathf.Lerp(2.2f, 0.7f, night)); mistMat.SetFloat("_RimStrength", Mathf.Lerp(1.5f, 0.4f, night));
+    }
     void MistSetup()
     {
         if (NoMist) return;
@@ -395,8 +460,8 @@ public class TimeOfDay : MonoBehaviour
         {
             // pale and even, not the oily smoke the material is made for: no dark core, the sky's light strong in it, the sun soft on it
             // (the smoke's own values first: dark brown banks on the sea at dawn, read as burning)
-            var mm = VolumetricFx.Smoke(new Color(0.92f, 0.92f, 0.94f), 0f, 0.2f, 4f);
-            mm.SetFloat("_CoreDark", 0f); mm.SetFloat("_AmbientStrength", 2.2f); mm.SetFloat("_SunStrength", 1.1f); mm.SetFloat("_RimStrength", 1.5f);
+            var mm = VolumetricFx.Smoke(new Color(0.92f, 0.92f, 0.94f), 0f, 0.2f, 4f); mistMat = mm;
+            mm.SetFloat("_CoreDark", 0f); mm.SetFloat("_EdgeGain", 1f); mm.SetFloat("_AmbientStrength", 2.2f); mm.SetFloat("_SunStrength", 1.1f); mm.SetFloat("_RimStrength", 1.5f);
             VolumetricFx.Setup(mist, mm, null, -0.7f, -0.3f, 0.8f, 1f, 0.55f);
             // banks, not puffs: wide and low, lying level (Setup turns them at random)
             m.startSize3D = true; m.startSizeX = new ParticleSystem.MinMaxCurve(10f, 18f); m.startSizeY = new ParticleSystem.MinMaxCurve(2.5f, 4.5f); m.startSizeZ = 1f;

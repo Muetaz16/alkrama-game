@@ -46,9 +46,13 @@ public class CheekProbe : MonoBehaviour
         foreach (var b in FindObjectsByType<BattleSupport>(FindObjectsSortMode.None)) b.enabled = false;
         MissionDirector.Infiltrating = false; EnemyAI.Stealth = false;
         wc.SetView(false); yield return new WaitForSeconds(0.8f);
+        var ca = System.Environment.GetCommandLineArgs(); string only = null;
+        for (int i = 0; i + 1 < ca.Length; i++) { if (ca[i] == "-pose") PlayerBodyPose.PoseTune(ca[i + 1]); if (ca[i] == "-cheekgun") only = ca[i + 1]; }
+        PlayerBodyPose.InfoWanted = true;
         var guns = new (string name, int rifle, int mg, int slot)[] { ("ak47", GunFactory.RifleAk47, -1, 0), ("m4a1", GunFactory.RifleM4a1, -1, 0), ("hk_mg5", -1, 2, 3) };
         foreach (var g in guns)
         {
+            if (only != null && only != g.name) continue;
             HeroRoster.SecondWeapon = 0; HeroRoster.PrimaryWeapon = 0;
             if (g.rifle >= 0) { HeroRoster.Rifle = g.rifle; HeroRoster.RifleOptic = 0; HeroRoster.RifleStock = 0; }
             if (g.mg >= 0) { HeroRoster.MachineGun = g.mg; HeroRoster.PkmOptic = 0; }
@@ -59,17 +63,39 @@ public class CheekProbe : MonoBehaviour
             {
                 wc.supportShoulder = left; wc.aimHeld = false; yield return new WaitForSeconds(1.8f);
                 string sh = left ? "L" : "R"; float s = left ? -1 : 1;
-                foreach (bool aim in new[] { false, true })
+                foreach (int stage in new[] { 0, 1, 2 })
                 {
-                    wc.aimHeld = aim; yield return new WaitForSeconds(1.4f); yield return new WaitForEndOfFrame();
+                    bool aim = stage > 0; wc.aimHeld = aim; wc.fireHeld = stage == 2; yield return new WaitForSeconds(stage == 2 ? 0.35f : 1.4f); yield return new WaitForEndOfFrame();
                     var head = body.Bone(HumanBodyBones.Head); var sho = body.Bone(left ? HumanBodyBones.LeftUpperArm : HumanBodyBones.RightUpperArm);
                     var at = head ? head.position - Vector3.up * 0.06f : pc.transform.position + Vector3.up * 1.5f;
-                    string st = aim ? "sights" : "ready";
+                    // the trembling of his fingers: how far each joint turns in its own frame from one frame to the next, over 0.8 s
+                    {
+                        var an = new[] { HandAnatomy.Of(body.BodyAnimator, false), HandAnatomy.Of(body.BodyAnimator, true) }; var was = new Quaternion[2, 5, 3]; var sum = new float[2]; var top = new float[2]; var who = new string[2]; int fr = 0, jumps = 0; float t0 = Time.time;
+                        while (Time.time - t0 < 0.8f)
+                        {
+                            yield return new WaitForEndOfFrame();
+                            for (int h = 0; h < 2; h++) for (int i = 0; i < 5; i++) for (int j = 0; j < 3; j++)
+                            {
+                                if (an[h] == null) continue; var q = an[h].f[i][j].localRotation;
+                                if (fr > 0) { float d = Quaternion.Angle(was[h, i, j], q); sum[h] += d / 15f; if (d > 5f) jumps++; if (d > top[h]) { top[h] = d; who[h] = $"{i}.{j}"; } }
+                                was[h, i, j] = q;
+                            }
+                            fr++;
+                        }
+                        L($"   tremor {g.name} {(left ? "L" : "R")} stage {stage}: {fr} frames; right hand mean {sum[0] / Mathf.Max(1, fr - 1):F2} most {top[0]:F1} deg ({who[0]}); left hand mean {sum[1] / Mathf.Max(1, fr - 1):F2} most {top[1]:F1} ({who[1]}); joints over 5 deg in a frame {jumps}");
+                    }
+                    string st = stage == 2 ? "firing" : aim ? "sights" : "ready";
                     Pic($"tp_{g.name}_{sh}_{st}_side.png", at, new Vector3(s * 0.95f, 0.05f, 0.15f), 34f);
                     if (sho) Pic($"tp_{g.name}_{sh}_{st}_front.png", (at + sho.position) * 0.5f, new Vector3(s * 0.55f, 0.12f, 0.85f), 34f);
+                    var hf = body.Bone(left ? HumanBodyBones.LeftMiddleProximal : HumanBodyBones.RightMiddleProximal); var hs = body.Bone(left ? HumanBodyBones.RightMiddleProximal : HumanBodyBones.LeftMiddleProximal);
+                    if (hf) { Pic($"fist_{g.name}_{sh}_{st}_far.png", hf.position, new Vector3(-s * 0.36f, 0.06f, -0.05f), 34f); Pic($"fist_{g.name}_{sh}_{st}_near.png", hf.position, new Vector3(s * 0.40f, 0.02f, 0.05f), 34f); Pic($"fist_{g.name}_{sh}_{st}_back.png", hf.position, new Vector3(-s * 0.20f, 0.10f, -0.34f), 34f); }
+                    if (hs) { Pic($"sup_{g.name}_{sh}_{st}_near.png", hs.position, new Vector3(-s * 0.42f, 0.02f, 0.10f), 36f); Pic($"sup_{g.name}_{sh}_{st}_far.png", hs.position, new Vector3(s * 0.42f, 0.08f, 0.10f), 36f); }
+                    var mid = pc.transform.position + Vector3.up * 0.95f;
+                    Pic($"body_{g.name}_{sh}_{st}_side.png", mid, new Vector3(s * 3.0f, 0.15f, 0.3f), 42f); Pic($"body_{g.name}_{sh}_{st}_front.png", mid, new Vector3(-s * 1.3f, 0.15f, 2.7f), 42f);
+                    L($"   fist: {body.FistCheck()}"); L($"   support: {PlayerBodyPose.SupportInfo}");
                     L($"{g.name} {sh} {st}: {PlayerBodyPose.StanceInfo}; cheek cant {PlayerBodyPose.CantNow:F1} deg; trigger finger off {PlayerBodyPose.FingerOffNow:F2}");
                 }
-                wc.aimHeld = false;
+                wc.aimHeld = false; wc.fireHeld = false;
             }
         }
         L("CheekProbe: done");

@@ -84,6 +84,6 @@ public static class VolumetricFx
     {
         // night 0.6 (1.0 first: through the night-vision tube the columns' foot glowed as one big bright patch); less again
         // through the tube, whose gain does the rest
-        switch (TimeOfDay.Current) { case 4: return TimeOfDay.Nvg ? 0.3f : 0.6f; case 0: case 3: return 0.6f; default: return 0.35f; }
+        switch (TimeOfDay.Current) { case 4: return TimeOfDay.Nvg ? 0.3f : 0.6f; case 0: case 3: case 5: return 0.6f; default: return 0.35f; }
     }
 }

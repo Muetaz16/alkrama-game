@@ -28,6 +28,19 @@ public class PlayerBodyPose : MonoBehaviour
     static readonly Vector3 MeshyEyeR = new Vector3(0.03804f, 1.71152f, 0.04880f), MeshyEyeL = new Vector3(-0.03720f, 1.71152f, 0.04874f);   // his iris centres, mesh space
     public static float ShoulderSwapTime = 0.3f, TransDrop = 0.05f, TransClear = 0.03f, TransitU, SwitchPhase, TransitClear, HandOverG, HandOverS; public static bool ShoulderChanging;
     float transK; Transform shGun; bool hoRec; int hoSide; Vector3 hoPL, hoPR, hoEL, hoER; Quaternion hoRL, hoRR; readonly Quaternion[] hoFL = new Quaternion[15], hoFR = new Quaternion[15];
+    // Standing to shoot (owner, 16 Dec 2026, with the stance chart and two photographs of real hands on an AK): the butt in the
+    // pocket of the shoulder and not up beside the neck, the head brought forward and down to the stock instead of the rifle
+    // carried up to the head, the chest a little more bladed so the support hand reaches the wood of the handguard with its
+    // elbow down and in, and both fists closed on the gun (GripFiring, Support). The probe sweeps these: -pose name=value,...
+    public static float ClavUp = 18f, NeckFwd = 16f, NeckBack = 0.7f, LiftReady = 0.030f, LiftAds = 0.14f, BladeTps = 20f, SupReach = 0.92f, SupClav = 28f, FireAlign = 0.5f, SupCross = 0.62f, SupElbowIn = 0.35f, FireElbowOut = 0.45f, FireElbowBack = 0.15f, FistYaw = -4f, FistYawArm = 0.15f, FistUp = 0.050f, ThumbUp = 0.018f, FistFwd = 0.006f, FistTipMax = 30f, IndexLean = 24f, IndexLeanL = 12f, IndexLeanR = 12f;
+    public static void PoseTune(string args)
+    {
+        foreach (var kv in args.Split(','))
+        {
+            var p = kv.Split('='); if (p.Length != 2 || !float.TryParse(p[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float v)) continue;
+            var fi = typeof(PlayerBodyPose).GetField(p[0]); if (fi != null && fi.IsStatic && fi.FieldType == typeof(float)) fi.SetValue(null, v);
+        }
+    }
     public static float NeckOver, CantNow, CantWas, CheekCantMin = 12f, CheekCantMax = 18f;
     public static float BladeDeg = 8f, HeadDownMax = 9f, HeadRollMax = 3f, CheekDownDeg = 9f, CheekRollDeg = 3f, RifleLeanTps = 13f;
     float walkUp; public static float WalkUpNow => inst ? inst.walkUp : 0f; static PlayerBodyPose inst;          // for HeroProbe: the stance's lean forward (deg) and how much of it is the machine gun's
@@ -47,6 +60,7 @@ public class PlayerBodyPose : MonoBehaviour
         anim = GetComponentInChildren<Animator>();
         if (!anim) { enabled = false; return; }
         SoldierUniform.Dress(anim.gameObject, SoldierUniform.PlayerKind, SoldierUniform.PlayerRolled);     // his own: three-colour desert, coyote kit (the squad: olive)
+        CharacterHeads.Wear(anim.gameObject, CharacterRoster.Current.head);      // (his head from the first frame, not only once a mission starts from the menu - the old face showed until then)
         Stature();
         armL = anim.GetBoneTransform(HumanBodyBones.LeftUpperArm); foreL = anim.GetBoneTransform(HumanBodyBones.LeftLowerArm); handL = anim.GetBoneTransform(HumanBodyBones.LeftHand);
         neck = anim.GetBoneTransform(HumanBodyBones.Neck); head = anim.GetBoneTransform(HumanBodyBones.Head);
@@ -298,7 +312,7 @@ public class PlayerBodyPose : MonoBehaviour
         // right, the support shoulder forward, the firing shoulder back (Dec 2026: square to the target, the left
         // hand could not reach the handguard - 0.64 m from the shoulder for an arm of 0.48 - and the arm locked
         // straight with the hand open in the air). The head stays on the target.
-        float bladeWant = (BladeDeg + (vfg && GunFactory.G36 && wcRef && wcRef.current == 0 ? VfgBladeAdd : 0f)) * shoulderW * (1 - Mathf.SmoothStep(0, 1, carryT)) * (player.Sprinting ? 0 : 1) * (player.prone ? 0.4f : 1f) * (1f - 2f * mirW);       // (to the left from the left shoulder)
+        float bladeWant = ((rig && !rig.firstPerson && wcRef && wcRef.current != 1 && wcRef.current != 4 ? BladeTps : BladeDeg) + (vfg && GunFactory.G36 && wcRef && wcRef.current == 0 ? VfgBladeAdd : 0f)) * shoulderW * (1 - Mathf.SmoothStep(0, 1, carryT)) * (player.Sprinting ? 0 : 1) * (player.prone ? 0.4f : 1f) * (1f - 2f * mirW);       // (to the left from the left shoulder)
         blade = Mathf.Lerp(blade, bladeWant, 1 - Mathf.Exp(-10 * dt)); BladeNow = blade;
         if (head && Mathf.Abs(blade) > 0.01f) { if (neck) neck.rotation = Quaternion.AngleAxis(-blade * 0.4f, Vector3.up) * neck.rotation; head.rotation = Quaternion.AngleAxis(-blade * 0.6f, Vector3.up) * head.rotation; }
         // head follows the eyes: the chest already takes about half of the pitch, the neck and head the rest
@@ -1118,7 +1132,7 @@ public class PlayerBodyPose : MonoBehaviour
         var rot = Quaternion.LookRotation(dir, Vector3.Slerp(up, -fwd * 0.6f + up * 0.6f, carry)) * Quaternion.Euler(0, 0, Mathf.Lerp(-4f, -18f, carry) * Side);
         // on the sights the firing shoulder comes up into the stock a little (the collarbone, 6 deg)
         var clavR = anim.GetBoneTransform(swapped ? HumanBodyBones.LeftShoulder : HumanBodyBones.RightShoulder);
-        if (clavR) clavR.rotation = Quaternion.AngleAxis(9f * poseSights * w * Side, fwd) * clavR.rotation;
+        if (clavR) clavR.rotation = Quaternion.AngleAxis((tpsHead ? ClavUp : 9f) * poseSights * w * Side, fwd) * clavR.rotation;
         // the pocket of the right shoulder; for the carry the heel of the stock rides on top of it
         var pocket = armR.position - right * 0.085f + fwd * 0.07f + up * 0.005f;     // inside the shoulder joint, between it and the collarbone (owner, Dec 2026: high and in - the butt 2 cm higher and 1 in, so the sights come to the eye with the head up)
         pocket = Vector3.Lerp(pocket, armR.position - right * 0.05f + fwd * 0.16f - up * 0.07f, carry);    // owner, Dec 2026: the heel of the stock against the front of the shoulder, not up on top of it - the firing hand rides at chin height, not above the head (0.16 forward: at 0.13 the butt sat 4 cm inside the plate carrier)
@@ -1161,6 +1175,13 @@ public class PlayerBodyPose : MonoBehaviour
             a *= 1f - transK; b *= 1f - transK;          // (the head comes up off the cheek as the butt leaves the shoulder)
             if (neck) neck.rotation = Quaternion.AngleAxis(a * 0.55f * Side, right) * Quaternion.AngleAxis(-b * 0.5f * Side, fwd) * neck.rotation;
             head.rotation = Quaternion.AngleAxis(a * (neck ? 0.45f : 1f) * Side, right) * Quaternion.AngleAxis(-b * (neck ? 0.5f : 1f) * Side, fwd) * head.rotation;
+            // the neck forward with the face kept to the front: the eye comes forward and down to the rear sight
+            if (tpsHead && neck)
+            {
+                float nf = NeckFwd * poseSights * w * (1f - transK);
+                neck.rotation = Quaternion.AngleAxis(nf * Side, right) * neck.rotation;
+                head.rotation = Quaternion.AngleAxis(-nf * NeckBack * Side, right) * head.rotation;
+            }
             var eyeBefore = eye; eye = head.TransformPoint(eyeL);
             HeadDown = a; HeadRoll = b;
             // the head canted over onto the stock, to the right on the right shoulder and to the left on the left (owner,
@@ -1206,7 +1227,7 @@ public class PlayerBodyPose : MonoBehaviour
         // the rifle up to the eye by at most 7 cm at the ready, 14 on the sights; across towards it only on the sights
         // and by at most 5 cm (Dec 2026: taken all the way across, the butt left the shoulder for his breastbone)
         var toEye = Vector3.ProjectOnPlane(eye - sightW, dir) - gunUp * under;
-        var shift = (gunUp * Mathf.Clamp(Vector3.Dot(toEye, gunUp), -0.05f, Mathf.Lerp(0.085f, 0.14f, poseSights))
+        var shift = (gunUp * Mathf.Clamp(Vector3.Dot(toEye, gunUp), -0.05f, tpsHead ? Mathf.Lerp(LiftReady, LiftAds, poseSights) : Mathf.Lerp(0.085f, 0.14f, poseSights))
                    + gunRight * (Mathf.Clamp(Vector3.Dot(toEye, gunRight), -0.05f, 0.05f) * poseSights)) * (1 - carry);
         gunPos += shift;
         float pushNow = 0f;
@@ -1311,6 +1332,14 @@ public class PlayerBodyPose : MonoBehaviour
                 handPos += model.TransformVector(new Vector3(0f, gl.y + 0.04f, gl.z));
             }
         }
+        // the fist laid on the gun's own pistol grip (GripSection): where the clip had the hand was another rifle's grip
+        Sec gs = default; bool gripped = tpsHead && !svdHeld && w > 0.01f && GripSection(model, out gs);
+        if (gripped)
+        {
+            gun.SetPositionAndRotation(Vector3.Lerp(gunClipPos, gunPos, w), Quaternion.Slerp(gunClipRot, rot, w)); easedGun = gun;
+            GripSection(model, out gs);          // (measured on the gun where it lies now)
+            GripHand(gs, Vector3.zero, out handPos, out handRot);
+        }
         // the firing elbow tucked, down and a little out, not winged up level with the shoulder - and behind the
         // wrist on the line of the hand, so the wrist is not broken to meet the grip
         if (!midR) midR = anim.GetBoneTransform(HumanBodyBones.RightMiddleProximal);
@@ -1321,7 +1350,16 @@ public class PlayerBodyPose : MonoBehaviour
             var ew = handPos - hd * Vector3.Distance(handR.position, foreR.position);
             poleR = (ew - armR.position).normalized * PoleTune.x - up * PoleTune.y + right * PoleTune.z + fwd * PoleFwd;        // (further in, the firing wrist broke 35 deg on the stride)        // owner, Dec 2026: both elbows low and in against the ribs, as a boxer guards them - shooting and moving alike (it was 45 deg out)
         }
-        TwoBone(armR, foreR, handR, Vector3.Lerp(handR.position, handPos, w), poleR);
+        // (on the measured grip the elbow hangs under the shoulder, a little out and behind the hand)
+        if (gripped) poleR = -up + right * FireElbowOut - fwd * FireElbowBack;
+        var hand0R = handR.position;
+        TwoBone(armR, foreR, handR, Vector3.Lerp(hand0R, handPos, w), poleR);
+        if (gripped)
+        {
+            // the hand's line turned part of the way to the forearm's about the grip, and the arm laid again: a straight wrist
+            GripHand(gs, (handR.position - foreR.position).normalized, out handPos, out handRot);
+            TwoBone(armR, foreR, handR, Vector3.Lerp(hand0R, handPos, w), poleR);
+        }
         handR.rotation = Quaternion.Slerp(handR.rotation, handRot, w);
         if (swapped) { if (!PoseMirrored) MirrorFingers(w); gun.SetPositionAndRotation(Vector3.Lerp(gunClipPos, gunPos, w), Quaternion.Slerp(gunClipRot, rot, w)); }
         else if (svdHeld || mgHeld || conv) { gun.SetPositionAndRotation(Vector3.Lerp(gunClipPos, gunPos, w), Quaternion.Slerp(gunClipRot, rot, w)); easedGun = gun; }      // (the gun is the hand's child; over the shoulder it is set on the aim point where it was laid, not where the arm's reach left the hand - looking down the arm fell 2-4 deg short)
@@ -1331,7 +1369,7 @@ public class PlayerBodyPose : MonoBehaviour
         // its palm, about the middle of the palm where it holds the grip, by what the wrist has over 26 deg and at most 6: the
         // fist stays on the grip, the wrist moves under a centimetre, and the arm is laid again to the new wrist.
         WristEase = 0;
-        if (WristGive > 0 && midR && w > 0.5f)
+        if (WristGive > 0 && !gripped && midR && w > 0.5f)
         {
             if (!idxR) idxR = anim.GetBoneTransform(HumanBodyBones.RightIndexProximal); if (!litR) litR = anim.GetBoneTransform(HumanBodyBones.RightLittleProximal);
             if (idxR && litR)
@@ -1356,10 +1394,171 @@ public class PlayerBodyPose : MonoBehaviour
         if (ikW > 0.01f) Support(model, Mathf.SmoothStep(0, 1, ikW) * w, right, up, fwd);
         else SupportGap = -1;
         if (swapped) gun.SetPositionAndRotation(Vector3.Lerp(gunClipPos, gunPos, w), Quaternion.Slerp(gunClipRot, rot, w));        // (the right hand, its parent, has gone to the handguard)
+        if (gripped) GripFingers(gs, model, w);
         TriggerFinger(gun, w, sights * (1f - transK), dt);
         if (svdHeld) SvdThumb(model, w);
         Stance(gun, plateLocal, eye, right, up, fwd, shift);
         if (conv) { var mzEnd = gun.TransformPoint(muzzleGun); MuzzleOffEnd = Vector3.Angle(gun.forward, aimAt - mzEnd); AimAtNow = aimAt; }
+    }
+
+    // ---------- the fist on the pistol grip (third person) ----------
+    // (owner, 16 Dec 2026, close up: "his thumb either goes through the stock or stands outside the grip, so the grip is not
+    // held". The man's fingers were the motion capture's, closed on another rifle's grip, and the hand sat where that grip was.
+    // The first person has had it right since 15 Dec: the fist laid round the grip's own measured section - ViewModel.Firing and
+    // WrapFingers. The same here, on the man himself: the knuckle of the middle finger under the trigger guard on the firing
+    // side, three fingers round the front and up the far side, the thumb round the back and down the far side over the middle
+    // finger, the index finger straight along the frame or with its pad on the trigger.)
+    float gripSide = 1f;
+    struct Sec { public Vector3 c, ga, gd, rs, knuckle, thumbJoint, thumbTip, trigger; public float ax, ey; }
+    HandAnatomy anR, anL; public static string FistInfo = ""; public static float ThumbOff = -1f, ThumbIn = -1f;
+    const float FingerHalf = 0.0078f;
+    bool GripSection(Transform model, out Sec g, float side = 0f)
+    {
+        g = default; if (side == 0f) side = gripSide = Side; if (!wcRef) return false; int cur = wcRef.current;
+        if (cur != 0 && cur != 3) return false;
+        Vector3 f, u, rs = model.right * side, gc, trig; float rk, hx, hy, kn, th; f = model.forward; u = model.up;
+        if (cur == 3)
+        {
+            var gr = GunFactory.GpmgInfo(HeroRoster.MachineGun).GripRV; rk = 12.8f; hx = 0.030f; hy = 0.017f; gc = new Vector3(0f, gr.y + 0.014f, gr.z - 0.008f); kn = 0.026f; th = kn + ThumbUp;
+            trig = new Vector3(0f, gr.y + 0.050f, gr.z + 0.060f);
+        }
+        else
+        {
+            if (!GunFactory.RealAK) return false;
+            bool ars = GunFactory.Ak74; var m = ars ? GunFactory.AkInfo(GunFactory.Rifle) : null;
+            rk = ars ? m.GripRake : 24f; hx = ars ? m.GripHalfDepth : 0.019f; hy = ars ? m.GripHalfWidth : 0.012f; gc = new Vector3(0f, -0.060f, ars ? m.GripZ : 0f); kn = FistUp; th = kn + ThumbUp;
+            trig = new Vector3(0f, 0.006f, 0.070f);
+        }
+        float c = Mathf.Cos(rk * Mathf.Deg2Rad), s = Mathf.Sin(rk * Mathf.Deg2Rad);
+        g.rs = rs; g.ga = u * c + f * s; g.gd = f * c - u * s; g.c = model.TransformPoint(gc); g.ax = hx + FingerHalf; g.ey = hy + FingerHalf;
+        g.knuckle = g.c + g.ga * kn + rs * (hy + 0.0090f) + g.gd * FistFwd;
+        // (worked out on his own hand's bones, 16 Dec 2026: the thumb's last joint at the BACK corner of the far side - put level with
+        // the middle of the grip it was out of the thumb's reach, and the thumb went at it straight through the wood)
+        g.thumbJoint = g.c + g.ga * th - rs * (hy + 0.0090f) - g.gd * (hx - 0.002f);
+        g.thumbTip = g.thumbJoint + g.gd * 0.026f - g.ga * 0.010f;
+        g.trigger = model.TransformPoint(trig);
+        return true;
+    }
+    // where the hand has to be for the knuckle of its middle finger to lie at its place, its line turned towards the forearm's
+    void GripHand(Sec g, Vector3 fore, out Vector3 pos, out Quaternion rot)
+    {
+        if (!midR) midR = anim.GetBoneTransform(HumanBodyBones.RightMiddleProximal);
+        if (!idxR) idxR = anim.GetBoneTransform(HumanBodyBones.RightIndexProximal); if (!litR) litR = anim.GetBoneTransform(HumanBodyBones.RightLittleProximal);
+        // the hand's line: square to the grip, tipped up the grip part of the way to the forearm that rises to it, and the web of
+        // the hand kept right behind the grip (its yaw follows the forearm only a little): so the thumb comes round the back
+        float tip = 0f, yaw = FistYaw;
+        if (fore.sqrMagnitude > 0.5f)
+        {
+            float fd = Vector3.Dot(fore, g.gd), fa = Vector3.Dot(fore, g.ga), fr = -Vector3.Dot(fore, g.rs);
+            tip = Mathf.Clamp(Mathf.Atan2(fa, Mathf.Max(0.05f, fd)) * Mathf.Rad2Deg * FireAlign, -10f, FistTipMax);
+            yaw += Mathf.Clamp(Mathf.Asin(Mathf.Clamp(fr, -1f, 1f)) * Mathf.Rad2Deg * FistYawArm, -8f, 10f);
+        }
+        tip *= Mathf.Deg2Rad; yaw *= Mathf.Deg2Rad;
+        var mc = ((g.gd * Mathf.Cos(tip) + g.ga * Mathf.Sin(tip)) * Mathf.Cos(yaw) - g.rs * Mathf.Sin(yaw)).normalized;
+        var inv = Quaternion.Inverse(handR.rotation); Vector3 toMid = inv * (midR.position - handR.position), ax = inv * (idxR.position - litR.position);
+        rot = Quaternion.LookRotation(mc, Vector3.ProjectOnPlane(g.ga, mc)) * Quaternion.Inverse(Quaternion.LookRotation(toMid, Vector3.ProjectOnPlane(ax, toMid)));
+        pos = g.knuckle - rot * toMid;
+    }
+    HandAnatomy Anat(bool leftHand)
+    {
+        if (leftHand) { if (anL == null) anL = HandAnatomy.Of(anim, true); return anL; }
+        if (anR == null) anR = HandAnatomy.Of(anim, false); return anR;
+    }
+    static void AimBone(Transform b, Vector3 from, Vector3 to) { if (from.sqrMagnitude > 1e-9f && to.sqrMagnitude > 1e-9f) b.rotation = Quaternion.FromToRotation(from, to) * b.rotation; }
+    static Vector3 TipOf(Transform[] f) => f[2].childCount > 0 ? f[2].GetChild(0).position : f[2].position + (f[2].position - f[1].position) * 0.9f;
+    readonly Quaternion[] keepF = new Quaternion[3];
+    // the fingers first..little laid round an oval, bone after bone: centre line 'line' through c, the section's two half
+    // axes ax along ex and ey along eyd (the finger's half thickness in them), each finger in its own plane square to 'a'
+    void WrapRound(HandAnatomy an, int first, Vector3 c, Vector3 line, Vector3 a, Vector3 ex, Vector3 eyd, float ax, float ey, float stop, Vector3 palmOut, Vector3 aF, float w)
+    {
+        for (int i = first; i < 4; i++)
+        {
+            var f = an.f[i]; for (int j = 0; j < 3; j++) keepF[j] = f[j].localRotation;
+            an.Finger(i, 0f, 0f, 0f);
+            Vector3 M = f[0].position; float la = Vector3.Dot(line, a); var cp = c + line * (Vector3.Dot(M - c, a) / (Mathf.Abs(la) > 0.05f ? la : 1f));
+            Vector3 P(float t) => cp + ex * (Mathf.Cos(t) * ax) + eyd * (Mathf.Sin(t) * ey);
+            var v = M - cp; float t0 = Mathf.Atan2(Vector3.Dot(v, eyd) / ey, Vector3.Dot(v, ex) / ax);
+            float sgn = Vector3.Dot(P(t0 + 0.2f) - P(t0 - 0.2f), aF + palmOut) >= 0f ? 1f : -1f, lim = t0 + sgn * stop;
+            float Walk(Vector3 from, float t, float len)
+            {
+                float l2 = len * len;
+                for (int s = 0; s < 100; s++)
+                {
+                    float tn = t + sgn * 0.05f; if ((tn - lim) * sgn > 0f) return lim;
+                    if ((P(tn) - from).sqrMagnitude >= l2)
+                    {
+                        float lo = t, hi = tn; for (int b = 0; b < 4; b++) { float mid = (lo + hi) * 0.5f; if ((P(mid) - from).sqrMagnitude >= l2) hi = mid; else lo = mid; }
+                        return hi;
+                    }
+                    t = tn;
+                }
+                return t;
+            }
+            float t1 = Walk(M, t0, Vector3.Distance(M, f[1].position)), t2 = Walk(P(t1), t1, Vector3.Distance(f[1].position, f[2].position)), t3 = Walk(P(t2), t2, Vector3.Distance(f[2].position, TipOf(f)));
+            AimBone(f[0], f[1].position - f[0].position, P(t1) - f[0].position);
+            AimBone(f[1], f[2].position - f[1].position, P(t2) - f[1].position);
+            AimBone(f[2], TipOf(f) - f[2].position, P(t3) - f[2].position);
+            an.ClampFinger(i);
+            if (w < 0.999f) for (int j = 0; j < 3; j++) f[j].localRotation = Quaternion.Slerp(keepF[j], f[j].localRotation, w);
+        }
+    }
+    // the thumb: its last joint to its place (no further than it reaches), bent the way a thumb bends, its tip on along the line
+    void LayThumb(HandAnatomy an, Vector3 joint, Vector3 tip, float w)
+    {
+        var t = an.f[4]; for (int j = 0; j < 3; j++) keepF[j] = t[j].localRotation;
+        an.Finger(4, 0f, 0f, 0f);
+        var dors = -Vector3.Cross(an.Hinge(4, 1), (t[2].position - t[1].position).normalized); var tipWas = tip - joint;
+        float reach = (Vector3.Distance(t[0].position, t[1].position) + Vector3.Distance(t[1].position, t[2].position)) * 0.97f; var tj = joint - t[0].position;
+        if (tj.magnitude > reach) joint = t[0].position + tj.normalized * reach;
+        TwoBone(t[0], t[1], t[2], joint, dors);
+        AimBone(t[2], TipOf(t) - t[2].position, joint + tipWas - t[2].position);
+        if (w < 0.999f) for (int j = 0; j < 3; j++) t[j].localRotation = Quaternion.Slerp(keepF[j], t[j].localRotation, w);
+    }
+    readonly Vector3[] trigBend = { new Vector3(5f, 35f, 0f), new Vector3(5f, 35f, 0f) }; int trigSolved; static readonly float[] TrigSteps = { -6f, 6f, -1.5f, 1.5f, -0.3f, 0.3f };
+    void GripFingers(Sec g, Transform model, float w)
+    {
+        var an = Anat(swapped); if (an == null || !midR || !idxR || !litR) return;
+        // (the gun as it is laid now)
+        if (!GripSection(model, out g)) return;
+        Vector3 aF = (midR.position - handR.position).normalized, palm = Vector3.Cross(aF, (idxR.position - litR.position).normalized).normalized * Side;
+        WrapRound(an, 1, g.c, g.ga, g.ga, g.gd, Vector3.Cross(g.ga, g.gd), g.ax, g.ey, 4.1f, palm, aF, w);
+        LayThumb(an, g.thumbJoint, g.thumbTip, w);
+        // the index finger's pad on the trigger (TriggerFinger lays it straight along the frame over this until he fires)
+        an.indexLean = IndexLean; if (swapped) { IndexLeanL = IndexLean; IndexLeanR = 12f; } else { IndexLeanR = IndexLean; IndexLeanL = 12f; }
+        var ix = an.f[0]; for (int j = 0; j < 3; j++) keepF[j] = ix[j].localRotation;
+        an.Finger(0, 0f, 0f, 0f);
+        // (16 Dec 2026, seen close up: solved as a free two-bone arm it folded UP beside the receiver, 99 deg at the middle joint.
+        //  A finger bends only about its own hinges: its knuckle, its middle joint - the last one with it - and a little lean are
+        //  stepped towards the pad on the trigger's face, from where they stood the frame before, so it never jumps)
+        float Miss(Vector3 q)
+        {
+            an.Finger(0, q.x, q.y, q.y * 0.55f);
+            if (Mathf.Abs(q.z) > 0.01f) ix[0].rotation = Quaternion.AngleAxis(q.z, Vector3.Cross(an.Hinge(0, 0), (ix[1].position - ix[0].position).normalized)) * ix[0].rotation;
+            var pad = Vector3.Lerp(ix[2].position, TipOf(ix), 0.6f); return (pad - g.trigger - model.forward * 0.009f).sqrMagnitude + 1e-9f * (q.x * q.x * 0.2f + q.z * q.z);
+        }
+        ref var sol = ref trigBend[swapped ? 1 : 0]; float best = Miss(sol); int rounds = trigSolved < 40 ? 8 : 1; trigSolved++;
+        for (int n = 0; n < rounds; n++)
+            for (int ax = 0; ax < 3; ax++)
+                foreach (float st in TrigSteps)
+                {
+                    var q = sol; q[ax] += st; q.x = Mathf.Clamp(q.x, -5f, 60f); q.y = Mathf.Clamp(q.y, 4f, 88f); q.z = Mathf.Clamp(q.z, 1f - IndexLean, IndexLean - 1f);
+                    float m = Miss(q); if (m < best) { best = m; sol = q; }
+                }
+        Miss(sol);
+        if (w < 0.999f) for (int j = 0; j < 3; j++) ix[j].localRotation = Quaternion.Slerp(keepF[j], ix[j].localRotation, w);
+    }
+    /// <summary>For the probe, after everything: the firing thumb on the grip - its last joint off its place, how deep its joints and tip are in the grip's section (mm, under 0 clear), and where they stand in the gun's space.</summary>
+    public string FistCheck()
+    {
+        Transform model = null; for (int i = 0; i < guns.Length; i++) if (guns[i] && guns[i].gameObject.activeInHierarchy && guns[i] == shGun) model = models[i];
+        if (!model || !GripSection(model, out var g, gripSide)) return "no measured grip";
+        var an = Anat(gripSide < 0f); if (an == null) return "no hand"; var sb = new System.Text.StringBuilder(); string[] nm = { "index", "middle", "ring", "little", "thumb" };
+        float Off(Vector3 p) { var v = p - g.c; v -= g.ga * Vector3.Dot(v, g.ga); float x = Vector3.Dot(v, g.gd) / (g.ax - FingerHalf), y = Vector3.Dot(v, g.rs) / (g.ey - FingerHalf), e = Mathf.Sqrt(x * x + y * y); return e < 1e-3f ? -99f : v.magnitude * (1f - 1f / e) * 1000f; }
+        ThumbOff = Vector3.Distance(an.f[4][2].position, g.thumbJoint) * 1000f; sb.Append($"thumb joint {ThumbOff:F0} mm from its place; centre lines off the grip's skin (mm, ~8 is touching):");
+        for (int i = 1; i < 5; i++) sb.Append($" {nm[i]} {Off(an.f[i][1].position):F0}/{Off(an.f[i][2].position):F0}/{Off(TipOf(an.f[i])):F0}");
+        { var t = an.f[4]; sb.Append($"; along the thumb {Off((t[0].position + t[1].position) * 0.5f):F0}/{Off(t[1].position):F0}/{Off((t[1].position + t[2].position) * 0.5f):F0}/{Off(t[2].position):F0}/{Off((t[2].position + TipOf(t)) * 0.5f):F0}"); for (int j = 0; j < 3; j++) { var tp = model.InverseTransformPoint(t[j].position) * 1000f; sb.Append($" ({tp.x * gripSide:F0},{tp.y:F0},{tp.z:F0})"); } }
+        var mm = model.InverseTransformPoint(TipOf(an.f[4])) * 1000f; sb.Append($"; thumb tip at ({mm.x * gripSide:F0}, {mm.y:F0}, {mm.z:F0}) in the gun; knuckle {Vector3.Distance(an.f[1][0].position, g.knuckle) * 1000f:F0} mm off; index pad {Vector3.Distance(TipOf(an.f[0]), g.trigger) * 1000f:F0} mm from the trigger, off it {model.InverseTransformVector(Vector3.Lerp(an.f[0][2].position, TipOf(an.f[0]), 0.6f) - g.trigger) * 1000f:F0}, knuckle {model.InverseTransformPoint(an.f[0][0].position) * 1000f:F0}; {an.Check(out _, out _, out _)}");
+        return sb.ToString();
     }
 
     // The SVD's thumbhole (owner, Dec 2026, the third-person brief): the firing thumb does not lie along the receiver - it
@@ -1460,7 +1659,8 @@ public class PlayerBodyPose : MonoBehaviour
         Vector3 n = model.TransformDirection(new Vector3(0.30f * Side, 0.954f, 0)).normalized;                 // palm normal, towards the gun
         Vector3 contact = model.TransformPoint(hgC + new Vector3(-hgR.x * 0.30f * Side, -hgR.y * 0.954f, 0)) - n * 0.006f;      // owner, Dec 2026: the palm UNDER the handguard, so the elbow can hang below it against the ribs (on its lower left the forearm had to come down at it from shoulder height)
         Vector3 across = model.TransformDirection(new Vector3(0.954f * Side, -0.30f, 0)).normalized;           // round under the handguard
-        Vector3 aF = Vector3.ProjectOnPlane(across * 0.40f + model.forward * 0.92f, n).normalized;    // the fingers, angled forward (Dec 2026: at 30 deg the wrist was broken 50 deg to meet the forearm)
+        bool tps = rig && !rig.firstPerson; float crossK = tps ? SupCross : 0.40f;
+        Vector3 aF = Vector3.ProjectOnPlane(across * crossK + model.forward * Mathf.Sqrt(1f - crossK * crossK), n).normalized;    // the fingers, angled forward (Dec 2026: at 30 deg the wrist was broken 50 deg to meet the forearm)
         // the G36's vertical foregrip, held HIGH (owner, Dec 2026, the third-person brief): the palm on its near side right up
         // under the handguard, the index against the handguard's underside, the fingers round its front, the thumb laid
         // forward along the handguard's side above the index - not on the magazine well behind it
@@ -1483,7 +1683,7 @@ public class PlayerBodyPose : MonoBehaviour
         if (clav && Vector3.Distance(armL.position, wrist) > reach)
         {
             var c2a = armL.position - clav.position; var ax2 = Vector3.Cross(c2a, fwd).normalized;
-            float need = Vector3.Distance(armL.position, wrist) - reach, ang = Mathf.Min(onVfg ? 40f : 18f, need / Mathf.Max(0.05f, c2a.magnitude) * Mathf.Rad2Deg);
+            float need = Vector3.Distance(armL.position, wrist) - reach, ang = Mathf.Min(onVfg ? 40f : tps ? SupClav : 18f, need / Mathf.Max(0.05f, c2a.magnitude) * Mathf.Rad2Deg);
             clav.rotation = Quaternion.AngleAxis(ang * k, ax2) * clav.rotation;
         }
         // The G36's foregrip past his reach even with the shoulder forward (owner, Dec 2026, the TPS-aim brief: on the sights 30 deg
@@ -1498,24 +1698,26 @@ public class PlayerBodyPose : MonoBehaviour
         }
         // and the elbow is given a bend: the hand slides back along the handguard (up to 9 cm) until the arm is no more
         // than 9/10 of its reach - not locked out straight at shoulder height (Dec 2026)
-        for (int step = 1; !onVfg && step <= (heavyT > 0.5f ? 30 : 25) && Vector3.Distance(armL.position, wrist) > reach * 0.86f; step++)       // (the machine gun's handguard is further out than his arm: the hand comes back under the receiver, ahead of the box, as far as 22 cm)
+        float slid = 0f;
+        for (int step = 1; !onVfg && step <= (heavyT > 0.5f ? 30 : 25) && Vector3.Distance(armL.position, wrist) > reach * (tps ? SupReach : 0.86f); step++)       // (the machine gun's handguard is further out than his arm: the hand comes back under the receiver, ahead of the box, as far as 22 cm)
         {
-            contact -= model.forward * 0.01f; wrist -= model.forward * 0.01f;
+            contact -= model.forward * 0.01f; wrist -= model.forward * 0.01f; slid += 0.01f;
         }
         // the elbow down and behind the wrist on the line of the hand, so the forearm runs straight on into it
         float l2 = Vector3.Distance(handL.position, foreL.position);
         var elbowWant = wrist - aF * l2;
         var hand0 = handL.position;
-        TwoBone(armL, foreL, handL, Vector3.Lerp(hand0, wrist, k), (elbowWant - armL.position).normalized * 0.5f - up * 1.0f);     // (the support elbow under the rifle and in, not winged out level with the shoulder)
+        TwoBone(armL, foreL, handL, Vector3.Lerp(hand0, wrist, k), (elbowWant - armL.position).normalized * 0.5f - up * 1.0f + right * (tps ? SupElbowIn : 0f));     // (the support elbow under the rifle and in, not winged out level with the shoulder)
         // the wrist no more than 15 deg sideways (owner, Dec 2026, the third-person brief: 28-31 on the sights): where the
         // forearm comes in at more, the fingers are turned in the plane of the palm towards its line and the arm laid again
         {
             var fa = Vector3.ProjectOnPlane(handL.position - foreL.position, n).normalized; float off = Vector3.Angle(fa, aF);
-            if (off > 15f && k > 0.3f && fa.sqrMagnitude > 0.5f)
+            float offMax = tps ? 22f : 15f;
+            if (off > offMax && k > 0.3f && fa.sqrMagnitude > 0.5f)
             {
-                aF = Vector3.RotateTowards(aF, fa, (off - 15f) * Mathf.Deg2Rad, 0f).normalized;
+                aF = Vector3.RotateTowards(aF, fa, (off - offMax) * Mathf.Deg2Rad, 0f).normalized;
                 wrist = contact - aF * palmLen * 0.62f - n * 0.018f; elbowWant = wrist - aF * l2;
-                TwoBone(armL, foreL, handL, Vector3.Lerp(hand0, wrist, k), (elbowWant - armL.position).normalized * 0.5f - up * 1.0f);
+                TwoBone(armL, foreL, handL, Vector3.Lerp(hand0, wrist, k), (elbowWant - armL.position).normalized * 0.5f - up * 1.0f + right * (tps ? SupElbowIn : 0f));
             }
         }
         // 2) the hand turned: fingers along aF, palm onto the handguard
@@ -1547,11 +1749,21 @@ public class PlayerBodyPose : MonoBehaviour
             var cur = th[1].position - th[0].position;
             th[0].rotation = Quaternion.Slerp(Quaternion.identity, Quaternion.FromToRotation(cur, thumbWant), k) * th[0].rotation;
         }
+        // the fingers round the handguard's own section, in the planes they lie in (oblique across it), up its far side, and the
+        // thumb along the near side - the same way as the firing hand's
+        if (tps && !onVfg && Anat(!swapped) != null)
+        {
+            var an = Anat(!swapped); Vector3 f1 = (midL.position - handL.position).normalized, ay = Vector3.ProjectOnPlane(idxL.position - litL.position, n).normalized, e1 = Vector3.Cross(ay, n).normalized; if (Vector3.Dot(e1, f1) < 0f) e1 = -e1;
+            float cr = Mathf.Max(0.35f, Mathf.Abs(Vector3.Dot(e1, model.right))); var hc = model.TransformPoint(hgC);
+            WrapRound(an, 0, hc, model.forward, ay, e1, n, hgR.x / cr + FingerHalf, hgR.y + FingerHalf, 2.6f, n, f1, k);
+            var tj = hc + model.forward * (Vector3.Dot(contact - hc, model.forward) + 0.030f) - model.right * Side * (hgR.x + 0.0095f) + model.up * hgR.y * 0.10f;
+            LayThumb(an, tj, tj + model.forward * 0.028f + model.up * 0.008f + model.right * Side * 0.002f, k);
+        }
         // how far the palm is from the handguard's skin (HeroProbe: under 1.5 cm)
         var palmAt = handL.position + (midL.position - handL.position) * 0.62f - Vector3.Cross((midL.position - handL.position).normalized, (idxL.position - litL.position).normalized).normalized * 0.018f * Side;
         SupportGap = Vector3.Distance(palmAt, contact);
         if (onVfg && InfoWanted) { var ix = idxL ? model.InverseTransformPoint(idxL.position) : Vector3.zero; ix.x *= Side; GripInfo = $"G36 foregrip at {vfgC.ToString("F3")} top {vfgTop:F3} bottom {vfgBot:F3} half z {vfgHalfZ:F3} x {vfgHalfX:F3}; support index knuckle {ix.ToString("F3")} ({(vfgTop - ix.y) * 100:F1} cm under the handguard, {(vfgC.z - vfgHalfZ - ix.z) * 100:F1} cm behind the grip's back); shoulder to the grip {Vector3.Distance(armL.position, contact):F3} m"; }
-        SupportInfo = $"handguard at {hgC.ToString("F3")} half {hgR.ToString("F3")} ({hgHits} pts), model scale {model.lossyScale.x:F3}, reach {Vector3.Distance(foreL.position, armL.position) + Vector3.Distance(handL.position, foreL.position):F3} m, shoulder to wrist target {Vector3.Distance(armL.position, wrist):F3} m, wrist off target {Vector3.Distance(handL.position, wrist) * 100f:F1} cm, palm length {palmLen:F3}";
+        SupportInfo = $"slid back {slid * 100f:F0} cm; handguard at {hgC.ToString("F3")} half {hgR.ToString("F3")} ({hgHits} pts), model scale {model.lossyScale.x:F3}, reach {Vector3.Distance(foreL.position, armL.position) + Vector3.Distance(handL.position, foreL.position):F3} m, shoulder to wrist target {Vector3.Distance(armL.position, wrist):F3} m, wrist off target {Vector3.Distance(handL.position, wrist) * 100f:F1} cm, palm length {palmLen:F3}";
     }
 
     void MeasureHandguard(Transform model)

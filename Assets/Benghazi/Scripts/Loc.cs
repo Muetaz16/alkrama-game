@@ -23,12 +23,14 @@ public static class Loc
 
     public static string PkmName(int optic) => MgName(0, optic);
 
-    public static string MgName(int kind, int optic)
+    // (16 Dec 2026, owner: "in play the HK mark is MK and the M4A1 is MK 4; the real name stays while choosing in the armoury")
+    // inPlay: the name the HUD shows with the gun in the hands
+    public static string MgName(int kind, int optic, bool inPlay = false)
     {
         string baseAr = kind switch
         {
             1 => "رشاش M249",
-            2 => "رشاش HK MG5",
+            2 => inPlay ? "رشاش MK MG5" : "رشاش HK MG5",
             3 => "رشاش M240B",
             4 => "رشاش PKP بيتشينيغ",
             _ => "رشاش PKM"
@@ -36,7 +38,7 @@ public static class Loc
         string baseEn = kind switch
         {
             1 => "M249 SAW",
-            2 => "HK MG5",
+            2 => inPlay ? "MK MG5" : "HK MG5",
             3 => "M240B",
             4 => "PKP PECHENEG",
             _ => "PKM"
@@ -53,11 +55,11 @@ public static class Loc
     /// <summary>A NATO rifle's name in the HUD (13 Dec 2026): the HK417 and the SCAR-H as battle rifles, the HK437 as a carbine.</summary>
     public static string NatoRifleName(int rk) => rk switch
     {
-        GunFactory.RifleM4a1 => T("بندقية M4A1", "M4A1 CARBINE"),
-        GunFactory.RifleHk416 => T("بندقية HK416", "HK416 ASSAULT RIFLE"),
-        GunFactory.RifleHk417 => T("بندقية HK417", "HK417 BATTLE RIFLE"),
+        GunFactory.RifleM4a1 => T("بندقية MK 4", "MK 4 CARBINE"),
+        GunFactory.RifleHk416 => T("بندقية MK416", "MK416 ASSAULT RIFLE"),
+        GunFactory.RifleHk417 => T("بندقية MK417", "MK417 BATTLE RIFLE"),
         GunFactory.RifleScarH => T("بندقية SCAR-H", "SCAR-H BATTLE RIFLE"),
-        GunFactory.RifleHk437 => T("بندقية HK437", "HK437 CARBINE"),
+        GunFactory.RifleHk437 => T("بندقية MK437", "MK437 CARBINE"),
         GunFactory.RifleFamas => T("بندقية FAMAS", "FAMAS ASSAULT RIFLE"),
         GunFactory.RifleG36k => T("بندقية G36K", "G36K CARBINE"),
         _ => T("بندقية", "RIFLE")
@@ -68,7 +70,7 @@ public static class Loc
         0 => GunFactory.NatoRifle(GunFactory.Rifle) ? NatoRifleName(GunFactory.Rifle) : GunFactory.Rifle == GunFactory.RifleAk74 ? T("بندقية AK-74", "AK-74 ASSAULT RIFLE") : GunFactory.Rifle == GunFactory.RifleAk12 ? T("بندقية AK-12", "AK-12 ASSAULT RIFLE") : GunFactory.Rifle >= GunFactory.RifleAk103B ? T("بندقية AK-103", "AK-103 ASSAULT RIFLE") : T("بندقية AK-47", "AK-47 ASSAULT RIFLE"),
         1 => HeroRoster.SvdSuppressed ? T("قناصة دراغونوف SVD · بكاتم صوت", "SVD DRAGUNOV · SUPPRESSED") : T("قناصة دراغونوف SVD", "SVD DRAGUNOV SNIPER RIFLE"),
         2 => T("سكين قتالي", "COMBAT KNIFE"),
-        3 => MgName(HeroRoster.MachineGun, HeroRoster.PkmOptic),
+        3 => MgName(HeroRoster.MachineGun, HeroRoster.PkmOptic, true),
         4 => T("قاذف RPG-7", "RPG-7 LAUNCHER"),
         _ => fallback
     };
@@ -93,11 +95,12 @@ public static class Loc
 
     public static string TimeName(int i) => i switch
     {
-        0 => T("الفجر (05:40)", "DAWN (05:40)"),
-        1 => T("الظهر (12:30)", "NOON (12:30)"),
+        5 => T("الفجر (05:30)", "DAWN (05:30)"),
+        0 => T("الشروق (06:12)", "SUNRISE (06:12)"),
+        1 => T("الظهر (12:42)", "NOON (12:42)"),
         2 => T("العصر (16:00)", "AFTERNOON (16:00)"),
         3 => T("الغروب (18:50)", "SUNSET (18:50)"),
-        4 => T("منتصف الليل (00:10)", "MIDNIGHT (00:10)"),
+        4 => T("قبيل الفجر (04:30)", "PRE-DAWN (04:30)"),
         _ => T("الفجر", "DAWN")
     };
 

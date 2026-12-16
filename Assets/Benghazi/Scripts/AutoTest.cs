@@ -844,7 +844,28 @@ public class AutoTest : MonoBehaviour
         }
         yield return Inspect("inspect_grip_ready.png", GripFrom, GripAt);
         log.WriteLine("ready, " + gun.View.TriggerDebug());
-        if (System.Environment.CommandLine.Contains("-jitteronly")) { yield return FingerJitter(gun); yield break; }      // (the fingers' trembling alone, a few minutes)
+        if (System.Environment.CommandLine.Contains("-jitteronly")) { yield return FingerJitter(gun); yield break; }
+        if (System.Environment.CommandLine.Contains("-thumbonly"))
+        {
+            // (owner, 16 Dec 2026, from his eye on the sights: the firing thumb stood up behind the receiver) the AK at the ready,
+            // on the sights and firing on them, from the right shoulder and the left: from the eye, and close from both sides
+            foreach (bool lf in new[] { false, true })
+                foreach (int st in new[] { 0, 1, 2 })
+                {
+                    gun.supportShoulder = lf; gun.aimHeld = st > 0; yield return new WaitForSeconds(lf && st == 0 ? 1.6f : 0.8f);
+                    if (st == 2) { gun.fireHeld = true; yield return new WaitForSeconds(0.25f); }
+                    string tg = $"thumb_{(lf ? "L" : "R")}_{(st == 0 ? "ready" : st == 1 ? "sights" : "firing")}";
+                    yield return Shot(tg + "_eye.png");
+                    string td = gun.View.ThumbDebug(out var gw); var mt = Camera.main.transform; var gl = mt.InverseTransformPoint(gw);
+                    float sd = lf ? -1f : 1f;
+                    yield return Inspect(tg + "_far.png", gl + new Vector3(-0.30f * sd, 0.02f, 0.02f), gl);
+                    yield return Inspect(tg + "_near.png", gl + new Vector3(0.30f * sd, 0.02f, 0.02f), gl);
+                    yield return Inspect(tg + "_back.png", gl + new Vector3(0.04f * sd, 0.14f, -0.22f), gl);
+                    log.WriteLine($"[thumb] {tg}: {td}");
+                    gun.fireHeld = false;
+                }
+            gun.supportShoulder = false; gun.aimHeld = false; yield break;
+        }      // (the fingers' trembling alone, a few minutes)
         if (System.Environment.CommandLine.Contains("-griponly"))
         {
             log.WriteLine(gun.View.GripGeometry());
@@ -2077,6 +2098,7 @@ public class AutoTest : MonoBehaviour
         var a0 = player.transform.position; float sw0 = Time.time;
         yield return new WaitForSeconds(2.5f);
         yield return Shot("swim_fp.png");
+        { var ec = Camera.main.transform; foreach (var rr in FindObjectsByType<Renderer>(FindObjectsInactive.Exclude)) { if (!rr.enabled || !rr.isVisible || rr.shadowCastingMode == UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly || rr.bounds.size.magnitude > 3f || Vector3.Distance(rr.bounds.ClosestPoint(ec.position), ec.position) > 1.6f) continue; string pth = rr.name; for (var up = rr.transform.parent; up; up = up.parent) pth = up.name + "/" + pth; log.WriteLine($"swim: near the eye: {pth} [{(rr.sharedMaterial ? rr.sharedMaterial.name : "-")}] layer {rr.gameObject.layer} at {ec.InverseTransformPoint(rr.bounds.center):F2} size {rr.bounds.size:F2}"); } }
         // the stroke through one cycle, seen from his eyes (owner, 10 Dec 2026: no hand into the camera)
         ViewModel.SwimNearest = 9f;
         { float ph0 = player.SwimPhase; for (int f = 0; f < 6; f++) { float want = ph0 + (f + 1) * Mathf.PI / 3f; float w0 = Time.time; while (player.SwimPhase < want && Time.time - w0 < 4f) yield return null; yield return Shot($"swim_fp_stroke_{f}.png"); } }
@@ -2354,6 +2376,274 @@ public class AutoTest : MonoBehaviour
             log.WriteLine("done"); log.Close();
             Application.Quit(); yield break;
         }
+        if (System.Environment.CommandLine.Contains("-facetprobe"))
+        {
+            // (owner, 16 Dec 2026: "black patches on cars, buildings and men, the game looks like a primitive cartoon") the same close
+            // views of a man, a car and shopfronts, an enemy, and a street, with one part of the light changed at a time
+            var spL = FindFirstObjectByType<EnemySpawner>(); if (spL) spL.enabled = false;
+            // (nobody's hand on the probe: in its first run the keyboard turned the clock and fired the gun between two shots)
+            foreach (var dv in UnityEngine.InputSystem.InputSystem.devices.ToArray()) UnityEngine.InputSystem.InputSystem.DisableDevice(dv);
+            var keepE = EnemyAI.All.FirstOrDefault(e => e);
+            if (!keepE) { var tpl = FindFirstObjectByType<EnemyAI>(FindObjectsInactive.Include); if (tpl) { keepE = Instantiate(tpl, player.transform.position + Vector3.right * 30f, Quaternion.identity); keepE.gameObject.SetActive(true); yield return new WaitForSeconds(0.5f); } }
+            log.WriteLine($"[look] enemy for the close view: {(keepE ? keepE.name : "none")}");
+            foreach (var en in EnemyAI.All.ToArray()) if (en && en != keepE) Destroy(en.gameObject);
+            if (keepE) { keepE.enabled = false; var ag = keepE.GetComponent<UnityEngine.AI.NavMeshAgent>(); if (ag) ag.enabled = false; }
+            var ccL = player.GetComponent<CharacterController>(); var home = player.transform.position;
+            void Go(Vector3 p) { ccL.enabled = false; player.transform.position = p; ccL.enabled = true; }
+            var tsys = TimeOfDaySystem.Instance; var gunL = FindFirstObjectByType<WeaponController>();
+            float tHour = 16.5f; int tIdx = 2; if (System.Environment.CommandLine.Contains("-facetnoon")) { tHour = 12.5f; tIdx = 1; }
+            { var al = System.Environment.GetCommandLineArgs(); int fi = System.Array.IndexOf(al, "-facettime"); if (fi >= 0 && fi + 1 < al.Length && int.TryParse(al[fi + 1], out var ft)) { tIdx = Mathf.Clamp(ft, 0, 4); tHour = new[] { 6.25f, 12.5f, 16.5f, 18.75f, 0.17f }[tIdx]; } }
+            bool fastL = System.Environment.CommandLine.Contains("-facetfast"); var namesSeen = new System.Collections.Generic.HashSet<string>();
+            TimeOfDay.Set(tIdx, true); if (tsys) tsys.hours = tHour; yield return new WaitForSeconds(2.5f);
+            var prL = tsys ? tsys.profiles[tIdx] : null; var sunL2 = RenderSettings.sun;
+            log.WriteLine("[look] " + (tsys ? tsys.Line() : "no clock"));
+            float ssR = prL ? prL.ssaoRadius : 0, ssI = prL ? prL.ssaoIntensity : 0, ssD = prL ? prL.ssaoDirect : 0, con = prL ? prL.contrast : 0;
+            void SS(float r, float i, float dd) { prL.ssaoRadius = r; prL.ssaoIntensity = i; prL.ssaoDirect = dd; }
+            var variants = new (string n, System.Action on, System.Action off)[] {
+                ("0now", () => SS(ssR, ssI, ssD), () => SS(ssR, ssI, ssD)),
+                ("6brief", () => SS(0.75f, 1.35f, 0.42f), () => SS(ssR, ssI, ssD)),
+                ("1nossao", () => SS(ssR, 0f, 0f), () => SS(ssR, ssI, ssD)),
+                ("2ssao35_90", () => SS(0.35f, 0.9f, 0.1f), () => SS(ssR, ssI, ssD)),
+                ("5nopost", () => { SS(0.35f, 0.9f, 0.1f); foreach (var c in Camera.allCameras) UnityEngine.Rendering.Universal.CameraExtensions.GetUniversalAdditionalCameraData(c).renderPostProcessing = false; }, () => { SS(ssR, ssI, ssD); foreach (var c in Camera.allCameras) UnityEngine.Rendering.Universal.CameraExtensions.GetUniversalAdditionalCameraData(c).renderPostProcessing = true; }) };
+            var sv = -sunL2.transform.forward; float sunYawL = Mathf.Atan2(sv.x, sv.z) * Mathf.Rad2Deg;
+            IEnumerator Views(string view)
+            {
+                // what stands where in this picture (a grid of rays: name and material, each once)
+                var mcL = Camera.main; var what = new System.Text.StringBuilder();
+                for (int gy = 1; gy < 16; gy++) for (int gx = 1; gx < 28; gx++)
+                {
+                    if (!Physics.Raycast(mcL.ViewportPointToRay(new Vector3(gx / 28f, gy / 16f, 0f)), out var hw, 400f, ~0, QueryTriggerInteraction.Ignore)) continue;
+                    var rw = hw.collider.GetComponentInChildren<MeshRenderer>(); if (!rw) rw = hw.collider.GetComponentInParent<MeshRenderer>(); string nm = rw ? rw.name + " [" + (rw.sharedMaterial ? rw.sharedMaterial.name : "-") + "]" : hw.collider.name;
+                    if (namesSeen.Add(view + nm)) what.Append($"({gx / 28f:F2},{1f - gy / 16f:F2}) {nm}; ");
+                }
+                log.WriteLine($"[what] {view}: {what}");
+                foreach (var (n, on, off) in variants)
+                {
+                    if (!prL || (fastL && n != "0now")) break;
+                    on(); yield return new WaitForSeconds(0.7f); yield return Shot($"look_{view}_{n}.png"); yield return null; off();
+                }
+                yield return new WaitForSeconds(0.7f);
+            }
+            // the man, over the shoulder, the sun from his side
+            gunL.SetView(false); cam.yaw = sunYawL + 110f; cam.pitch = 4f; yield return new WaitForSeconds(1.5f); yield return Views("man");
+            // an enemy, face on, three metres off
+            gunL.SetView(true); yield return new WaitForSeconds(0.6f);
+            if (keepE)
+            {
+                cam.yaw = sunYawL + 130f; cam.pitch = 4f; yield return new WaitForSeconds(1f);
+                var fwE = Vector3.ProjectOnPlane(Camera.main.transform.forward, Vector3.up).normalized;
+                keepE.transform.position = player.transform.position + fwE * 2.6f - Camera.main.transform.right * 0.35f; keepE.transform.rotation = Quaternion.LookRotation(-fwE);
+                yield return new WaitForSeconds(0.8f); yield return Views("enemy"); keepE.gameObject.SetActive(false);
+            }
+            // the street from the corniche
+            cam.yaw = sunYawL + 180f; cam.pitch = 2f; yield return new WaitForSeconds(1f); yield return Views("street");
+            // cars and the shopfronts behind them
+            // (the owner's ten cars: one of each kind, the nearest; and a count of anything else standing in a parking place)
+            var carsRoot = FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None).FirstOrDefault(t => t.name == "Cars" && t.childCount > 5);
+            var packs = carsRoot ? carsRoot.Cast<Transform>().Where(t => t.gameObject.activeInHierarchy && t.name.StartsWith("pack ")).ToList() : new System.Collections.Generic.List<Transform>();
+            log.WriteLine($"[look] parked: {packs.Count()} of the owner's cars ({string.Join(", ", packs.GroupBy(t => t.name.Split(' ')[1]).Select(g => $"{g.Key} {g.Count()}"))}); others: {(carsRoot ? string.Join(", ", carsRoot.Cast<Transform>().Where(t => t.gameObject.activeInHierarchy && !t.name.StartsWith("pack ")).Select(t => t.name).Take(8)) : "-")}; {CityCars.Saloons} saloons");
+            foreach (var mk in packs.Where(t => CityCars.InPlay(t.position)).GroupBy(t => t.name.Split(' ')[1]).Select(g => g.OrderBy(t => (t.position - home).sqrMagnitude).First()).ToList())
+            {
+                string s = "_" + mk.name.Split(' ')[1];
+                var look = mk.position + Vector3.up * 0.9f; bool stood = false;
+                for (int k = 0; k < 12 && !stood; k++)
+                {
+                    var dir = Quaternion.Euler(0f, sunYawL + 40f + k * 30f, 0f) * Vector3.forward; var from = look + dir * 5.2f;      // (the sun's side first)
+                    if (!Physics.Raycast(new Vector3(from.x, look.y + 1.2f, from.z), Vector3.down, out var g, 4f) || g.point.y > look.y - 0.5f) continue;
+                    var eye = g.point + Vector3.up * 1.65f; if (Physics.CheckSphere(g.point + Vector3.up * 1f, 0.45f)) continue;
+                    if (Physics.Raycast(eye, (look - eye).normalized, out var b, 5.5f) && b.distance < 2.6f) continue;
+                    Go(g.point + Vector3.up * 0.1f); stood = true;
+                }
+                if (!stood) { log.WriteLine($"[look] no clear spot by car {s}"); continue; }
+                yield return new WaitForSeconds(0.4f); LookAt(look); yield return new WaitForSeconds(1f); LookAt(look); yield return new WaitForSeconds(0.6f);
+                yield return Views("car" + s);
+            }
+            Go(home); log.WriteLine("done"); log.Close();
+            Application.Quit(); yield break;
+        }
+        if (System.Environment.CommandLine.Contains("-bandprobe"))
+        {
+            // (graphics roadmap, 16 Dec 2026) what the cream band behind the city at night is, and the white heap in the afternoon:
+            // the renderers along a few rays through them (nearest first), then the night view with one kind of thing off at a time
+            foreach (var en in EnemyAI.All.ToArray()) if (en) Destroy(en.gameObject);
+            var spB = FindFirstObjectByType<EnemySpawner>(); if (spB) spB.enabled = false;
+            var lhB = FindLighthouseInScene(); var eyeB = player.transform.position; var mcB = Camera.main;
+            void Rays(string what, Vector2[] at)
+            {
+                var rs = FindObjectsByType<Renderer>(FindObjectsSortMode.None);
+                foreach (var a in at)
+                {
+                    var ray = mcB.ViewportPointToRay(new Vector3(a.x, 1f - a.y, 0f));
+                    var hits = new System.Collections.Generic.List<(float d, Renderer r)>();
+                    foreach (var r in rs) if (r && r.enabled && r.gameObject.activeInHierarchy && r.bounds.IntersectRay(ray, out float dd)) hits.Add((dd, r));
+                    log.WriteLine($"[band] {what} ray at {a.x:F2},{a.y:F2} (from the top left): {hits.Count} renderers");
+                    foreach (var (dd, r) in hits.OrderBy(h => h.d).Take(45))
+                    {
+                        var m = r.sharedMaterial; string path = r.transform.parent ? r.transform.parent.name + "/" + r.name : r.name;
+                        log.WriteLine($"[band]   {dd,7:F1} m  {r.GetType().Name,-22} {path}  mat {(m ? m.name : "-")}  shader {(m && m.shader ? m.shader.name : "-")}  queue {(m ? m.renderQueue : 0)}  size {r.bounds.size:F0}");
+                    }
+                }
+            }
+            // the white heap: the afternoon, the sun behind
+            TimeOfDay.Set(2, true); if (TimeOfDaySystem.Active) TimeOfDaySystem.Instance.hours = 16.5f; yield return new WaitForSeconds(2.5f);
+            var tsB = -RenderSettings.sun.transform.forward; float sunYawB = Mathf.Atan2(tsB.x, tsB.z) * Mathf.Rad2Deg;
+            cam.yaw = sunYawB + 180f; cam.pitch = 2f; yield return new WaitForSeconds(1.2f);
+            yield return Shot("band_heap.png");
+            Rays("heap", new[] { new Vector2(0.04f, 0.46f), new Vector2(0.09f, 0.47f), new Vector2(0.14f, 0.46f), new Vector2(0.18f, 0.48f) });
+            {
+                // which group the heap belongs to: the palace, the rest of the web city, the war detail - each off in turn
+                var n1152 = GameObject.Find("Node-1152"); var r1152 = n1152 ? n1152.GetComponent<Renderer>() : null;
+                if (r1152 && r1152.sharedMaterial) { var hm = r1152.sharedMaterial; log.WriteLine($"[band] Node-1152 {r1152.bounds.center:F1} size {r1152.bounds.size:F1}, material '{hm.name}' {hm.shader.name}: " + string.Join(", ", new[] { "baseColorFactor", "_BaseColor", "_Color" }.Where(hm.HasProperty).Select(q => $"{q} {hm.GetColor(q)}"))); }
+                var city = GameObject.Find("Benghazi Corniche"); var palaceT = city ? city.transform.Find("palace") : null;
+                var groups = new (string, Renderer[])[] {
+                    ("palace", palaceT ? palaceT.GetComponentsInChildren<Renderer>() : new Renderer[0]),
+                    ("city", city ? city.GetComponentsInChildren<Renderer>().Where(r => !palaceT || !r.transform.IsChildOf(palaceT)).ToArray() : new Renderer[0]),
+                    ("detail", GameObject.Find("City Detail") ? GameObject.Find("City Detail").GetComponentsInChildren<Renderer>() : new Renderer[0]),
+                    ("cut", GameObject.Find("Cut pieces") ? GameObject.Find("Cut pieces").GetComponentsInChildren<Renderer>() : new Renderer[0]) };
+                foreach (var (gn, grs) in groups)
+                {
+                    var on = grs.Where(r => r && r.enabled).ToList(); foreach (var r in on) r.enabled = false;
+                    yield return new WaitForSeconds(0.3f); yield return Shot($"band_heap_no{gn}.png"); log.WriteLine($"[band] heap with {gn} off ({on.Count} renderers)");
+                    foreach (var r in on) if (r) r.enabled = true;
+                }
+            }
+            // the night, toward the lighthouse
+            TimeOfDay.Set(4, true); if (TimeOfDaySystem.Active) TimeOfDaySystem.Instance.hours = 0.17f; yield return new WaitForSeconds(2.5f);
+            var toLB = lhB - eyeB; cam.yaw = Mathf.Atan2(toLB.x, toLB.z) * Mathf.Rad2Deg; cam.pitch = 1f; yield return new WaitForSeconds(1.2f);
+            yield return Shot("band_0_base.png");
+            Rays("night band", new[] { new Vector2(0.25f, 0.43f), new Vector2(0.32f, 0.44f), new Vector2(0.40f, 0.43f) });
+            var allR = FindObjectsByType<Renderer>(FindObjectsSortMode.None);
+            var parts = allR.Where(r => r is ParticleSystemRenderer && r.enabled).ToList();
+            foreach (var r in parts) r.enabled = false; yield return new WaitForSeconds(0.5f); yield return Shot("band_1_noparticles.png");
+            foreach (var r in parts) if (r) r.enabled = true;
+            var trans = allR.Where(r => r && !(r is ParticleSystemRenderer) && r.enabled && r.sharedMaterial && r.sharedMaterial.renderQueue > 2500).ToList();
+            log.WriteLine($"[band] {parts.Count} particle renderers, {trans.Count} other transparent renderers: " + string.Join(", ", trans.GroupBy(r => r.sharedMaterial.name).OrderByDescending(g => g.Count()).Take(25).Select(g => $"{g.Key} x{g.Count()}")));
+            foreach (var r in trans) r.enabled = false; yield return new WaitForSeconds(0.5f); yield return Shot("band_2_notransparent.png");
+            foreach (var r in trans) if (r) r.enabled = true;
+            var lamps = FindObjectsByType<Light>(FindObjectsSortMode.None).Where(l => l.enabled && l.type != LightType.Directional).ToList();
+            foreach (var l in lamps) l.enabled = false; yield return new WaitForSeconds(0.5f); yield return Shot("band_3_nolamps.png");
+            foreach (var l in lamps) if (l) l.enabled = true;
+            var emis = allR.Where(r => r && r.enabled && r.sharedMaterial && r.sharedMaterial.IsKeywordEnabled("_EMISSION")).ToList();
+            log.WriteLine($"[band] {lamps.Count} lamps, {emis.Count} emissive renderers");
+            foreach (var r in emis) r.enabled = false; yield return new WaitForSeconds(0.5f); yield return Shot("band_4_noemissive.png");
+            foreach (var r in emis) if (r) r.enabled = true;
+            if (RenderSettings.skybox) { var sk = RenderSettings.skybox; RenderSettings.skybox = null; yield return new WaitForSeconds(0.5f); yield return Shot("band_5_nosky.png"); RenderSettings.skybox = sk; }
+            log.WriteLine("done"); log.Close();
+            Application.Quit(); yield break;
+        }
+        if (System.Environment.CommandLine.Contains("-probeshots"))
+        {
+            // (cinematic plan, stage 2) the pilot street of the bounced light, with its probes and without them from the same eye in
+            // the same run: two views and two grey cards (one under cover, one in the open) at each time, the GPU's time and the
+            // memory, and the whole day swept for a jump
+            foreach (var en in EnemyAI.All.ToArray()) if (en) Destroy(en.gameObject);
+            var spP = FindFirstObjectByType<EnemySpawner>(); if (spP) spP.enabled = false; player.enabled = false;
+            var inv = System.Globalization.CultureInfo.InvariantCulture; var at = new System.Collections.Generic.List<Vector3>();
+            foreach (var q in Resources.Load<TextAsset>("Lighting/probe_pilot").text.Trim().Split('|')) { var c = q.Split(','); at.Add(new Vector3(float.Parse(c[0], inv), float.Parse(c[1], inv), float.Parse(c[2], inv))); }
+            var ccP = player.GetComponent<CharacterController>(); ccP.enabled = false; var mcP = Camera.main;
+            var data = FindObjectsByType<UnityEngine.Rendering.ProbeVolumePerSceneData>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            var prv = UnityEngine.Rendering.ProbeReferenceVolume.instance;
+            log.WriteLine($"[probes] system on {prv.isInitialized}, scene data {data.Length}, pipeline '{UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline.name}', graphics memory {UnityEngine.Profiling.Profiler.GetAllocatedMemoryForGraphicsDriver() / 1048576f:F0} MiB");
+            IEnumerator Probes(bool on) { foreach (var d in data) d.enabled = on; yield return new WaitForSeconds(1f); }
+            IEnumerator Stand(Vector3 from, Vector3 to)
+            {
+                player.transform.position = from + Vector3.up * 0.1f; var d = to - from; cam.yaw = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg; cam.pitch = 1f; yield return new WaitForSeconds(1.2f);
+            }
+            Texture2D shot = null;
+            IEnumerator Take(string file, int w, int h)
+            {
+                var rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32); mcP.targetTexture = rt; for (int i = 0; i < 12; i++) yield return null;
+                yield return new WaitForEndOfFrame(); var was = RenderTexture.active; RenderTexture.active = rt; if (shot) Destroy(shot); shot = new Texture2D(w, h, TextureFormat.RGB24, false); shot.ReadPixels(new Rect(0, 0, w, h), 0, 0); shot.Apply(); RenderTexture.active = was;
+                mcP.targetTexture = null; rt.Release(); Destroy(rt); if (file != null) File.WriteAllBytes(Path.Combine(outDir, file), shot.EncodeToPNG());
+            }
+            string Stats() { var px = shot.GetPixels32(); var h = new int[256]; foreach (var c in px) h[(int)(0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b)]++; int n = 0, med = 0, low = 0; for (int i = 0; i < 256; i++) { if (i < 13) low += h[i]; n += h[i]; if (n * 2 <= px.Length) med = i; } return $"median {med}, crushed (<13) {100f * low / px.Length:F2} %"; }
+            var card = GameObject.CreatePrimitive(PrimitiveType.Cube); Destroy(card.GetComponent<Collider>()); var cardM = new Material(Shader.Find("Universal Render Pipeline/Lit")); cardM.SetColor("_BaseColor", new Color(0.5f, 0.5f, 0.5f)); cardM.SetFloat("_Smoothness", 0f); card.GetComponent<Renderer>().sharedMaterial = cardM; card.transform.localScale = Vector3.one * 0.5f; var card2 = Instantiate(card);
+            foreach (var oc in UnityEngine.Rendering.Universal.CameraExtensions.GetUniversalAdditionalCameraData(mcP).cameraStack) if (oc) oc.enabled = false;      // (the gun out of the picture: its black parts counted as crushed street)
+            foreach (var (pi, hr, tn) in new[] { (0, 6.25f, "dawn"), (1, 12.5f, "noon"), (2, 16.5f, "afternoon"), (3, 18.75f, "sunset"), (4, 0.17f, "night") })
+            {
+                TimeOfDay.Set(pi, true); if (TimeOfDaySystem.Active) TimeOfDaySystem.Instance.hours = hr; yield return new WaitForSeconds(2.5f);
+                foreach (var on in new[] { true, false })
+                {
+                    yield return Probes(on); string sfx = on ? "on" : "off"; card.SetActive(false);
+                    for (int v = 0; v < 2; v++) { yield return Stand(at[v], at[1 - v]); yield return Take($"probe_{tn}_{(v == 0 ? "a" : "b")}_{sfx}.png", 1920, 1080); log.WriteLine($"[probes] {tn} view {v} {sfx}: {Stats()}"); }
+                    // two cards in one picture, so one exposure: in the shop front and beside it, the face toward the eye, on the side the sun is not
+                    card.SetActive(true); card2.SetActive(true); var lum = new float[2]; var sunD = -RenderSettings.sun.transform.forward; var mid = (at[2] + at[3]) * 0.5f; var across = Vector3.Cross(Vector3.up, (at[3] - at[2]).normalized);
+                    if (Vector3.Dot(across, sunD) > 0f) across = -across;
+                    var eyeAt = mid + across * 3.2f; if (Physics.Linecast(mid + Vector3.up * 1.2f, eyeAt + Vector3.up * 1.2f)) eyeAt = mid - across * 3.2f;
+                    var face = (eyeAt - mid).normalized; yield return Stand(eyeAt, mid);
+                    var cs = new[] { card.transform, card2.transform }; for (int k = 0; k < 2; k++) cs[k].SetPositionAndRotation(at[2 + k] + Vector3.up * 1.1f, Quaternion.LookRotation(face));
+                    yield return Take($"probe_{tn}_cards_{sfx}.png", 1920, 1080);
+                    for (int k = 0; k < 2; k++)
+                    {
+                        var sp = mcP.WorldToViewportPoint(cs[k].position + face * 0.25f); Color acc = Color.clear; int nn = 0;
+                        for (int dx = -8; dx <= 8; dx++) for (int dy = -8; dy <= 8; dy++) { int px = (int)(sp.x * 1920f) + dx, py = (int)(sp.y * 1080f) + dy; if (px >= 0 && py >= 0 && px < 1920 && py < 1080) { acc += shot.GetPixel(px, py); nn++; } }
+                        if (nn > 0) { acc /= nn; lum[k] = Mathf.Pow(Mathf.Max(0.2126f * acc.r + 0.7152f * acc.g + 0.0722f * acc.b, 1e-3f), 2.2f); log.WriteLine($"[probes] {tn} card {(k == 0 ? "in the shop front" : "beside it")} {sfx}: #{ColorUtility.ToHtmlStringRGB(acc)}, N.L {Vector3.Dot(face, sunD):F2}"); }
+                    }
+                    log.WriteLine($"[probes] {tn} {sfx}: in the shop front {Mathf.Log(Mathf.Max(lum[1], 1e-5f) / Mathf.Max(lum[0], 1e-5f), 2f):F2} stops darker than beside it"); card2.SetActive(false);
+                }
+            }
+            card.SetActive(false); TimeOfDay.Set(1, true); if (TimeOfDaySystem.Active) TimeOfDaySystem.Instance.hours = 12.5f; yield return Stand(at[0], at[1]); int vs = QualitySettings.vSyncCount, fr = Application.targetFrameRate; QualitySettings.vSyncCount = 0; Application.targetFrameRate = -1;
+            for (int rep = 0; rep < 3; rep++) foreach (var on in new[] { true, false })
+            {
+                yield return Probes(on); var ft = new FrameTiming[1]; var g = new System.Collections.Generic.List<double>();
+                for (float t0 = Time.unscaledTime; Time.unscaledTime - t0 < 5f;) { FrameTimingManager.CaptureFrameTimings(); yield return null; if (FrameTimingManager.GetLatestTimings(1, ft) > 0 && ft[0].gpuFrameTime > 0) g.Add(ft[0].gpuFrameTime); }
+                g.Sort(); log.WriteLine($"[probes] gpu {(on ? "on" : "off")}: median {(g.Count > 0 ? g[g.Count / 2] : 0):F2} ms of {g.Count} frames at {Screen.width}x{Screen.height}, graphics memory {UnityEngine.Profiling.Profiler.GetAllocatedMemoryForGraphicsDriver() / 1048576f:F0} MiB");
+            }
+            QualitySettings.vSyncCount = vs; Application.targetFrameRate = fr;
+            foreach (var on in new[] { true, false })
+            {
+                // the day in 5-minute steps: the mean brightness of 16 x 9 patches, the largest step between two neighbours in time
+                yield return Probes(on); float[] last = null; float worst = 0f, worstAt = 0f, second = 0f;
+                for (int i = 0; i <= 288; i++)
+                {
+                    if (TimeOfDaySystem.Active) TimeOfDaySystem.Instance.hours = i * 24f / 288f % 24f; for (int w = 0; w < 4; w++) yield return null;
+                    yield return Take(null, 320, 180); var px = shot.GetPixels32(); var m = new float[144]; for (int q = 0; q < px.Length; q++) { int x = q % 320 / 20, y = q / 320 / 20; m[y * 16 + x] += (0.2126f * px[q].r + 0.7152f * px[q].g + 0.0722f * px[q].b) / 400f; }
+                    if (last != null && i > 1) { float st = 0f; for (int q = 0; q < 144; q++) st += Mathf.Abs(m[q] - last[q]) / 144f; if (st > worst) { second = worst; worst = st; worstAt = i * 24f / 288f; } else if (st > second) second = st; }
+                    last = m;
+                }
+                log.WriteLine($"[probes] day sweep {(on ? "on" : "off")}: largest step {worst:F2} of 255 at {worstAt:F2} h, the next {second:F2}");
+            }
+            log.WriteLine("done"); log.Close(); Application.Quit(); yield break;
+        }
+        if (System.Environment.CommandLine.Contains("-refshot"))
+        {
+            // (cinematic plan, stage 0) the owner's two pictures' view, the same every run: the PKM in hand, toward the lighthouse
+            // with the city behind, at 12:30, 16:30 and 18:45, drawn at a true 2560x1440 (not the window enlarged). Twice each, to
+            // show what two runs differ by; then a dark man-sized post at 150 m, to show a man is still seen through the haze
+            foreach (var en in EnemyAI.All.ToArray()) if (en) Destroy(en.gameObject);
+            var spR = FindFirstObjectByType<EnemySpawner>(); if (spR) spR.enabled = false;
+            var gunR = player.GetComponent<WeaponController>(); int mgWas = HeroRoster.MachineGun;
+            HeroRoster.MachineGun = 0; gunR.ApplyLoadout(); yield return null; gunR.switchTo = 3; yield return new WaitForSeconds(2.5f);
+            var lhR = FindLighthouseInScene(); var eyeR = player.transform.position; var mcR = Camera.main;
+            float yawR = Mathf.Atan2(lhR.x - eyeR.x, lhR.z - eyeR.z) * Mathf.Rad2Deg; cam.yaw = yawR + 12f; cam.pitch = 2f; yield return new WaitForSeconds(1f);
+            log.WriteLine($"[ref] eye {mcR.transform.position:F2}, lighthouse {Vector3.Distance(eyeR, lhR):F0} m away at yaw {yawR:F0}, held {gunR.current}");
+            IEnumerator Grab(string file)
+            {
+                var rt = new RenderTexture(2560, 1440, 24, RenderTextureFormat.ARGB32) { name = "reference shot" }; mcR.targetTexture = rt;
+                for (int i = 0; i < 12; i++) yield return null;
+                yield return new WaitForEndOfFrame();
+                var was = RenderTexture.active; RenderTexture.active = rt; var tx = new Texture2D(2560, 1440, TextureFormat.RGB24, false); tx.ReadPixels(new Rect(0, 0, 2560, 1440), 0, 0); tx.Apply(); RenderTexture.active = was;
+                mcR.targetTexture = null; File.WriteAllBytes(Path.Combine(outDir, file), tx.EncodeToPNG()); Destroy(tx); rt.Release(); Destroy(rt);
+            }
+            GameObject post = null; Vector3 postAt = Vector3.zero;
+            for (int k = 0; k < 40 && !post; k++)
+            {
+                var d = Quaternion.Euler(0, cam.yaw - 25f + k * 1.25f, 0) * Vector3.forward; var at = mcR.transform.position + d * 150f;
+                if (!Physics.Raycast(at + Vector3.up * 1.5f, Vector3.down, out var g, 6f)) continue;
+                if (Physics.Linecast(mcR.transform.position + d * 2f, g.point + Vector3.up * 1.2f)) continue;
+                postAt = g.point + Vector3.up * 0.9f; post = GameObject.CreatePrimitive(PrimitiveType.Capsule); Destroy(post.GetComponent<Collider>());
+                post.transform.position = postAt; post.transform.localScale = new Vector3(0.5f, 0.9f, 0.5f); var pm = new Material(Shader.Find("Universal Render Pipeline/Lit")); pm.SetColor("_BaseColor", new Color(0.3f, 0.29f, 0.25f)); pm.SetFloat("_Smoothness", 0.1f); post.GetComponent<Renderer>().sharedMaterial = pm; post.SetActive(false);
+            }
+            foreach (var (pi, hr, tn) in new[] { (1, 12.5f, "noon"), (2, 16.5f, "afternoon"), (3, 18.75f, "sunset") })
+            {
+                TimeOfDay.Set(pi, true); if (TimeOfDaySystem.Active) TimeOfDaySystem.Instance.hours = hr; yield return new WaitForSeconds(2.5f);
+                yield return Grab($"ref_{tn}.png"); yield return Grab($"ref_{tn}_b.png");
+                if (post) { post.SetActive(true); yield return Grab($"ref_{tn}_post.png"); post.SetActive(false); }
+                var vp = mcR.WorldToViewportPoint(postAt);
+                log.WriteLine($"[ref] {tn}: sun yaw {RenderSettings.sun.transform.eulerAngles.y + 180f:F0}; post at 150 m {(post ? $"px {vp.x * 2560f:F0} {(1f - vp.y) * 1440f:F0}" : "no clear line")}; {TimeOfDaySystem.Instance?.Line()}; {CinematicVolumeController.Instance?.Line()}");
+            }
+            HeroRoster.MachineGun = mgWas; log.WriteLine("done"); log.Close(); Application.Quit(); yield break;
+        }
         if (System.Environment.CommandLine.Contains("-todshots"))
         {
             // (owner's lighting brief of the four times, 15 Dec 2026) the four times at the brief's clock and the night for the
@@ -2388,7 +2678,7 @@ public class AutoTest : MonoBehaviour
                     var card = GameObject.CreatePrimitive(PrimitiveType.Cube); Destroy(card.GetComponent<Collider>());
                     var cm = new Material(Shader.Find("Universal Render Pipeline/Lit")); cm.SetColor("_BaseColor", new Color(0.5f, 0.5f, 0.5f)); cm.SetFloat("_Smoothness", 0f); cm.SetFloat("_Metallic", 0f);
                     card.GetComponent<Renderer>().sharedMaterial = cm; card.transform.localScale = Vector3.one * 0.7f;
-                    card.transform.position = mc.transform.position + fw * 3.2f - mc.transform.right * 0.5f - Vector3.up * 0.75f; card.transform.rotation = Quaternion.Euler(0f, sunYaw + 45f, 0f);      // (its top below the eye: the top face is the ground in the sun; two sides half in and half out of it, the faces then picked by their normals)
+                    card.transform.position = mc.transform.position + fw * 3.2f - mc.transform.right * 0.5f - Vector3.up * 0.75f; card.transform.rotation = Quaternion.Euler(0f, sunYaw, 0f);      // (its top below the eye: the top face is the ground in the sun; one side square to the sun's azimuth, the next with no sun on it - picked by their normals)
                     var cardPos = card.transform.position; var cardRot = card.transform.rotation;
                     for (float tw = 0f; tw < 0.6f; tw += Time.unscaledDeltaTime) { card.transform.SetPositionAndRotation(cardPos, cardRot); yield return null; }      // (held: lower down, something in the street turned it)
                     card.transform.SetPositionAndRotation(cardPos, cardRot); yield return new WaitForEndOfFrame();
@@ -2407,6 +2697,61 @@ public class AutoTest : MonoBehaviour
                     Color litC = Patch(ct.position + nSun * 0.36f), shC = Patch(ct.position + nShade * 0.36f), topC = Patch(ct.position + nTop * 0.36f);
                     float Lin(Color c) { float y = 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b; return Mathf.Pow(Mathf.Max(y, 1e-4f), 2.2f); }
                     log.WriteLine($"{tn}: grey card after the tone curve (card yaw {ct.eulerAngles.y:F0}, sun yaw {sunYaw:F0}) - side face in the sun #{ColorUtility.ToHtmlStringRGB(litC)} (N.L {bSun:F2}), side face out of it #{ColorUtility.ToHtmlStringRGB(shC)} (N.L {bShade:F2}): {Mathf.Log(Lin(litC) / Lin(shC), 2f):F2} stops; top face #{ColorUtility.ToHtmlStringRGB(topC)} (N.L {Vector3.Dot(nTop, sunD):F2}): {Mathf.Log(Lin(topC) / Lin(shC), 2f):F2} stops over the shade face");
+                    foreach (var li in FindObjectsByType<Light>(FindObjectsSortMode.None))
+                        if (li.enabled && li.intensity > 0.001f && (li.type == LightType.Directional || (li.transform.position - cardPos).magnitude < li.range + 3f))
+                            log.WriteLine($"{tn}: light '{li.name}' {li.type} {li.intensity:F3} #{ColorUtility.ToHtmlStringRGB(li.color)} range {li.range:F0} at {(li.transform.position - cardPos).magnitude:F1} m, mask {li.cullingMask:X}, shadows {li.shadows} {li.shadowStrength:F2}");
+                    if (Physics.Raycast(cardPos - fw * 1.5f + Vector3.up * 0.5f, Vector3.down, out var gh, 5f, ~(1 << 2), QueryTriggerInteraction.Ignore))
+                    {
+                        var gr = gh.collider.GetComponentInParent<Renderer>();
+                        if (gr) foreach (var gm in gr.sharedMaterials) if (gm) log.WriteLine($"{tn}: ground '{gr.name}' material '{gm.name}' {gm.shader.name} colour {(gm.HasProperty("_BaseColor") ? gm.GetColor("_BaseColor").ToString() : "-")} smooth {(gm.HasProperty("_Smoothness") ? gm.GetFloat("_Smoothness") : -1f):F2} lightmap {gr.lightmapIndex} probes {gr.lightProbeUsage} {gr.reflectionProbeUsage}");
+                        else log.WriteLine($"{tn}: ground '{gh.collider.name}' has no renderer of its own");
+                    }
+                    if (tn == "night" && System.Environment.CommandLine.Contains("-lightparts") && TimeOfDaySystem.Active)
+                    {
+                        // each light taken away in turn, the clock held still meanwhile: what the paving and the card's shade face lose
+                        var sys = TimeOfDaySystem.Instance; var suns = FindObjectsByType<Light>(FindObjectsSortMode.None); var vols = FindObjectsByType<UnityEngine.Rendering.Volume>(FindObjectsSortMode.None);
+                        var wasOn = new System.Collections.Generic.List<Light>(); foreach (var li in suns) if (li.enabled) wasOn.Add(li);
+                        var shadeN = Vector3.zero; foreach (var n in new[] { ct.forward, -ct.forward, ct.right, -ct.right }) if (Vector3.Dot(n, toCam) > 0.15f && Vector3.Dot(n, sunD) < 0.1f) shadeN = n;
+                        var monos = new System.Collections.Generic.List<Behaviour>(); foreach (var mb in FindObjectsByType<MonoBehaviour>(FindObjectsSortMode.None)) if (mb.enabled && mb is TimeOfDay) monos.Add(mb);
+                        sys.enabled = false; foreach (var mb in monos) mb.enabled = false;
+                        var sh0 = RenderSettings.ambientProbe; float ri0 = RenderSettings.reflectionIntensity; var rt0 = RenderSettings.customReflectionTexture; float ai0 = RenderSettings.ambientIntensity;
+                        IEnumerator Part(string what)
+                        {
+                            for (int w = 0; w < 4; w++) { ct.SetPositionAndRotation(cardPos, cardRot); yield return null; }
+                            yield return new WaitForEndOfFrame(); Destroy(grab); grab = ScreenCapture.CaptureScreenshotAsTexture();
+                            var g0 = cardPos + fw * 2.5f + mc.transform.right * 0.9f; g0.y = cardPos.y - 0.7f;
+                            log.WriteLine($"{tn}: part {what}: card shade #{ColorUtility.ToHtmlStringRGB(Patch(cardPos + shadeN * 0.35f))}, paving #{ColorUtility.ToHtmlStringRGB(Patch(g0))}");
+                        }
+                        yield return Part("all");
+                        foreach (var li in wasOn) if (li && li.type == LightType.Directional) { li.enabled = false; yield return Part("without " + li.name); li.enabled = true; }
+                        foreach (var li in wasOn) if (li) li.enabled = false; yield return Part("without every light"); foreach (var li in wasOn) if (li) li.enabled = true;
+                        RenderSettings.ambientProbe = new UnityEngine.Rendering.SphericalHarmonicsL2(); yield return Part("without the ambient"); RenderSettings.ambientProbe = sh0;
+                        RenderSettings.ambientIntensity = 1f; yield return Part($"ambient intensity 1 (was {ai0:F2})"); RenderSettings.ambientIntensity = ai0;
+                        RenderSettings.reflectionIntensity = 0f; yield return Part("without reflections"); RenderSettings.reflectionIntensity = ri0;
+                        foreach (var v in vols) if (v && v.enabled) { v.enabled = false; yield return Part($"without volume '{v.name}' priority {v.priority}"); v.enabled = true; }
+                        // what is left with the lights, the ambient and the reflections all out, and which object at the root brings it
+                        foreach (var li in wasOn) if (li) li.enabled = false; RenderSettings.ambientProbe = new UnityEngine.Rendering.SphericalHarmonicsL2(); RenderSettings.reflectionIntensity = 0f;
+                        yield return Part("everything out"); var c0 = Patch(cardPos + shadeN * 0.35f); string heavy = ""; var g00 = cardPos + fw * 2.5f + mc.transform.right * 0.9f; g00.y = cardPos.y - 0.7f; var p0 = Patch(g00);
+                        Shader.SetGlobalFloat("_SmokeRimCut", 0f);
+                        var sb = RenderSettings.skybox; RenderSettings.skybox = null; yield return Part("everything out, no sky material"); RenderSettings.skybox = sb;
+                        RenderSettings.customReflectionTexture = null; yield return Part("everything out, no reflection cube"); RenderSettings.customReflectionTexture = rt0;
+                        var roots = new System.Collections.Generic.List<GameObject>(); for (int si = 0; si < UnityEngine.SceneManagement.SceneManager.sceneCount; si++) roots.AddRange(UnityEngine.SceneManagement.SceneManager.GetSceneAt(si).GetRootGameObjects());
+                        roots.AddRange(gameObject.scene.GetRootGameObjects());
+                        foreach (var ro in roots)
+                        {
+                            if (!ro || !ro.activeSelf || ro == card || mc.transform.IsChildOf(ro.transform) || transform.IsChildOf(ro.transform)) continue;
+                            ro.SetActive(false); for (int w = 0; w < 3; w++) { ct.SetPositionAndRotation(cardPos, cardRot); yield return null; }
+                            yield return new WaitForEndOfFrame(); Destroy(grab); grab = ScreenCapture.CaptureScreenshotAsTexture(); var c1 = Patch(cardPos + shadeN * 0.35f); var g1 = cardPos + fw * 2.5f + mc.transform.right * 0.9f; g1.y = cardPos.y - 0.7f; var c2 = Patch(g1); ro.SetActive(true);
+                            if (Mathf.Abs(c1.r - c0.r) + Mathf.Abs(c1.g - c0.g) + Mathf.Abs(c1.b - c0.b) + Mathf.Abs(c2.r - p0.r) + Mathf.Abs(c2.g - p0.g) > 0.05f) { heavy += $" '{ro.name}' #{ColorUtility.ToHtmlStringRGB(c1)}/#{ColorUtility.ToHtmlStringRGB(c2)}"; c0 = c1; p0 = c2; }      // (against the one before: what stays changed after its object is back is named once)
+                        }
+                        log.WriteLine($"{tn}: part roots that change the card ({roots.Count} tried):{(heavy == "" ? " none" : heavy)}");
+                        foreach (var r in FindObjectsByType<Renderer>(FindObjectsSortMode.None))
+                            if (r.isVisible && r.bounds.SqrDistance(cardPos + Vector3.down * 0.7f + fw * 2.5f) < 0.2f && r.gameObject != card) foreach (var gm in r.sharedMaterials) if (gm)
+                                log.WriteLine($"{tn}: part near '{r.name}' '{gm.name}' {gm.shader.name} smooth {(gm.HasProperty("_Smoothness") ? gm.GetFloat("_Smoothness") : -1f):F2} metal {(gm.HasProperty("_Metallic") ? gm.GetFloat("_Metallic") : -1f):F2} colour {(gm.HasProperty("_BaseColor") ? ColorUtility.ToHtmlStringRGBA(gm.GetColor("_BaseColor")) : "-")} emission {(gm.IsKeywordEnabled("_EMISSION") ? gm.GetColor("_EmissionColor").ToString() : "off")} queue {gm.renderQueue}");
+                        foreach (var li in wasOn) if (li) li.enabled = true; RenderSettings.ambientProbe = sh0; RenderSettings.reflectionIntensity = ri0;
+                        sys.enabled = true; foreach (var mb in monos) mb.enabled = true;
+                    }
+                    log.WriteLine($"{tn}: reflections {RenderSettings.reflectionIntensity:F3} {RenderSettings.defaultReflectionMode}, eye {TimeOfDay.EyeStops:F2}, ambient {RenderSettings.ambientMode} intensity {RenderSettings.ambientIntensity:F2}");
                     yield return Shot($"tod_{tn}_card.png");
                     Destroy(grab); Destroy(card); Destroy(cm);
                 }
@@ -2844,3 +3189,7 @@ public class AutoTest : MonoBehaviour
         { yield return Pkm(); yield return Saw(); yield return Loadout(); }
         yield return Boundary();
         yield return Swim();
+        log.WriteLine("done"); log.Close();
+        Application.Quit();
+    }
+}

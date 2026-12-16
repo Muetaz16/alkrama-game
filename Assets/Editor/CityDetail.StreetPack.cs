@@ -1,7 +1,7 @@
 // The owner's street pack in the city (Dec 2026; the pieces: StreetPackAssets). Three things:
-//  1. the parked cars of the battle area: about four in five become the pack's wrecks - burnt out, shot up, rusted
-//     scrap, a van, a pickup - in the same slot, turned as that car stood; the rest stay the city's own (CityCars still
-//     makes some of those its saloons). A few of the burnt ones still burn (CarFire).
+//  1. the parked cars: the pack's wrecks - burnt out, shot up, rusted scrap, a van, a pickup - in the slots RealCars
+//     leaves, turned as that car stood, in the battle area and (OuterCars) in the streets past it; a slot none of them
+//     fits stays empty. A few of the burnt ones still burn (CarFire).
 //  2. cover along the wide streets (the Corniche first, the avenues, the links): short staggered lines of concrete
 //     barriers, whole and broken, a shipping container where the street is wide, drums in twos to fours beside them
 //     (some on their sides), sandbag posts, a bus hulk or two, rubble at corners - always on the street's sides: a lane at
@@ -149,8 +149,10 @@ public static partial class CityDetail
         string mast = Mast();
         var (checkedM, freed, oldCars, blocked) = KeepLanes();
         int halos = CoverHalos();
+        int outer = OuterCars();
         Physics.SyncTransforms();
-        StreetPackReport = $"cars replaced {replaced}; cover stations {stations}; pieces: {string.Join(", ", spCount.OrderBy(k => k.Key).Select(k => $"{k.Key} {k.Value}"))}; {mast}; " +
+        Debug.Log("[street] the owner's cars: " + string.Join(", ", carUsed.OrderByDescending(x => x.Value).Select(x => $"{x.Key} {x.Value}")));
+        StreetPackReport = $"cars replaced {replaced}, past the battle area {outer}; cover stations {stations}; pieces: {string.Join(", ", spCount.OrderBy(k => k.Key).Select(k => $"{k.Key} {k.Value}"))}; {mast}; " +
                            $"lanes: {checkedM:F0} m of street checked for a {Lane} m lane, {moved} wrecks moved aside out of it, {freed} pack pieces taken out of it, {oldCars} of the city's cars moved out of it, {blocked} points still narrower; vehicle halos {halos}; {t0.Elapsed.TotalSeconds:F1} s";
         Debug.Log("[street] " + StreetPackReport);
     }
@@ -283,32 +285,40 @@ public static partial class CityDetail
     static readonly string[] Bigger = { "car_suv_wrecked", "pickup_wrecked", "van_dirty", "van_old" };
     static readonly HashSet<string> BurntKinds = new() { "car_accent_burnt", "car_burnt", "car_old_scrap", "van_old", "car_destroyed" };
 
+    // THE STAGE'S CARS ARE THE OWNER'S TEN AND NO OTHERS (his list, 16 Dec 2026): these nine in the parking slots and the bus hulk
+    // on the wide streets. The narrow old van (1.70 m) fitted wherever nothing else did and stood there 80 times over: now the
+    // least used comes first, and one of the same kind within 22 m puts a kind at the back.
+    static readonly Dictionary<string, int> carUsed = new();
+    static readonly List<(string kind, Vector3 at)> carAt = new();
+    static float CarShare(string k) => k == "van_old" || k == "van_dirty" || k == "pickup_wrecked" ? 0.7f : 1f;      // a few more cars than vans
+    static List<string> CarOrder(Vector3 p) => Sedans.Concat(Bigger).Where(spKit.ContainsKey)
+        .Select(k => (k, w: (carUsed.TryGetValue(k, out var u) ? u : 0) / CarShare(k) + SR() * 2f + (carAt.Any(x => x.kind == k && (x.at - p).sqrMagnitude < 22f * 22f) ? 60f : 0f)))
+        .OrderBy(x => x.w).Select(x => x.k).ToList();
+    static void CarStands(string k, Vector3 p) { carUsed[k] = (carUsed.TryGetValue(k, out var u) ? u : 0) + 1; carAt.Add((k, p)); }
+
     static int ReplaceCars()
     {
         if (!spCars) { Debug.LogWarning("[street] no city cars to replace"); return 0; }
+        carUsed.Clear(); carAt.Clear();
         int n = 0, fire = 0, i = 0; var failed = new Dictionary<string, int>();
         var cars = spCars.Cast<Transform>().Where(c => c.gameObject.activeSelf && InBattle(c.position) && !c.name.StartsWith("saloon")).ToList();
         foreach (var c in cars)
         {
             i++;
-            if (SR() > 0.95f) continue;                                                     // one in twenty stays the city's own
-            bool big = c.name.ToLower().Contains("suv") || SR() < 0.25f;
-            var first = (big ? Bigger : Sedans).Where(spKit.ContainsKey).OrderBy(_ => SR());
-            var then = (big ? Sedans : Bigger).Where(spKit.ContainsKey).OrderBy(_ => SR());
             var yaw = c.eulerAngles.y;
             c.gameObject.SetActive(false); Physics.SyncTransforms();
             GameObject go = null; float flip = SR() < 0.5f ? 0f : 180f;
             // where the car stood, else a little aside or along (a wreck is wider than the car, its neighbours close)
             var spots = new[] { Vector3.zero, c.right * 0.35f, -c.right * 0.35f, c.forward * 0.6f, -c.forward * 0.6f, c.right * 0.7f, -c.right * 0.7f, c.right * 1.0f, -c.right * 1.0f, c.forward * 1.2f, -c.forward * 1.2f };
-            foreach (var pick in first.Concat(then))
+            foreach (var pick in CarOrder(c.position))
             {
                 string label = $"pack {pick} {(BurntKinds.Contains(pick) ? "burnt" : "wreck")}";
                 foreach (var dv in spots) { go = Put(pick, c.position + dv, yaw + flip, spCars, false, label); if (go) break; }
-                if (go) { if (BurntKinds.Contains(pick) && fire < 5 && SR() < 0.22f) { go.AddComponent<CarFire>(); go.name += " burning"; fire++; } break; }
+                if (go) { CarStands(pick, go.transform.position); if (BurntKinds.Contains(pick) && fire < 5 && SR() < 0.22f) { go.AddComponent<CarFire>(); go.name += " burning"; fire++; } break; }
             }
             if (!go)
             {
-                c.gameObject.SetActive(true);
+                c.name = "replaced: " + c.name;                                          // nothing of his fits: the place stays empty
                 var why = putFail.StartsWith("in the way: ") ? "in the way: " + System.Text.RegularExpressions.Regex.Replace(putFail.Substring(12), @"[\d_ ()]+$", "") : putFail;
                 failed[why] = failed.TryGetValue(why, out var fn) ? fn + 1 : 1; continue;
             }
@@ -318,6 +328,26 @@ public static partial class CityDetail
         }
         Debug.Log($"[street] parked cars in the battle area {cars.Count}: {n} became the pack's wrecks ({fire} still burning); no wreck fitted for {failed.Values.Sum()}: {string.Join(", ", failed.OrderByDescending(x => x.Value).Take(6).Select(x => $"{x.Key} {x.Value}"))}");
         return n;
+    }
+
+    /// <summary>The slots past the battle area (seen over the rooftops, from the air and from the sea): the pack's wrecks too, on a
+    /// random sequence of their own so the battle area's cover is the same with them or without. A slot nothing fits is switched
+    /// off: the old cars that used to fill these streets must never be seen again (the owner, 16 Dec 2026).</summary>
+    static int OuterCars()
+    {
+        if (!spCars) return 0;
+        var keep = spr; spr = new System.Random(2027); int n = 0;
+        foreach (var c in spCars.Cast<Transform>().Where(c => c.gameObject.activeSelf && !c.name.StartsWith("pack ") && !InBattle(c.position)).ToList())
+        {
+            c.gameObject.SetActive(false); Physics.SyncTransforms(); GameObject go = null;
+            foreach (var pick in CarOrder(c.position))
+            {
+                foreach (var dv in new[] { Vector3.zero, c.right * 0.5f, -c.right * 0.5f, c.forward * 0.7f, -c.forward * 0.7f }) { go = Put(pick, c.position + dv, c.eulerAngles.y, spCars, false, $"pack {pick} {(BurntKinds.Contains(pick) ? "burnt" : "wreck")}"); if (go) break; }
+                if (go) { CarStands(pick, go.transform.position); break; }
+            }
+            c.name = "replaced: " + c.name; if (go) { go.isStatic = false; n++; }
+        }
+        spr = keep; return n;
     }
 
     // ------------------------------------------------------------------ 2. cover along the wide streets
@@ -343,8 +373,8 @@ public static partial class CityDetail
                     float band = r.half - 3.0f - Lane / 2f + 2.75f;                         // room between the lane and the street's edge
                     float roll = SR();
                     bool ok = false;
-                    // two burnt-out buses on the wide streets: by chance, or at the latest at the 6th and the 20th station
-                    if (buses < 2 && r.half >= 6.4f && (roll < 0.07f || stations >= 6 + buses * 14)) { ok = Bus(c, f, nn * side, r); if (ok) buses++; }
+                    // up to four burnt-out buses on the wide streets: by chance, or at the latest at the 6th, 15th, 24th and 33rd station
+                    if (buses < 4 && r.half >= 6.4f && (roll < 0.07f || stations >= 6 + buses * 9)) { ok = Bus(c, f, nn * side, r); if (ok) buses++; }
                     if (ok) { }
                     else if (r.half >= 6.4f && roll < 0.30f) ok = ContainerPost(c, f, nn * side, r);
                     else if (roll < 0.72f) ok = BarrierLine(c, f, nn * side, r);

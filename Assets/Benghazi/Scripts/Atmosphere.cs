@@ -41,13 +41,14 @@ public class Atmosphere : MonoBehaviour
         // dust motes: tiny, pale, in a box that follows the camera
         motes = Make("Dust motes", softMat, 700);
         var m = motes.main; m.startLifetime = new ParticleSystem.MinMaxCurve(6f, 11f); m.startSpeed = 0.05f;
-        m.startSize = new ParticleSystem.MinMaxCurve(0.012f, 0.035f); m.startColor = new Color(1f, 0.93f, 0.8f, 0.55f);
+        m.startSize = new ParticleSystem.MinMaxCurve(0.006f, 0.016f); m.startColor = new Color(1f, 0.93f, 0.8f, 0.35f);
         var em = motes.emission; em.enabled = true; em.rateOverTime = 70f * dust;
         var sh = motes.shape; sh.enabled = true; sh.shapeType = ParticleSystemShapeType.Box; sh.scale = new Vector3(22f, 7f, 22f);
         var vel = motes.velocityOverLifetime; vel.enabled = true; vel.space = ParticleSystemSimulationSpace.World;
         vel.x = wind.x * 0.4f; vel.y = 0.02f; vel.z = wind.z * 0.4f;
         var nz = motes.noise; nz.enabled = true; nz.strength = 0.15f; nz.frequency = 0.4f; nz.scrollSpeed = 0.2f;
         var col = motes.colorOverLifetime; col.enabled = true; col.color = Fade(new Color(1f, 0.95f, 0.85f), 0.15f, 0.85f);
+        motes.GetComponent<ParticleSystemRenderer>().maxParticleSize = 0.004f;      // (a mote a hand from the lens drew a cream ball on the sky)
         motes.Play();
 
         // sand gusts: emitted in bursts from Update
@@ -108,12 +109,13 @@ public class Atmosphere : MonoBehaviour
     void VolumetricColumn(Vector3 top)
     {
         var w = wind;
-        var core = Make("Smoke column", null, 90);
+        var core = Make("Smoke column", null, 150);
         core.transform.position = top;
         var m = core.main; m.startLifetime = new ParticleSystem.MinMaxCurve(20f, 27f); m.startSpeed = 0f;
-        m.startSize = new ParticleSystem.MinMaxCurve(7.5f, 10.5f);
+        // (16 Dec 2026: 77 dense puffs read as a string of black balls: more of them, wider, thinner, so they run into one another)
+        m.startSize = new ParticleSystem.MinMaxCurve(9f, 15f);
         m.startColor = new ParticleSystem.MinMaxGradient(new Color(0.85f, 0.85f, 0.85f, 1f), new Color(1.1f, 1.08f, 1.05f, 1f));
-        var em = core.emission; em.enabled = true; em.rateOverTime = 3.2f;
+        var em = core.emission; em.enabled = true; em.rateOverTime = 5.6f;
         var sh = core.shape; sh.enabled = true; sh.shapeType = ParticleSystemShapeType.Sphere; sh.radius = 1.8f;
         var vel = core.velocityOverLifetime; vel.enabled = true; vel.space = ParticleSystemSimulationSpace.World;
         // up fast while hot, slower as it cools; the wind takes it more the higher it goes (it leans, then flattens)
@@ -129,7 +131,7 @@ public class Atmosphere : MonoBehaviour
         grad.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 0.5f), new GradientColorKey(new Color(1.6f, 1.55f, 1.5f), 1f) },
                      new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, 0.04f), new GradientAlphaKey(0.85f, 0.5f), new GradientAlphaKey(0f, 1f) });
         col.color = grad;
-        VolumetricFx.Setup(core, EmberMat(VolumetricFx.Smoke(new Color(0.085f, 0.078f, 0.072f), 2.5f, 1.05f, 2.5f), 2.5f), VolumetricFx.EmberFade(1f, 0.07f), 0.1f, 0.8f, 1.6f);
+        VolumetricFx.Setup(core, EmberMat(VolumetricFx.Smoke(new Color(0.21f, 0.195f, 0.18f), 2.5f, 0.85f, 2.5f), 2.5f), VolumetricFx.EmberFade(1f, 0.07f), 0.1f, 0.8f, 1.6f);
         core.GetComponent<ParticleSystemRenderer>().sortMode = ParticleSystemSortMode.YoungestInFront;
         core.Simulate(26f, true, true); core.Play();
 
@@ -146,7 +148,7 @@ public class Atmosphere : MonoBehaviour
         var wn = wisps.noise; wn.enabled = true; wn.strength = 1.8f; wn.frequency = 0.1f; wn.scrollSpeed = 0.1f; wn.octaveCount = 1; wn.quality = ParticleSystemNoiseQuality.Low;
         var wz = wisps.sizeOverLifetime; wz.enabled = true; wz.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0, 0.7f, 1, 2.6f));
         var wc = wisps.colorOverLifetime; wc.enabled = true; wc.color = Fade(Color.white, 0.12f, 0.45f);
-        VolumetricFx.Setup(wisps, VolumetricFx.Smoke(new Color(0.11f, 0.104f, 0.098f), 0f, 0.7f, 2.5f), null, -1f, -0.5f, 1.2f);
+        VolumetricFx.Setup(wisps, VolumetricFx.Smoke(new Color(0.3f, 0.285f, 0.27f), 0f, 0.45f, 2.5f), null, -1f, -0.5f, 1.2f);
         wisps.Simulate(18f, true, true); wisps.Play();
 
         // the fire at its foot: a few big flipbook flames, licking up into the smoke

@@ -141,6 +141,7 @@ public class PlayerHealth : MonoBehaviour
 
     void OnGUI()
     {
+        if (PhotoMode.Active) return;      // (photo mode: the HUD off the screen)
         if (GameStart.MenuOpen) return;
         float w = Screen.width, h = Screen.height; var white = Texture2D.whiteTexture;
         // under water: blue wash

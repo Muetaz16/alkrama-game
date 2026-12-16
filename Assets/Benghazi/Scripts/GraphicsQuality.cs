@@ -249,12 +249,16 @@ public class GraphicsQuality : MonoBehaviour
         Set(DefaultLevel, label: false, applyResolution: !IsProbeOrFixedWindow);
     }
 
+    static int NativeHeight() => Mathf.Max(Display.main != null ? Display.main.systemHeight : 0, Screen.currentResolution.height);
+
     static void ApplyPresetValues(int index, bool setResolution)
     {
         if (setResolution)
             ResolutionIndex = Mathf.Clamp(index, 0, 3); // 0=HD, 1=FHD, 2=2K, 3=4K
 
-        RenderScaleIndex = index switch { 0 => 1, 1 => 3, 2 => 3, _ => 1 }; // 75% on HD-Low and on 4K (STP rebuilds it), 100% on FHD/2K; 4K native is the 100% render scale in the menu
+        RenderScaleIndex = index switch { 0 => 1, 1 => 3, 2 => 3, _ => NativeHeight() >= 1440 ? 1 : 5 }; // 75% on HD-Low; ULTRA by the screen: 125% under 1440p (2400x1500 for a 1920x1200 screen), 75% from 1440p up
+        // (graphics roadmap, 16 Dec 2026) ULTRA was 75 % everywhere for STP to rebuild - but URP turns TAA and STP off on a stacked
+        // camera (the gun's overlay), so on a 1920x1200 screen ULTRA drew 1440x900 stretched by FSR: below HIGH's sharpness
         TextureTier = index;
         ModelLodTier = index;
         ViewDistanceTier = index;
@@ -349,7 +353,7 @@ public class GraphicsQuality : MonoBehaviour
 
     static bool MatchesPreset(int p)
     {
-        int expScale = p == 0 ? 1 : 3;
+        int expScale = p switch { 0 => 1, 3 => NativeHeight() >= 1440 ? 1 : 5, _ => 3 };       // (as ApplyPresetValues sets it)
         return RenderScaleIndex == expScale
             && TextureTier == p && ModelLodTier == p && ViewDistanceTier == p
             && AnisoTier == p && WildlifeEnvTier == p && ShadowTier == p
@@ -375,7 +379,7 @@ public class GraphicsQuality : MonoBehaviour
 
         float rs = RenderScaleValues[Mathf.Clamp(RenderScaleIndex, 0, RenderScaleValues.Length - 1)];
         float sd = ShadowDistance;
-        int msaa = AntiAliasingTier switch { 0 => 1, 1 => 1, 2 => 2, _ => 4 };
+        int msaa = AntiAliasingTier switch { 0 => 1, 1 => 1, _ => 4 };
         Debug.Log($"[quality-urp] {Name}: res {Screen.width}x{Screen.height}, renderScale {rs:F0}%, texMipLimit {QualitySettings.globalTextureMipmapLimit}, lodBias {QualitySettings.lodBias:F2}, shadows {sd:F0}m (T{ShadowTier}), MSAA {msaa}x, SSAO T{SsaoTier}, VFX T{VfxTier}");
     }
 
@@ -438,8 +442,10 @@ public class GraphicsQuality : MonoBehaviour
         float shadowDist = ShadowDistance;
         int cascades = ShadowTier switch { 0 => 2, _ => 4 };
         int shadowRes = ShadowTier switch { 0 => 1024, 1 => 2048, _ => 4096 };
-        bool stp = rs < 0.99f && Current >= 2 && SystemInfo.supportsComputeShaders;
-        int msaa = stp ? 1 : AntiAliasingTier switch { 0 => 1, 1 => 1, 2 => 2, _ => 4 };
+        // (STP never runs here: URP disables TAA and STP on a stacked camera - "Disabling TAA and STP because camera is stacked" -
+        // so under 100 % the picture is rebuilt by FSR, and MSAA stays on)
+        bool stp = false && rs < 0.99f && Current >= 2 && SystemInfo.supportsComputeShaders;
+        int msaa = stp ? 1 : AntiAliasingTier switch { 0 => 1, 1 => 1, _ => 4 };
 
         foreach (var rp in new[] { GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset, QualitySettings.renderPipeline as UniversalRenderPipelineAsset })
         {

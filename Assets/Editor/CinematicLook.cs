@@ -153,8 +153,8 @@ public static class CinematicLook
         int msaa = UseTaaInstead ? 1 : MsaaSamples;
 
         log.Add(D("HDR", pc.supportsHDR, true)); pc.supportsHDR = true;
-        // 32-bit (R11G11B10) stays: the 64-bit buffer doubles the bandwidth of a 4x MSAA target for no visible gain here
-        log.Add(D("HDR precision", pc.hdrColorBufferPrecision, HDRColorBufferPrecision._32Bits)); pc.hdrColorBufferPrecision = HDRColorBufferPrecision._32Bits;
+        // (owner, 16 Dec 2026) 64-bit (R16G16B16A16 half float): the widest buffer URP has; this tool used to set it back to 32
+        log.Add(D("HDR precision", pc.hdrColorBufferPrecision, HDRColorBufferPrecision._64Bits)); pc.hdrColorBufferPrecision = HDRColorBufferPrecision._64Bits;
         log.Add(D("MSAA", pc.msaaSampleCount, msaa)); pc.msaaSampleCount = msaa;
         log.Add(D("render scale", F(pc.renderScale), F(SupersampleRenderScale))); pc.renderScale = SupersampleRenderScale;
         pc.upscalingFilter = UpscalingFilterSelection.Auto;

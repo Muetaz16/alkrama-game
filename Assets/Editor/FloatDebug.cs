@@ -473,9 +473,9 @@ public static class FloatDebug
         }
         Debug.Log($"[polish] added {kitCollidersAdded} solid MeshColliders to opaque City Detail kit walls & black windows");
 
-        // 4. Upgrade ALL civilian cars (SUVs & Sedans) with cleanly separated glossy glass panes + 4 shatterable lamps + per-part colliders
-        int carsUpgraded = RealCars.UpgradeSceneCars();
-        Debug.Log($"[polish] upgraded {carsUpgraded} parked cars");
+        // 4. The old downloaded cars are retired (RealCars): any still in the scene become empty slots
+        int carsUpgraded = RealCars.StripSceneCars();
+        Debug.Log($"[polish] {carsUpgraded} old cars made into slots");
 
         // 5. Save polished URP scene
         EditorSceneManager.MarkSceneDirty(scene);

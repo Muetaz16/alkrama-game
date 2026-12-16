@@ -393,6 +393,8 @@ public static partial class SoldierSetup
     {
         var outPath = Path.GetFullPath("../builds/win/Benghazi.exe");
         TimeOfDayProfileAssets.EnsureAll();      // the five time-of-day profiles as assets (Resources/Lighting), never from code in a player
+        GfxRoadmapSetup.EnsureAll();             // the decal feature and the decal materials (graphics roadmap)
+        AssetStandard.ProcessNew();              // a model added with the editor shut: to the game's standard before it is built in
         PlayerSettings.runInBackground = true;      // keep playing (and testing) when the window loses focus
         var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
         {

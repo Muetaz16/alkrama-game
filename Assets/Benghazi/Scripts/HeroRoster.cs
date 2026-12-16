@@ -65,7 +65,7 @@ public static class HeroRoster
     /// <summary>What is in his hands when the mission starts.</summary>
     public static int StartWeapon => Carries(PrimaryWeapon) ? PrimaryWeapon : 3;
     public static int TacticalEquipment = 0;                      // 0 = Smoke + Flashbang, 1 = Extra Smoke, 2 = Extra Flash
-    public static int StartTimeOfDay = 0;                         // 0 = DAWN (Vertical Slice default)
+    public static int StartTimeOfDay = TimeOfDay.Fajr;             // (owner, 16 Dec 2026: every stage begins at dawn)
     public static MissionMode Mode = MissionMode.VerticalSlice;
 
     public static string RoleArabic(Role r) => r switch
@@ -94,7 +94,7 @@ public static class HeroRoster
     static void ResetStatics()
     {
         All = null; SelectedSquad.Clear();
-        PrimaryWeapon = 0; MachineGun = 0; SecondWeapon = 0; Rifle = 0; RifleStock = 0; RifleCamo = 0; SvdCamo = 0; MgCamo = 0; RifleCamoFull = false; MgCamoFull = false; SvdCamoFull = false; RifleOptic = 0; RifleSuppressed = false; RifleSide = 0; SvdSuppressed = false; MgSuppressed = false; Grenade = 0; PkmOptic = 0; TacticalEquipment = 0; StartTimeOfDay = 0; Mode = MissionMode.VerticalSlice;
+        PrimaryWeapon = 0; MachineGun = 0; SecondWeapon = 0; Rifle = 0; RifleStock = 0; RifleCamo = 0; SvdCamo = 0; MgCamo = 0; RifleCamoFull = false; MgCamoFull = false; SvdCamoFull = false; RifleOptic = 0; RifleSuppressed = false; RifleSide = 0; SvdSuppressed = false; MgSuppressed = false; Grenade = 0; PkmOptic = 0; TacticalEquipment = 0; StartTimeOfDay = TimeOfDay.Fajr; Mode = MissionMode.VerticalSlice;
     }
 
     public static void EnsureLoaded()

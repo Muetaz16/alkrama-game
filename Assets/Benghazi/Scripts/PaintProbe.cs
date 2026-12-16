@@ -50,6 +50,16 @@ public class PaintProbe : MonoBehaviour
         var rifles = new[] { (6, "hk416"), (7, "hk417"), (8, "scarh") };
         foreach (var (k, key) in rifles) { int idx = WeaponPreview.Index(0, 0, k); WeaponPreview.Picture(idx); yield return null; WeaponPreview.Save(idx, Path.Combine(dir, $"studio_{key}.png")); }
         { int idx = WeaponPreview.Index(3, 0, 2); WeaponPreview.Picture(idx); yield return null; WeaponPreview.Save(idx, Path.Combine(dir, "studio_hk_mg5.png")); }
+        // (15 Dec 2026, Docs/weapons/mg5-replica-brief.md) the MG5 on the turntable from several sides, square to it, plain and
+        // in a camouflage (the full coat, then the furniture only) - to be set beside the photographs
+        foreach (var (pat, full, tg) in new[] { (0, false, "plain"), (1, true, "camo1full"), (1, false, "camo1") })
+        {
+            HeroRoster.MgCamo = pat; HeroRoster.MgCamoFull = full;
+            int idx = WeaponPreview.Index(3, 0, 2); WeaponPreview.Picture(idx); yield return null; yield return null;
+            foreach (var (yaw, pitch, nm) in new[] { (0f, 0f, "y0"), (90f, 0f, "y90"), (180f, 0f, "y180"), (270f, 0f, "y270"), (-35f, -12f, "q1"), (145f, -12f, "q2") })
+            { WeaponPreview.Save(idx, Path.Combine(dir, $"mg5_{tg}_{nm}.png"), yaw, pitch, 0f); yield return null; }
+        }
+        HeroRoster.MgCamo = 0; HeroRoster.MgCamoFull = false;
 
         GameStart.DeployForTest(HeroRoster.MissionMode.VerticalSlice, 6);
         yield return new WaitForSeconds(3.0f);
@@ -79,6 +89,12 @@ public class PaintProbe : MonoBehaviour
                 if (h) L($"hk_mg5: bolt node {(h.position - vc.position).magnitude:F3} m from the eye, layer {h.gameObject.layer}, holds: {string.Join(", ", h.GetComponentsInChildren<Transform>(true).Skip(1).Select(t => t.name))}");
                 if (h) { var at = vc.InverseTransformPoint(h.position); Macro(vc, at + new Vector3(0.11f, 0.03f, -0.08f), at, 22f, "macro_hk_mg5_handle.png"); Macro(vc, at + new Vector3(0.03f, 0.12f, 0.01f), at, 22f, "macro_hk_mg5_handle_top.png"); }
                 else L("hk_mg5: no handle found");
+                // (16 Dec 2026) the MG5 at night, bare and through the NVG (the brief's day and night pair), then back to the hour it was
+                int hour0 = TimeOfDay.Current;
+                TimeOfDay.Set(4, true); yield return new WaitForSeconds(2.5f); yield return Snap("fp_hk_mg5_night.png");
+                TimeOfDay.SetNvg(true); yield return new WaitForSeconds(1.5f); yield return Snap("fp_hk_mg5_nvg.png");
+                TimeOfDay.SetNvg(false); TimeOfDay.Set(hour0, true); yield return new WaitForSeconds(1.5f);
+                L($"hk_mg5: night and NVG pictures taken (back to {TimeOfDay.Name})");
             }
             L($"{key}: pictures taken");
         }

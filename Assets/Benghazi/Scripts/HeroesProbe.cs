@@ -242,6 +242,7 @@ public class HeroesProbe : MonoBehaviour
         string playerHead = CharacterRoster.Current.head;
         void Heads(bool on)
         {
+            CharacterHeads.ProbeBare = !on;
             CharacterHeads.Wear(an.gameObject, on ? playerHead : null); int q = 0;
             foreach (var m in SquadManager.Mates) if (m) CharacterHeads.Wear(m.GetComponentInChildren<Animator>().gameObject, on ? keys[q++] : null);
         }

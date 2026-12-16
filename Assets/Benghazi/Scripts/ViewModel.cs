@@ -144,7 +144,7 @@ public class ViewModel : MonoBehaviour
             //  above, across the hands, so the fingers and the tendons are modelled)
             Vector3 toEye = ct.position + ct.up * 0.7f - ct.right * 0.8f * WorkSide + ct.forward * 0.1f - hm;
             armFill.transform.position = hm + (toEye.sqrMagnitude > 1e-4f ? toEye.normalized : -ct.forward) * FillDist;
-            armFill.intensity = ArmFillShare * power * armShade * FillGain;
+            armFill.intensity = Rp.Over(ArmFillShare * power * armShade * FillGain, 1f / (FillDist * FillDist));
             // (off behind the menu: at 1.4 m it reached the man on show on the outfit page - the player's body copied,
             // on the same layer, standing where the player stands - and bleached him white, p78)
             armFill.enabled = !GameStart.MenuOpen;
@@ -164,7 +164,7 @@ public class ViewModel : MonoBehaviour
             //  sights it comes from above and a little behind the eye, onto those faces)
             dir = Vector3.Slerp(dir, (ct.up * 0.9f - ct.forward * 0.4f + ct.right * 0.25f * WorkSide).normalized, aimT);
             gunKey.transform.position = gm + dir * GunKeyDist;
-            gunKey.intensity = power * armShade * GunKeyGain * (1f - 0.15f * aimT) * ViewModelLightingRig.KeyBoost(ct);      // (x the low sun ahead: ViewModelLightingRig)      // (on the sights the rear sight is a hand from the eye: full, it threw bright pin-points beside the aim)
+            gunKey.intensity = Rp.Over(power * armShade * GunKeyGain * (1f - 0.15f * aimT) * ViewModelLightingRig.KeyBoost(ct), 1f / (GunKeyDist * GunKeyDist));      // (x the low sun ahead: ViewModelLightingRig)      // (on the sights the rear sight is a hand from the eye: full, it threw bright pin-points beside the aim)
             gunKey.enabled = !GameStart.MenuOpen && !GunKeyOff;
             gunKey.color = sun ? Color.Lerp(sun.color, new Color(1f, 0.95f, 0.88f), 0.6f) : Color.white;
             if (gunRim)
@@ -597,7 +597,19 @@ public class ViewModel : MonoBehaviour
     /// finger out of its place".)</summary>
     // a support fingertip above the top of the AK's lower handguard (gun space), where a grip round it never reaches
     bool TipHigh(Transform[] f) => settleW == AK && GunFactory.RealAK && !GunFactory.Fal && !GunFactory.G36 && model[AK]
-        && model[AK].InverseTransformPoint(Tip(f)).y > HG(24, 0.078f);
+        && (model[AK].InverseTransformPoint(Tip(f)).y > (AtSights ? HG(24, 0.078f) : HG(373, 0.060f)) || (!AtSights && f[2] && model[AK].InverseTransformPoint(f[2].position).y > HG(374, 0.064f)));
+    // (owner, 16 Dec 2026: no finger standing in the eye's line beside the rear sight.) How far a support finger on the AK is
+    // from lying on the far side of the handguard, in metres: its tip and last joint higher than the wood's side, or standing
+    // out from it. 0: it lies on it
+    // (at the ready the eye looks down the far side and the fingertips stop low on the wood, opened; on the sights the hand sits
+    //  turned otherwise, and opened they stood out like sticks: there they hook in instead)
+    bool AtSights => aimT > 0.5f;
+    float StandsOff(Transform[] f)
+    {
+        if (settleW != AK || !GunFactory.RealAK || GunFactory.Fal || GunFactory.G36 || !model[AK] || !f[2]) return 0f;
+        Vector3 t = model[AK].InverseTransformPoint(Tip(f)), l = model[AK].InverseTransformPoint(f[2].position);
+        return Mathf.Max(0f, t.y - HG(370, 0.066f)) + Mathf.Max(0f, l.y - HG(370, 0.066f)) + Mathf.Max(0f, Mathf.Abs(t.x) - HG(371, 0.036f));
+    }
     void Settle(int h, bool support, bool wrapped = false)
     {
         if (settleW < 0 || settleW == Knife || !handCol[settleW] || handColCount[settleW] == 0 || !midH[h] || !idxH[h] || !litH[h]) return;
@@ -635,6 +647,15 @@ public class ViewModel : MonoBehaviour
         {
             var f = fs[i]; if (!f[0]) continue;
             bool thumb = i == 4; var ax = thumb ? aF : axis;
+            // (owner, 16 Dec 2026, his eye on the sights: the firing thumb stood straight up beside the receiver, 82-97 mm from the
+            //  place the wrap gave it round the back of the grip. Laid there it lies ON the grip, its whole length touching - and
+            //  this search opened it while it touched, 4 deg a step up to 56 a joint, until it stood clear of the gun, up in the
+            //  eye's line. A thumb wrapped round the pistol grip is the grip: it stays as the wrap lays it. -hg 368 0: as before)
+            if (thumb && wrapped && !support && !work && HG(368, 1f) > 0.5f)
+            {
+                for (int j = 0; j < 3; j++) { setOpenN[h, i, j] = 0; setHighN[h, i, j] = 0; setCloseN[h, 0, i, j] = 0; setCloseN[h, 1, i, j] = 0; }
+                continue;
+            }
             bool trigger = !support && i == 0 && trigT > 0.5f;
             float r = trigger ? 0.0045f : R;
             // which way closes it (towards the palm). A finger bends about the knuckle line, turning from the way the hand
@@ -744,6 +765,26 @@ public class ViewModel : MonoBehaviour
             // (8 Dec 2026, the new framing looks down the far side of the rifle: a support finger closing round the lower
             //  handguard with nothing to meet went on up over the top, its tip standing over the receiver by the rear sight.
             //  The tips stop at the top of the lower handguard, under the gas tube, where a real grip stops)
+            // (and a finger still high, or straight out from the wood - opened by the line below, the little finger stood out like a
+            //  stick: it hooks in, its knuckle opening while its middle and last joints close, until it lies along the far side)
+            if (full && support && still && !thumb && belongs && AtSights && HG(372, 1f) > 0.5f)
+            {
+                float bad = StandsOff(f);
+                for (int it = 0; it < 24 && bad > 0.002f; it++)
+                {
+                    int bj = -1, bd = 0; float best = bad - 0.0003f;
+                    for (int j = 0; j < 3; j++)
+                        for (int d = -1; d <= 1; d += 2)
+                        {
+                            if (!f[j] || (d > 0 ? CloseRoom(i, j) < 1 : !Opens(i, j))) continue;
+                            f[j].rotation = Quaternion.AngleAxis(step * sgn * d, ax) * f[j].rotation;
+                            float v = StandsOff(f); if (v < best && !(d > 0 && (FingerCuts(f, j, r) || BoneThrough(f, j)))) { best = v; bj = j; bd = d; }
+                            f[j].rotation = Quaternion.AngleAxis(-step * sgn * d, ax) * f[j].rotation;
+                        }
+                    if (bj < 0) break;
+                    f[bj].rotation = Quaternion.AngleAxis(step * sgn * bd, ax) * f[bj].rotation; setCloseN[h, 1, i, bj] += bd; bad = best;
+                }
+            }
             if (full && support && still && !thumb)
                 for (int j = 2; j >= 0; j--) { if (!f[j]) continue; int n = 0; for (int k = 0; k < 14 && TipHigh(f) && Opens(i, j); k++) { f[j].rotation = Quaternion.AngleAxis(-step * sgn, ax) * f[j].rotation; n++; } setHighN[h, i, j] = n; }
             // the exact test (the gun's own triangles: a capsule wholly inside a part touches none of its faces, so the
@@ -1320,6 +1361,9 @@ public class ViewModel : MonoBehaviour
         int n = clear ? roundCap : 2;
         float d = c.rad * 2f, oal = GunFactory.RoundLength(cal);
         Vector3 front = magFront[i], rear = magRear[i], p0 = am.MagPivotV, bot = am.MagBottomV;
+        // (16 Dec 2026) the magazine's neck has its own mouth now, up in the well (Tools/gun_finish.py): the rounds lie under its lips
+        if (am.magMouth != null && am.magMouth.Length >= 3) { front = new Vector3(front.x, am.magMouth[0], am.magMouth[2]); rear = new Vector3(rear.x, am.magMouth[0], am.magMouth[1]); }
+        float side = am.magMouth != null && am.magMouth.Length >= 4 ? Mathf.Min(d * 0.43f, am.magMouth[3] - d * 0.5f) : d * 0.43f;      // (the two columns no wider than the neck)
         float topY = Mathf.Max(front.y, rear.y) - d * 0.62f, midZ = (front.z + rear.z) * 0.5f;
         float dz = bot.z - midZ, dy = bot.y - topY;                                          // the arc: straight down at the mouth, through the bottom
         float rc = Mathf.Abs(dz) > 1e-3f ? (dz * dz + dy * dy) / (2f * dz) : 0f;
@@ -1332,7 +1376,7 @@ public class ViewModel : MonoBehaviour
             float s = r * d * 0.5f, phi = rc != 0f ? s / Mathf.Abs(rc) : 0f;
             float z = rc != 0f ? rc * (1f - Mathf.Cos(phi)) : 0f, y = rc != 0f ? -Mathf.Abs(rc) * Mathf.Sin(phi) : -s;
             var rot = Quaternion.AngleAxis(-phi * Mathf.Rad2Deg * Mathf.Sign(rc == 0f ? 1f : rc), Vector3.right);
-            var at = new Vector3(front.x + ((r & 1) == 0 ? 1f : -1f) * d * 0.43f, topY + y, midZ + z) + rot * new Vector3(0, 0, back);
+            var at = new Vector3(front.x + ((r & 1) == 0 ? 1f : -1f) * side, topY + y, midZ + z) + rot * new Vector3(0, 0, back);
             // gun space -> the magazine's own
             var M = mt.worldToLocalMatrix * par.localToWorldMatrix * Matrix4x4.TRS(at, rot, Vector3.one);
             int b = v.Count;
@@ -1364,7 +1408,30 @@ public class ViewModel : MonoBehaviour
                     mats[k] = m;
                 }
                 rr.sharedMaterials = mats;
+                // (16 Dec 2026) its thick walls drew over each other in the mesh's own order - a mess of bright shards. Now the
+                // outermost faces first, writing depth: one skin of smoke over the rounds, whatever the order behind it
+                foreach (var m in mats) if (m) { m.SetFloat("_ZWrite", 1f); m.SetFloat("_Cull", 2f); }
+                var mf = rr.GetComponent<MeshFilter>(); if (mf && mf.sharedMesh && mf.sharedMesh.isReadable) mf.sharedMesh = OuterFirst(mf.sharedMesh);
             }
+    }
+    static readonly System.Collections.Generic.Dictionary<Mesh, Mesh> outerFirst = new System.Collections.Generic.Dictionary<Mesh, Mesh>();
+    static Mesh OuterFirst(Mesh m)
+    {
+        if (outerFirst.TryGetValue(m, out var o) && o) return o; if (outerFirst.ContainsValue(m)) return m;
+        o = Instantiate(m); o.name = m.name + " (outer first)"; var v = m.vertices; var c = m.bounds.center;
+        for (int s = 0; s < m.subMeshCount; s++)
+        {
+            var t = m.GetTriangles(s); int n = t.Length / 3; var key = new float[n]; var idx = new int[n];
+            for (int i = 0; i < n; i++)
+            {
+                Vector3 a = v[t[i * 3]], b = v[t[i * 3 + 1]], d = v[t[i * 3 + 2]]; var fn = Vector3.Cross(b - a, d - a).normalized;
+                idx[i] = i; key[i] = -Vector3.Dot((a + b + d) / 3f - c, fn);
+            }
+            System.Array.Sort(key, idx); var t2 = new int[t.Length];
+            for (int i = 0; i < n; i++) for (int k = 0; k < 3; k++) t2[i * 3 + k] = t[idx[i] * 3 + k];
+            o.SetTriangles(t2, s);
+        }
+        outerFirst[m] = o; return o;
     }
     void ShowRounds(MeshFilter f, int n)
     {
@@ -3092,7 +3159,10 @@ public class ViewModel : MonoBehaviour
             //  Back to 1 on the way to the sights, so the sight comes to the middle as it did. (The fit above places the gun in
             //  the unscaled picture; AsWorldSees goes through this camera's matrix, so the shot still leaves the muzzle)
             float vs = Mathf.Lerp(ViewScale, 1f, ga);
-            if (vs < 0.999f) { var P = vmCam.projectionMatrix; Vector4 r3 = P.GetRow(3); P.SetRow(0, P.GetRow(0) * vs + r3 * (1f - vs)); P.SetRow(1, P.GetRow(1) * vs - r3 * (1f - vs)); vmCam.projectionMatrix = P; }
+            // (15 Dec 2026) the corner the gun leaves by is the shoulder's: bottom-right on the right, bottom-left on the left - about
+            //  the right corner on both, the left shoulder's cover end stood at 0.29 of the width and failed the framing on every gun;
+            //  shoulderT runs -1..1 through the switch, so the corner slides with it and nothing jumps
+            if (vs < 0.999f) { var P = vmCam.projectionMatrix; Vector4 r3 = P.GetRow(3); P.SetRow(0, P.GetRow(0) * vs + r3 * ((1f - vs) * Mathf.Clamp(shoulderT, -1f, 1f))); P.SetRow(1, P.GetRow(1) * vs - r3 * (1f - vs)); vmCam.projectionMatrix = P; }
         }
         if (!visible) { lastYaw = rig.yaw + rig.WatchYaw; lastPitch = rig.pitch + rig.WatchPitch; return; }
         // in the menus the game is stopped (time scale 0) but the soldier behind them still breathes and keeps watch
@@ -3561,6 +3631,7 @@ public class ViewModel : MonoBehaviour
     {
         public Vector3 wrist, pole; public Quaternion rot; public float i, m, r, l, t;
         public Vector3 pad; public float padW;          // where the pad of the index finger goes (trigger / along the frame), and how much
+        public float bare;                              // a hand with nothing in it: fingers side by side, lightly cupped, the thumb along them (HandAnatomy.Together)
         public float ease;                              // a hand holding nothing (at the pouch, on its way): turned towards the line of its forearm past 45 deg of wrist
         public Wrap wrap; public float wrapW;           // the fingers laid round the real section of the grip / handguard, and how much
         public bool support;                            // the support hand's hold (the firing hand's when false)
@@ -3570,7 +3641,7 @@ public class ViewModel : MonoBehaviour
             var g = new Grip
             {
                 wrist = Vector3.Lerp(a.wrist, b.wrist, k), pole = Vector3.Lerp(a.pole, b.pole, k), rot = Quaternion.Slerp(a.rot, b.rot, k),
-                i = Mathf.Lerp(a.i, b.i, k), m = Mathf.Lerp(a.m, b.m, k), r = Mathf.Lerp(a.r, b.r, k), l = Mathf.Lerp(a.l, b.l, k), t = Mathf.Lerp(a.t, b.t, k),
+                bare = Mathf.Lerp(a.bare, b.bare, k), i = Mathf.Lerp(a.i, b.i, k), m = Mathf.Lerp(a.m, b.m, k), r = Mathf.Lerp(a.r, b.r, k), l = Mathf.Lerp(a.l, b.l, k), t = Mathf.Lerp(a.t, b.t, k),
                 pad = a.padW > 0 && b.padW > 0 ? Vector3.Lerp(a.pad, b.pad, k) : a.padW > 0 ? a.pad : b.pad, padW = Mathf.Lerp(a.padW, b.padW, k),
                 support = k < 0.5f ? a.support : b.support, ease = Mathf.Lerp(a.ease, b.ease, k)
             };
@@ -3602,6 +3673,47 @@ public class ViewModel : MonoBehaviour
     }
 
     public static string WrapDebug = "";
+    // (for the tests, owner 16 Dec 2026: the firing thumb seen from his eye) where the thumb's joints are in the gun, how far its last
+    // joint is from its place, how near it comes to the index finger, and whether the eye sees it past the gun and the hand
+    readonly Vector3[] thumbAim = new Vector3[2];
+    public string ThumbDebug(out Vector3 grip)
+    {
+        grip = Vector3.zero; int w = Shown; var gm = w >= 0 ? model[w] : null; if (!gm || fing[0] == null || fing[1] == null) return "-";
+        grip = gm.TransformPoint(gripR[w]); var g0 = grip;
+        int h = fing[1][4][2] && fing[0][4][2] && Vector3.Distance(fing[1][4][2].position, g0) < Vector3.Distance(fing[0][4][2].position, g0) ? 1 : 0;      // (the firing hand: the one on the grip)
+        var th = fing[h][4]; if (!th[2]) return "-"; var tip = th[2].childCount > 0 ? th[2].GetChild(0).position : th[2].position + (th[2].position - th[1].position) * 0.9f;
+        Vector3 L(Vector3 p) => gm.InverseTransformPoint(p) * 1000f;
+        var sb = new System.Text.StringBuilder($"thumb in the gun (mm, x right, y up, z fwd): root {L(th[0].position):F0}, joint {L(th[1].position):F0}, last {L(th[2].position):F0}, tip {L(tip):F0}; last joint {Vector3.Distance(th[2].position, thumbAim[0]) * 1000f:F0} mm from its place {L(thumbAim[0]):F0}");
+        if (anat[h] != null) sb.Append($"; to the index {anat[h].ThumbToIndex(out _, out _) * 1000f:F0} mm (touching 20.5); bends {anat[h].Bend(4, 0):F0}/{anat[h].Bend(4, 1):F0}/{anat[h].Bend(4, 2):F0}");
+        sb.Append($"; hand {h}, settle opened it {setOpenN[h, 4, 0]}/{setOpenN[h, 4, 1]}/{setOpenN[h, 4, 2]} steps, learned {openAdd[Mathf.Max(0, w), 0, 4, 0]:F0}/{openAdd[Mathf.Max(0, w), 0, 4, 1]:F0}/{openAdd[Mathf.Max(0, w), 0, 4, 2]:F0} deg; wrap: {WrapDebug.Substring(Mathf.Max(0, WrapDebug.IndexOf("thumb joint")), Mathf.Min(40, WrapDebug.Length - Mathf.Max(0, WrapDebug.IndexOf("thumb joint"))))}");
+        var vc = ViewCamera; if (vc)
+        {
+            int seen = 0; string at = "";
+            foreach (var p in new[] { th[1].position, th[2].position, tip, (th[2].position + tip) * 0.5f })
+            {
+                var vp = vc.WorldToViewportPoint(p); if (vp.z <= 0 || vp.x < 0 || vp.x > 1 || vp.y < 0 || vp.y > 1) continue;
+                var off = handCol[w] ? handCol[w].position : Vector3.zero; Vector3 a = gm.InverseTransformPoint(vc.transform.position) + off, b = gm.InverseTransformPoint(p) + off; var d = b - a; float len = d.magnitude;
+                bool hid = handCol[w] && handColCount[w] > 0 && len > 1e-4f && handPhys.Raycast(a, d / len, len - 0.004f, ~0, QueryTriggerInteraction.Ignore);
+                if (!hid) { seen++; at += $" ({vp.x:F2},{vp.y:F2})"; }
+            }
+            sb.Append($"; points of it the eye sees past the gun: {seen} of 4{at}");
+            // every finger's tip and joints the eye sees in the upper part of the picture (over the bottom 35 %), past the gun
+            string[] fn = { "index", "middle", "ring", "little", "thumb" }; var vis = new System.Text.StringBuilder();
+            for (int hh = 0; hh < 2; hh++) for (int i = 0; i < 5; i++)
+            {
+                var f = fing[hh][i]; if (f == null || !f[2]) continue; var tp = f[2].childCount > 0 ? f[2].GetChild(0).position : f[2].position + (f[2].position - f[1].position) * 0.9f;
+                foreach (var p in new[] { f[1].position, f[2].position, tp })
+                {
+                    var vp = vc.WorldToViewportPoint(p); if (vp.z <= 0 || vp.x < 0 || vp.x > 1 || vp.y < 0.35f || vp.y > 1) continue;
+                    var off = handCol[w] ? handCol[w].position : Vector3.zero; Vector3 a = gm.InverseTransformPoint(vc.transform.position) + off, b = gm.InverseTransformPoint(p) + off; var d = b - a; float len = d.magnitude;
+                    if (handCol[w] && handColCount[w] > 0 && len > 1e-4f && handPhys.Raycast(a, d / len, len - 0.004f, ~0, QueryTriggerInteraction.Ignore)) continue;
+                    vis.Append($" {(hh == h ? "firing" : "support")} {fn[i]} ({vp.x:F2},{vp.y:F2}) {L(p):F0}");
+                }
+            }
+            sb.Append($"; fingers seen high in the picture:{(vis.Length > 0 ? vis.ToString() : " none")}");
+        }
+        return sb.ToString();
+    }
     // (14 Dec 2026: the words above were written every frame - an interpolated line of eight numbers a finger, 0.05 ms of the
     //  0.56; only the tests read them, and they ask for them)
     public static bool WrapDebugOn;
@@ -3939,7 +4051,7 @@ public class ViewModel : MonoBehaviour
         return new Grip
         {
             wrist = ct.TransformPoint(new Vector3(0.3f * side, -0.6f, 0.16f + sw)), pole = -ct.forward * 0.6f + ct.right * side * 0.5f - ct.up * 0.3f,
-            rot = Basis(-ct.up * 0.95f + ct.forward * 0.25f, ct.forward * 0.6f - ct.right * side * 0.6f), i = 0.22f, m = 0.28f, r = 0.32f, l = 0.36f, t = 0.12f
+            rot = Basis(-ct.up * 0.95f + ct.forward * 0.25f, ct.forward * 0.6f - ct.right * side * 0.6f), i = 0.34f, m = 0.40f, r = 0.46f, l = 0.52f, t = 0.12f, bare = 1f
         };
     }
 
@@ -4056,14 +4168,23 @@ public class ViewModel : MonoBehaviour
             //  a few millimetres over the knuckle line, as in the photograph, its tip on along the far side toward the middle
             //  finger. -hg 363: how far over the knuckles; negative: as before)
             if (HG(363, 0.004f) >= 0f) th = kn + HG(363, 0.004f);
+            // (owner, 16 Dec 2026, from his own eye on the sights beside his photograph: "the thumb must not show here - it wraps
+            //  round the grip". Its last joint was put at the middle of the grip's far side, level with the knuckles: there it
+            //  came within a finger's width of the index finger's root, and the thumb, put out of it, stood up behind the
+            //  receiver. As on his body since 16 Dec (PlayerBodyPose.GripSection, matched to the photograph): the joint at the
+            //  BACK corner of the far side, 18 mm over the knuckle line, the tip on forward and a little down over the middle
+            //  finger - round the back of the grip, under the tang, out of the eye's line. -hg 366 0: as before)
+            bool backCorner = HG(366, 1f) > 0.5f; if (backCorner) th = kn + HG(367, 0.018f);
             Vector3 A(float s) => gm.TransformPoint(gc) + ga * s;
             var wr = new Wrap
             {
                 c = A(0), axis = ga, ex = gd, ax = gx + 0.0072f, ey = gy + 0.0072f,
                 knuckle = A(kn) + rs * (gy + 0.0085f) + gd * 0.008f, first = 1, stop = 4.1f,
-                thumbJoint = A(th) - rs * (gy + 0.0085f) + gd * 0.004f,
+                thumbJoint = backCorner ? A(th) - rs * Mathf.Lerp(0.004f, gy + 0.0090f, HG(369, 0.35f)) - gd * Mathf.Lerp(gx + 0.0085f, gx - 0.002f, HG(369, 0.35f)) : A(th) - rs * (gy + 0.0085f) + gd * 0.004f,
             };
-            wr.thumbTip = wr.thumbJoint + gd * 0.022f - ga * 0.014f + rs * 0.003f;
+            // (the tip on round the far side, as far as the joint is from it)
+            wr.thumbTip = backCorner ? Vector3.Lerp(wr.thumbJoint - rs * 0.024f + gd * 0.010f - ga * 0.008f, wr.thumbJoint + gd * 0.026f - ga * 0.010f, HG(369, 0.35f)) : wr.thumbJoint + gd * 0.022f - ga * 0.014f + rs * 0.003f;
+            thumbAim[0] = wr.thumbJoint;
             Vector3 mc = AlongArm(gd * 0.95f - rs * 0.18f);
             return new Grip
             {
@@ -4310,7 +4431,7 @@ public class ViewModel : MonoBehaviour
             g.rot = Basis(ct.forward * 0.7f - ct.up * 0.6f + ct.right * 0.25f * s, ct.up + ct.forward * 0.5f);
             // an empty hand is never flat (owner, Dec 2026: the open hand in the air): relaxed, the fingers half closed, more towards the little one
             g.i = 0.5f; g.m = 0.6f; g.r = 0.68f; g.l = 0.76f; g.t = 0.35f;
-            if (ReloadFingers) { g.i = 0.28f; g.m = 0.38f; g.r = 0.48f; g.l = 0.56f; g.t = 0.25f; g.ease = 1; }       // an open hand at rest: each finger a little more closed than the one before it
+            if (ReloadFingers) { g.i = 0.28f; g.m = 0.38f; g.r = 0.48f; g.l = 0.56f; g.t = 0.25f; g.ease = 1; g.bare = 1f; }       // an open hand at rest: each finger a little more closed than the one before it
         }
         else if (held && held.gameObject.activeSelf)
         {
@@ -4945,9 +5066,9 @@ public class ViewModel : MonoBehaviour
             p = Vector3.Lerp(tread, p, moving);
             if (p.magnitude < 0.28f) p = p.normalized * 0.28f;
             SwimNearest = Mathf.Min(SwimNearest, p.magnitude);
-            var fingers = ct.forward + ct.right * s * Mathf.Lerp(0.15f, 0.55f, sweep * moving) - ct.up * 0.18f;
+            var fingers = ct.forward + ct.right * s * Mathf.Lerp(0.15f, 0.55f, sweep * moving) + ct.up * 0.24f;      // (the hand's back to the eye over the forearm, not hidden behind the cuff)
             var across = -ct.right * s * Mathf.Lerp(1f, 0.6f, sweep * moving) + ct.up * Mathf.Lerp(0.12f, 0.75f, sweep * moving);     // knuckle line: palm down, turned out on the sweep
-            Place(h, new Grip { wrist = ct.TransformPoint(p), rot = Basis(fingers, across), pole = -ct.up * 0.5f + ct.right * s * 0.8f - ct.forward * 0.2f, i = 0.06f, m = 0.06f, r = 0.07f, l = 0.08f, t = 0.12f });
+            Place(h, new Grip { wrist = ct.TransformPoint(p), rot = Basis(fingers, across), pole = -ct.up * 1.0f + ct.right * s * 0.45f - ct.forward * 0.3f, bare = 1f });
         }
     }
 
@@ -5150,6 +5271,7 @@ public class ViewModel : MonoBehaviour
         if (wrap) wristMissV[h] = (midH[h].position - g.wrap.knuckle) * g.wrapW;
         PA("place: arm passes", tP); double tC = PT();
         Curl(h, g.i, g.m, g.r, g.l, g.t);
+        if (g.bare > 0.01f && g.wrapW < 0.5f && anat[h] != null) anat[h].Together(g.bare * (1f - g.wrapW * 2f));
         // (the reload's working hand keeps the old way - contact first: held to range in the wrap and turned at the knuckles the
         //  AK's magazine lost its index finger's tip by 30 mm, the PKP's belt a straight little finger and the RPG's round had
         //  fingers 20 mm in it. As in Settle, the hand's range is kept in the holds on the gun)

@@ -24,6 +24,9 @@ public sealed class HandAnatomy
     // a man's range (deg): the knuckle (MCP), the middle joint (PIP), the last (DIP); for the thumb its root (CMC), MCP, IP
     public static readonly float[] FlexMin = { -5f, 0f, 0f }, FlexMax = { 85f, 100f, 75f }, LeanMax = { 12f, 0f, 0f }, TwistMax = { 8f, 0f, 0f };
     public static readonly float[] ThumbFlexMin = { -25f, -10f, -15f }, ThumbFlexMax = { 55f, 60f, 80f }, ThumbLeanMax = { 40f, 12f, 0f }, ThumbTwistMax = { 45f, 15f, 0f };
+    // the index of a hand on a pistol grip leans down toward the middle finger to reach the trigger: a straight knuckle gives ~25 deg (set by PlayerBodyPose while the fist is on the grip; 12 otherwise)
+    public float indexLean = LeanMax[0];
+    float LeanLimit(int i, int j) => i == 4 ? ThumbLeanMax[j] : i == 0 && j == 0 ? indexLean : LeanMax[j];
     public const float ThumbIndexSep = 0.0205f;       // between the thumb's and the index finger's centre lines: 12 + 9.5 mm touching, 1 mm of glove and skin give
 
     // for the tests: what the last Clamp found and did
@@ -172,13 +175,50 @@ public sealed class HandAnatomy
     public void ResetCounts() { worstOver = 0f; clamped = 0; wI = -1; }
     public void ClampFinger(int i, bool bends = true) { keepBend = !bends; for (int j = 0; j < 3; j++) ClampJoint(i, j); keepBend = false; }
 
+    // AN EMPTY HAND (owner, 16 Dec 2026, the swimmer's hand seen from his own eyes: "the fingers of a crippled man, not a
+    // fighter's"). The rig's rest is a splayed, flat T-pose hand, and a hand with nothing in it was that with a degree or two
+    // of bend: a straight index finger standing off on its own and the thumb stuck out. Here the four fingers lie side by side,
+    // a little cupped and each a little more closed than the one before it, and the thumb lies along the index finger's side.
+    static readonly float[] RestMcp = { 10f, 13f, 16f, 20f }, RestPip = { 16f, 19f, 22f, 25f }, RestDip = { 8f, 9f, 10f, 12f };
+    public void Together(float w)
+    {
+        if (w < 0.01f) return;
+        var was = new Keep(this);
+        for (int i = 0; i < 4; i++) Finger(i, Mathf.Max(RestMcp[i], Bend(i, 0)), Mathf.Max(RestPip[i], Bend(i, 1)), Mathf.Max(RestDip[i], Bend(i, 2)));
+        var line = (f[1][0].position - hand.position).normalized; var side = Vector3.ProjectOnPlane(f[0][0].position - f[3][0].position, line).normalized;      // toward the index
+        var palm = Vector3.Cross(line, side).normalized * (left ? -1f : 1f);
+        // side by side: a finger's thickness between the middle joints' centre lines, the knuckles wider as they are
+        var m0 = f[1][0].position; var md = Vector3.ProjectOnPlane(f[1][1].position - m0, side);
+        f[1][0].rotation = Quaternion.FromToRotation(f[1][1].position - m0, md) * f[1][0].rotation;
+        for (int i = 0; i < 4; i++)
+        {
+            if (i == 1) continue;
+            var k = f[i][0].position; float at = Vector3.Dot(f[i][2].position - m0, side), want = (1 - i) * 0.0182f, len = Vector3.Distance(f[i][2].position, k);
+            float deg = Mathf.Clamp((want - at) / Mathf.Max(0.02f, len) * Mathf.Rad2Deg, -14f, 14f);
+            var ax = Vector3.Cross(f[i][2].position - k, side).normalized; if (ax.sqrMagnitude > 0.5f) f[i][0].rotation = Quaternion.AngleAxis(deg, ax) * f[i][0].rotation;
+            ClampJoint(i, 0);
+        }
+        // the thumb along the index finger's side, its tip by the first bone's middle
+        Finger(4, 0f, 14f, 16f);
+        var to = Vector3.Lerp(f[0][0].position, f[0][1].position, 0.35f) + side * 0.017f + palm * 0.010f;
+        f[4][0].rotation = Quaternion.FromToRotation(Tip(4) - f[4][0].position, to - f[4][0].position) * f[4][0].rotation;
+        ClampJoint(4, 0); ThumbOffIndex();
+        if (w < 0.999f) was.Blend(this, w);
+    }
+    readonly Quaternion[] kept = new Quaternion[15];
+    readonly struct Keep
+    {
+        public Keep(HandAnatomy a) { for (int i = 0; i < 5; i++) for (int j = 0; j < 3; j++) a.kept[i * 3 + j] = a.f[i][j].localRotation; }
+        public void Blend(HandAnatomy a, float w) { for (int i = 0; i < 5; i++) for (int j = 0; j < 3; j++) a.f[i][j].localRotation = Quaternion.Slerp(a.kept[i * 3 + j], a.f[i][j].localRotation, w); }
+    }
+
     bool keepBend;
     void ClampJoint(int i, int j)
     {
         bool th = i == 4;
         Read(i, j, out float bend, out float lean, out float twist, out _);
         float bC = keepBend ? bend : Mathf.Clamp(bend, th ? ThumbFlexMin[j] : FlexMin[j], th ? ThumbFlexMax[j] : FlexMax[j]);
-        float lm = th ? ThumbLeanMax[j] : LeanMax[j], tm = th ? ThumbTwistMax[j] : TwistMax[j];
+        float lm = LeanLimit(i, j), tm = th ? ThumbTwistMax[j] : TwistMax[j];
         float lC = Mathf.Clamp(lean, -lm, lm), tC = Mathf.Clamp(twist, -tm, tm);
         float over = Mathf.Max(Mathf.Abs(bend - bC), Mathf.Max(Mathf.Abs(lean - lC), Mathf.Abs(twist - tC)));
         if (over < 0.5f) return;      // (within the check's own half degree: not written - a dozen joints a frame otherwise)
@@ -225,7 +265,7 @@ public sealed class HandAnatomy
                 bool th = i == 4;
                 Read(i, j, out float bend, out float lean, out float twist, out _);
                 float o = Mathf.Max(Mathf.Max((th ? ThumbFlexMin[j] : FlexMin[j]) - bend, bend - (th ? ThumbFlexMax[j] : FlexMax[j])),
-                                    Mathf.Max(Mathf.Abs(lean) - (th ? ThumbLeanMax[j] : LeanMax[j]), Mathf.Abs(twist) - (th ? ThumbTwistMax[j] : TwistMax[j])));
+                                    Mathf.Max(Mathf.Abs(lean) - LeanLimit(i, j), Mathf.Abs(twist) - (th ? ThumbTwistMax[j] : TwistMax[j])));
                 if (o > worst) { worst = o; at = $"{FingerName[i]} {j + 1} bend {bend:F0} lean {lean:F0} twist {twist:F0}"; }
                 if (j == 0) sb.Append(i == 0 ? "" : "; ").Append(FingerName[i]).Append(' ');
                 sb.Append($"{bend:F0}{(j < 2 ? "/" : "")}");
@@ -258,6 +298,7 @@ public class HandAnatomyLate : MonoBehaviour
     {
         if (!an) { var bp = GetComponent<PlayerBodyPose>(); an = bp ? bp.BodyAnimator : null; if (!an) return; }      // (his body's, not the first-person arms')
         if (left == null || right == null) { left = HandAnatomy.Of(an, true); right = HandAnatomy.Of(an, false); if (left == null || right == null) { enabled = false; return; } }
+        left.indexLean = PlayerBodyPose.IndexLeanL; right.indexLean = PlayerBodyPose.IndexLeanR;
         left.Clamp(); right.Clamp();
         Clamped = left.clamped + right.clamped; WorstOver = Mathf.Max(left.worstOver, right.worstOver);
     }

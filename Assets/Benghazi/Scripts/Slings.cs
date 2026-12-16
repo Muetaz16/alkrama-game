@@ -122,7 +122,7 @@ public class Slings : MonoBehaviour
             {
                 Ribbon(st, where);
                 if (src) { st.mr.shadowCastingMode = MirrorShadows; if (st.mr.gameObject.layer != gameObject.layer) st.mr.gameObject.layer = gameObject.layer; ShownHere++; }
-                else { if (body) { st.mr.shadowCastingMode = body.shadowCastingMode; if (st.mr.gameObject.layer != body.gameObject.layer) st.mr.gameObject.layer = body.gameObject.layer; } Shown++; }
+                else { if (body) { st.mr.shadowCastingMode = wc.BodyHidden ? UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly : body.shadowCastingMode;      /* (16 Dec 2026: swimming in first person, the straps of the rifle on his back stood in front of his eyes) */ if (st.mr.gameObject.layer != body.gameObject.layer) st.mr.gameObject.layer = body.gameObject.layer; } Shown++; }
             }
             if (st.mr.enabled != show) st.mr.enabled = show;
         }

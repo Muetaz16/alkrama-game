@@ -6,8 +6,8 @@ using UnityEngine;
 // head of his own fitted on that body (Editor/HeroHeads.cs: Resources/Heads/head_<key>), on the body's own bones - and by
 // his skin: the forearms and fingers out of the gloves take his face's tone (CharacterSkin _SkinToneShift, through the
 // renderer's MaterialPropertyBlock - the six outfit sheets are shared, nothing is copied per man).
-//   Wear(man, key): the body's own head folded away (its blend shape HeadOff) and his put on; Wear(man, null) gives the body
-//   its own head back. Heads are loaded the first time a man wears them (Resources), never all at once.
+//   Wear(man, key): the body's own head folded away (its blend shape HeadOff) and his put on; Wear(man, null) gives him
+//   the main hero's (HeadFor; the body's own old face is retired). Heads are loaded the first time a man wears them (Resources), never all at once.
 public static class CharacterHeads
 {
     [System.Serializable] public class Entry { public string key; public int tris; public bool faceLost; public float scale, deltaE, deltaEBefore; public float[] tone, skinLab, neckTone; }
@@ -18,7 +18,13 @@ public static class CharacterHeads
     static Dictionary<string, Entry> entries; static People people;
     static readonly Dictionary<string, (Mesh mesh, Material mat)> loaded = new();
     static readonly int ToneId = Shader.PropertyToID("_SkinToneShift"), NeckToneId = Shader.PropertyToID("_NeckToneShift");
-    static MaterialPropertyBlock block;
+    static MaterialPropertyBlock block;          // (the tones are ratios of linear light: SetVector - SetColor would bend them as colours, 1.38 into 2.04, in linear space)
+    // (owner, 16 Dec 2026: the body's own face is an OLD soldier and never shown again - the main hero takes its place. A man
+    //  with no head of his own, or one not built, wears the main hero's; the old head's triangles are off the body's mesh,
+    //  Editor/OldHeadRetired.cs. ProbeBare: HeroesProbe's measure of what the heads cost, alone.)
+    public const string RealSoldier = "hero_0_main";
+    public static bool ProbeBare;
+    public static string HeadFor(string key) => Has(key) || !Has(RealSoldier) ? key : RealSoldier;
     public static string Info = "";
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -95,10 +101,11 @@ public static class CharacterHeads
         if (idx >= 0) body.SetBlendShapeWeight(idx, MuscleWeightFor(key));
     }
 
-    /// <summary>His head on the hero's body under man ('key' null or unknown: the body's own head). Returns the head's renderer.</summary>
+    /// <summary>His head on the hero's body under man ('key' null or unknown: the main hero's - HeadFor). Returns the head's renderer.</summary>
     public static SkinnedMeshRenderer Wear(GameObject man, string key)
     {
         var body = Body(man); if (!body) return null;
+        if (!ProbeBare) key = HeadFor(key);
         ApplyMuscleMass(body, key);
         var parent = body.transform.parent;
         if (Worn(man) == key && key != null) return parent.Find("Head " + key)?.GetComponent<SkinnedMeshRenderer>();
@@ -108,7 +115,7 @@ public static class CharacterHeads
         if (!Fetch(key, out var mesh, out var mat) || off < 0 || mesh.bindposes.Length != body.bones.Length)
         {
             if (off >= 0) body.SetBlendShapeWeight(off, 0f);
-            body.GetPropertyBlock(block); block.SetColor(ToneId, Color.white); block.SetColor(NeckToneId, Color.white); body.SetPropertyBlock(block);
+            body.GetPropertyBlock(block); block.SetVector(ToneId, Color.white); block.SetVector(NeckToneId, Color.white); body.SetPropertyBlock(block);
             if (!string.IsNullOrEmpty(key)) Info = $"{key}: no head to put on ({(off < 0 ? "the body has no HeadOff - run Tools > Heroes and legends: fit their heads" : mesh ? "bones differ" : "not built")})";
             return null;
         }
@@ -121,7 +128,7 @@ public static class CharacterHeads
         r.renderingLayerMask = body.renderingLayerMask;
         go.AddComponent<Follow>().body = body;
         body.SetBlendShapeWeight(off, 100f);
-        body.GetPropertyBlock(block); block.SetColor(ToneId, Tone(key)); block.SetColor(NeckToneId, NeckTone(key)); body.SetPropertyBlock(block);
+        body.GetPropertyBlock(block); block.SetVector(ToneId, Tone(key)); block.SetVector(NeckToneId, NeckTone(key)); body.SetPropertyBlock(block);
         Info = $"{key}: {mesh.triangles.Length / 3} triangles on {man.name}, tone {Tone(key)}";
         return r;
     }
@@ -157,7 +164,7 @@ public static class CharacterHeads
     public static void ToneOn(Renderer r, string key)
     {
         if (!r) return; block ??= new MaterialPropertyBlock();
-        r.GetPropertyBlock(block); block.SetColor(ToneId, Has(key) ? Tone(key) : Color.white); block.SetColor(NeckToneId, Has(key) ? NeckTone(key) : Color.white); r.SetPropertyBlock(block);
+        r.GetPropertyBlock(block); block.SetVector(ToneId, Has(key) ? Tone(key) : Color.white); block.SetVector(NeckToneId, Has(key) ? NeckTone(key) : Color.white); r.SetPropertyBlock(block);
     }
 
     // the head is drawn whenever the body is, and casts its shadow as the body does (in first person: the shadow alone)

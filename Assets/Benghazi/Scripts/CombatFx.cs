@@ -219,6 +219,7 @@ public static class CombatFx
         if (!Ready()) return;
         var cam = Camera.main; if (cam && (cam.transform.position - p).sqrMagnitude > FxRange * FxRange) return;
         float k = heavy ? 1.8f : 1f; p += n * 0.03f;
+        if (s != Surface.Flesh && s != Surface.Water && s != Surface.Sand) DecalMarks.Hole(p - n * 0.03f, n, heavy);      // (graphics roadmap: the hole the round leaves)
         var bounce = Vector3.Reflect(dir, n); var spray = (n * 1.4f + bounce * 0.6f).normalized;
         switch (s)
         {
@@ -316,7 +317,8 @@ public static class CombatFx
             Emit(chunk, g + Vector3.up * 0.2f, Cone(Vector3.up, 0.65f) * Random.Range(4f, 13f), Random.Range(0.03f, 0.11f), Random.Range(0.9f, 1.9f), lump);
         for (int i = 0; i < 24; i++) Emit(spark, p + Vector3.up * 0.3f, Cone(Vector3.up, 1.1f) * Random.Range(8f, 22f), Random.Range(0.02f, 0.04f), Random.Range(0.2f, 0.5f), White);
         colPos[colI] = g; colStart[colI] = Time.time; colNext[colI] = Time.time + 0.15f; colI = (colI + 1) % MaxColumns;
-        if (grounded && !water && scorch != null)
+        if (grounded && !water && DecalMarks.Ready()) DecalMarks.Soot(g, n, Random.Range(3.4f, 4.6f) * Mathf.Sqrt(Mathf.Max(power, 0.5f)));      // (graphics roadmap: soot as a decal, on the ground and up the wall it meets)
+        else if (grounded && !water && scorch != null)
         {
             var q = scorch[scorchI]; scorchI = (scorchI + 1) % MaxScorch;
             q.SetPositionAndRotation(g + n * 0.02f, Quaternion.LookRotation(-n) * Quaternion.Euler(0, 0, Random.Range(0f, 360f)));
@@ -365,7 +367,8 @@ public static class CombatFx
         int ns = Mathf.RoundToInt(22 * power);
         for (int i = 0; i < ns; i++) Emit(spark, p + Vector3.up * 0.3f, Cone(Vector3.up, 1.1f) * Random.Range(8f, 22f) * k, Random.Range(0.02f, 0.045f), Random.Range(0.25f, 0.7f), White);
         colPos[colI] = g; colStart[colI] = Time.time; colNext[colI] = Time.time + 2.0f; colPower[colI] = water ? 0 : power; colI = (colI + 1) % MaxColumns;
-        if (grounded && !water && scorch != null)
+        if (grounded && !water && DecalMarks.Ready()) DecalMarks.Soot(g, n, Random.Range(3.4f, 4.6f) * Mathf.Sqrt(Mathf.Max(power, 0.5f)));      // (graphics roadmap: soot as a decal, on the ground and up the wall it meets)
+        else if (grounded && !water && scorch != null)
         {
             var q = scorch[scorchI]; scorchI = (scorchI + 1) % MaxScorch;
             q.SetPositionAndRotation(g + n * 0.02f, Quaternion.LookRotation(-n) * Quaternion.Euler(0, 0, Random.Range(0f, 360f)));

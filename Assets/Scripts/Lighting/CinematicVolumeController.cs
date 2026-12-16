@@ -67,13 +67,14 @@ public class CinematicVolumeController : MonoBehaviour
         lgg.lift.value = Trackball(S.lift, S.gradeStrength, S.liftOff);
         lgg.gamma.value = Trackball(S.gamma, S.gradeStrength, S.gammaOff);
         lgg.gain.value = Trackball(S.gain, S.gradeStrength, S.gainOff);
-        split.shadows.value = S.splitS; split.highlights.value = S.splitH;
+        var mid = new Color(0.5f, 0.5f, 0.5f); split.shadows.value = Color.LerpUnclamped(mid, S.splitS, TimeOfDaySystem.SplitShare); split.highlights.value = Color.LerpUnclamped(mid, S.splitH, TimeOfDaySystem.SplitShare);
         wbal.temperature.value = S.wb; wbal.tint.value = S.wbTint; bloom.tint.value = S.bloomTint;
         // the deep shade a cool slate (#131720), never brown: only its hue, toward it by the profile's strength
         var st = Color.Lerp(Color.white, TimeOfDayProfile.Normalised(S.shadowsTint), Mathf.Clamp01(S.shadowsK));
         smh.shadows.value = new Vector4(st.r, st.g, st.b, 0f);
         int tier = GraphicsQuality.PostFxTier; float mul = tier switch { 0 => 0f, 1 => 0.65f, 2 => 1f, _ => 1.15f };
-        bloom.active = true; bloom.intensity.value = S.bloomI * mul;      // (on at every tier, zero at the lowest: off, the scene PostFX's bloom 0.34 over 0.95 came through) bloom.threshold.value = S.bloomT;
+        bloom.active = true; bloom.intensity.value = S.bloomI * mul;      // (on at every tier, zero at the lowest: off, the scene PostFX's bloom 0.34 over 0.95 came through)
+        bloom.threshold.value = S.bloomT;      // (it stood behind the comment above until 16 Dec 2026: never set)
         if (dirtTex) bloom.dirtIntensity.value = S.dirt;
         bool d = S.dof > 0.5f; dof.mode.value = d ? DepthOfFieldMode.Bokeh : DepthOfFieldMode.Off;
         if (d) { dof.focusDistance.value = S.focus; dof.aperture.value = S.aperture; dof.focalLength.value = S.focal; }

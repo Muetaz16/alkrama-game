@@ -6,12 +6,12 @@
  "zMax": 0.6926,
  "boreY": 0.061,
  "tris": {
-  "body": 30521,
-  "mag": 3920,
-  "bolt": 438,
-  "stock_factory": 6911
+  "body": 35167,
+  "mag": 3800,
+  "bolt": 400,
+  "stock_factory": 9099
  },
- "totalTris": 41790,
+ "totalTris": 48466,
  "sourceTris": 50832,
  "lateralScale": 0.9631,
  "halfWidth": 0.017,
@@ -71,15 +71,15 @@
  ],
  "boltPos": [
   0.0,
-  0.0645,
-  0.2321
+  0.102,
+  0.2582
  ],
  "boltHandle": [
-  -0.0208,
-  0.0645,
-  0.2321
+  -0.04,
+  0.102,
+  0.2582
  ],
- "boltOut": -0.0348,
+ "boltOut": 0.022,
  "handguardBottomY": 0.03,
  "handguardTopY": 0.1269,
  "handguardHalf": 0.0272,
@@ -364,5 +364,11 @@
   0.0211
  ],
  "railTopY": 0.1268,
- "railZ": 0.0767
+ "railZ": 0.0767,
+ "magMouth": [
+  0.0051,
+  0.1099,
+  0.1937,
+  0.0145
+ ]
 }

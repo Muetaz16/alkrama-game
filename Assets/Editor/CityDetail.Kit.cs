@@ -89,6 +89,7 @@ public static partial class CityDetail
         var frame = K(Mat2("KitFrame", "concrete_floor_worn_001", new Color(0.8f, 0.79f, 0.76f), 0.06f, 3f));
         var metal = K(Mat("KitMetal", ph: "rusty_metal_02", c: new Color(0.6f, 0.56f, 0.53f), smooth: 0.25f, metal: 0.6f));
         var dark = K(Mat("KitDark", c: new Color(0.015f, 0.014f, 0.013f), smooth: 0f));
+        GfxRoadmapSetup.EnsureWindowMaterials();      // (graphics roadmap) panes and broken windows with a room behind them
         var block = K(Mat2("KitBlock", "broken_wall", new Color(0.85f, 0.8f, 0.74f), 0.05f, 1.5f));
         var streak = Mat("RainStreak", tex: "Streak", c: Color.white, smooth: 0.05f, transparent: true); KitMats.Add(streak.name); NoShadow.Add(streak.name);
         var shopShutter = K(Mat("KitShopShutter", tex: "Shutter", c: Color.white, smooth: 0.35f, metal: 0.5f));

@@ -68,6 +68,20 @@ public static class Rp
         if (m.HasProperty("_Color")) m.SetColor("_Color", c);
     }
 
+    // LIGHT THAT ADDS LIKE LIGHT (owner, 16 Dec 2026: "black patches, a primitive cartoon, not cinema"). The project was in GAMMA
+    // colour space: the shader added lights on display values, so a surface turning away from the sun fell off as the 2.2nd power
+    // of what light does and went to a black patch. It is LINEAR now. Every strength the owner signed off was set in gamma units;
+    // these turn one into the linear strength that leaves the picture as bright as it was where that light falls full on:
+    //   Lin    a light on its own (a lamp in the dark), or a colour's value
+    //   Over   a light added on the sky's light already there: (sky + i)^2.2 - sky^2.2
+    public static bool Linear => QualitySettings.activeColorSpace == ColorSpace.Linear;
+    /// <summary>The sky's light now, in gamma units (TimeOfDaySystem).</summary>
+    public static float SkyNow = 0.85f;
+    public static float Lin(float g) => Linear ? Mathf.Pow(Mathf.Max(g, 0f), 2.2f) : g;
+    public static Vector4 Lin(Color c) => Linear ? new Vector4(Lin(c.r), Lin(c.g), Lin(c.b), c.a) : (Vector4)c;
+    /// <summary>share: how much of the light's intensity arrives where it is meant to (1 / distance squared for a lamp).</summary>
+    public static float Over(float i, float share = 1f) => Linear ? (Lin(SkyNow + i * share) - Lin(SkyNow)) / Mathf.Max(share, 1e-4f) : i;
+
     // Light and glow strengths. The shared scripts carry HDRP numbers (lumens, colours for HDRP's exposure);
     // on URP those blow the whole picture out to white. Each place gives both, and this pipeline takes its own.
     public static float Light(float hdrp, float urp) => urp;

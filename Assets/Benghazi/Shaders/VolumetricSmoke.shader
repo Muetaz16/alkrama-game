@@ -31,6 +31,7 @@ Shader "Benghazi/VolumetricSmoke"
         _RimStrength ("Silver lining (forward scatter)", Float) = 3.5
         _RimG ("Forward scatter g", Range(0, 0.95)) = 0.72
         _CoreDark ("Core darkness", Range(0, 1)) = 0.85
+        _EdgeGain ("Thin smoke albedo over the core's", Float) = 2.0
         _EmberColor ("Ember colour", Color) = (1, 0.33, 0.07, 1)
         _EmberStrength ("Ember strength (HDR)", Float) = 5
         _FireIntensity ("Fire intensity (HDR)", Float) = 7
@@ -64,10 +65,12 @@ Shader "Benghazi/VolumetricSmoke"
             TEXTURE2D(_BackTex);
             TEXTURE2D(_FireTex); SAMPLER(sampler_FireTex);
 
+            half _SmokeRimCut;      // (a global, set by TimeOfDay: outside the material's buffer)
+
             CBUFFER_START(UnityPerMaterial)
                 float4 _LightTex_ST, _BackTex_ST, _FireTex_ST;
                 half4 _Tint, _EmberColor;
-                half _IsFire, _SunStrength, _AmbientStrength, _RimStrength, _RimG, _CoreDark, _EmberStrength, _FireIntensity, _FireCover, _Density, _SoftFade;
+                half _IsFire, _SunStrength, _AmbientStrength, _RimStrength, _RimG, _CoreDark, _EdgeGain, _EmberStrength, _FireIntensity, _FireCover, _Density, _SoftFade;
                 float4 _NearFade;
             CBUFFER_END
 
@@ -157,14 +160,29 @@ Shader "Benghazi/VolumetricSmoke"
                 half phase = HG(-z, _RimG) * 0.08;
                 half edge = (1 - thick) * cover;
                 half3 sunC = sun.color.rgb;
-                half3 lit = sunC * (sixWay * _SunStrength + phase * edge * _RimStrength);
+                // (16 Dec) the moon is the night's "sun": its silver lining on the columns and the dust, under the night's +1.5 EV,
+                // burnt to a cream bank along the horizon. TimeOfDay sets _SmokeRimCut (0 by day, 0.85 at night)
+                half3 lit = sunC * (sixWay * _SunStrength + phase * edge * _RimStrength * (1 - _SmokeRimCut));
 
                 // the sky into the shadows: more on the upper side, less in the thick core
                 half3 sky = SampleSH(half3(0, 1, 0)) * 0.65 + SampleSH(-half3(0, 1, 0)) * 0.15 + SampleSH(V) * 0.2;
                 half up = saturate(0.5 + 0.5 * (B.y * (ln.g < lp.g ? 1 : 0.6)));
                 half3 amb = sky * _AmbientStrength * lerp(1, 1 - _CoreDark, thick) * (0.55 + 0.45 * (lp.g + ln.g * 0.3));
 
-                half3 col = _Tint.rgb * i.color.rgb * (lit + amb);
+                // (graphics roadmap, 15 Dec 2026) oily smoke is black where it is thick and a brown-grey where it thins: the
+                // particles scatter more than they absorb there. With the core's albedo (0.085) everywhere the columns were
+                // flat black cut-outs whatever the sun did; the thin parts now take x_EdgeGain of it, the core keeps its own
+                // (16 Dec) the gain brightens dark smoke only, and never past a dusty grey's 0.35: on a pale tint (the dust,
+                // the mist) x3.4 made an albedo over 1, burning out to a white band along the night's horizon
+                // (the gain and the cap were set on display values: in linear space their 2.2nd power)
+            #ifdef UNITY_COLORSPACE_GAMMA
+                half edgeGain = _EdgeGain, dusty = 0.35;
+            #else
+                half edgeGain = pow(max(_EdgeGain, 0.0), 2.2), dusty = 0.0993;
+            #endif
+                half3 thinAlb = max(_Tint.rgb, min(_Tint.rgb * edgeGain, dusty));
+                half3 alb = lerp(thinAlb, _Tint.rgb, saturate(thick * 1.4));
+                half3 col = alb * i.color.rgb * (lit + amb);
 
                 // the fire under it: a glow deep in the thick core, more on the underside - never the whole puff
                 half core = thick * thick;

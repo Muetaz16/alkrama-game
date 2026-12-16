@@ -32,6 +32,27 @@ Shader "Hidden/Benghazi/HeightFog"
             float4 _FogShaftSteps;  // x steps
             float4 _FogHeat;        // x shimmer (uv), y start distance (m), z time (s)
 
+            // THE CLEAN SKY (owner's two cinematic pictures, 16 Dec 2026): a pale horizon rising into the zenith's blue, warm round the sun
+            float4 _AirZenith, _AirHorizon, _AirGlow, _AirSun;      // rgb as seen on the screen (linear); Zenith.a how fast it rises, Horizon.a the gain, Glow.a its reach; Sun xyz toward the sun
+            // what the eye should see, taken back through the ACES curve (ACES.hlsl's fit, in its own AP1 primaries): mixed as seen and
+            // undone here per pixel - mixed before the curve, the blue of the far city went violet
+            float3 UnAces(float3 o)
+            {
+                float3 y = float3(dot(o, float3(0.6131, 0.3395, 0.0474)), dot(o, float3(0.0702, 0.9164, 0.0135)), dot(o, float3(0.0206, 0.1096, 0.8698)));
+                float l = dot(y, float3(0.2722, 0.6741, 0.0537)); y = clamp(l + (y - l) / 0.89, 0.0, 0.88);
+                float3 a = 278.5085 - 293.6045 * y, b = 10.7772 - 88.7122 * y;
+                float3 x = (-b + sqrt(b * b + 4.0 * a * 80.6889 * y)) / (2.0 * a);
+                return max(float3(dot(x, float3(1.7051, -0.6218, -0.0833)), dot(x, float3(-0.1302, 1.1408, -0.0106)), dot(x, float3(-0.0240, -0.1290, 1.1530))), 0.0);
+            }
+            float3 CleanSky(float3 d)
+            {
+                float up = saturate(d.y);
+                float3 c = lerp(_AirHorizon.rgb, _AirZenith.rgb, 1.0 - exp(-up * _AirZenith.a));
+                float az = dot(normalize(d.xz + 1e-5), normalize(_AirSun.xz + 1e-5)) * 0.5 + 0.5;
+                return UnAces(min(c + _AirGlow.rgb * pow(az, 3.0) * exp(-up * _AirGlow.a), 0.9)) * _AirHorizon.a;
+            }
+            float4 _AirFar;         // x density past the start (1/m), y start (m), z its height (m), w the clean sky's share
+
             float Phase(float g, float c) { float g2 = g * g; return (1.0 - g2) / pow(max(1.0 + g2 - 2.0 * g * c, 1e-4), 1.5); }   // HG x 4 pi (1 = isotropic)
 
             half4 Frag(Varyings input) : SV_Target
@@ -74,6 +95,13 @@ Shader "Hidden/Benghazi/HeightFog"
                 float od = abs(kd) > 1e-3 ? d0 * (1.0 - exp(-kd)) / (k * dir.y) : d0 * dist;
                 float ext = od * (1.0 + _FogParams2.y);
                 float T = exp(-ext);                                   // what of the scene comes through
+                // THE DISTANCE: past a first clear stretch each block of the city goes a step further into the sky behind it, more at
+                // the street than at the roofs; into the sky's own horizon colour, so the last row ends in it with no edge
+                if (!sky && _AirFar.x > 0.0)
+                {
+                    float far = max(length(v) - _AirFar.y, 0.0) * _AirFar.x * lerp(0.45, 1.0, exp(-max(wp.y, 0.0) / _AirFar.z));
+                    col.rgb = lerp(CleanSky(normalize(float3(dir.x, 0.02, dir.z))), col.rgb, exp(-far));
+                }
                 if (T > 0.9995) return col;
 
                 // the light the air sends to the eye: the sky's, and the sun's through the phase
@@ -105,7 +133,7 @@ Shader "Hidden/Benghazi/HeightFog"
                 inscatter *= scatterShare;
                 // (the photographed sky already holds the air's light: over it the fog may only add - the glow round the sun, the
                 //  haze at the horizon - never darken it. The first pass drew noon's horizon navy)
-                if (sky) inscatter = max(inscatter, col.rgb);
+                if (sky) inscatter = lerp(max(inscatter, col.rgb), col.rgb, _AirFar.w);
                 col.rgb = col.rgb * T + inscatter * (1.0 - T);
                 return col;
             }

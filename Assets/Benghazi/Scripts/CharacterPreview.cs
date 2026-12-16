@@ -554,7 +554,9 @@ public static class CharacterPreview
                     if (CharacterHeads.Worn(man) != want) { CharacterHeads.Wear(man, want); HeadsPutOnCopy++; }
                 }
                 CopyHead = CharacterHeads.Worn(man);
-                for (int i = 0; i < rFrom.Length; i++) if (rFrom[i] is SkinnedMeshRenderer && rTo[i]) { rFrom[i].GetPropertyBlock(twinBlock); rTo[i].SetPropertyBlock(twinBlock); }
+                // (15 Dec 2026, SetupProbe: a NullReferenceException in GetPropertyBlock when the menu gives way to the stage - a head
+                //  put on the player afterwards destroys a renderer listed in rFrom when the copy was made; "is" still matches a destroyed one)
+                for (int i = 0; i < rFrom.Length; i++) if (rFrom[i] && rFrom[i] is SkinnedMeshRenderer && rTo[i]) { rFrom[i].GetPropertyBlock(twinBlock); rTo[i].SetPropertyBlock(twinBlock); }
                 AtEase();
                 if (readyGun) ReadyPose(); else SeatCopyKnife();
                 FollowSlings(cur == 3 ? 4 : cur == 4 ? 3 : cur);

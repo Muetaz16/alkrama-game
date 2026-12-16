@@ -26,7 +26,7 @@ public static class CharacterRoster
         // the names are the source files' names, one for one (Resources/Data/legends_manifest.json); the keys are their heads
         string[] key = { "hero_0_main", "hero_1", "hero_2", "hero_3" };
         string[] ar = { "بزازة", "أحمد الزوي", "عبد العزيز الصبيحي", "هشام الريشي" }, en = { "BAZAZA", "AHMED AL-ZWAY", "ABDULAZIZ AL-SUBAIHI", "HISHAM AL-RISHI" };
-        int[] uni = { SoldierUniform.Hero, SoldierUniform.Hero, SoldierUniform.Woodland, SoldierUniform.Forest }, slv = { 1, 0, 1, 0 };
+        int[] uni = { SoldierUniform.Hero, SoldierUniform.Hero, SoldierUniform.Woodland, SoldierUniform.Forest }, slv = { 0, 0, 1, 0 };          // (the main hero's sleeves down: owner's picture of him, 16 Dec 2026)
         var a = new Character[Count];
         for (int i = 0; i < Count; i++) a[i] = new Character { id = i, head = key[i], nameAr = ar[i], nameEn = en[i], callAr = ar[i], callEn = en[i], uniform = uni[i], sleeves = slv[i] };
         return a;

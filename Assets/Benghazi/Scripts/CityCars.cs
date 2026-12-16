@@ -2,13 +2,16 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-// As the scene starts: some of the parked cars of the city become the user's saloon (GunFactorySaloon) - clean,
-// shot up or burnt out, and some of the burnt ones lie on their roofs; every other car gets the sculpted cabin
-// (GunFactoryCabin) in place of its block-built inside. Done once per scene, the same cars every time (picked by
-// where they stand).
+// As the scene starts: the slots for parked cars that the street pack's wrecks left free (Editor/RealCars, CityDetail.StreetPack)
+// become the user's saloon (GunFactorySaloon) - clean, shot up or burnt out, and some of the burnt ones lie on their roofs.
+// THE OLD SEDAN AND SUV MUST NEVER BE SEEN (the owner replaced them, 16 Dec 2026): whatever is still under "Cars" afterwards
+// that is neither a wreck of the pack nor a saloon is taken away. Done once per scene, the same cars every time.
 public static class CityCars
 {
     public static int Saloons, Overturned, Refitted, Crashed, Burning;
+    // (the owner's list of the stage's cars, 16 Dec 2026: his ten wrecks of the street pack and no others - the saloon stays the
+    //  car bomb's alone; 14 parked ones took 9 s of the loading)
+    static readonly int MaxSaloons = 0;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetStatics() { Saloons = Overturned = Refitted = Crashed = Burning = 0; SceneManager.sceneLoaded -= Loaded; }
@@ -37,15 +40,15 @@ public static class CityCars
         if (!holder || holder.Find("refitted")) return;                     // once per scene
         new GameObject("refitted").transform.SetParent(holder, false);
         float t0 = Time.realtimeSinceStartup;
-        if (GunFactory.SaloonReady)
+        if (MaxSaloons > 0 && GunFactory.SaloonReady)
         {
             var cars = new List<Transform>(); foreach (Transform c in holder) cars.Add(c);
             foreach (var c in cars)
             {
-                if (c.name.StartsWith("saloon") || c.name.Contains("burning") || !InPlay(c.position)) continue;
+                if (c.name.StartsWith("saloon") || !InPlay(c.position)) continue;
                 if (c.name.StartsWith("pack ") || !c.gameObject.activeSelf) continue;     // the street pack's wrecks, and the cars they stand in for
                 uint h = Hash(c.position); bool burnt = c.name.Contains("burnt"); bool shot = c.name.Contains("shot");
-                if (burnt ? h % 5 > 1 : h % 4 != 0) continue;                       // 2 burnt in 5, 1 sound car in 4
+                if (Saloons >= MaxSaloons) continue;
                 var state = !burnt ? ((h >> 6) % 3 == 0 ? GunFactory.SaloonState.Crashed : shot ? GunFactory.SaloonState.Shot : GunFactory.SaloonState.Clean)   // one sound car in three left crashed
                           : (h >> 4) % 2 == 0 ? GunFactory.SaloonState.Overturned : GunFactory.SaloonState.Burnt;
                 float ground = c.position.y + (burnt ? 0.14f : 0f);
@@ -62,7 +65,12 @@ public static class CityCars
                 if (state == GunFactory.SaloonState.Overturned && (h >> 9) % 2 == 0) { car.AddComponent<CarFire>(); Burning++; }
             }
         }
-        Refitted = GunFactory.RefitInteriors(holder);
-        Debug.Log($"[cars] city cars: {Saloons} saloons ({Overturned} on their roofs, {Burning} of them burning, {Crashed} crashed), {Refitted} cabins refitted, {(Time.realtimeSinceStartup - t0) * 1000f:F0} ms");
+        int gone = 0;
+        foreach (Transform c in holder)
+        {
+            if (!(c.name.StartsWith("sedan") || c.name.StartsWith("suv") || c.name.StartsWith("replaced: "))) continue;
+            c.gameObject.SetActive(false); Object.Destroy(c.gameObject); gone++;
+        }
+        Debug.Log($"[cars] city cars: {Saloons} saloons ({Overturned} on their roofs, {Burning} of them burning, {Crashed} crashed), {gone} empty slots cleared, {(Time.realtimeSinceStartup - t0) * 1000f:F0} ms");
     }
 }

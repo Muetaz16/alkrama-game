@@ -13,19 +13,19 @@ MonoBehaviour:
   m_Name: TOD_NOON
   m_EditorClassIdentifier: Assembly-CSharp::TimeOfDayProfile
   stateName: NOON
-  windowStart: 12
-  windowEnd: 13.5
-  sunPitchStart: 72
-  sunPitchEnd: 72
+  windowStart: 12.2
+  windowEnd: 13.2
+  sunPitchStart: 81.3
+  sunPitchEnd: 81.3
   sunYaw: 180
-  sunLux: 105000
+  sunLux: 110000
   sunKelvin: 5900
   sunHex: {r: 1, g: 0.8850097, b: 0.8437339, a: 1}
   shadowStrength: 0.93
   shadowBias: 0.7
   shadowNormalBias: 0.45
   shadowNearPlane: 0.2
-  indirectBounce: 1
+  indirectBounce: 1.25
   blendIn:
     serializedVersion: 2
     m_Curve:
@@ -53,11 +53,11 @@ MonoBehaviour:
   skyResource: Sky/Sky_NOON
   skyExposure: 0.85
   skyGrade: 0.1
-  skyLux: 18000
+  skyLux: 40000
   zenith: {r: 0.2901961, g: 0.47058824, b: 0.72156864, a: 1}
   horizon: {r: 0.7882353, g: 0.827451, b: 0.8627451, a: 1}
   ground: {r: 0.5411765, g: 0.50980395, b: 0.45490196, a: 1}
-  groundAlbedo: 0.32
+  groundAlbedo: 0.42
   fogBaseDensity: 0.00048
   fogHeightFalloff: 0.045
   fogAnisotropy: 0.72
@@ -74,28 +74,28 @@ MonoBehaviour:
   mie: 0.021
   extinction: 1
   briefEV100: 14.8
-  exposureCompensation: 0
+  exposureCompensation: -0.2
   evMin: 10
   evMax: 16
-  postExposure: 0.02
+  postExposure: -0.1
   adaptToLight: 0.4
   adaptToDark: 0.8
-  contrast: 11
+  contrast: 6
   lift: {r: 0.07058824, g: 0.08627451, b: 0.1254902, a: 1}
   liftOffset: 0.015
   gamma: {r: 0.47058824, g: 0.46666667, b: 0.45882353, a: 1}
   gammaOffset: 0
   gain: {r: 0.8980392, g: 0.8352941, b: 0.7529412, a: 1}
-  gainOffset: 0
+  gainOffset: 0.05
   gradeStrength: 0.2
-  saturation: 0
+  saturation: -11
   splitShadows: {r: 0.5, g: 0.5, b: 0.5, a: 1}
   splitHighlights: {r: 0.5, g: 0.5, b: 0.5, a: 1}
   whiteBalance: -2
   whiteBalanceTint: 0
   bloomTint: {r: 1, g: 1, b: 1, a: 1}
   shadowsTint: {r: 0.07450981, g: 0.09019608, b: 0.1254902, a: 1}
-  shadowsTintStrength: 0.15
+  shadowsTintStrength: 0.05
   aperture: 2.8
   focalLength: 35
   depthOfField: 0
@@ -103,8 +103,8 @@ MonoBehaviour:
   bloomIntensity: 0.25
   bloomThreshold: 1.2
   lensDirt: 0.5
-  ssaoRadius: 0.75
-  ssaoIntensity: 1.35
-  ssaoDirect: 0.42
+  ssaoRadius: 0.5
+  ssaoIntensity: 1.1
+  ssaoDirect: 0.15
   rim: 0.45
   keyFloor: 0.4

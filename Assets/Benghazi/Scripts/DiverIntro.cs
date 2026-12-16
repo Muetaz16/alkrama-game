@@ -438,7 +438,7 @@ public class DiverIntro : MonoBehaviour
         if (fade > 0) { GUI.color = new Color(0, 0, 0, fade); GUI.DrawTexture(new Rect(0, 0, w, h), Texture2D.whiteTexture); }
         GUI.color = Color.white;
         string line = null;
-        if (sceneT > 1.0f && sceneT < 6.5f) line = Loc.T("قبالة كورنيش بنغازي — قبيل الفجر", "Off the Benghazi Corniche - before dawn");
+        if (sceneT > 1.0f && sceneT < 6.5f) line = Loc.T("قبالة كورنيش بنغازي — الفجر", "Off the Benghazi Corniche - dawn");
         else if (shot == 1 && sceneT >= 6.5f) line = Loc.T("غطّاس قتالي بجهاز تنفّس مغلق الدائرة: لا فقاعة واحدة تكشفه", "A combat swimmer on a closed-circuit rebreather: not one bubble gives him away");
         else if (shot == 2) line = Loc.T("إلى صخور الشاطئ تحت سور الكورنيش", "Up to the shore rocks under the Corniche seawall");
         else if (shot == 3) line = Loc.T("وحده على الشاطئ — الزورق ينتظر إشارته في عرض البحر", "Alone on the beach - the boat waits out at sea for his signal");

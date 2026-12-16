@@ -6,12 +6,13 @@
  "zMax": 0.5806,
  "boreY": 0.061,
  "tris": {
-  "body": 47150,
-  "mag": 3564,
+  "body": 84120,
+  "mag": 7792,
   "bolt": 0,
-  "stock_factory": 3528
+  "stock_factory": 7836,
+  "sight": 5001
  },
- "totalTris": 54242,
+ "totalTris": 104749,
  "sourceTris": 637836,
  "lateralScale": 0.7056,
  "halfWidth": 0.017,
@@ -309,5 +310,16 @@
   0.0263
  ],
  "railTopY": 0.145,
- "railZ": 0.114
+ "railZ": 0.114,
+ "leafPivot": [
+  0.0,
+  0.1458,
+  0.019
+ ],
+ "magMouth": [
+  0.0217,
+  0.1113,
+  0.1856,
+  0.0099
+ ]
 }

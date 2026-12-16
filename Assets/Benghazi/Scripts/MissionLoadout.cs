@@ -18,7 +18,7 @@ public static class MissionLoadout
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetStatics() { Active = false; done[0] = done[1] = done[2] = false; Taken = null; }
 
-    public static void Begin() { Active = true; done[0] = done[1] = done[2] = false; CharacterRoster.ApplyCommandLine(); }
+    public static void Begin() { Active = true; done[0] = done[1] = done[2] = false; CharacterRoster.Select(0); CharacterRoster.ApplyCommandLine(); }          // (owner, 16 Dec 2026: the main hero - Bazaza's head - is always the default; another man only by choosing him here)
     public static void End() { Active = false; }
     public static bool Done(int step) => step >= 0 && step < 3 && done[step];
     /// <summary>May step be opened / confirmed now? Only when all before it are confirmed.</summary>

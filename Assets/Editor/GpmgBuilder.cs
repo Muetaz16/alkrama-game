@@ -80,7 +80,8 @@ public static class GpmgBuilder
     }
 
     // (15 Dec 2026) a gun's sheets set up and its GpmgMat_<key> made or updated - and a part with its own sheet, made by a tool
-    // (hk_mg5_rcv: the MG5's rear receiver, Tools/mg5_receiver.py), whose name GunCamo reads the same way
+    // (hk_mg5_rcv: the MG5's rear receiver, Tools/mg5_receiver.py; hk_mg5_parts: its furniture and pouch, Tools/mg5_parts.py),
+    // whose name GunCamo reads the same way
     static Material GpmgMaterial(string key, Shader sh)
     {
         // Configure crisp 2K texture import settings (2K sRGB Albedo, 2K NormalMap, 2K Linear MS, 16x Aniso!)
@@ -128,8 +129,10 @@ public static class GpmgBuilder
         mat.SetFloat("_Cull", 0f);
         mat.SetFloat("_Surface", 0f);
         mat.SetFloat("_AlphaClip", 0f);
-        if (isNewMat) AssetDatabase.CreateAsset(mat, matPath);
-        else EditorUtility.SetDirty(mat);
+        // (15 Dec 2026) a new material takes its file's name when it is created ("hk_mg5_parts_mat"): GunCamo paints only a
+        // "GpmgMat_<key>" - the name put back after it, as a second run used to do
+        if (isNewMat) { AssetDatabase.CreateAsset(mat, matPath); mat.name = $"GpmgMat_{key}"; }
+        EditorUtility.SetDirty(mat);
         return mat;
     }
 
@@ -144,7 +147,7 @@ public static class GpmgBuilder
         AssetDatabase.Refresh();
         foreach (var key in keys)
         {
-            if (key.EndsWith("_rcv")) GpmgMaterial(key, Shader.Find("Universal Render Pipeline/Lit"));      // (its own sheet: its material)
+            if (key.EndsWith("_rcv") || key.EndsWith("_parts")) GpmgMaterial(key, Shader.Find("Universal Render Pipeline/Lit"));      // (its own sheet: its material)
             string binPath = $"{Dir}/{key}.bin";
             if (!File.Exists(binPath)) { Debug.LogError($"[gpmg] missing {binPath}"); continue; }
             using (var br = new BinaryReader(File.OpenRead(binPath)))

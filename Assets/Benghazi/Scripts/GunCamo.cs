@@ -144,7 +144,12 @@ public static partial class GunFactory
             // texel's point and face from the gun's own meshes, the pattern (GpmgCamoTile m a tile) seen along the side, the
             // top and the front and blended by the face's turn (triplanar) - one continuous coat over the islands
             bool placed = GpmgPlaceMap(baseM.name.StartsWith("GpmgMat_") ? baseM.name.Substring(8) : null, w, out var placeP, out var placeN);
-            float pxm = cw / GpmgCamoTile;
+            float pxm = cw / GpmgTile(baseM.name);
+            // (16 Dec 2026) the paint's hold is measured against the gun's own coat, not against white: on the black guns (the
+            // M4A1, the HK437, the G36K, the M249...) a coat of 18 % let half the pattern through and it hardly showed
+            var hist = new int[256]; for (int i = 0; i < spx.Length; i += 7) hist[(spx[i].r * 77 + spx[i].g * 150 + spx[i].b * 29) >> 8]++;
+            int half = 0, medL = 0; while (medL < 255 && (half += hist[medL]) < spx.Length / 14) medL++;
+            float lumK = 0.5f / Mathf.Clamp(medL / 255f, 0.10f, 0.5f);
             Color32 At(float u, float v) { int ix = (int)Mathf.Repeat(u * pxm, cw), iy = (int)Mathf.Repeat(v * pxm, ch); return cpx[Mathf.Min(iy, ch - 1) * cw + Mathf.Min(ix, cw - 1)]; }
             for (int y = 0; y < h; y++)
             {
@@ -163,7 +168,7 @@ public static partial class GunFactory
                         cb = new Color32(B8((c1.r * ax + c2.r * ay + c3.r * az) / sum), B8((c1.g * ax + c2.g * ay + c3.g * az) / sum), B8((c1.b * ax + c2.b * ay + c3.b * az) / sum), 255);
                     }
                     // Keep deep crevices dark and modulate camo by underlying luminance so rivets/vents stay crisp
-                    float lum = (sb.r * 0.299f + sb.g * 0.587f + sb.b * 0.114f) / 255f;
+                    float lum = (sb.r * 0.299f + sb.g * 0.587f + sb.b * 0.114f) / 255f * lumK;
                     float shade = Mathf.Lerp(0.45f, 1.18f, Mathf.Clamp01(lum * 1.45f));
                     float t = blend * Mathf.Clamp01(lum * 3.5f);
                     float r = Mathf.Lerp(sb.r, cb.r * shade, t);
@@ -190,8 +195,11 @@ public static partial class GunFactory
         return m;
     }
 
-    // the camouflage tile the machine guns' coat is cut from: the polymer kind's, 4 x 0.09 m square (SkinTextures, key 0)
+    // the camouflage tile the machine guns' coat is cut from: the polymer kind's, 4 x 0.09 m square (SkinTextures, key 0) -
+    // the MG5's twice that (15 Dec 2026, Docs/weapons/mg5-replica-brief.md: its 20-40 mm blobs on the new smooth plates read
+    // as dents in the light; at 0.72 m they are 40-80 mm, as a painted coat's, and only in the colour)
     const float GpmgCamoTile = 0.36f;
+    static float GpmgTile(string matName) => matName != null && matName.StartsWith("GpmgMat_hk_mg5") ? GpmgCamoTile * 2f : GpmgCamoTile;
     static readonly Dictionary<(string, int), (Vector3[] p, Vector3[] n)> gpmgPlace = new Dictionary<(string, int), (Vector3[], Vector3[])>();
     /// <summary>Per texel of a w x w sheet of the machine gun "key": the point on the gun it paints and its face's normal
     /// (zero where no face is): the body, the top cover and the ammo box, each at its node (GunFactoryGpmg), rasterised in
@@ -200,18 +208,24 @@ public static partial class GunFactory
     {
         P = N = null;
         // (15 Dec 2026) "<gun>_rcv": the MG5's rear receiver made in code (Tools/mg5_receiver.py), on its own sheet - its two
-        // meshes, the one on the gun and the one on the cover's hinge, placed as the gun's own
-        string mk = key != null && key.EndsWith("_rcv") ? key.Substring(0, key.Length - 4) : key;
+        // meshes, the one on the gun and the one on the cover's hinge, placed as the gun's own; "<gun>_parts": its furniture
+        // (Tools/mg5_parts.py), one on the gun and the pouch on the box's node
+        bool rcv = key != null && key.EndsWith("_rcv"), parts = key != null && key.EndsWith("_parts");
+        string mk = rcv ? key.Substring(0, key.Length - 4) : parts ? key.Substring(0, key.Length - 6) : key;
         int kind = mk == null ? -1 : System.Array.IndexOf(MgKeys, mk);
-        if (kind < 0) return false;
+        // (16 Dec 2026) the NATO rifles as well: their new sheets have hundreds of islands too
+        int rk = kind < 0 && mk != null ? System.Array.IndexOf(AkKeys, mk) : -1; if (rk >= 0 && !NatoRifle(rk)) rk = -1;
+        if (kind < 0 && rk < 0) return false;
         if (gpmgPlace.TryGetValue((key, w), out var have)) { P = have.p; N = have.n; return P != null; }
-        var meta = GpmgInfo(kind);
+        var meta = GpmgInfo(Mathf.Max(kind, 0)); var am = rk >= 0 ? AkInfo(rk) : null; string dir = rk >= 0 ? RifleDir(rk) : "Weapons/MG/";
         P = new Vector3[w * w]; N = new Vector3[w * w]; int filled = 0;
-        var placed = mk == key ? new[] { ("body", Vector3.zero), ("cover", meta.CoverHingeV), ("mag", meta.MagPivotV) }
-                               : new[] { ("rcv_body", Vector3.zero), ("rcv_cover", meta.CoverHingeV) };
+        var placed = am != null ? new[] { ("body", Vector3.zero), ("mag", am.MagPivotV), ("bolt", am.BoltPosV), ("stock_factory", am.StockMountV), ("sight", am.leafPivot != null && am.leafPivot.Length >= 3 ? new Vector3(am.leafPivot[0], am.leafPivot[1], am.leafPivot[2]) : am.SightV) }
+                   : rcv ? new[] { ("rcv_body", Vector3.zero), ("rcv_cover", meta.CoverHingeV) }
+                   : parts ? new[] { ("parts_body", Vector3.zero), ("parts_mag", meta.MagPivotV) }
+                   : new[] { ("body", Vector3.zero), ("cover", meta.CoverHingeV), ("mag", meta.MagPivotV), ("handle", meta.BoltPosV), ("sight", meta.V(meta.leafPivot, meta.SightIronV)) };
         foreach (var (part, off) in placed)
         {
-            var mesh = Resources.Load<Mesh>($"Weapons/MG/{mk}_{part}");
+            var mesh = Resources.Load<Mesh>($"{dir}{mk}_{part}");
             if (!mesh || !mesh.isReadable) continue;
             var v = mesh.vertices; var uv = mesh.uv; var t = mesh.triangles;
             if (uv == null || uv.Length != v.Length) continue;
@@ -256,7 +270,7 @@ public static partial class GunFactory
         var (t, scale) = SkinTextures(key, pattern);
         string name = key == 0 && pattern == 1 && baseM == mPoly ? "GunCamoDesert" : "GunCamo" + SkinName(pattern) + "_" + baseM.name;
         // paint fills the wood's grain a little: its bump softer than the bare wood's
-        m = Rp.Pbr(name, t.albedo, t.normal, t.ms, Color.white, 1f, key == 0 ? 1f : key == 3 ? 0.35f : 0.55f);
+        m = Rp.Pbr(name, t.albedo, t.normal, t.ms, Color.white, 1f, key == 0 ? 1f : key == 3 ? 0.10f : 0.55f);
         // a material whose UVs run at another scale than its kind's: the paint scaled to the same size in metres
         float kindTile = key == 1 ? 0.40f : key == 2 ? 0.30f : key == 3 ? 0.16f : 0.09f;
         if (skinTile.TryGetValue(baseM, out float tile)) scale *= tile / kindTile;
